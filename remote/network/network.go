@@ -50,17 +50,11 @@ func (n *Network) Follow(ctx context.Context, serve func(net.Listener)) {
 	open := false
 	for silent := 0; ; {
 		pause := 2 * time.Second
-		st, err := n.client.StatusWithoutPeers(ctx)
+		st, err := n.look(ctx, &silent)
 		if ctx.Err() != nil {
 			return
 		}
 		now := stateOf(st, err)
-		// A sign-in that ran out later gets no new address by itself.
-		if silent++; st == nil || st.BackendState != "NeedsLogin" || st.AuthURL != "" {
-			silent = 0
-		} else if silent%5 == 0 {
-			_ = n.client.StartLoginInteractive(ctx)
-		}
 		if now.Is == "ready" && n.last != now {
 			n.tell(State{Is: "certificate"})
 			// Now, so the first page on the phone doesn't have to wait for it.
@@ -82,6 +76,17 @@ func (n *Network) Follow(ctx context.Context, serve func(net.Listener)) {
 		case <-time.After(pause):
 		}
 	}
+}
+
+// look asks how it is. A sign-in that ran out later gets no new address by itself, so that is asked for here.
+func (n *Network) look(ctx context.Context, silent *int) (*ipnstate.Status, error) {
+	st, err := n.client.StatusWithoutPeers(ctx)
+	if *silent++; st == nil || st.BackendState != "NeedsLogin" || st.AuthURL != "" {
+		*silent = 0
+	} else if *silent%5 == 0 {
+		_ = n.client.StartLoginInteractive(ctx)
+	}
+	return st, err
 }
 
 func stateOf(st *ipnstate.Status, err error) State {

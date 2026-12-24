@@ -98,7 +98,7 @@ test("without a skills repo it is only a chat with a helper that looks things up
   const { opts } = await s.provider.answering("rules");
   const skills = opts.skills!;
   assert.doesNotMatch(skills.instructions, /repos of the team|git status|outside of this copy/);
-  assert.deepEqual([skills.plugin, skills.agent!.uses, skills.map, skills.fetches, skills.worksIn, skills.readFolders], [null, ["read", "web", "jira"], true, true, false, []]);
+  assert.deepEqual([skills.plugin, skills.agent!.uses, skills.map, skills.fetches, skills.worksIn, skills.readFolders], [null, ["read", "web", "jira"], true, true, true, []]);
   assert.deepEqual(skills.agent!.helpers.map((h) => [h.name, h.uses]), [["helper", ["read", "web", "jira"]]]);
   assert.deepEqual(s.team.given(threadId).items.filter((i) => i.kind !== "rule").map((i) => i.title), ["Helper"]);
   assert.equal(s.team.pageTitle(WITHOUT_REPO, "/x/y.md"), null);
@@ -144,7 +144,7 @@ test("with a skills repo it knows the skills for every repo, the start page, the
   assert.match(skills.instructions, /Use plain words[\s\S]*index\.md lists all repos/, "an open chat gets it with its next message");
   assert.doesNotMatch(skills.instructions, /Round down|Shop only|z7:sell|Sells things|there is no code/);
   assert.ok(skills.plugin !== null);
-  assert.deepEqual([skills.map, skills.fetches, skills.worksIn, skills.notes], [true, true, false, false]);
+  assert.deepEqual([skills.map, skills.fetches, skills.worksIn, skills.notes], [true, true, true, false]);
   assert.deepEqual(skills.agent!.helpers.map((h) => h.name), ["helper"], "one helper for all repos, not one for each");
   assert.doesNotMatch(skills.agent!.helpers[0]!.prompt, /START-PAGE/);
   for (const f of [team, join(s.dir, "work/shop"), join(s.dir, "work/till")]) assert.ok(skills.readFolders.includes(f), f);

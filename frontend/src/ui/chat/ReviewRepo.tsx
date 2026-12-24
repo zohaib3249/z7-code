@@ -23,14 +23,14 @@ export interface RepoHere extends OfRepo {
   error: string | null;
 }
 
-export const Bar = ({ done, all }: { done: number; all: number }) => (
+export const Progress = ({ done, all }: { done: number; all: number }) => (
   <div className="mt-1 h-0.5 overflow-hidden rounded-full bg-line">
     <div className="h-full bg-good" style={{ width: `${all === 0 ? 0 : (done / all) * 100}%` }} />
   </div>
 );
 
 /** Name, branch, what its agent does, and how its folder stands. `children` = what is in it, once it is there. */
-export function RepoPart({ client, repo, connected, isOpen, onOpen, toAgent, about, actions, items, again, children }: { client: WsClient; repo: RepoHere; connected: boolean; isOpen: boolean; onOpen: () => void; /** Null = the chat's own agent. */ toAgent: (() => void) | null; /** Beside the name. */ about?: string | null; actions?: { label: string; run: () => void; off: boolean } | null; items: MenuItem[]; /** Loads its changes again. */ again: () => void; children: ReactNode }) {
+export function RepoPart({ client, repo, connected, isOpen, onOpen, toAgent, about, accept, items, again, children }: { client: WsClient; repo: RepoHere; connected: boolean; isOpen: boolean; onOpen: () => void; /** Null = the chat's own agent. */ toAgent: (() => void) | null; /** Beside the name. */ about?: string | null; accept?: { label: string; run: () => void; off: boolean } | null; items: MenuItem[]; /** Loads its changes again. */ again: () => void; children: ReactNode }) {
   const { name, place, own, list, error } = repo;
   const at = place.part ?? own;
   const clone = useAnswer(client, "clone.get", { projectId: at.projectId }, ["clones", "repos"]).data?.clone ?? null;
@@ -62,8 +62,8 @@ export function RepoPart({ client, repo, connected, isOpen, onOpen, toAgent, abo
           ) : (
             <span className={look}>{state}</span>
           ))}
-        {about && <span className="shrink-0 text-xs text-quiet tabular-nums">{about}</span>}
-        {actions && <Small icon="check" label={actions.label} disabled={actions.off} onClick={actions.run} />}
+        {about && <span className={`shrink-0 text-xs text-quiet tabular-nums ${accept || items.length > 0 ? "" : "pr-2.5"}`}>{about}</span>}
+        {accept && <Small icon="check" label={accept.label} disabled={accept.off} onClick={accept.run} />}
         {items.length > 0 && <Menu label={`More for ${name}`} items={items} className="size-6! pointer-coarse:size-10!" />}
       </header>
       {isOpen && (folder.kind === "ready" ? (error && !repo.review ? <Failed again={again}>{error}</Failed> : children) : <NotThere client={client} threadId={place.threadId} connected={connected} folder={folder} clone={clone} />)}
@@ -95,7 +95,7 @@ function NotThere({ client, threadId, connected, folder, clone }: { client: WsCl
       <p role="status" className="text-sm text-quiet [overflow-wrap:anywhere]">
         {folder.words}
       </p>
-      {folder.percent !== undefined && <Bar done={Math.max(2, folder.percent ?? 2)} all={100} />}
+      {folder.percent !== undefined && <Progress done={Math.max(2, folder.percent ?? 2)} all={100} />}
     </div>
   );
 }

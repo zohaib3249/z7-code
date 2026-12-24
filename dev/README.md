@@ -48,7 +48,7 @@ It looks at the words of the message (`backend/src/test/fakeClaudeCli.mjs`). Any
 | `auto demo` in Auto, also `with failing tests`, `with a question`, `plan first` | the whole way to a pull request |
 | `start agents` (in Debug) | two agents work for half a minute; write to one or stop it |
 | `nested agents`, also `nested agents, also in api-server`; `40 agents` | agents that start others for a minute (the real ones can't), with work in a connected repo; so many, a few at a time |
-| `both repos` in a chat on web-app | a change there and an agent in api-server that does its side |
+| `both repos` in a chat on web-app, also `three repos` | a change there and an agent in api-server that does its side; one in billing too |
 | `demo` | one of everything the chat can show |
 | `make a dashboard`, `write a document`, `draw a diagram`, `make a table`, `a picture`, `some code`, `plain page`, `broken page` | an artifact (`world/artifacts.json`) |
 | on Databases, after "Let it read": anything; `delete` or `remove`; `(no answer)` | two statements and an answer; one that is refused and then written down; none, to press Stop |

@@ -109,15 +109,20 @@ can't reach the internet. Deleted ones can be brought back for 30 days.
 
 ## From your phone
 
-Settings › **Phone and other devices**. The app keeps running on the computer; the phone's browser shows the same chats, and you can answer,
+Settings › **Phone and other devices**. The app keeps running on the computer; the phone shows the same chats, and you can answer,
 allow, stop and look at changes there.
 
-1. On the phone: install the Tailscale app and sign in. The computer needs no Tailscale program.
-2. Here: switch it on and press **Sign in to Tailscale**, with the same account. If it asks for HTTPS, switch that on in Tailscale once.
-3. **Connect a device**: scan the QR code, type the code on the phone, say yes on the computer.
+1. Here: switch it on and press **Sign in to Tailscale**. If it asks for HTTPS, switch that on in Tailscale once.
+2. **Get the app** (Android 10 or newer): scan the first QR code with the phone's camera and install what it downloads. While this project
+   is private, the phone's browser has to be signed in to GitHub with an account that can see it. Or copy the file to the phone.
+3. Open the app on the phone and sign in to Tailscale there, with the same account. It needs no other app.
+4. **Connect**: scan the second QR code in the app, type the code, say yes on the computer.
+
+On an iPhone or another computer: install the Tailscale app, sign in, then open the second QR code or its link in the browser.
 
 The computer has to be awake. Whoever has a connected phone can do what you can, so remove a lost one in the list.
 From the source, build the part for it once: `brew install go`, then `pnpm remote:build`.
+GitHub builds the Android app, see [android/README.md](android/README.md).
 
 ## What agents can never do
 

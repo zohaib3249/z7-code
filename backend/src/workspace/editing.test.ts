@@ -184,7 +184,7 @@ test("only our own page may do it: not a program without an address, and no othe
     c.close();
     return r.t === "res" && (r.ok || r.error.message);
   };
-  assert.match(String(await ask()), /Only the page of z7-code/);
+  assert.match(String(await ask()), /Only the page of Z7 Code/);
   assert.equal(readdirSync(dir).length, 1);
   assert.equal(await ask({ origin: `http://127.0.0.1:${server.port}` }), true);
   assert.equal(readdirSync(dir).length, 2);

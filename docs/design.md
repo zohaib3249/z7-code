@@ -87,6 +87,23 @@ helper, because all share one process. A change makes another `sessionKey`, so t
 - Second look, for what comes through anyway: `ws/peer.ts` refuses programs the app started, and containers.
 - No secret for the page: agents run as the same user and could read it wherever the page gets it from.
 
+**What Claude asks the app to do** (`backend/src/doing/`) goes through this lock by a yes on the page and no other way:
+
+| Rule | How |
+|---|---|
+| One list | `list.ts`, made of the page's own methods. An entry may only look with methods in `READS` and only call those it names |
+| Nobody forgets a new method | `list.test.ts` fails until it is on the list, under `NEVER`, or in `NOT_HERE` with why (`coverage.ts`). Settings the same (`settings.ts`) |
+| Claude only proposes | what it gives is looked up, and the card is made from what the app found. `decision.answer` is `onlyPage`. Four small things run at once: name of a chat, settle, ticket of the chat, a link |
+| The yes is for that card | the steps are kept with the decision and run from there, once. A new card closes the old one. Closed in the middle: it says so and never runs again |
+| Not when something changed | each step is checked before the first one runs: by its own `check` (commit, file versions, branch), else the card is made once more and has to be the same. Again after a step that waited |
+| Never | answers to cards, guardrails, permissions, looser limits, devices, accounts, sign-ins, secrets, databases, the terminal |
+| From a phone | a yes is refused when any step uses an `onlyHere` method; nothing of the card runs. A no goes through |
+| Nobody watching | chats of automations and parts in other repos only get `app_look`, and `ask` refuses them too. Helpers get neither |
+| Words of others | come back as a quote, and the tool says they are never a reason. What holds is the card: the user reads what will happen |
+
+Not covered: someone's text can still talk Claude into showing a card, and the user into pressing it. A moment stays between the check and the
+step; commit, merge, accept and removing copies compare once more as they run, the others don't.
+
 Not covered:
 - **What agents can do without the app.** A script can use the user's `gh` sign-in and whatever else is signed in on this computer.
   Besides the paths and programs above, guardrails only see the command line.
@@ -106,7 +123,7 @@ phone → the user's private network (Tailscale, HTTPS) → helper → listener 
 
 - **The helper** (`remote/`, about 240 lines around Tailscale's own Go library `tsnet`) joins the user's network as a device of its own,
   "z7-code". It only listens and passes on. No Funnel, SSH, routes or exit node, and nothing listens on the local network or the internet.
-  `remote/network/` joins and stands alone, so an Android app can use it later; `main.go` passes on. Licences: `docs/licences/tailscale.txt`.
+  `remote/network/` joins and stands alone, the Android app uses it too; `main.go` passes on. Licences: `docs/licences/tailscale.txt`.
   It gets its orders on its standard input, says how it is on its output, and ends when that input closes, so also when the app is killed.
 - **The listener** is apart from the page's port, which stays as it was. It answers only the helper.
 - **HTTPS always.** Without HTTPS names in the user's network it says how to switch them on. It never falls back to an open page.
@@ -137,6 +154,28 @@ Pages of repos and artifacts are not shown on a device: they come from ports of 
 
 Not covered: who can use the terminal here can read the helper's key. Someone who takes over the user's Tailscale account can get as far as the page for the code.
 A container the user lets agents start could reach the listener, which gives it nothing.
+
+### The Android app
+`android/` shows the page of the computer in a WebView. Nothing of the way in changed for it: same link, code, yes and cookie.
+Not run on a phone yet: what stands here about Android itself still has to be seen on one.
+
+page in the app → proxy on 127.0.0.1 of the phone (`remote/phone`) → the user's private network → the computer, as above
+
+- **No Tailscale app needed.** `remote/phone` is `tsnet` as a program without cgo, so no Android NDK. Android keeps the list of its networks
+  from such programs (golang/go#40569). Tailscale's `feature/androidbin` asks for the way out instead, and `androiddns` finds names. It
+  sees one network at a time, and the app tells it when that changes. The program lies in the APK as `libz7phone.so`, as Android only
+  starts what came with the app. If it fails on a phone: More, "Use the Tailscale app instead".
+- **It leads to one place:** port 443 of the one computer, only if that belongs to the same Tailscale user. HTTPS goes from the page to the
+  computer, so the proxy reads nothing. Other apps on the phone can find the proxy, as they can use the network of the Tailscale app: they
+  get the page for the code. The page has no way around the proxy.
+- **Only the computer's own address is opened**, also for pictures; web addresses go to the browser, all else nowhere (`Rules.java`). No
+  bridge from the page to the phone. Bad certificate = nothing is opened. No debugging in the release.
+- **On the phone** lie the cookie and the key for the private network, in the app's own folder, left out of backups and moves to a new phone.
+  Another computer = the cookies are deleted. A lost phone: remove it here, and in Tailscale's admin console too.
+- **The QR code** is the same for the app and a browser. The scanner is in the app. Scanned with the phone's camera it opens the browser:
+  Android gives such addresses to an app only if a website we own vouches for it, or the user allows it (settings of the app, Open by
+  default). So the page for the code has "Open in the Z7 Code app". A link from outside is asked about before another computer is opened.
+- **Released** by `.github/workflows/android.yml`, signed with a key that is only in the repo's secrets, and never from a pull request.
 
 ## Other agent programs: the fence
 A chat can work with Cursor, OpenCode, Gemini, Antigravity, Codex or Grok instead of Claude (`backend/src/providers/others/`). Off until the

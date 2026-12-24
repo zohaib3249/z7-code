@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Z7 Code</string>
+
+    <string name="starting_title">Connecting…</string>
+    <string name="starting_text">This takes a few seconds.</string>
+
+    <string name="sign_in_title">Sign in to Tailscale</string>
+    <string name="sign_in_text">Tailscale is a private network between your own devices. Use the same account as on your computer. You need no other app for it.\n\nWhen you have signed in, come back here.</string>
+    <string name="sign_in_button">Sign in</string>
+
+    <string name="approve_title">Your network has to let this phone in</string>
+    <string name="approve_text">Approve this phone in the Tailscale admin console. If somebody else runs your network, ask them. This screen goes on by itself.</string>
+    <string name="approve_button">Open the admin console</string>
+
+    <string name="scan_title">Connect to your computer</string>
+    <string name="scan_text">On the computer open Z7 Code, then Settings, Phone and other devices. Press Connect a device and scan the QR code shown there.</string>
+    <string name="scan_button">Scan the QR code</string>
+    <string name="scan_prompt">Point the camera at the QR code under Connect on your computer</string>
+    <string name="scan_wrong">This is not the QR code for connecting. On the computer it stands under Connect, in Settings, Phone and other devices.</string>
+    <string name="scan_no_camera">To scan the QR code, allow Z7 Code to use the camera: phone settings, Apps, Z7 Code, Permissions.</string>
+
+    <string name="ask_title">Connect to this computer?</string>
+    <string name="ask_text">%s\n\nGo on only if you just scanned the QR code on your own computer.</string>
+    <string name="ask_yes">Connect</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+
+    <string name="silent_title">Your computer does not answer</string>
+    <string name="silent_text">Check that it is awake, that Z7 Code is open on it, and that this phone has internet.</string>
+    <string name="silent_text_account">Check that it is awake, that Z7 Code is open on it, and that this phone has internet. This phone and the computer also have to use the same Tailscale account.</string>
+    <string name="unsafe_title">The connection is not secure</string>
+    <string name="unsafe_text">The computer that answered could not prove that it is yours, so nothing was opened. Check the date and time of this phone, then try again.</string>
+    <string name="network_title">Tailscale can’t be reached</string>
+    <string name="network_text">Check the internet connection of this phone, then try again. If it stays like this, press More and use the Tailscale app instead.</string>
+    <string name="old_title">Android has to be updated first</string>
+    <string name="old_text">Update “Android System WebView” and Chrome in the Play Store, then open Z7 Code again. Or press More and use the Tailscale app instead.</string>
+    <string name="again">Try again</string>
+
+    <string name="more">More</string>
+    <string name="more_scan">Scan a new QR code</string>
+    <string name="more_account">Use another Tailscale account</string>
+    <string name="more_app">Use the Tailscale app instead</string>
+    <string name="more_inside">Connect without the Tailscale app</string>
+    <string name="app_title">Use the Tailscale app</string>
+    <string name="app_text">Install the Tailscale app, sign in with the same account as on your computer, and switch it on. Then come back here.</string>
+    <string name="app_open">Open the Tailscale app</string>
+    <string name="app_get">Get the Tailscale app</string>
+
+    <string name="no_saving">Files can’t be saved on the phone from here. Save it on your computer.</string>
+    <string name="no_app">No app on this phone can open this link.</string>
+</resources>

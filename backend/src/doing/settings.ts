@@ -17,6 +17,7 @@ interface One {
 }
 const less = (now: unknown, to: unknown) => typeof to === "number" && (now === null || to < (now as number));
 const more = (now: unknown, to: unknown) => typeof to === "number" && (now === null || to > (now as number));
+const LIMIT: Partial<Record<Key, string>> = { stopAtFiveHours: "five_hour", stopAtWeek: "seven_day" };
 const YES_NO = [[true, "On"], [false, "Off"]] as const;
 
 /** Those Claude can propose, by the name it uses. */
@@ -29,8 +30,8 @@ export const SETTINGS: Record<string, One> = {
   shorten_chats_at: { key: "shortenAt", title: "Shorten chats by itself at", page: "/settings", picks: [[null, "Nearly full"], [100_000, "100k tokens"], [200_000, "200k tokens"], [400_000, "400k tokens"], [700_000, "700k tokens"]] },
   minutes_per_chat: { key: "minutesPerChat", title: "Minutes of work per chat", page: "/limits", range: [1, 1440], stricter: less },
   chats_at_once: { key: "agentsAtOnce", title: "Chats at the same time", page: "/limits", range: [1, 20], stricter: less },
-  stop_at_five_hours: { key: "stopAtFiveHours", title: "Stop all agents at this much of the 5-hour limit", page: "/limits", range: [1, 100], stricter: less, unit: "%" },
-  stop_at_week: { key: "stopAtWeek", title: "Stop all agents at this much of the weekly limit", page: "/limits", range: [1, 100], stricter: less, unit: "%" },
+  stop_at_five_hours: { key: "stopAtFiveHours", title: "5-hour limit: stop all agents at", page: "/limits", range: [1, 100], stricter: less, unit: "%" },
+  stop_at_week: { key: "stopAtWeek", title: "Weekly limit: stop all agents at", page: "/limits", range: [1, 100], stricter: less, unit: "%" },
   stop_at_battery: { key: "stopAtBattery", title: "On battery, stop agents below", page: "/settings", range: [5, 80], stricter: more, unit: "%" },
   go_on_after_reset: { key: "goOnAfterReset", title: "Go on by itself after the reset", page: "/limits", picks: YES_NO, stricter: (now, to) => now === true && to === false },
 };
@@ -86,7 +87,10 @@ export const changeSetting: Do = {
     const is = (await now(ctx))[s.key];
     if (is === to) throw wrong("It is set to that already.");
     if (s.stricter && !s.stricter(is, to)) throw wrong(`This holds agents back, so from a chat it can only be made stricter. The user changes it on the page ${s.page === "/limits" ? "Limits" : "Settings"}.`);
-    return { words: `Change the setting “${s.title}” to ${said(s, to)}`, yes: "Change it", facts: [fact("Now", said(s, is)), fact("Then", said(s, to))], with: { patch: { [s.key]: to }, title: s.title, words: said(s, to), href: s.page } };
+    // The page asks about this too.
+    const used = LIMIT[s.key] === undefined ? null : ((await ctx.read("limits.get", { threadId: ctx.threadId })).windows.find((w) => w.id === LIMIT[s.key])?.percent ?? null);
+    const passed = used !== null && used >= (to as number);
+    return { careful: passed ? ["That much is used already, so all agents stop right after you press."] : [], words: `Change the setting “${s.title}” to ${said(s, to)}`, yes: "Change it", facts: [fact("Until now", said(s, is)), fact("From then on", said(s, to))], with: { patch: { [s.key]: to }, title: s.title, words: said(s, to), href: s.page } };
   },
   run: async (step, ctx) => {
     const { patch, title, words, href } = step.with as { patch: Partial<Settings>; title: string; words: string; href: string };

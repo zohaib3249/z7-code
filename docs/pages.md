@@ -246,6 +246,19 @@ chat / No, Stop.
   - It ends with everything it started: at Stop, when its time is up, when the chat is archived or deleted, when the app closes, and at the
     next start after a crash. It is never started again by itself.
 
+- **Ask Claude for what the app can do** (24 Dec, asked for by the user; `backend/src/doing/`): "make an automation that…", "archive my finished
+  chats", "commit this". Claude looks things up at once (`app_look`) and asks for the rest (`app_do`). Only with Claude, never by steering the screen.
+  - What counts is a card in the chat and in the Inbox, with the real values looked up by the app: repo, branch, message, each file or chat by
+    name. Yes runs exactly that, once. No, or own words in its field, does nothing. A yes written as a message is no yes.
+  - Several steps stand on one card, 10 at most. It stops at the first that fails; the card then says what was done and what was not. "Stop"
+    ends one that runs or waits, for example "merge when green" (2 hours at most, while the app runs).
+  - If something on the card changed since it was made, nothing runs and the card says what. After a long wait the steps still to come are looked at again.
+  - At once, with only a line in the chat: a chat's name, settle a chat, the ticket of this chat, a link to a page.
+  - With a card: accept, take back, reject, commit, push; pull requests (open, merge, ready, run checks again, comment, review); chats (start, write
+    to, stop, archive many, delete), copies, remove a repo from the list; automations (make, change, turn, run, delete); tickets (move, comment); plugins, skills,
+    MCP servers; an artifact deleted; twelve settings. Settings that hold agents back can only be made stricter.
+  - Claude says where the button is for all else: previews, agents, rules, models, folders, and what is never possible (docs/design.md).
+  - A new card takes the place of the one before in the same chat. A chat an automation started, a part in another repo and helpers can't ask for anything.
 - **Stop, Pause and Continue** (24 Dec, asked for by the user) are round buttons in the message box beside Send. With nothing written they
   stand in its place. Where the message box is not on the screen (Code, only Details) they stand in the head.
 - **Pictures** (24 Dec, asked for by the user): small squares in the message box, larger in what was sent, and those of the chat's own
@@ -440,13 +453,19 @@ Claude Code settings, pull requests only, Jira. Where all agents stop, minutes p
   - Edge: a tool that fails, hangs or is missing is "not known" and never stops anybody; readings that go up and down; waking from
     sleep; the app killed while all wait; battery and a limit at once.
 - **Phone and other devices** (asked for by the user on 24 Dec; `backend/src/link/`, `remote/`; what keeps it safe is in design.md). Off at
-  the start. It says first that the phone needs the Tailscale app with the same account; this computer needs nothing more.
+  the start. It says first that all devices sign in to Tailscale with the same account; an iPhone or computer needs its app, the Android app and
+  this computer need nothing more.
   - Switched on it names the one thing that is missing, with a button: sign in, be let into the network, HTTPS names. Then the address.
-  - Connect a device: QR code, link and a code, once and for 5 minutes. The phone types the code; a dialog over any page here names the
+  - 1. Get the app: a QR code with the address of the APK in the latest release (`APK` in `logic/devices.ts`). Beside it: what to do when
+    GitHub says "not found", as the project is private for now.
+  - 2. Connect: QR code, link and a code, once and for 5 minutes. The phone types the code; a dialog over any page here names the
     device and asks. Closing the dialog is a no. After 5 wrong codes, or when the time is over, a new link and code.
   - The list: name, here now or last seen, rename, remove (ends at once). Leave the private network, with a question before.
   - On a device the same pages. Not there: this page, accounts, sign-ins, keys, tools and guardrails (said when tried), previews of a
     repo's page and artifacts (said in their place). No connection: check Tailscale and that the computer is awake.
+  - The Android app (`android/`): sign in to Tailscale, scan, type the code. Then the page. No answer: Try again, or More: scan anew,
+    another Tailscale account, the Tailscale app instead. In it this page has only "Connect to another computer". Files can't be saved
+    from it yet, which it says.
   - Home Screen: name and icon come from `frontend/public`. An iPhone keeps that apart from Safari, so it is paired once more.
   - Edge: the port is taken, no internet, the helper is not built or ends, the phone slept, removed while it is open, two pages asking.
 - Edge: moving the working folder (existing repos stay where they are, say so); a limit below what is running now;
@@ -504,7 +523,7 @@ Never, Ask me first, Stop at. Add, change, remove (built-in ones can't be remove
 
 ### 15. Inbox (`Inbox`)
 Every decision in one list, oldest danger first, with its own page: allow something, answer a question, plan ready, a
-drafted reply or review to send, a ticket that is due. Below: what agents do now and did today.
+drafted reply or review to send, a ticket that is due, something Claude was asked to do in the app (5). Below: what agents do now and did today.
 - A decision is one record. Answered in the chat, it leaves the Inbox, and the other way round.
 - Edge: answered twice; the chat ended meanwhile; pull request merged meanwhile; empty; 100 items; ticket moved to
   someone else; sending fails (the draft stays).
@@ -730,7 +749,8 @@ How much of Claude is used, the percent where all agents stop once, and what goe
   over. What the user stopped, archived or deleted stays so. After the button, or with the switch off, they wait for "Let them go on".
 - A low battery and no connection ("This computer" in Settings) stop agents the same way; they go on when that is over.
 - **A notice** 5 points before the percent, when all stop and when they go on; once in each window.
-- One place decides: `backend/src/limits/stops.ts`. Agents may look; only the page sets, stops and lets go on.
+- One place decides: `backend/src/limits/stops.ts`. Agents may look; only the page stops and lets go on. In a chat Claude can propose a
+  stricter limit, never a looser one; the user's yes on the card sets it.
 - Edge: restart or sleep over the reset, another window's end told a minute different, Claude's own limit hit before the mark,
   a new percent while all are stopped, both reached at once, a question open while all stop (it waits for the answer).
 

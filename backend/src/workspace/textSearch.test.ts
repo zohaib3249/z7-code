@@ -123,7 +123,7 @@ test("very many matches are cut, and only our own page may ask", async (t) => {
   const files = [{ path: "a.txt", version: r.files[0]!.version, skip: [] }];
   client.send({ t: "req", id: "1", method: "code.replace", params: { threadId: id, by: "me", query: q("x"), text: "y", files } });
   const answer = await client.waitFor((m) => m.t === "res");
-  assert.match(JSON.stringify(answer), /Only the page of z7-code/);
+  assert.match(JSON.stringify(answer), /Only the page of Z7 Code/);
   client.close();
 });
 

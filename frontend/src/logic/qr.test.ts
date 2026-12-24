@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { APK } from "./devices.ts";
 import { correction, qrCode } from "./qr.ts";
 
 test("the correction is that of the example in the standard", () => {
@@ -10,6 +11,7 @@ test("the correction is that of the example in the standard", () => {
 test("it grows with the text, and a text that is too long gives none", () => {
   assert.equal(qrCode("https://a.ts.net")!.length, 21);
   assert.equal(qrCode("https://z7-code.tail1a2b3c.ts.net/#abcdefghjk")!.length, 29);
+  assert.equal(qrCode(APK)!.length, 33);
   assert.equal(qrCode("x".repeat(106))!.length, 37);
   assert.equal(qrCode("x".repeat(107)), null);
 });

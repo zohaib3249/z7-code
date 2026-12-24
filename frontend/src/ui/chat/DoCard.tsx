@@ -53,6 +53,8 @@ function Mark({ state, n }: { state: DoStep["state"]; n: number }) {
 export function DoSteps({ steps, state }: { steps: readonly DoStep[]; state: DoState }) {
   const asked = state === "asked";
   const one = steps.length === 1;
+  // Its words are the title already, and nothing came of it.
+  if (one && (state === "refused" || state === "gone")) return null;
   return (
     <ol className="flex flex-col gap-4">
       {steps.map((s, i) => (

@@ -288,7 +288,7 @@ test("the app was closed in the middle: the card says so, and nothing runs again
   await until(() => h.card().steps[0]!.said === "Waits for tests", "it waits");
   h.doing.stop();
   // As a new start finds it.
-  const kept = { handle: () => {}, get: h.decisions.get.bind(h.decisions), byKey: h.decisions.byKey.bind(h.decisions) } as never;
+  const kept = { handle: () => {}, get: h.decisions.get.bind(h.decisions), byKey: h.decisions.byKey.bind(h.decisions), close: h.decisions.close.bind(h.decisions) } as never;
   new Doing({ db: h.db, store: h.store, decisions: kept, changes: h.team.changes, runs: () => h.runs }).start();
   assert.equal(h.card().state, "failed");
   assert.match(h.card().steps[0]!.said!, /app was closed/);
@@ -334,7 +334,7 @@ test("an automation that was changed after the card was made is not turned on, c
     await h.press("yes");
     await h.over();
     assert.equal(h.card().state, "failed", name);
-    assert.match(h.card().steps[0]!.said!, /changed since it was shown/, name);
+    assert.match(h.card().steps[0]!.said!, /changed since this was shown/, name);
   }
   assert.deepEqual([id().on, (id().fields.trigger as { at: string }).at], [false, "09:00"]);
   await h.ask([["change_automation", { automation: "Every weekday", at: "10:00" }]]);
@@ -348,17 +348,20 @@ test("an automation that was changed after the card was made is not turned on, c
 test("settings: only those of the list, those that hold agents back only stricter, and not when it was changed meanwhile", async (t) => {
   const h = await home(t);
   const now = () => h.team.settings.get();
+  h.registry.register("limits.get", () => ({ windows: [{ id: "seven_day", name: "Weekly limit", percent: 55, resetsAt: null }], stops: [], problem: null, working: 0 }) as never);
   for (const setting of ["ownClaudeSettings", "teamRepo", "usualAccounts", "otherPrograms", "__proto__", "constructor"]) await assert.rejects(h.ask([["change_setting", { setting, to: true }]]), /can't be changed from a chat/);
   await assert.rejects(h.ask([["change_setting", { setting: "minutes_per_chat", to: now().minutesPerChat + 10 }]]), /only be made stricter/);
   await assert.rejects(h.ask([["change_setting", { setting: "stop_at_week", to: null }]]), /whole number/);
   await assert.rejects(h.ask([["change_setting", { setting: "keep_awake", to: "sometimes" }]]), /one of/);
   await h.ask([["change_setting", { setting: "stop_at_week", to: 80 }]]);
   assert.equal(now().stopAtWeek, null, "only proposed");
+  assert.deepEqual(h.card().steps[0]!.careful, []);
   h.team.settings.update({ stopAtWeek: 60 });
   await h.press("yes");
   await h.over();
   assert.deepEqual([h.card().state, now().stopAtWeek], ["failed", 60]);
   await h.ask([["change_setting", { setting: "stop_at_week", to: 50 }]]);
+  assert.match(h.card().steps[0]!.careful[0]!, /used already, so all agents stop/);
   await h.press("yes");
   await h.over();
   assert.deepEqual([h.card().state, now().stopAtWeek], ["done", 50]);
@@ -376,8 +379,6 @@ test("a chat an automation started, or a part of another chat, gets nothing done
     const { threadId } = await h.work.chats.start({ commandId: `d${++n}`, projectId: h.project.id, mode: "auto", agent: null, from: { new: `alone-${n}` }, text: "Fix the check", attachments: [], ...more });
     for (const step of [{ do: "push", with: {} }, { do: "rename_chat", with: { title: "Mine" } }]) await assert.rejects(h.doing.ask(threadId, [step], "", null), /works alone/);
     // Also after the user wrote something in it.
-    (await h.agent()).complete("Hi.");
-    await until(() => h.store.getThread(threadId)!.runState === "finished", "it is free", 20_000);
     await h.runs.dispatch({ commandId: `w${++n}`, threadId, text: "Push it", source: "user" });
     await assert.rejects(h.doing.ask(threadId, [{ do: "push", with: {} }], "", null), /works alone/);
   }

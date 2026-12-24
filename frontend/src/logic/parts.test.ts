@@ -74,6 +74,7 @@ test("the folder of a repo: on its way, waiting in line, failed with the reason,
   const none = { state: "none" } as const;
   assert.deepEqual(folderState(p({ runState: "running", worktreeState: "none" }), none, { state: "cloning", percent: 43, problem: null }), { kind: "coming", words: "Getting it from GitHub, 43%", percent: 43 });
   assert.match(folderState(p({ runState: "queued", worktreeState: "none" }), none, { state: "waiting", percent: null, problem: null }).words!, /waits in line/);
+  assert.equal(folderState(p({ worktreeState: "none" }), none, { state: "waiting", percent: null, problem: null }).kind, "empty", "nothing is on its way before the first message");
   assert.match(folderState(p({ runState: "queued", worktreeState: "none" }), none, null).words!, /waits in line/);
   assert.deepEqual(folderState(p({ worktreeState: "failed", problem: "There is no room left on this computer." }), none, null), { kind: "failed", words: "There is no room left on this computer." });
   assert.deepEqual(folderState(p({}), none, { state: "failed", percent: null, problem: { kind: "network", message: "GitHub can't be reached now." } }), { kind: "failed", words: "GitHub can't be reached now." });

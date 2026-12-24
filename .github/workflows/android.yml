@@ -1,0 +1,123 @@
+# The Android app. On a push to main and by hand: the tests, and an app to try, signed with a throwaway key and kept with
+# the run for a week. On a tag like v0.1.0: the real one, signed with the key in the secrets, into the release.
+# Never on pull requests, so nobody else's change ever runs near the secrets.
+name: Android app
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    # Not looked at for tags.
+    paths: ["android/**", "remote/**", "docs/licences/**", "desktop/package.json", ".github/workflows/android.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag fits, and the key is there
+        if: github.ref_type == 'tag'
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          version="v$(jq -r .version desktop/package.json)"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but desktop/package.json says $version. Change the version there, then make the tag again."
+            exit 1
+          fi
+          if [ -z "$KEYSTORE" ] || [ -z "$PASSWORD" ]; then
+            echo "::error::The key that signs the Android app is missing, so nothing is released. Add the secrets ANDROID_KEYSTORE and ANDROID_KEYSTORE_PASSWORD to the repo (android/README.md says how), then run this again."
+            exit 1
+          fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: remote/go.mod
+          cache-dependency-path: remote/go.sum
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Android SDK and Gradle
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-34" "build-tools;34.0.0" >/dev/null
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o gradle.zip https://services.gradle.org/distributions/gradle-8.9-bin.zip
+          echo "d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab  gradle.zip" | sha256sum -c
+          unzip -q gradle.zip
+          echo "$RUNNER_TEMP/gradle-8.9/bin" >> "$GITHUB_PATH"
+      - name: Tests of the part for the private network
+        working-directory: remote
+        run: go vet ./... && go test ./...
+      - name: That part, for the phone
+        run: node remote/build.ts --phone
+      - name: Tests of the app
+        working-directory: android
+        run: gradle --no-daemon testDebugUnitTest
+      - name: An app to try
+        if: github.ref_type != 'tag'
+        working-directory: android
+        run: |
+          gradle --no-daemon assembleDebug
+          mv app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/z7-code.apk"
+      - name: The real app
+        if: github.ref_type == 'tag'
+        working-directory: android
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          Z7_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          Z7_KEYSTORE: ${{ runner.temp }}/z7-code.p12
+        run: |
+          trap 'rm -f "$Z7_KEYSTORE"' EXIT
+          (umask 077; printf %s "$KEYSTORE" | base64 -d > "$Z7_KEYSTORE")
+          gradle --no-daemon assembleRelease
+          mv app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/z7-code.apk"
+      - name: Look at what came out
+        run: |
+          set -o pipefail
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          "$tools/aapt2" dump badging z7-code.apk > about.txt
+          grep -E "^(package|uses-permission|native-code|application-label:)" about.txt
+          "$tools/apksigner" verify --print-certs z7-code.apk | tee signed.txt
+          unzip -l z7-code.apk | grep lib/arm64-v8a/libz7phone.so || { echo "::error::The part for the private network is not in the app."; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            grep -q "^package: name='io.github.zohaib3249.z7code' " about.txt || { echo "::error::The app has another id than phones know it by."; exit 1; }
+            ! grep -q application-debuggable about.txt || { echo "::error::This is a test build, so it is not released."; exit 1; }
+            ! grep -q "CN=Android Debug" signed.txt || { echo "::error::This is signed with a throwaway key, so it is not released."; exit 1; }
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ github.ref_type == 'tag' && 'z7-code-android' || 'z7-code-android-test' }}
+          path: z7-code.apk
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: z7-code-android
+      - name: Put it into the release
+        run: |
+          # The Mac app comes from its own workflow, so the release may be there already.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Z7 Code $GITHUB_REF_NAME" --generate-notes || gh release view "$GITHUB_REF_NAME" >/dev/null
+          gh release upload "$GITHUB_REF_NAME" z7-code.apk --clobber

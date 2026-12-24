@@ -53,7 +53,7 @@ test("isolation: only the repo's own settings load, no MCP from files; strict fl
 
 test("behind the lock: Claude is told what is closed, and Claude Code's own sandbox is off", () => {
   const o = buildQueryOptions(base, { ...deps, locked: true });
-  assert.match(JSON.stringify(o.systemPrompt), /closed off from z7-code/);
+  assert.match(JSON.stringify(o.systemPrompt), /closed off from Z7 Code/);
   assert.deepEqual(typeof o.settings === "object" && o.settings.sandbox, { enabled: false });
 });
 

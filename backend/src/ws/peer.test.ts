@@ -21,7 +21,7 @@ test("the page may, a program without an address may not, and one that Z7 Code s
     c.close();
     return JSON.stringify(r);
   };
-  assert.match(await ask(), /Only the page of z7-code/);
+  assert.match(await ask(), /Only the page of Z7 Code/);
   assert.doesNotMatch(await ask({ origin }), /Only the page/);
   const script = `
     import { TestClient } from ${JSON.stringify(new URL("../test/wsHarness.ts", import.meta.url).href)};
@@ -30,5 +30,5 @@ test("the page may, a program without an address may not, and one that Z7 Code s
     console.log(JSON.stringify(await c.waitFor((m) => m.t === "res")));
     process.exit(0);`;
   const { stdout } = await promisify(execFile)("sh", ["-c", `"$0" --experimental-strip-types --input-type=module -e "$1"; exit 0`, process.execPath, script]);
-  assert.match(stdout, /Only the page of z7-code/);
+  assert.match(stdout, /Only the page of Z7 Code/);
 });

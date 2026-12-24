@@ -84,10 +84,10 @@ export function sameAsShown(shown: Ready, now: Ready): void {
   const flat = (x: unknown) => JSON.stringify(x);
   const old = new Map(shown.facts.map((f) => [f.label, flat(f)]));
   const other = [...new Set([...now.facts.filter((f) => old.get(f.label) !== flat(f)), ...shown.facts.filter((f) => !now.facts.some((g) => g.label === f.label))].map((f) => f.label))];
-  if (other.length > 0) throw new Stopped(`This changed since it was shown: ${other.join(", ")}.`);
+  if (other.length > 0) throw new Stopped(`${other.map((l) => `“${l}”`).join(", ")} changed since this was shown. Ask Claude for a new card.`);
   if (shown.words !== now.words || flat(shown.careful ?? []) !== flat(now.careful ?? []) || flat(shown.with) !== flat(now.with)) throw new Stopped(CHANGED);
 }
-export const CHANGED = "What this is about changed since it was shown.";
+export const CHANGED = "What this is about changed since this was shown. Ask Claude for a new card.";
 
 export const fact = (label: string, text: string): DoFact => ({ label, text });
 export const exact = (label: string, text: string): DoFact => ({ label, text, exact: true });

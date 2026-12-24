@@ -1,0 +1,9 @@
+.gradle/
+build/
+local.properties
+# Built from remote/phone
+app/src/main/jniLibs/
+# The key that signs the app never lies here
+*.p12
+*.jks
+*.keystore

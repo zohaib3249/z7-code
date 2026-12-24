@@ -41,12 +41,13 @@ When nothing shared was changed or planned, leave this list and the ticket out: 
 export const GET_REPO_LINE = `${GET_REPO}: the code of another repo is needed and not on this computer.`;
 
 export const OFFER_REPO = "mcp__user__offer_repo";
-export const OFFER_REPO_LINE = `${OFFER_REPO}: something has to change in a repo. This chat has none, so only the user can connect it, with the button this shows.`;
+/** `gives` = it can have the change made there by itself, so the button is only for a user who wants to be there. */
+export const offerRepoLine = (gives: boolean) => (gives ? `${OFFER_REPO}: the user wants this chat itself to go on in a repo, to work on it together with you. For a change they only want done, use work_in.` : `${OFFER_REPO}: something has to change in a repo. This chat has none, so only the user can connect it, with the button this shows.`);
 /** Puts a button in the chat. Connecting is up to the user. */
 export function offerRepoTool(find: (repo: string) => Found): OwnTool {
   return {
     name: "offer_repo",
-    about: "Offer the user to connect this chat to a repo, so that you can change something there. You can't change it as long as this chat has no repo. Say first what has to change. Then this shows a button; nothing is connected until the user presses it, and only they can do that. After the call end your answer; don't say it is connected. Afterwards you go on here with everything you know.",
+    about: "Offer the user to connect this chat to a repo, so that you work in it yourself, together with them. If you have work_in, a change they only want done goes there instead, without this. Say first what has to change. Then this shows a button; nothing is connected until the user presses it, and only they can do that. After the call end your answer; don't say it is connected. Afterwards you go on here with everything you know.",
     takes: { repo: "The name of the repo, or owner/name", why: "What has to change there, in a few plain words" },
     run: async ({ repo }) => {
       const found = find(repo!);

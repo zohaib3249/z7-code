@@ -5,6 +5,11 @@ import { dayText } from "./day.ts";
 /** This page is open on a phone or another computer, not on the one Z7 Code runs on. */
 export const isAway = (host: string): boolean => !/^(127\.0\.0\.1|\[::1\]|localhost)$/.test(host);
 export const onDevice = (): boolean => isAway(location.hostname);
+/** The page is open in the Android app (android/), which says so. */
+export const inPhoneApp = (): boolean => navigator.userAgent.includes("Z7CodeApp");
+
+/** Made by .github/workflows/android.yml. While the project is private, GitHub gives it only to those who can see the project. */
+export const APK = "https://github.com/zohaib3249/z7-code/releases/latest/download/z7-code.apk";
 
 /** What stands in the way of a device, and what the user does about it. */
 export function wayText(v: Pick<DevicesView, "state" | "problem">): { title: string; about: string; bad: boolean } {

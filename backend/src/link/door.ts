@@ -231,7 +231,7 @@ async function body(req: IncomingMessage, res: ServerResponse): Promise<Record<s
 /** "annas-iphone, Safari": its name in the private network, which it can't make up, and what it says it is. */
 export function nameOf(req: IncomingMessage): string {
   const agent = req.headers["user-agent"] ?? "";
-  const browser = [["Edg", "Edge"], ["Firefox", "Firefox"], ["FxiOS", "Firefox"], ["CriOS", "Chrome"], ["Chrome", "Chrome"], ["Safari", "Safari"]].find(([mark]) => agent.includes(mark!))?.[1];
+  const browser = [["Z7CodeApp", "Z7 Code app"], ["Edg", "Edge"], ["Firefox", "Firefox"], ["FxiOS", "Firefox"], ["CriOS", "Chrome"], ["Chrome", "Chrome"], ["Safari", "Safari"]].find(([mark]) => agent.includes(mark!))?.[1];
   const kind = ["iPhone", "iPad", "Android", "Macintosh", "Windows", "Linux"].find((k) => agent.includes(k));
   let said = "";
   try {

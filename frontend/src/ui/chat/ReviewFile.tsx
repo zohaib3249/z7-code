@@ -19,7 +19,7 @@ const KIND = { new: "New", deleted: "Deleted", moved: "Moved", changed: null };
 const isFinger = () => matchMedia("(pointer: coarse)").matches;
 
 /** One file, with its blocks of changes one after the other. */
-export function FileView({ client, threadId, accepted, file, comments, off, isSettled, locked, region, decide, go, open }: { client: WsClient; threadId: string; accepted: boolean; file: ReviewFile; comments: readonly LineComment[]; off: boolean; isSettled: boolean; locked: boolean; region: React.RefObject<HTMLDivElement | null>; decide: (what: What, lines: number[] | null, version?: string) => void; /** To another file; false = there is none. */ go: (step: 1 | -1) => boolean; open: () => void }) {
+export function FileView({ client, threadId, of, accepted, file, comments, off, isSettled, locked, region, decide, go, open }: { client: WsClient; threadId: string; /** The repo, in a chat with more than one. */ of: string | null; accepted: boolean; file: ReviewFile; comments: readonly LineComment[]; off: boolean; isSettled: boolean; locked: boolean; region: React.RefObject<HTMLDivElement | null>; decide: (what: What, lines: number[] | null, version?: string) => void; /** To another file; false = there is none. */ go: (step: 1 | -1) => boolean; open: () => void }) {
   const { data, error } = useAnswer(client, "code.reviewFile", { threadId, accepted, path: file.path, from: file.from }, ["files"]);
   const [at, setAt] = useState(0);
   const [marked, setMarked] = useState<{ from: number; to: number } | null>(null);
@@ -89,9 +89,9 @@ export function FileView({ client, threadId, accepted, file, comments, off, isSe
   return (
     <section aria-label={file.path} onKeyDown={keys} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex min-h-10 shrink-0 items-center gap-1.5 border-b border-line pr-2 pl-4 text-sm">
-        <h3 title={file.from ? `${file.from} is now ${file.path}` : file.path} className="flex min-w-0 flex-1 items-baseline gap-2">
+        <h3 title={file.from ? `${file.from} is now ${file.path}` : file.path} className="flex min-w-0 flex-1 items-baseline gap-x-2 max-sm:flex-col max-sm:items-stretch max-sm:leading-tight">
           <span className="min-w-12 truncate font-mono">{nameOf(file.path)}</span>
-          <span className="min-w-0 flex-[0_1000_auto] truncate text-xs text-quiet">{folderOf(file.path)}</span>
+          <span className="min-w-0 flex-[0_1000_auto] truncate max-sm:flex-none text-xs text-quiet">{[of, folderOf(file.path)].filter(Boolean).join(" / ")}</span>
         </h3>
         {KIND[file.kind] && <span className={`text-xs ${file.kind === "deleted" ? "text-bad" : "text-quiet"}`}>{KIND[file.kind]}</span>}
         <PlusMinus plus={file.additions} minus={file.deletions} />

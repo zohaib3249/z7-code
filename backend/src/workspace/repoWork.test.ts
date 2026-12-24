@@ -9,6 +9,7 @@ import { runGit } from "../test/fakeGitHub.ts";
 import { agentRefusal } from "../skills/forClaude.ts";
 import { GET_REPO } from "../rules/mapTool.ts";
 import { Kept } from "../auto/kept.ts";
+import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import { asksFirst, RepoWork, WORK_IN } from "./repoWork.ts";
 
 const yml = (name: string, github = `github: acme/${name}\n`) => `name: ${name}\n${github}summary: The ${name}.\nconnections:\n  - id: kinesis:orders-{env}\n    direction: both\n    what: Orders.\n`;
@@ -385,4 +386,23 @@ test("a part gets what its own repo has for Claude Code", async (t) => {
   const told = h.team.skillsFor(h.store.getThread(chat!.id)!);
   for (const text of [told.instructions, told.agent!.helpers.find((x) => x.name === "coder")!.prompt, told.agent!.helpers.find((x) => x.name === "reviewer")!.prompt]) assert.match(text, /API-CLAUDE[^]*API-RULE/);
   assert.doesNotMatch(h.team.skillsFor(h.store.getThread(h.threadId)!).instructions, /API-RULE/);
+});
+
+test("a chat without a repo has work done in several repos too, and stays one that changes nothing itself", async (t) => {
+  const { work, store, team, provider, api, home, messages } = await setup(t);
+  const { threadId } = await home.chats.start({ commandId: randomUUID(), projectId: WITHOUT_REPO, mode: "auto", agent: null, from: { new: null }, text: "plain job", attachments: [] });
+  const plain = await provider.answering("plain job");
+  const skills = team.skillsFor(store.getThread(threadId)!);
+  assert.equal(skills.worksIn, true);
+  assert.match(skills.instructions, /# Work in other repos/);
+  const call = { tool: WORK_IN, input: { repo: "web-api", task: "Rename it" } };
+  assert.equal(agentRefusal(skills.agent, { ...call, cwd: "/", helper: null, callId: "1" } as never), null);
+  assert.equal(work.asksFirst(threadId, call.input), null, "nobody is asked");
+  assert.match(await work.tool(threadId).run(call.input) as string, /^Started in web-api/);
+  const [part] = store.partsOf(threadId).map((id) => store.getThread(id)!);
+  assert.deepEqual([part!.projectId, part!.partOf], [api.project.id, threadId]);
+  await provider.answering(messages(part!.id)[0]!);
+  assert.notEqual(store.getThread(part!.id)!.branch, null, "on a branch of its own, named after the work");
+  assert.match(messages(part!.id)[0]!, /led from a chat without a repo\. Do only this part\. You are/);
+  assert.equal((await team.check({ ...plain.opts, skills }, { cwd: plain.opts.cwd, helper: null, callId: "2", tool: "Write", input: { file_path: "a.txt", content: "x" } })).decision, "block");
 });

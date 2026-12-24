@@ -12,6 +12,7 @@ import type { RepoMap } from "../rules/repoMap.ts";
 import type { RunManager } from "../runs/RunManager.ts";
 import { USER_SERVER } from "../tools/askUser.ts";
 import { OwnToolError, type OwnTool } from "../tools/ownServer.ts";
+import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import type { ChatFrom } from "../../../shared/work.ts";
 import type { Branches } from "../git/branches.ts";
 import { mainBranch } from "../guardrails/guard.ts";
@@ -115,7 +116,7 @@ export class RepoWork {
     if (!from) throw new OwnToolError("This chat is not there any more.");
     const lead = from.partOf === null ? from : store.getThread(from.partOf);
     if (from !== lead && (!lead || lead.deletedAt !== null || lead.archivedAt !== null || !this.isWatched(lead.id))) throw new OwnToolError("This is itself a part of another chat's work, and gives no parts away. Say in your answer what is needed there.");
-    if ([from, lead].some((t) => t.interactionMode === "plan")) throw new OwnToolError("This chat only looks now, so nothing is changed, here or in another repo. Say in your answer what would have to change there.");
+    if ([from, lead].some((t) => t.interactionMode === "plan" && t.projectId !== WITHOUT_REPO)) throw new OwnToolError("This chat only looks now, so nothing is changed, here or in another repo. Say in your answer what would have to change there.");
     const to = elsewhere.find(repo);
     const wanted = branch.trim() || null;
     if (to.othersFork) throw new OwnToolError(`${to.name} is a fork of somebody else, so nothing is changed there. Tell the user.`);
@@ -170,6 +171,7 @@ export class RepoWork {
       const { from, lead, hop, to, branch, before } = this.aim(threadId, given.repo!, given.branch ?? "");
       const task = given.task!.trim();
       const nameOf = (t: Thread) => store.getProject(t.projectId)?.title ?? "another repo";
+      const plain = lead.projectId === WITHOUT_REPO;
       const here = nameOf(lead);
       const asker = from === lead ? null : nameOf(from);
       const same = to.projectId === lead.projectId;
@@ -178,7 +180,7 @@ export class RepoWork {
       // What they said to the part that asks holds for what it asks for.
       const above = [threadId, lead.id].map((id) => this.kept.of(id));
       const keeps = send === "no" || (before ? this.kept.of(before.id) === "no" : above.includes("no"));
-      const text = `${task}\n\nThis is the part for ${same ? `the branch ${branch}` : to.name} of a job that is led from a chat in ${same ? "another branch of this repo" : here}.${asker === null ? "" : ` The agent in ${asker} asked for it.`} Do only this part; ${same ? "the other branch" : here} is taken care of there. You are already on the branch for this: commit there and make no other branch.${to.closed ? ` ${to.name} ${to.closed}: only commit, nothing can be sent there.` : keeps ? " The user wants nothing sent: only commit, no push and no pull request." : ""} At the end say what you changed, what was tested and how, and what the other side has to know.`;
+      const text = `${task}\n\nThis is the part for ${same ? `the branch ${branch}` : to.name} of a job that is led from a chat ${plain ? "without a repo" : `in ${same ? "another branch of this repo" : here}`}.${asker === null ? "" : ` The agent in ${asker} asked for it.`} Do only this part${plain ? "" : `; ${same ? "the other branch" : here} is taken care of there`}. You are already on the branch for this: commit there and make no other branch.${to.closed ? ` ${to.name} ${to.closed}: only commit, nothing can be sent there.` : keeps ? " The user wants nothing sent: only commit, no push and no pull request." : ""} At the end say what you changed, what was tested and how, and what the other side has to know.`;
       const id = randomUUID();
       const merge = given.merge?.trim().toLowerCase();
       const order = merge === "first" || merge === "after" ? merge : null;
@@ -197,7 +199,7 @@ export class RepoWork {
             there = (await start(isThere ? { branch } : { new: branch })).threadId;
           } else {
             // The same branch name in both repos shows what belongs together. A branch that is there already is somebody's own work.
-            const mine = await branchOf(lead.id);
+            const mine = plain ? null : await branchOf(lead.id);
             const made = mine === null ? null : await start({ new: mine }).catch((err: unknown) => {
               if (err instanceof AppError && err.code === "conflict") return null;
               throw err;

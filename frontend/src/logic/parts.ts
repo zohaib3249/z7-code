@@ -36,6 +36,7 @@ export const asksUser = (t: Pick<Thread, "runState" | "badge">) => t.runState ==
 export type FolderState = { kind: "ready" | "empty" | "coming" | "failed" | "gone"; words: string | null; percent?: number | null };
 export function folderState(part: Pick<PartLine, "runState" | "worktreeState" | "problem"> | null, list: Pick<ChangeList, "state"> | null, clone: Pick<CloneView, "state" | "percent" | "problem"> | null): FolderState {
   const line = part?.runState === "queued" ? "It waits in line and starts as soon as there is room." : null;
+  if (clone?.state === "waiting" && part && !worksNow(part)) return { kind: "empty", words: "Not on this computer yet. Write to its agent, and it is fetched from GitHub first." };
   if (clone && clone.state !== "failed") return clone.state === "waiting" && line ? { kind: "coming", words: line } : { kind: "coming", words: clone.percent === null ? "Getting it from GitHub…" : `Getting it from GitHub, ${clone.percent}%`, percent: clone.percent };
   if (clone || part?.worktreeState === "failed") return { kind: "failed", words: clone?.problem?.message ?? part?.problem ?? "Its folder could not be made." };
   if (list?.state === "ready") return { kind: "ready", words: null };

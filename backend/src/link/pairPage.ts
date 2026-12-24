@@ -9,7 +9,13 @@ const say=(text,bad)=>{$("said").textContent=text;$("said").className=bad?"bad":
 const endOf=(text)=>text.includes("#")?text.slice(text.lastIndexOf("#")+1):text;
 const end=location.hash.slice(1);
 if(end)$("link").hidden=true;
-(end?$("code"):$("end")).focus();
+// A phone: to the Android app when it is there, and in the app to its scanner.
+const app=$("app"),lead=(text,href)=>{app.textContent=text;app.href=href;app.hidden=false};
+if(navigator.userAgent.includes("Z7CodeApp")){if(!end)lead("Scan the QR code","z7-code://scan")}
+else if(/Android/.test(navigator.userAgent)&&/^[A-Z0-9]{10}$/.test(end))lead("Open in the Z7 Code app","intent://connect/"+location.hostname+"/"+end+"#Intent;scheme=z7-code;package=io.github.zohaib3249.z7code;S.browser_fallback_url="+encodeURIComponent(location.href)+";end");
+// Another link for the same address is no new page to the browser.
+addEventListener("hashchange",()=>location.reload());
+(end?$("code"):app.hidden?$("end"):app).focus();
 const open=()=>{history.replaceState(null,"","/");location.reload()};
 // Opened from another app the browser keeps back that this device is known, until this page asks.
 post("/pair/known").then((r)=>{if(r.status===204&&!sessionStorage.tried){sessionStorage.tried="1";location.reload()}}).catch(()=>{});
@@ -61,11 +67,14 @@ input{box-sizing:border-box;width:100%;min-height:44px;padding:0 12px;border:1px
 button{min-height:44px;border:0;border-radius:6px;background:var(--main);color:#fff;font:500 16px system-ui,sans-serif}
 button:disabled,input:disabled{opacity:.5}
 :focus-visible{outline:2px solid var(--main);outline-offset:2px}
+a{display:grid;place-items:center;min-height:44px;margin:24px 0 0;border:1px solid var(--line);border-radius:6px;color:inherit;font-weight:500;text-decoration:none}
+a[hidden]{display:none}
 .bad{color:var(--bad)}
 </style>
 <main>
 <h1>Connect to Z7 Code</h1>
 <p>The code is on the computer: Settings, Phone and other devices.</p>
+<a id="app" hidden></a>
 <form id="form">
 <label id="link">The link, or its end after #<input id="end" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
 <label>Code<input id="code" required autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12"></label>

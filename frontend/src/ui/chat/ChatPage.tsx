@@ -308,7 +308,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
           Connect a repo
         </button>
       )}
-      <PartsInHead places={places.filter((p) => p.part !== null)} fits={fitting(places, narrow ? 0 : width / 17) - (plain ? 0 : 1)} open={openPart} />
+      <PartsInHead places={places.filter((p) => p.part !== null)} fits={Math.max(0, fitting(places, narrow ? 0 : width / 17) - (plain ? 0 : 1))} open={openPart} />
         </>
       )}
     </h1>
@@ -418,7 +418,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
         </section>
         {view !== "chat" && (
           <Beside both={view === "both"} full={isFull} leaveFull={leaveFull}>
-            <SidePanel client={client} data={data} connected={connected} place={place} side={side} full={isFull} setFull={setFull} changes={changes} auto={round && auto} show={show} draft={draft} draftOf={draftOf} agents={agents} places={places} pulls={pulls} connect={mayConnect ? () => setConnecting("") : null} toChat={() => (leaveFull(), show({ page: "agent", view: wide ? "both" : "chat" }))} />
+            <SidePanel client={client} data={data} connected={connected} place={place} side={side} full={isFull} setFull={setFull} auto={round && auto} show={show} draft={draft} draftOf={draftOf} agents={agents} places={places} pulls={pulls} connect={mayConnect ? () => setConnecting("") : null} toChat={() => (leaveFull(), show({ page: "agent", view: wide ? "both" : "chat" }))} />
           </Beside>
         )}
       </div>

@@ -122,7 +122,7 @@ export function PartsInHead({ places, fits, open }: { places: readonly Place[]; 
         </button>
       ))}
       {rest.length > 0 && (
-        <Menu label={`Also works in ${rest.map((p) => p.repo).join(", ")}`} className="w-auto! px-1.5 text-sm" items={rest.map((p) => ({ id: p.threadId, text: placeText(p), onPick: () => open(p.threadId) }))}>
+        <Menu label={`Also works in ${rest.map((p) => p.repo).join(", ")}`} className="w-auto! px-1.5 text-sm pointer-coarse:h-10!" items={rest.map((p) => ({ id: p.threadId, text: placeText(p), onPick: () => open(p.threadId) }))}>
           +{rest.length}
         </Menu>
       )}

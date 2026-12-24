@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- As on the page for the code, backend/src/link/pairPage.ts -->
+<resources>
+    <color name="page">#FAFAFB</color>
+    <color name="ink">#1B1B20</color>
+    <color name="quiet">#62626D</color>
+    <color name="main">#4B4BD6</color>
+    <color name="on_main">#FFFFFF</color>
+    <bool name="light">true</bool>
+</resources>

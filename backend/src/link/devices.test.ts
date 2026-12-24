@@ -3,7 +3,7 @@ import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { request } from "node:http";
+import { type IncomingMessage, request } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -12,6 +12,8 @@ import { newStore } from "../test/fixtures.ts";
 import { tempHome } from "../test/tempHome.ts";
 import { startTestServer, TestClient } from "../test/wsHarness.ts";
 import { Devices } from "./devices.ts";
+import { nameOf } from "./door.ts";
+import { PAIR_PAGE } from "./pairPage.ts";
 import { Pairing } from "./pairing.ts";
 
 const HELPER = join(import.meta.dirname, "../test/fakeHelper.mjs");
@@ -124,7 +126,7 @@ test("link, code and yes let a device in; it can do what the page can, but nothi
 test("without a secret there is only the page for the code", async () => {
   await on();
   const page = await ask("/chat/1");
-  assert.match(page.text, /Connect to z7-code/);
+  assert.match(page.text, /Connect to Z7 Code/);
   assert.match(String(page.headers["content-security-policy"]), /default-src 'none'.*frame-ancestors 'none'/);
   assert.equal((await ask("/api/health")).status, 401);
   assert.equal((await ask("/api/health", { headers: { cookie: "__Host-z7=a.b" } })).status, 401);
@@ -167,6 +169,23 @@ test("the link alone or the code alone is not enough, and both refusals look ali
   assert.equal(state(await post("/pair/ask", { end, code })), "asked", "the user still gets in");
   assert.equal(state(await post("/pair/ask", { end, code })), "refused", "once");
   devices.answer(devices.view().ask!.id, false);
+});
+
+test("the Android app is named as that, and its page leads to the scanner or into the app", async () => {
+  assert.equal(nameOf({ headers: { "user-agent": "Mozilla/5.0 (Linux; Android 15; wv) Chrome/140.0 Mobile Safari/537.36 Z7CodeApp", "x-z7-device": "z7-code-pixel-8" } } as unknown as IncomingMessage), "z7-code-pixel-8, Z7 Code app");
+  // The script as a browser runs it, up to the first thing it asks the server.
+  const lead = (agent: string, hash: string) => {
+    const els: Record<string, { href?: string; hidden?: boolean }> = {};
+    const $ = (id: string) => (els[id] ??= Object.assign({ hidden: true }, { focus() {}, addEventListener() {} }));
+    const script = /<script>([^]*)<\/script>/.exec(PAIR_PAGE)![1]!;
+    new Function("document", "location", "navigator", "fetch", "addEventListener", script)({ getElementById: $ }, { hash, hostname: HOST, href: `${ORIGIN}/${hash}` }, { userAgent: agent }, () => new Promise(() => {}), () => {});
+    return els.app!.hidden ? null : els.app!.href;
+  };
+  assert.equal(lead("Android Z7CodeApp", ""), "z7-code://scan");
+  assert.equal(lead("Android Z7CodeApp", "#ABCDEFGHJK"), null);
+  assert.equal(lead("Android Chrome", "#ABCDEFGHJK"), `intent://connect/${HOST}/ABCDEFGHJK#Intent;scheme=z7-code;package=io.github.zohaib3249.z7code;S.browser_fallback_url=${encodeURIComponent(`${ORIGIN}/#ABCDEFGHJK`)};end`);
+  assert.equal(lead("Android Chrome", "#A;component=x;"), null, "nothing made up gets into the link");
+  assert.equal(lead("iPhone Safari", "#ABCDEFGHJK"), null);
 });
 
 test("a no lets nobody in", async () => {
@@ -280,7 +299,7 @@ test("an agent behind the lock gets to neither the port, the key nor the helper"
   const direct = ["-sS", "-m", "3", `http://127.0.0.1:${door}/`];
   assert.match(await run("/usr/bin/curl", direct), /Couldn't connect|Could not connect|Failed to connect/);
   assert.equal((await promisify(execFile)("/usr/bin/curl", direct)).stdout, "", "without the lock it answers, with nothing");
-  assert.match(await run("/usr/bin/curl", ["-sS", "-m", "3", "-H", `Host: ${HOST}`, `http://127.0.0.1:${outside}/`]), /Connect to z7-code/, "from the network: only the page for the code");
+  assert.match(await run("/usr/bin/curl", ["-sS", "-m", "3", "-H", `Host: ${HOST}`, `http://127.0.0.1:${outside}/`]), /Connect to Z7 Code/, "from the network: only the page for the code");
   const key = join(home.dir, "tailscale/tailscaled.state");
   assert.equal(readFileSync(key, "utf8"), "the key");
   assert.match(await run("/bin/cat", [key]), /not permitted/);

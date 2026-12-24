@@ -54,12 +54,13 @@ export function shownOf(repos: readonly OfRepo[], picked: (At & { repo: string }
   return null;
 }
 
+export const inRepos = (files: number, repos: number): string => (files === 0 ? "Nothing is changed" : `${filesText(files)} in ${count(repos, "repo")}`);
 /** Where all of them stand together, as "7 files in 3 repos, 2 accepted". */
 export function total(repos: readonly OfRepo[]): { done: number; all: number; words: string } {
   const each = repos.flatMap((r) => (r.review ? [progress(r.review)] : [])).filter((p) => p.all > 0);
   const done = each.reduce((n, p) => n + p.done, 0);
   const all = each.reduce((n, p) => n + p.all, 0);
-  const words = `${filesText(all)} in ${count(each.length, "repo")}`;
+  const words = inRepos(all, each.length);
   return { done, all, words: all === 0 ? "Nothing to review" : done === 0 ? words : done === all ? `${words}, all accepted` : `${words}, ${done.toLocaleString("en")} accepted` };
 }
 

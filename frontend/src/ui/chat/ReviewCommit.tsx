@@ -252,7 +252,7 @@ export function CommitWords({ desk, at, off, enter }: { desk: CommitsDesk; at: N
                   e.preventDefault();
                   if (!off) enter();
                 }}
-                className="field field-sizing-content max-h-28 min-w-0 flex-1 resize-none text-sm"
+                className="field field-sizing-content max-h-28 min-w-0 flex-1 resize-none text-sm pointer-coarse:min-h-10"
               />
               <Button look="quiet" className="shrink-0 px-2!" disabled={off || at.files === 0} title={`Claude writes it from what is accepted in ${at.name}`} onClick={() => desk.write(at, box.current)}>
                 {here === "write" ? "Writing…" : "Write it"}

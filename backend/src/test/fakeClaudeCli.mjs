@@ -156,8 +156,8 @@ async function build() {
   return true;
 }
 
-/** "both repos": a change here, and one in api-server that has to go in first. False = Stop was pressed. */
-async function bothRepos() {
+/** "both repos": a change here, and one in api-server that has to go in first; "three repos": one in billing too. False = Stop was pressed. */
+async function severalRepos(three) {
   const id = randomUUID().slice(0, 8);
   await say(["The total comes from `api-server`, so both change. "], 0);
   use(`${id}w`, "Write", { file_path: `${process.cwd()}/src/total.ts`, content: "export const total = (o) => o.total;\n" });
@@ -165,8 +165,10 @@ async function bothRepos() {
   writeFileSync("src/total.ts", "export const total = (o) => o.total;\n");
   used(`${id}w`, "written");
   const input = { repo: "api-server", task: "Add an export of the order total.", merge: "first", why: "web-app reads the new total" };
-  if (!(await asked(`${id}p`, "mcp__user__work_in", input))) return false;
-  await say([(await own("user", "work_in", input)).text]);
+  for (const [i, one] of [input, ...(three ? [{ repo: "billing", task: "Add an export of the invoice total." }] : [])].entries()) {
+    if (!(await asked(`${id}p${i}`, "mcp__user__work_in", one))) return false;
+    await say([(await own("user", "work_in", one)).text]);
+  }
   return true;
 }
 
@@ -500,8 +502,8 @@ async function answer(msg) {
       return result({ subtype: "error_during_execution", is_error: true, errors: ["Request was aborted."] });
     }
   } else if (text.startsWith("The part in ")) await say(["Both sides fit together.\n\n- **web-app**: the total comes from the API now. Not tested, no pull request yet.\n- **api-server**: sends the total. Tests pass, no pull request yet."]);
-  else if (/\bboth repos\b/i.test(text)) {
-    if (!(await bothRepos())) {
+  else if (/\b(both|three) repos\b/i.test(text)) {
+    if (!(await severalRepos(/three repos/i.test(text)))) {
       interrupted = false;
       return result({ subtype: "error_during_execution", is_error: true, errors: ["Request was aborted."] });
     }

@@ -245,7 +245,8 @@ test("steps show how many lines changed while each was the current one", async (
     const toolUseId = `t${++n}`;
     session.emit("event", { type: "tool.started", toolUseId, name, input });
     session.emit("event", { type: "tool.done", toolUseId, output: "ok", isError: false, ...(data ? { data } : {}) });
-    await new Promise((r) => setTimeout(r, 400));
+    // It counts beside the work, one look at the folder after the other. A slow computer is still at it after any fixed time.
+    for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 50)).then(() => s.snapshots.treeOf(s.dir));
   };
   const steps = () => s.store.getSnapshot(s.threadId)!.items.filter((i) => i.type === "todo_list").map((i) => i.payload);
   await call("TaskCreate", { subject: "Write it", description: "" }, { task: { id: "1", subject: "Write it" } });

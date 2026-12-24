@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from "react";
 import type { DeviceRow, DevicesView } from "../../../../shared/link.ts";
-import { leftText, onDevice, seenText, wayText } from "../../logic/devices.ts";
+import { APK, inPhoneApp, leftText, onDevice, seenText, wayText } from "../../logic/devices.ts";
 import { plainError } from "../../logic/errors.ts";
 import { qrCode } from "../../logic/qr.ts";
 import { HREF } from "../../logic/route.ts";
@@ -12,6 +12,7 @@ import { Row, Section } from "./bits.tsx";
 
 const TITLE = "Use Z7 Code from my devices";
 const outside = "text-accent underline";
+const asButton = "inline-flex min-h-8 items-center rounded-md bg-main px-3 text-sm font-medium text-on-main hover:brightness-110 pointer-coarse:min-h-10";
 const NAMES_PAGE = "https://login.tailscale.com/admin/dns";
 const DEVICES_PAGE = "https://login.tailscale.com/admin/machines";
 
@@ -26,6 +27,11 @@ export function DevicesSection({ client }: { client: WsClient }) {
     return (
       <Section title="Phone and other devices" alone>
         <Row title="This is set at the computer" about="Open Z7 Code on the computer it runs on to add or remove a device. That way a lost phone can’t let in others." />
+        {inPhoneApp() && (
+          <Row title="Connect to another computer" about="This phone is connected to one computer at a time. Scan the QR code of the other one.">
+            <a className={asButton} href="z7-code://scan">Scan the QR code</a>
+          </Row>
+        )}
       </Section>
     );
   }
@@ -34,10 +40,10 @@ export function DevicesSection({ client }: { client: WsClient }) {
     <>
       <Section title="Phone and other devices" alone>
         <Row
-          title="First, on the phone"
+          title="How it works"
           about={
             <>
-              Install the <a className={outside} href="https://tailscale.com/download" target="_blank" rel="noreferrer">Tailscale app</a> and sign in. It joins your devices in a private network. Use the same account here. This computer needs no extra program.
+              Your devices meet in a private network of your own, Tailscale. Sign in to it with the same account on all of them. The Android app of Z7 Code and this computer need nothing else. An iPhone or another computer needs the <a className={outside} href="https://tailscale.com/download" target="_blank" rel="noreferrer">Tailscale app</a>.
             </>
           }
         />
@@ -46,6 +52,7 @@ export function DevicesSection({ client }: { client: WsClient }) {
         </Row>
         {v.on && <Way v={v} />}
       </Section>
+      {v.on && <GetApp />}
       {v.state === "ready" && <Connect client={client} v={v} />}
       {v.devices.length > 0 && (
         <Section title="Your devices" about="One that is not used for 60 days is removed by itself.">
@@ -57,7 +64,7 @@ export function DevicesSection({ client }: { client: WsClient }) {
           <Row title="This computer has to be awake" about="Asleep, or with Z7 Code closed, it can’t be reached.">
             <Link href={HREF.computer} className="text-sm text-accent hover:underline">Keep it awake</Link>
           </Row>
-          <Row title="An icon on the phone" about="In the phone’s browser, open Share and pick “Add to Home Screen”. An iPhone takes that as a device of its own, so it needs a link and code once more." />
+          <Row title="An icon on the phone" about="The Android app has one. On an iPhone, open Share in the browser and pick “Add to Home Screen”. The iPhone takes that as a device of its own, so it needs a link and code once more." />
           <Row title="Leave the private network" about="Takes Z7 Code out of your Tailscale network. You sign in again when you want it back.">
             <Button look="quiet" className="max-md:-ml-3 md:-mr-3" onClick={() => setLeaving(true)}>Leave</Button>
           </Row>
@@ -80,7 +87,7 @@ function Way({ v }: { v: DevicesView }) {
     <div role="status">
       <Row title={v.state === "ready" ? "Address of this computer" : title} about={v.state === "ready" ? v.address : <span className={bad ? "text-ask" : ""}>{about}</span>}>
         {to !== null && (
-          <a href={to} target="_blank" rel="noreferrer" className="inline-flex min-h-8 items-center rounded-md bg-main px-3 text-sm font-medium text-on-main hover:brightness-110 pointer-coarse:min-h-10">
+          <a href={to} target="_blank" rel="noreferrer" className={asButton}>
             {v.state === "sign-in" ? "Sign in to Tailscale" : "Open the admin console"}
           </a>
         )}
@@ -90,11 +97,29 @@ function Way({ v }: { v: DevicesView }) {
   );
 }
 
+/** The Android app. Its address is no secret and always the same. */
+function GetApp() {
+  return (
+    <Section title="1. Get the app" about="For an Android phone, once. Skip this if it is installed, or if you use another device.">
+      <div className="flex flex-wrap items-center gap-6 py-4">
+        <Qr text={APK} label="QR code that downloads the Android app" />
+        <div className="flex min-w-0 flex-[1_1_260px] flex-col gap-3">
+          <p>Scan this with the phone’s camera, open the download and install it. Android asks once if your browser may install apps.</p>
+          <p className="text-sm text-quiet">
+            If GitHub says “not found”: sign in to GitHub in the phone’s browser, with an account that can see this project, and scan again. Or <a className={outside} href={APK} target="_blank" rel="noreferrer">download the file here</a> and copy it to the phone.
+          </p>
+          <p className="text-sm text-quiet">Then open the app on the phone and sign in to Tailscale there.</p>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
 function Connect({ client, v }: { client: WsClient; v: DevicesView }) {
   const act = useAction({ again: true });
   const make = () => void act.run(() => client.request("devices.invite", {}));
   return (
-    <Section title="Connect a device">
+    <Section title="2. Connect">
       {v.invite ? (
         <Invite client={client} invite={v.invite} again={make} />
       ) : (
@@ -123,18 +148,18 @@ function Invite({ client, invite, again }: { client: WsClient; invite: NonNullab
   }
   return (
     <div className="flex flex-wrap items-center gap-6 py-4">
-      <Qr text={invite.link} />
+      <Qr text={invite.link} label="QR code with the link" />
       <div className="flex min-w-0 flex-[1_1_260px] flex-col gap-3">
         <div>
-          <p>1. Scan this with the phone’s camera, or open the link there</p>
+          <p>Scan this in the Z7 Code app. On a device without it, use the camera or open the link</p>
           <p className="text-sm text-quiet [overflow-wrap:anywhere]">{invite.link}</p>
         </div>
         <div>
-          <p>2. Type this code there</p>
+          <p>Type this code there</p>
           <p className="font-mono text-2xl tracking-widest" aria-label={invite.code.split("").join(" ")}>{invite.code}</p>
           <p className="text-sm text-quiet tabular-nums">{left} left</p>
         </div>
-        <p>3. Say yes here when this page asks</p>
+        <p>Say yes here when this page asks</p>
         <div className="flex flex-wrap gap-2">
           <Button onClick={copy}>Copy link</Button>
           <Button look="quiet" onClick={() => void client.request("devices.uninvite", {}).catch(() => {})}>Cancel</Button>
@@ -146,13 +171,13 @@ function Invite({ client, invite, again }: { client: WsClient; invite: NonNullab
 }
 
 /** Always dark on light: cameras read it that way. */
-function Qr({ text }: { text: string }) {
+function Qr({ text, label }: { text: string; label: string }) {
   const rows = useMemo(() => qrCode(text), [text]);
   if (!rows) return null;
   const path = rows.map((row, y) => row.map((dark, x) => (dark ? `M${x + 4} ${y + 4}h1v1h-1z` : "")).join("")).join("");
   const size = rows.length + 8;
   return (
-    <svg role="img" aria-label="QR code with the link" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" className="size-52 shrink-0 rounded-md bg-white">
+    <svg role="img" aria-label={label} viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" className="size-52 shrink-0 rounded-md bg-white">
       <path d={path} className="fill-black" />
     </svg>
   );

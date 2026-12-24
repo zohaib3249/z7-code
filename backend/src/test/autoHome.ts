@@ -41,7 +41,7 @@ export async function autoHome(t: TestContext, { pulls = [], answers = {}, jira 
   const { project, path } = s.clone(bare, REPO.name);
   const provider = new FakeProvider();
   const checklist: Checklist = new Checklist({ db: s.db, store: s.store, changes: s.team.changes, runs: () => runs, planOf: (id) => s.work.plans.newest(id)?.steps ?? [] });
-  const runs: RunManager = new RunManager({ db: s.db, store: s.store, stream: s.stream, provider, flagged: { drops: () => dropFlagged, cut: async () => null, dropFiles: (ids, id) => s.work.attachments.drop(ids, id) }, folderFor: (th, text, sig) => s.work.branches.prepare(th, text, sig), ...(byItself ? { asks: s.work.asks, snapshots: s.work.snapshots, plans: s.work.plans, checklist, autoNote: (run, plan) => rounds.note(run, plan) } : {}) });
+  const runs: RunManager = new RunManager({ db: s.db, store: s.store, stream: s.stream, provider, flagged: { drops: () => dropFlagged, cut: async () => null, dropFiles: (ids, id) => s.work.attachments.drop(ids, id) }, folderFor: (th, text, sig) => s.work.chats.folderFor(th, text, sig), ...(byItself ? { asks: s.work.asks, snapshots: s.work.snapshots, plans: s.work.plans, checklist, autoNote: (run, plan) => rounds.note(run, plan) } : {}) });
   s.work.connect(runs);
   const fake = new FakeJira();
   if (jira) await s.team.jira.connect({ site: await fake.start(), ...GOOD });

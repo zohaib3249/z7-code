@@ -21,7 +21,6 @@ import { Decisions } from "./Decisions.tsx";
 import { PlanPanel } from "./PlanPanel.tsx";
 import { PreviewPanel } from "./PreviewPanel.tsx";
 import { PullCount, PullList, PullPanel, type Pulls } from "../pull/PullPanel.tsx";
-import { Select } from "../Select.tsx";
 import { OfPart, showIn } from "./Parts.tsx";
 
 const WORDS: Record<SideTab, string> = { steps: "Steps", checklist: "Checklist", agents: "Agents", resources: "Resources", plan: "Plan", decisions: "Decisions", changes: "Changes", preview: "Preview", pull: "Pull request", artifacts: "Artifacts" };
@@ -51,7 +50,7 @@ export interface Side {
 }
 
 /** Beside the chat: what came out of it, and what it was given. */
-export function SidePanel({ client, data, connected, place, side: { tabs, more, tab, add, close }, full, setFull, changes, auto, show, draft, draftOf, agents, places, pulls, connect, toChat }: { client: WsClient; data: ThreadData; connected: boolean; place: ChatView; side: Side; /** It fills the window. */ full: boolean; setFull: (full: boolean) => void; /** Of the repo that is looked at. */ changes: { data: MethodResult<"changes.get"> | null; error: string | null }; draftOf: (about: string) => ChatDraft; agents: { data: MethodResult<"helpers.list"> | null; error: string | null }; /** All repos it works in, its own first. */ places: readonly Place[]; pulls: Pulls; /** Null = no repo can be added here. */ connect: (() => void) | null; /** Null = it does not work by itself. */ auto: AutoView | null; show: (patch: Partial<ChatView>) => void; /** The next message of this chat. */ draft: ChatDraft; /** The chat comes into view where only one of both fits. */ toChat: () => void }) {
+export function SidePanel({ client, data, connected, place, side: { tabs, more, tab, add, close }, full, setFull, auto, show, draft, draftOf, agents, places, pulls, connect, toChat }: { client: WsClient; data: ThreadData; connected: boolean; place: ChatView; side: Side; /** It fills the window. */ full: boolean; setFull: (full: boolean) => void; draftOf: (about: string) => ChatDraft; agents: { data: MethodResult<"helpers.list"> | null; error: string | null }; /** All repos it works in, its own first. */ places: readonly Place[]; pulls: Pulls; /** Null = no repo can be added here. */ connect: (() => void) | null; /** Null = it does not work by itself. */ auto: AutoView | null; show: (patch: Partial<ChatView>) => void; /** The next message of this chat. */ draft: ChatDraft; /** The chat comes into view where only one of both fits. */ toChat: () => void }) {
   const { thread } = data;
   /** More than its own, so what belongs to a repo says which one. */
   const many = places.some((p) => p.part !== null);
@@ -120,19 +119,7 @@ export function SidePanel({ client, data, connected, place, side: { tabs, more, 
           </div>
         </Blank>
       ) : tab === "steps" && auto ? <StepsPanel client={client} threadId={thread.id} view={auto} connected={connected} openPlan={() => show({ tab: "plan" })} openChecklist={() => show({ tab: "checklist" })} openAgent={(agent) => show({ tab: "agents", agent })} /> : tab === "checklist" ? <ChecklistPanel client={client} data={data} connected={connected} /> : tab === "agents" ? <AgentsPanel client={client} data={data} connected={connected} agent={place.agent} list={agents.data} error={agents.error} repo={places.find((p) => p.part === null)?.repo ?? null} draftOf={draftOf} show={show} toChat={toChat} /> : tab === "plan" ? <PlanPanel client={client} data={data} connected={connected} place={place} show={show} open={open} toChat={toChat} /> : tab === "decisions" ? <Decisions client={client} data={data} connected={connected} /> : tab === "changes" ? (
-        <>
-          {many && (
-            <Which>
-              <Select aria-label="Which repo" className="min-w-0 text-sm" value={there} onPick={(id) => show(toPart(id === thread.id ? null : id))} options={places.map((p) => ({ value: p.threadId, label: placeText(p) }))} />
-              {at?.part && (
-                <button type="button" onClick={() => show({ tab: "agents", agent: there })} title="What you say about lines here goes with your next message to this agent" className="shrink-0 text-sm text-quiet hover:text-ink hover:underline">
-                  Write to its agent
-                </button>
-              )}
-            </Which>
-          )}
-          <Changes key={there} client={client} threadId={there} list={changes.data} error={changes.error} open={open} locked={thread.archivedAt !== null} toChat={() => (there === thread.id ? toChat() : show({ tab: "agents", agent: there }))} />
-        </>
+        <Changes key={thread.id} client={client} thread={thread} places={places} at={place.part} open={(repo, path) => show({ ...toPart(repo === thread.id ? null : repo), page: "code", open: path, at: null, diff: null })} locked={thread.archivedAt !== null} toChat={toChat} toAgent={(agent) => show({ tab: "agents", agent })} connect={connect} />
       ) : tab === "preview" ? <PreviewPanel client={client} data={data} connected={connected} place={place} show={show} toChat={toChat} leaveFull={() => setFull(false)} /> : tab === "pull" ? (
         !many ? <PullPanel client={client} data={data} connected={connected} toChat={toChat} pr={place.pr} show={show} draft={draft} /> : place.part === null || !at ? <PullList places={places} pulls={pulls} open={(id) => show(toPart(id))} /> : (
           <>

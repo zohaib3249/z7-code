@@ -55,7 +55,7 @@ import { Places } from "./skills/places.ts";
 import { soloAgent, soloSkills } from "./skills/solo.ts";
 import { providerOf, PROVIDERS } from "../../shared/providers.ts";
 import { OTHER_PROGRAMS } from "./providers/others/programs.ts";
-import { LEAD, PLAIN_CHAT, TEAM_CHAT, withHelper } from "./skills/builtin.ts";
+import { LEAD, withHelper, withoutRepo } from "./skills/builtin.ts";
 import { readText } from "./skills/files.ts";
 import { WITHOUT_REPO } from "../../shared/withoutRepo.ts";
 import type { AgentSnapshot } from "./skills/types.ts";
@@ -303,7 +303,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       if (thread.projectId === WITHOUT_REPO) {
         const list = rules.list(null);
         const team = allRepos();
-        const known = givenOf({ projectId: "all", list: { ...list, rules: list.rules.filter((r) => r.when === "always") }, told: rules.told(null), skills: team ? skillFiles.list(null) : { skills: [], broken: [] }, agents: agents.list(null), snapshot: withHelper(PLAIN_CHAT), map: { facts: null, neighbours: (team?.repos ?? []).map((r) => ({ ...r, through: [], gives: [], takes: [], same: [] })), broken: team?.broken ?? [] }, away: false, unknown: false });
+        const known = givenOf({ projectId: "all", list: { ...list, rules: list.rules.filter((r) => r.when === "always") }, told: rules.told(null), skills: team ? skillFiles.list(null) : { skills: [], broken: [] }, agents: agents.list(null), snapshot: withoutRepo(thread.agentSnapshot as AgentSnapshot | null, false), map: { facts: null, neighbours: (team?.repos ?? []).map((r) => ({ ...r, through: [], gives: [], takes: [], same: [] })), broken: team?.broken ?? [] }, away: false, unknown: false });
         if (team && team.repos.length > 0) known.items.push({ kind: "page", title: "Start page of the skills repo", about: "All repos, and how they fit together", when: "Known from the start", href: null, warning: null });
         return known;
       }
@@ -341,7 +341,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       const usable = plugin === null && !byItself ? [] : skillFiles.used(projectId);
       // Files of a plugin that its skills name.
       const pluginFolders = plugins.sources().map((p) => p.root);
-      const snapshot = noRepo ? withHelper(known ? TEAM_CHAT : PLAIN_CHAT) : agentOf(projectId, thread.agentSnapshot);
+      const snapshot = noRepo ? withoutRepo(thread.agentSnapshot as AgentSnapshot | null, known) : agentOf(projectId, thread.agentSnapshot);
       const toolsOf = (agent: string) => tools.forChat(thread.projectId, agent);
       // The process holds the tools of the chat's agent and of its helpers; each only gets to use its own.
       const all = [...new Map([snapshot, ...snapshot.helpers].flatMap((a) => toolsOf(a.name)).map((s) => [s.id, s])).values()];

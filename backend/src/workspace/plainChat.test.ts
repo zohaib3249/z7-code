@@ -29,12 +29,12 @@ function setup(t: TestContext) {
     assert.ok(r.ok, JSON.stringify(r));
     return r.result;
   };
-  const chat = (text: string, more: Partial<NewChat> = {}): NewChat => ({ commandId: text, projectId: WITHOUT_REPO, mode: "auto", agent: "coder", from: { new: "x" }, text, attachments: [], ...more });
+  const chat = (text: string, more: Partial<NewChat> = {}): NewChat => ({ commandId: text, projectId: WITHOUT_REPO, mode: "auto", agent: "lead", from: { new: "x" }, text, attachments: [], ...more });
   const folders = () => (existsSync(join(s.dir, "data/plain-chats")) ? readdirSync(join(s.dir, "data/plain-chats")) : []);
   return { ...s, provider, runs, newRuns, ask, chat, folders };
 }
 
-test("without a repo: an empty folder of its own, no git, one way of working, and it goes on in the same place", async (t) => {
+test("without a repo: an empty folder of its own, no git, and it goes on in the same place", async (t) => {
   const s = setup(t);
   // Every git call of the app goes through the PATH.
   const bin = join(s.dir, "bin");
@@ -52,7 +52,7 @@ test("without a repo: an empty folder of its own, no git, one way of working, an
   assert.deepEqual(readdirSync(folder), []);
   assert.equal(claude.opts.repoSettings, false);
   const thread = s.store.getThread(a.threadId)!;
-  assert.deepEqual([thread.mode, thread.agentType, thread.branch, thread.worktreePath, thread.interactionMode], [null, null, null, folder, "plan"]);
+  assert.deepEqual([thread.mode, thread.agentType, thread.branch, thread.worktreePath, thread.interactionMode], ["auto", "lead", null, folder, "plan"]);
   claude.complete("Hi");
   await until(() => s.store.getThread(a.threadId)!.runState === "finished", "the answer");
   await s.runs.dispatch({ commandId: "more", threadId: a.threadId, text: "And now" });
@@ -60,7 +60,12 @@ test("without a repo: an empty folder of its own, no git, one way of working, an
   assert.equal(next.opts.cwd, folder);
   next.complete("ok");
   await until(() => s.store.getThread(a.threadId)!.runState === "finished", "the second answer");
-  assert.throws(() => s.work.chats.set(a.threadId, "auto", null), /no repo/);
+  const stands = () => {
+    const th = s.store.getThread(a.threadId)!;
+    return [th.mode, th.agentType, th.interactionMode, th.runtimeMode];
+  };
+  s.work.chats.set(a.threadId, "debug", "lead");
+  assert.deepEqual(stands(), ["debug", "lead", "plan", "approval-required"], "it changes no files, whatever is picked");
 
   await s.ask("thread.delete", { threadId: a.threadId });
   await s.ask("thread.delete", { threadId: a.threadId });
@@ -158,4 +163,39 @@ test("with a skills repo it knows the skills for every repo, the start page, the
   const call = { cwd: opts.cwd, helper: "helper", callId: "1", tool: "Read" };
   assert.equal((await s.team.check(opts, { ...call, input: { file_path: join(s.dir, "work/shop/a.ts") } })).decision, "allow");
   assert.equal((await s.team.check(opts, { ...call, input: { file_path: join(s.dir, "work/shop/private/a.ts") } })).decision, "block", "the guardrails of the repo it looks in");
+});
+
+test("without a repo the mode and the agent that were picked count, and nobody can change files", async (t) => {
+  const s = setup(t);
+  const { threadId } = await s.work.chats.start(s.chat("Think", { mode: "brainstorm", agent: "coder" }));
+  const first = await s.provider.answering("Think");
+  const { agent, instructions } = first.opts.skills!;
+  assert.deepEqual([agent!.name, agent!.uses, agent!.helpers.map((h) => h.name)], ["coder", ["read"], ["helper"]]);
+  assert.match(instructions, /You make a change in the code[\s\S]*Here there is no repo[\s\S]*in the mode Brainstorm/);
+  assert.equal((await s.team.check(first.opts, { cwd: first.opts.cwd, helper: null, callId: "1", tool: "Write", input: { file_path: join(first.opts.cwd, "a.txt"), content: "x" } })).decision, "block");
+  first.complete("ok");
+  await until(() => s.store.getThread(threadId)!.runState === "finished", "the first answer");
+
+  // Auto needs code, so until there is a repo it answers and offers to connect one.
+  s.work.chats.set(threadId, "auto", "lead");
+  await s.runs.dispatch({ commandId: "auto", threadId, text: "Change it" });
+  const auto = await s.provider.answering("Change it");
+  assert.deepEqual(s.store.getSnapshot(threadId)!.runs.map((r) => r.mode), ["brainstorm", null]);
+  auto.complete("ok");
+  await until(() => s.store.getThread(threadId)!.runState === "finished", "the second answer");
+
+  // Debug begins with the repo, and is explained then.
+  const repo = join(s.dir, "shop");
+  await git(s.dir, ["init", "-b", "main", repo]);
+  await git(repo, ["-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "--allow-empty", "-m", "first"]);
+  s.work.chats.set(threadId, "debug", "coder");
+  await s.work.chats.connect(threadId, s.store.createProject({ title: "shop", rootPath: repo }).id, { here: true });
+  const there = s.store.getThread(threadId)!;
+  assert.deepEqual([there.mode, there.agentType, there.interactionMode], ["debug", "coder", "default"]);
+  await s.runs.dispatch({ commandId: "debug", threadId, text: "It is broken" });
+  const debug = await s.provider.answering("It is broken");
+  assert.match(debug.current!.text, /<mode>[\s\S]*It is broken/);
+  debug.complete("ok");
+  await until(() => s.store.getThread(threadId)!.runState === "finished", "the answer in the repo");
+  await assert.rejects(s.work.chats.start(s.chat("gone", { agent: "nobody" })), /Pick another one/);
 });

@@ -1,4 +1,5 @@
 import { looksOnly } from "../../../shared/modes.ts";
+import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import { providerOf, whoAnswers } from "../../../shared/providers.ts";
 import { type Plan, planOnly, type Plans, type PlanSaved, type PlanVersion, planText, readPlan } from "../../../shared/plan.ts";
 import type { ItemOp } from "../chats/itemsFromProvider.ts";
@@ -94,8 +95,9 @@ export class PlanBook {
     if (last.id !== itemId) throw new AppError("conflict", NEWER);
     if (last.payload.state === "started") return;
     if (runs().asking(threadId)) throw new AppError("conflict", waitsForAnswer(store.getThread(threadId)?.model));
-    const { mode, agentType, model } = store.getThread(threadId)!;
+    const { mode, agentType, model, projectId, partOf } = store.getThread(threadId)!;
     if (providerOf(model) !== "claude") throw new AppError("conflict", `A plan is carried out by Claude, step by step. Pick a Claude model for this chat, then start it. Or write to ${whoAnswers(model)} what it should do.`);
+    if (projectId === WITHOUT_REPO && partOf === null) throw new AppError("conflict", "This chat has no repo yet. Connect the repo where the work should be done, then start the plan.");
     // On Auto it goes on by itself.
     if (mode !== "auto") chats.set(threadId, "auto", agentType);
     try {

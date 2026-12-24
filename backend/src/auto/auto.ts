@@ -1,3 +1,5 @@
+import { modeAtWork } from "../../../shared/modes.ts";
+import type { ChatMode } from "../../../shared/work.ts";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { type AutoHelper, type AutoLine, type AutoRound, type AutoStage, type AutoStep, type AutoStop, type AutoView, STAGE_NAMES, STAGES, STOPS } from "../../../shared/auto.ts";
@@ -184,7 +186,7 @@ export class Auto {
     const by = this.deps.store.startedBy(threadId);
     if (by !== "delegated_result") return by === "user";
     const from = this.origin(threadId);
-    return from !== null && this.leads(from) && this.deps.store.getThread(from)?.mode === "auto";
+    return from !== null && this.leads(from) && this.modeOf(from) === "auto";
   }
   /** The same, when it is not yet known for which chat it does a part. */
   mayLead(threadId: string): boolean {
@@ -193,8 +195,12 @@ export class Auto {
   private origin(threadId: string): string | null {
     return this.deps.store.getThread(threadId)?.partOf ?? null;
   }
+  private modeOf(threadId: string): ChatMode | null {
+    const thread = this.deps.store.getThread(threadId);
+    return thread && modeAtWork(thread);
+  }
   can(threadId: string): boolean {
-    return this.deps.store.getThread(threadId)?.mode === "auto" && this.leads(threadId);
+    return this.modeOf(threadId) === "auto" && this.leads(threadId);
   }
 
   stopOf(threadId: string): AutoStop {

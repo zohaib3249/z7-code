@@ -257,7 +257,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
     artifacts: has.data?.artifacts ?? false,
   };
   const { tabs, more } = sideTabs({ plain, parts: parts.length > 0, noGit: changes.data?.state === "plain", page: page === true, filled, opened, asked: place.tab });
-  const tab = openTab({ tabs, filled, asked: place.tab, was: wasTab.current, first: plain ? "agents" : firstTab(thread.mode, round !== null) });
+  const tab = openTab({ tabs, filled, asked: place.tab, was: wasTab.current, first: plain && thread.mode !== "plan" ? "agents" : firstTab(thread.mode, round !== null) });
   const allKnown = [has, agents, autoAnswer, ...(hasCode ? [changes] : [])].every((a) => a.data !== null || a.error !== null);
   if (place.tab === null && allKnown) wasTab.current = tab !== null && filled[tab] ? tab : null;
   /** Also one that is empty and was opened by hand, or is named in the address. */

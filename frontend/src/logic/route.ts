@@ -79,7 +79,7 @@ const watchedKey = (key: string) => (key.startsWith("ticket:") ? `ticket:${key.s
 /** Beside the chat, kept in the address. */
 export const SIDE_TABS = ["steps", "checklist", "agents", "plan", "decisions", "changes", "preview", "pull", "artifacts", "resources"] as const;
 /** Those of a chat without a repo. */
-export const PLAIN_TABS: readonly string[] = ["checklist", "agents", "resources", "decisions", "artifacts"];
+export const PLAIN_TABS: readonly string[] = ["checklist", "agents", "resources", "plan", "decisions", "artifacts"];
 export type SideTab = (typeof SIDE_TABS)[number];
 /** What a way of working is about. */
 const FIRST_TAB: Record<ChatMode, SideTab> = { auto: "changes", brainstorm: "decisions", plan: "plan", investigate: "agents", debug: "changes" };

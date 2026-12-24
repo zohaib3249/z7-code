@@ -104,7 +104,7 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
           atWork={running}
           text={s.text}
           onText={(text) => draft.change({ text })}
-          placeholder={question ? "Or answer in your own words" : byItself ? "Step in at any time" : running && agentsWork ? `Write any time. ${who} gets it now, its agents go on` : running ? `Write the next message. ${who} gets it after this answer` : thread.mode === "plan" && items.some((i) => i.type === "proposed_plan") ? "Ask for a change to the plan" : plain ? "Write a message" : askFor(who)[thread.mode ?? "auto"]}
+          placeholder={question ? "Or answer in your own words" : byItself ? "Step in at any time" : running && agentsWork ? `Write any time. ${who} gets it now, its agents go on` : running ? `Write the next message. ${who} gets it after this answer` : thread.mode === "plan" && items.some((i) => i.type === "proposed_plan") ? "Ask for a change to the plan" : askFor(who)[thread.mode ?? "auto"]}
           sending={s.sending}
           files={s.files}
           adding={s.adding}
@@ -121,7 +121,7 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
           canSend={draft.isReady(comments.length > 0) && connected}
           onSend={send}
           label="Send"
-          model={<ModelPicker side="up" client={client} account={thread.account} onAccount={thread.partOf === null ? (account) => void way.run(() => client.request("thread.account", { threadId: thread.id, account })) : undefined} providers={providers} model={thread.model} effort={thread.effort} only={onlyClaude(needsClaude, plain ? null : thread.mode)} disabled={!connected} onPick={(model, effort, mode) =>
+          model={<ModelPicker side="up" client={client} account={thread.account} onAccount={thread.partOf === null ? (account) => void way.run(() => client.request("thread.account", { threadId: thread.id, account })) : undefined} providers={providers} model={thread.model} effort={thread.effort} only={onlyClaude(needsClaude, thread.mode)} disabled={!connected} onPick={(model, effort, mode) =>
             void way.run(async () => {
               if (mode) await client.request("thread.set", { threadId: thread.id, mode, agent: thread.agentType });
               await client.request("thread.model", { threadId: thread.id, model, effort });

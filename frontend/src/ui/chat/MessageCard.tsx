@@ -20,7 +20,7 @@ export interface MessageCardProps {
   adding: readonly string[];
   onFiles: (files: File[]) => void;
   onRemoveFile: (id: string) => void;
-  /** Without a repo: no mode and no agent to pick. */
+  /** Without a repo: no commands that need code. */
   plain?: boolean;
   mode: ChatMode | null;
   onMode: (mode: ChatMode) => void;
@@ -104,8 +104,8 @@ export function MessageCard(p: MessageCardProps) {
         <ClipButton add={p.onFiles} disabled={p.sending} />
         {p.adds}
         {/* In a chat it is seldom changed, and the room is for the message. */}
-        {p.small && !p.plain && <Select aria-label="Mode" value={p.mode ?? "auto"} onPick={p.onMode} options={modes.map((m) => ({ value: m.id, label: m.label, note: m.about }))} className="border-transparent! bg-transparent! px-2! hover:bg-hover!" />}
-        <div role="group" aria-label="Mode" className={p.plain || p.small ? "hidden" : "segments max-sm:-order-1 max-sm:w-full max-sm:*:flex-1 max-sm:*:px-1"}>
+        {p.small && <Select aria-label="Mode" value={p.mode ?? "auto"} onPick={p.onMode} options={modes.map((m) => ({ value: m.id, label: m.label, note: m.about }))} className="border-transparent! bg-transparent! px-2! hover:bg-hover!" />}
+        <div role="group" aria-label="Mode" className={p.small ? "hidden" : "segments max-sm:-order-1 max-sm:w-full max-sm:*:flex-1 max-sm:*:px-1"}>
           {modes.map((m) => (
             <button key={m.id} type="button" aria-pressed={p.mode === m.id} title={m.about} onClick={() => p.onMode(m.id)}>
               {m.label}
@@ -113,7 +113,7 @@ export function MessageCard(p: MessageCardProps) {
           ))}
         </div>
         <div className="ml-auto flex min-w-0 items-center gap-1">
-          {!p.plain && <AgentPicker agents={p.agents} value={p.agent} onPick={p.onAgent} side={p.small ? "up" : "down"} current={p.agentTitle} />}
+          <AgentPicker agents={p.agents} value={p.agent} onPick={p.onAgent} side={p.small ? "up" : "down"} current={p.agentTitle} />
           <span ref={models} className="contents">
             {p.model}
           </span>

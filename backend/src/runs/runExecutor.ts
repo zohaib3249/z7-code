@@ -10,6 +10,7 @@ import type { ApprovalChoice, ApprovalPayload, Item, QuestionPayload, Run, Threa
 import type { Attachment, LineComment, Question } from "../../../shared/work.ts";
 import { jobText } from "../../../shared/commands.ts";
 import { isShorten, SHORTEN } from "../../../shared/context.ts";
+import { modeAtWork } from "../../../shared/modes.ts";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import type { Snapshots } from "../git/snapshots.ts";
 import { AppError } from "../lib/errors.ts";
@@ -262,7 +263,7 @@ async function answer(begun: Run, handle: RunHandle, timeline: Timeline, { store
   if (!thread || !message || message.text === null) throw new Error("the chat or its message is gone");
   const { text } = message;
   // The user may have switched since it began; what holds is what Claude is started with.
-  const run = { ...begun, mode: thread.mode, model: thread.model };
+  const run = { ...begun, mode: modeAtWork(thread), model: thread.model };
   handle.effort = thread.effort;
   const ended = AbortSignal.any([signal, handle.stopped]);
   let folder = thread.worktreePath;
@@ -497,7 +498,8 @@ function cutOffNote(run: Run, store: ChatStore): string | null {
 }
 
 /** With what belongs to the chat's way of working. */
-function inMode(skills: SessionSkills | undefined, { mode, model }: Thread, alone: boolean): SessionSkills | undefined {
+function inMode(skills: SessionSkills | undefined, thread: Thread, alone: boolean): SessionSkills | undefined {
+  const [mode, model] = [modeAtWork(thread), thread.model];
   return skills && { ...skills, mode, alone, instructions: [skills.instructions, providerOf(model) === "claude" ? modeText(mode, alone) : soloMode(mode)].filter(Boolean).join("\n\n") };
 }
 

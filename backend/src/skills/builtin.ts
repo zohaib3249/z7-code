@@ -39,7 +39,7 @@ Say each fact with where it stands: file and line, page or link. Say what you di
   return { ...agent, helpers: [...helpers, helper] };
 }
 
-/** Answers in a chat without a repo. Not in any list: there is nothing to pick there. */
+/** Answers in a chat without a repo when the user picked nobody else. */
 export const PLAIN_CHAT: AgentSnapshot = {
   name: "chat",
   title: "Claude",
@@ -67,6 +67,14 @@ Outside of the folders named below don't look around on this computer. When the 
 You can't change files, make a branch or run commands here yourself. When something has to change in a repo, say in which and what, and offer to connect it.
 A skill may need commands or changes: explain its steps, and say that a chat in the repo can do them.`,
 };
+
+/** Who answers without a repo: the one the user picked, who then only looks things up. The team has nothing to hand out there. */
+export function withoutRepo(picked: AgentSnapshot | null, /** It knows the repos of the team. */ known: boolean): AgentSnapshot {
+  const plain = known ? TEAM_CHAT : PLAIN_CHAT;
+  if (picked === null || picked.name === LEAD) return withHelper(plain);
+  const uses = picked.uses.filter((u) => plain.uses.includes(u));
+  return withHelper({ ...picked, uses: uses.length === 0 ? ["read"] : uses, helpers: [], instructions: `${picked.instructions}\n\n# Here there is no repo\nThis goes before what is said above.\n${plain.instructions}` });
+}
 
 /** The agents that come with the app. A file with the same name, anywhere, replaces one. */
 export const BUILTIN_AGENTS: readonly BuiltinAgent[] = [

@@ -20,7 +20,7 @@ test("beside a chat stands only what has something in it, the rest is behind the
   assert.equal(more({}), "checklist,agents,resources,plan,decisions,preview,pull,artifacts");
   assert.equal(tabs({ page: true, filled: { agents: true, plan: true, steps: true } }), "steps,agents,plan,changes,preview");
   assert.equal(tabs({ plain: true }), "");
-  assert.equal(more({ plain: true }), "checklist,agents,resources,decisions,artifacts");
+  assert.equal(more({ plain: true }), "checklist,agents,resources,plan,decisions,artifacts");
   assert.equal(tabs({ plain: true, parts: true, filled: { agents: true, pull: true } }), "agents,changes,pull");
   assert.ok(!more({ noGit: true }).includes("pull"));
 });
@@ -29,7 +29,7 @@ test("one that was opened by hand or by its address is there and can be closed, 
   assert.equal(tabs({ opened: ["plan"], asked: "artifacts" }), "plan x,changes,artifacts x");
   assert.equal(tabs({ opened: ["plan"], filled: { plan: true } }), "plan,changes");
   assert.equal(tabs({ asked: "steps" }), "changes", "without steps there is nothing to open");
-  assert.equal(tabs({ plain: true, asked: "plan", opened: ["changes"] }), "", "not without a repo");
+  assert.equal(tabs({ plain: true, asked: "pull", opened: ["changes"] }), "", "not without a repo");
 });
 
 test("what comes later does not take the place of what is looked at", () => {

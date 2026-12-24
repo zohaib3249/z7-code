@@ -30,11 +30,11 @@ export const MODES: Record<ChatMode, { runtimeMode: RuntimeMode; interactionMode
   debug: { runtimeMode: "auto-accept-edits", interactionMode: "default" },
 };
 
-/** A chat without a repo: it looks things up and changes nothing, and there is no other way to pick. */
+/** A chat without a repo looks things up and changes nothing, in every way of working. */
 export const PLAIN = { runtimeMode: "approval-required", interactionMode: "plan" } as const;
 
 export interface NewChat extends ChatStart {
-  /** `WITHOUT_REPO` = only a chat; mode, agent and branch then say nothing. */
+  /** `WITHOUT_REPO` = only a chat; the branch then says nothing. */
   projectId: string;
   /** Left out = made from the message. */
   title?: string;
@@ -46,7 +46,7 @@ export const isBusy = ({ runState }: Pick<Thread, "runState">) => runState === "
 /** Nobody picked another model for it. */
 const isUsual = ({ model, effort }: Pick<Thread, "model" | "effort">) => model === CLAUDE_MODELS[0]!.id && effort === null;
 
-/** What only Claude can do. `mode` null = a chat without a repo. */
+/** What only Claude can do. `mode` null = a chat from before every chat had one. */
 function mayWork(model: string, mode: ChatMode | null): void {
   const provider = providerOf(model);
   if (provider !== "claude" && mode !== null && !SOLO_MODES.includes(mode)) throw new AppError("conflict", `${PROVIDERS[provider]} can't work in ${MODE_NAMES[mode]}: only Claude writes such a plan here. Pick another way of working, or a Claude model.`);
@@ -65,17 +65,24 @@ export class Chats {
     this.deps = deps;
   }
 
+  /** The agent of this name there. An agent of another repo is not: then the team. */
+  private agentIn(projectId: string | null, name: string) {
+    const { agents } = this.deps.team;
+    const there = agents.list(projectId).agents.some((a) => a.used && a.name === name) ? name : AGENT_OF.auto;
+    return { name: there, agent: agents.snapshot(projectId, there) };
+  }
+
   /** Another way of working, or another agent, from the next message on. */
   set(threadId: string, mode: ChatMode, agentName: string | null): void {
     const { store, team } = this.deps;
     const thread = store.getThread(threadId);
     if (!thread) throw threadNotFound();
-    if (thread.projectId === WITHOUT_REPO) throw new AppError("conflict", "This chat has no repo, so there is only one way to work in it. Connect a repo to change code.");
+    const plain = thread.projectId === WITHOUT_REPO && thread.partOf === null;
     const same = agentName === thread.agentType;
-    const agent = same ? thread.agentSnapshot : agentName === null ? null : team.agents.snapshot(thread.projectId, agentName);
+    const agent = same ? thread.agentSnapshot : agentName === null ? null : team.agents.snapshot(plain ? null : thread.projectId, agentName);
     const own = same ? null : ((agent as { model?: string | null } | null)?.model ?? null);
     mayWork(own ?? thread.model, mode);
-    store.setWay(threadId, { ...MODES[mode], mode, agentType: agentName, agentSnapshot: agent, ...(own === null ? { model: thread.model, effort: thread.effort } : { model: own, effort: null }) });
+    store.setWay(threadId, { ...(plain ? PLAIN : MODES[mode]), mode, agentType: agentName, agentSnapshot: agent, ...(own === null ? { model: thread.model, effort: thread.effort } : { model: own, effort: null }) });
   }
 
   /** Another model from the next message on, also for those that wait. */
@@ -116,9 +123,11 @@ export class Chats {
         const known = store.partsOf(threadId).flatMap((id) => store.getThread(id) ?? []).find((t) => t.projectId === projectId && ("here" in from ? t.workspaceKind === "existing" : "branch" in from && t.branch === from.branch));
         if (known) return { id: known.id, there: known };
         const coming = clones.coming(projectId);
-        const agent = team.agents.snapshot(coming ? notHere(coming) : projectId, AGENT_OF.auto);
+        // What was picked before there was a repo holds in it too.
+        const mode = (plain ? thread.mode : null) ?? "auto";
+        const { name, agent } = this.agentIn(coming ? notHere(coming) : projectId, (plain ? thread.agentType : null) ?? AGENT_OF[mode]);
         const place = await branches.reserve(projectId, from);
-        const way = { ...MODES.auto, mode: "auto" as const, agentType: AGENT_OF.auto, agentSnapshot: agent, ...(isUsual(thread) ? { model: agent?.model ?? project.defaultModel ?? thread.model, effort: null } : { model: thread.model, effort: thread.effort }), projectId, workspaceKind: place.kind, branch: place.branch, worktreePath: place.path, baseRef: place.base };
+        const way = { ...MODES[mode], mode, agentType: name, agentSnapshot: agent, ...(isUsual(thread) ? { model: agent?.model ?? project.defaultModel ?? thread.model, effort: null } : { model: thread.model, effort: thread.effort }), projectId, workspaceKind: place.kind, branch: place.branch, worktreePath: place.path, baseRef: place.base };
         const there = plain ? store.moveThread(threadId, way) : store.createThread({ ...way, title: project.title, partOf: threadId });
         return { id: there.id, there };
       };
@@ -187,7 +196,8 @@ export class Chats {
       const files = thread.workspaceKind === "existing" ? 0 : await look.changed(threadId);
       const left = await branches.leftover(path, threadId);
       if (files > 0 || (left !== null && left.files + left.commits > 0)) throw new AppError("conflict", `${files > 0 ? (files === 1 ? "1 file was" : `${files} files were`) : "Something was"} changed in ${name}, so it stays connected. See Changes. To drop the work, delete the chat.`);
-      store.moveThread(threadId, { projectId: WITHOUT_REPO, workspaceKind: "existing", branch: null, worktreePath: null, baseRef: null, ...PLAIN, mode: null, agentType: null, agentSnapshot: null, model: thread.model, effort: thread.effort });
+      const kept = thread.agentType === null ? null : this.agentIn(null, thread.agentType);
+      store.moveThread(threadId, { projectId: WITHOUT_REPO, workspaceKind: "existing", branch: null, worktreePath: null, baseRef: null, ...PLAIN, mode: thread.mode, agentType: kept?.name ?? null, agentSnapshot: kept?.agent ?? null, model: thread.model, effort: thread.effort });
       if (path !== null) await branches.release(path, left);
       await clones.tidy(projectId);
       this.told();
@@ -297,7 +307,7 @@ export class Chats {
       if (!project && !plain) throw new AppError("not_found", "This repo is no longer in the list. Reload the page to see the current list.");
       attachments.check(c.attachments);
       if (c.model !== undefined) {
-        mayWork(c.model, plain ? null : c.mode);
+        mayWork(c.model, c.mode);
         await offered.check(c.model, c.effort ?? null);
       }
       // One that was picked must be there; one that is only named in the message is taken when Jira knows it.
@@ -306,8 +316,8 @@ export class Chats {
       const text = picked && c.text.trim() === "" ? `${plain ? "Tell me what this ticket is about:" : "Work on the ticket"} ${picked.key}, “${picked.title}”.` : c.text;
       const title = c.title ?? (picked ? `${picked.key} ${picked.title}`.slice(0, 200) : undefined);
       const coming = clones.coming(c.projectId);
-      const agentName = plain ? null : (c.agent ?? AGENT_OF[c.mode]);
-      const agent = agentName === null ? null : team.agents.snapshot(coming ? notHere(coming) : c.projectId, agentName);
+      const agentName = c.agent ?? AGENT_OF[c.mode];
+      const agent = team.agents.snapshot(plain ? null : coming ? notHere(coming) : c.projectId, agentName);
       const place = plain ? { kind: "existing" as const, branch: null, path: null, base: null } : await branches.reserve(c.projectId, c.from);
       const thread = store.createThread({
         projectId: c.projectId,
@@ -315,7 +325,8 @@ export class Chats {
         model: c.model ?? agent?.model ?? project?.defaultModel ?? CLAUDE_MODELS[0]!.id,
         effort: c.model === undefined ? null : (c.effort ?? null),
         account: c.account ?? null,
-        ...(plain ? PLAIN : { ...MODES[c.mode], mode: c.mode }),
+        ...(plain ? PLAIN : MODES[c.mode]),
+        mode: c.mode,
         agentType: agentName,
         agentSnapshot: agent,
         workspaceKind: place.kind,

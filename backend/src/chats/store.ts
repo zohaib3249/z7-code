@@ -690,7 +690,7 @@ export class ChatStore {
           .prepare(
             `UPDATE runs SET status = ?, queue_position = ?, started_at = ?, completed_at = ?, claude_session_id = ?,
                error_class = ?, error_text = ?, usage_limit_reset_at = ?, reported_cost_usd = ?, cost_usd = ?, usage_json = COALESCE(?, usage_json),
-               mode = CASE WHEN ? = 'starting' THEN (SELECT mode FROM threads WHERE id = runs.thread_id) ELSE COALESCE(?, mode) END,
+               mode = CASE WHEN ? = 'starting' THEN (SELECT mode FROM threads WHERE id = runs.thread_id) WHEN ? THEN ? ELSE mode END,
                model = CASE WHEN ? = 'starting' THEN (SELECT model FROM threads WHERE id = runs.thread_id) ELSE COALESCE(?, model) END
              WHERE id = ? RETURNING *`,
           )
@@ -708,6 +708,8 @@ export class ChatStore {
             cost,
             usage === null ? null : JSON.stringify(usage),
             status,
+            // Null is said too: without a repo Auto and Debug have not begun yet.
+            patch.mode === undefined ? 0 : 1,
             patch.mode ?? null,
             status,
             patch.model ?? null,

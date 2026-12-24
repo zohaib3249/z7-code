@@ -1,0 +1,209 @@
+import { CHAT_TOOLS } from "../../tools/chatTools.ts";
+import { CHAT_NOTES } from "../../workspace/chatNotes.ts";
+import { WORK_IN } from "../../workspace/repoWork.ts";
+import type { AgentDefinition, CanUseTool, HookCallback, Options } from "@anthropic-ai/claude-agent-sdk";
+import { ARTIFACTS_SERVER, IS_ARTIFACT_TOOL } from "../../artifacts/tool.ts";
+import { NOTES_SERVER } from "../../automations/tool.ts";
+import { PROGRAM } from "../../later/programTools.ts";
+import { LATER } from "../../later/tool.ts";
+import { APP_DO, APP_LOOK } from "../../doing/names.ts";
+import { readOnly } from "../../runs/readOnly.ts";
+import { USER_MAY_WRITE } from "../../runs/userWrites.ts";
+import { toolsFor } from "../../skills/forClaude.ts";
+import { ASK_MAIN, USER_SERVER } from "../../tools/askUser.ts";
+import { guardToolUse, SECRET_READ_RULES } from "../../tools/guards.ts";
+import { permissionPolicy } from "../../tools/permissions.ts";
+import type { Ending, HelperBack, SessionHelper, SessionOptions, Reminder, ToolCheck } from "../types.ts";
+import { compileModel } from "./models.ts";
+
+export interface QueryDeps {
+  /** From `claudeEnv()`. */
+  env: NodeJS.ProcessEnv;
+  /** A company-managed MCP file exists on this computer. */
+  managedMcp: boolean;
+  canUseTool: CanUseTool;
+  /** Before every tool call. Left out = only the built-in guardrails. */
+  check?: ToolCheck;
+  helperBack?: HelperBack;
+  /** One is done, by Claude Code's name for it; true = something was put in about it. Only for those that work in the background. */
+  helperDone?: (agentId: string) => boolean;
+  /** Ends a command that Claude Code let go on by itself. */
+  endCommand?: (taskId: string) => void;
+  reminder?: Reminder;
+  ending?: Ending;
+  spawn: NonNullable<Options["spawnClaudeCodeProcess"]>;
+  /** What it starts is closed off from the app (`lib/lock.ts`). */
+  locked?: boolean;
+  /** Continue the stored conversation from this message instead of its end. */
+  resumeAt?: string;
+}
+
+/** Removed from Claude in every mode, full access included. */
+const DISALLOWED_TOOLS = [
+  // Its plan mode writes to ~/.claude/plans; ours is `readOnly`.
+  "EnterPlanMode",
+  "ExitPlanMode",
+  // Starts a turn later that nobody asked for; CLAUDE_CODE_DISABLE_CRON does not cover it.
+  "ScheduleWakeup",
+  // Runs without approval and moves the chat out of its folder.
+  "EnterWorktree",
+  // Reach outside this chat and this computer.
+  "RemoteTrigger",
+  "PushNotification",
+  "PublishPlugin",
+  // Leave something running that answers later into no run, or wait for it in a loop.
+  "Monitor",
+  "TaskOutput",
+];
+
+/** A repo may have to come from GitHub before a helper can start. */
+const CHECK_SECONDS = 15 * 60;
+
+/** So Claude doesn't try what is refused anyway. */
+const ONLY_LOOK = "In this chat you only look: no file, no commit and nothing else is changed, by you or by a helper. Tools and commands that could change something are refused, scripts too. Read with Read, Grep, Glob and commands that only read. The user switches the chat to Auto when you should change something.";
+
+/** So Claude knows why, and doesn't look for a way around. */
+const CLOSED_OFF = `Your commands are closed off from Z7 Code, the app this chat runs in; "Operation not permitted" is most often that. They can't reach the app or write in its folder, start programs outside of themselves (open, osascript, launchctl, crontab, sudo), stop what you did not start, or change what a shell reads when it starts. Don't look for a way around it: say what the user should do. A browser for a test needs --no-sandbox.`;
+
+/** Pure: a chat's session options → Agent SDK options. */
+export function buildQueryOptions(opts: SessionOptions, deps: QueryDeps): Options {
+  const policy = permissionPolicy(opts.mode, opts.interactionMode);
+  const { agent = null, instructions = "", plugin = null, ownSettings = false, noRepo = false } = opts.skills ?? {};
+  const readFolders = [...(opts.skills?.readFolders ?? []), ...(plugin === null ? [] : [plugin])];
+  const append = [opts.interactionMode === "plan" && !noRepo ? ONLY_LOOK : "", deps.locked ? CLOSED_OFF : "", USER_MAY_WRITE, instructions].filter(Boolean).join("\n\n");
+  return {
+    ...compileModel(opts.model),
+    ...(opts.resume ? { resume: opts.nativeSessionId } : { sessionId: opts.nativeSessionId, ...(opts.copyOf === undefined ? {} : { resume: opts.copyOf, forkSession: true }) }),
+    ...(deps.resumeAt === undefined ? {} : { resumeSessionAt: deps.resumeAt }),
+    title: opts.title,
+    cwd: opts.cwd,
+    env: deps.env,
+    permissionMode: policy.permissionMode,
+    ...(policy.allowDangerouslySkipPermissions ? { allowDangerouslySkipPermissions: true } : {}),
+    canUseTool: deps.canUseTool,
+    // A helper only gets what the process has. What the chat's own agent may not use of it is refused at the call.
+    tools: agent ? toolsFor([...new Set([agent, ...agent.helpers].flatMap((a) => a.uses))], agent.helpers.length > 0, agent.helpers.length > 0) : { type: "preset", preset: "claude_code" },
+    ...(agent && agent.helpers.length > 0 ? { agents: Object.fromEntries(agent.helpers.map((h) => [h.name, helperDefinition(h, opts)])) } : {}),
+    disallowedTools: [...DISALLOWED_TOOLS, ...(agent && agent.helpers.length > 0 ? claudesOwn(agent.helpers) : [])],
+    systemPrompt: { type: "preset", preset: "claude_code", ...(append === "" ? {} : { append }) },
+    // The repo's CLAUDE.md and .claude/ load once the user agrees; the user's own ~/.claude settings only when they turned that on.
+    settingSources: [...(ownSettings ? (["user"] as const) : []), ...(opts.repoSettings ? (["project"] as const) : [])],
+    // The skills of the rules repo and the repo, as real skills; tools and hooks in there are left out (`SkillFiles.plugin`).
+    ...(plugin === null ? {} : { plugins: [{ type: "local" as const, path: plugin, skipMcpDiscovery: true }] }),
+    // Runs before every tool call, full access included. If the check itself breaks, the call is refused.
+    hooks: { PreToolUse: [{ hooks: [checkHook(opts, deps.check ?? builtInCheck)], onFailure: "block", timeout: CHECK_SECONDS }], PostToolUse: [...(deps.helperBack === undefined ? [] : [{ matcher: "Agent|Task|SendMessage", hooks: [backHook(opts, deps.helperBack)] }]), ...(deps.endCommand === undefined ? [] : [{ matcher: "Bash", hooks: [timeUpHook(deps.endCommand)] }])], ...(deps.helperDone === undefined ? {} : { SubagentStop: [{ hooks: [doneHook(deps.helperDone)] }] }), ...(deps.reminder === undefined ? {} : { SessionStart: [{ matcher: "compact", hooks: [remindHook(opts, deps.reminder)] }], SubagentStart: [{ hooks: [remindHook(opts, deps.reminder)] }] }), ...(deps.ending === undefined ? {} : { Stop: [{ hooks: [endHook(opts, deps.ending)] }] }) },
+    // Claude refuses to start with this flag when a managed MCP file exists (that file already excludes others).
+    // With their own settings the user also wants their own connected tools.
+    ...(deps.managedMcp || ownSettings ? {} : { strictMcpConfig: true }),
+    includePartialMessages: true,
+    // What helpers write is shown when their line is opened.
+    forwardSubagentText: true,
+    thinking: { type: "adaptive", display: "summarized" },
+    settings: {
+      showThinkingSummaries: true,
+      // Commits and pull requests are the user's: no line about who wrote them.
+      attribution: { commit: "", pr: "", sessionUrl: false },
+      ...(opts.skills?.shortenAt === undefined ? {} : { autoCompactWindow: opts.skills.shortenAt }),
+      // A lock inside a lock fails (`ownSandbox.ts`).
+      ...(deps.locked ? { sandbox: { enabled: false } } : {}),
+      // Claude Code's own skills and the ones of the user's account only come with the user's own settings.
+      ...(ownSettings ? {} : { disableBundledSkills: true, syncClaudeAiSkills: false }),
+      permissions: { deny: [...SECRET_READ_RULES], ...(readFolders.length === 0 ? {} : { allow: readFolders.map((f) => `Read(/${f}/**)`) }) },
+    },
+    spawnClaudeCodeProcess: deps.spawn,
+  };
+}
+
+/** Helpers that come with Claude Code. The check refuses them in a chat with an agent, so they need not be listed either. */
+const CLAUDES_OWN = ["claude", "claude-code-guide", "Explore", "general-purpose", "Plan", "statusline-setup"];
+const claudesOwn = (ours: readonly Pick<SessionHelper, "name">[]) => CLAUDES_OWN.filter((n) => !ours.some((h) => h.name === n)).map((n) => `Agent(${n})`);
+
+function helperDefinition({ description, prompt, model, uses, tools, starts = [] }: SessionHelper, { skills }: SessionOptions): AgentDefinition {
+  // A helper only gets what is named here, also from tool servers.
+  const servers = [USER_SERVER, ARTIFACTS_SERVER, ...(skills?.notes && uses.includes("change") && uses.includes("commands") ? [NOTES_SERVER] : []), ...(uses.includes("jira") ? ["jira"] : []), ...tools].flatMap((t) => [`mcp__${t}`, `mcp__${t}__*`]);
+  return { description, prompt: [prompt, USER_MAY_WRITE].filter(Boolean).join("\n\n"), tools: [...toolsFor(uses, starts.length > 0), ...servers], disallowedTools: [...(starts.length > 0 ? [] : ["Agent", "Task"]), "Workflow", "SendMessage", ...CHAT_TOOLS, ...(skills?.agent?.givesWork ? [] : [WORK_IN]), ...DISALLOWED_TOOLS], ...(model === null ? {} : { model }) };
+}
+
+export const builtInCheck: ToolCheck = (_, { tool, input, cwd }) => {
+  const reason = guardToolUse(tool, input, cwd);
+  return reason === null ? { decision: "allow" } : { decision: "block", reason };
+};
+
+/** "ask" goes to `canUseTool`, also where the mode would allow it. "allow" only means: nothing against it here. */
+function checkHook(opts: SessionOptions, check: ToolCheck): HookCallback {
+  return async (input) => {
+    if (input.hook_event_name !== "PreToolUse") return {};
+    const helper = input.agent_id === undefined ? null : (input.agent_type ?? "unknown");
+    const looks = opts.interactionMode === "plan" ? readOnly(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>) : null;
+    const given = (input.tool_input ?? {}) as Record<string, unknown>;
+    if (input.tool_name === "Bash" && given.run_in_background === true) return refused(IN_BACKGROUND);
+    if (helper !== null && input.tool_name === "TaskStop") return refused("Blocked: only the main agent ends another one.");
+    // The guardrails are asked first: what they stop is written down.
+    const checked = await check(opts, { tool: input.tool_name, input: (input.tool_input ?? {}) as Record<string, unknown>, cwd: input.cwd || opts.cwd, helper, callId: input.tool_use_id, ...(input.agent_id === undefined ? {} : { helperId: input.agent_id }) });
+    const { decision, reason, note } = looks !== null && checked.decision !== "block" ? { ...checked, ...looks } : checked;
+    // It changes nothing of the user's, so nobody is asked, in no mode.
+    if (decision === "allow" && (input.tool_name === CHAT_NOTES || input.tool_name === ASK_MAIN || input.tool_name === LATER || input.tool_name === PROGRAM || input.tool_name === APP_LOOK || input.tool_name === APP_DO || IS_ARTIFACT_TOOL.test(input.tool_name))) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...(note === undefined ? {} : { additionalContext: note }) } };
+    // The main agent never waits inside a call for one it started, or it could not answer it.
+    const beside = decision !== "block" && helper === null && /^(Agent|Task)$/.test(input.tool_name) && given.run_in_background === false ? { updatedInput: { ...given, run_in_background: true } } : {};
+    if (decision === "allow" && note === undefined && !("updatedInput" in beside)) return {};
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        ...beside,
+        ...(decision === "allow" ? {} : { permissionDecision: decision === "block" ? "deny" : "ask" }),
+        ...(reason === undefined ? {} : { permissionDecisionReason: reason }),
+        ...(note === undefined ? {} : { additionalContext: note }),
+      },
+    };
+  };
+}
+
+const IN_BACKGROUND = "Blocked: no command goes on by itself here. Run it without run_in_background; for a program that has to stay on there is the tool start_program, for the main agent.";
+const refused = (reason: string) => ({ hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: "deny" as const, permissionDecisionReason: reason } });
+
+/** Claude Code doesn't end a command whose time is up: it lets it go on beside the answer, where nobody sees it. */
+const timeUpHook = (end: (taskId: string) => void): HookCallback => async (input) => {
+  if (input.hook_event_name !== "PostToolUse") return {};
+  const { backgroundTaskId: id, ...was } = (input.tool_response ?? {}) as { backgroundTaskId?: string; stderr?: string };
+  if (typeof id !== "string") return {};
+  end(id);
+  return { hookSpecificOutput: { hookEventName: "PostToolUse", updatedToolOutput: { ...was, stderr: [was.stderr, TIME_UP].filter(Boolean).join("\n"), interrupted: true } } };
+};
+const TIME_UP = "The command took longer than its timeout and was ended. Nothing of it goes on. Give it a longer timeout, or use start_program for one that has to stay on.";
+
+const PUT_IN_MS = 200;
+/** Before Claude Code tells the main agent. */
+const doneHook = (done: (agentId: string) => boolean): HookCallback => async (input) => {
+  // The two go to Claude Code on different ways, and what was put in has to be there first.
+  if (input.hook_event_name === "SubagentStop" && done(input.agent_id)) await new Promise((r) => setTimeout(r, PUT_IN_MS));
+  return {};
+};
+
+/** Plain context for Claude. Never `classifierContext`: that would count as the user's yes. */
+const backHook = ({ threadId }: SessionOptions, back: HelperBack): HookCallback => async (input) => {
+  const said = input.hook_event_name === "PostToolUse" ? back(threadId, input.tool_use_id) : null;
+  return said === null ? {} : { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: said } };
+};
+
+/** Also in the middle of an answer: Claude hears it before it goes on. */
+const remindHook = ({ threadId }: SessionOptions, reminder: Reminder): HookCallback => async (input) => {
+  const event = input.hook_event_name;
+  if (event !== "SessionStart" && event !== "SubagentStart") return {};
+  const said = reminder(threadId, event === "SessionStart" ? "shortened" : "helper", event === "SubagentStart" ? input.agent_type : undefined);
+  return said === null ? {} : { hookSpecificOutput: { hookEventName: event, additionalContext: said } };
+};
+
+/** Only for the chat's own agent. While helpers still work for it, it only pauses. */
+const endHook = ({ threadId }: SessionOptions, ending: Ending): HookCallback => async (input) => {
+  if (input.hook_event_name !== "Stop" || input.stop_hook_active) return {};
+  const said = ending(threadId, input.last_assistant_message ?? "", (input.background_tasks ?? []).length > 0);
+  return said === null ? {} : { decision: "block", reason: said };
+};
+
+/**
+ * What the process was started with. A different key needs a new process (opened with resume).
+ * What is left to spend changes all the time and needs none, until nothing is left: that process stops at every message.
+ */
+export function sessionKey(opts: SessionOptions): string {
+  return JSON.stringify([compileModel(opts.model), permissionPolicy(opts.mode, opts.interactionMode), opts.interactionMode, opts.cwd, opts.repoSettings, opts.skills ?? null]);
+}

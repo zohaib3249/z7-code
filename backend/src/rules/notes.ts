@@ -1,0 +1,139 @@
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import type { ChatStore } from "../chats/store.ts";
+import { mayUseRepoSettings } from "../tools/repoSettings.ts";
+import { innerOf } from "../git/inner.ts";
+import { pathsOf } from "../guardrails/rules.ts";
+import { type CommandLine, readCommandLine } from "../guardrails/shell.ts";
+import type { SessionAgent, ToolCall } from "../providers/types.ts";
+import { insideId } from "../skills/places.ts";
+import type { SkillFiles } from "../skills/skillFiles.ts";
+import type { ForFiles, Rules } from "./rules.ts";
+
+/** Claude makes several calls at once. One so soon after a stopped one was written before it could read why. */
+const AT_ONCE_MS = 1000;
+const MOST_CALLS = 500;
+/** Commands that write the files they name. Of others, like a test run, it is not known. */
+const WRITERS = new Set(["cp", "mv", "tee", "touch", "sed", "perl", "install", "ln", "patch"]);
+
+/** For the user, with the call it came with. */
+export interface RulesGiven {
+  titles: string[];
+  stopped: boolean;
+}
+interface Known {
+  /** Claude's own session: another one knows nothing of what was given here. */
+  session: string | null;
+  /** By agent and rule: it was given, or the agent opened it itself. */
+  had: Set<string>;
+  /** By agent and rule: when a change was stopped for it. */
+  stopped: Map<string, number>;
+}
+
+/**
+ * Hands an agent what is written about a kind of file before it changes one: with the file when it reads it first, else
+ * the change is stopped once. Every agent has its own view, so each gets it once.
+ */
+export class RuleNotes {
+  private readonly rules: Rules;
+  private readonly skills: SkillFiles;
+  private readonly store: ChatStore;
+  private readonly now: () => number;
+  private readonly chats = new Map<string, Known>();
+  /** By call: what was handed over with it, for the user. */
+  private readonly given = new Map<string, RulesGiven>();
+
+  constructor(rules: Rules, skills: SkillFiles, store: ChatStore, now: () => number = Date.now) {
+    this.rules = rules;
+    this.skills = skills;
+    this.store = store;
+    this.now = now;
+  }
+
+  newMessage(threadId: string, session: string | null): void {
+    const known = this.chats.get(threadId);
+    if (!known) return;
+    if (known.session !== null && known.session !== session) this.chats.delete(threadId);
+    else known.session = session;
+  }
+
+  /** The talk was shortened: what was given may be gone from Claude's view. */
+  forget(threadId: string): void {
+    this.chats.delete(threadId);
+  }
+
+  handed(callId: string): RulesGiven | null {
+    return this.given.get(callId) ?? null;
+  }
+
+  /** True the first time this agent does something of that kind. */
+  first(threadId: string, { helper, helperId }: ToolCall, what: string): boolean {
+    const { had } = this.known(threadId);
+    const key = `${helperId ?? helper ?? ""}|${what}`;
+    return !had.has(key) && had.add(key) !== null;
+  }
+
+  private known(threadId: string): Known {
+    let known = this.chats.get(threadId);
+    if (!known) this.chats.set(threadId, (known = { session: this.store.getThread(threadId)?.claudeSessionId ?? null, had: new Set(), stopped: new Map() }));
+    return known;
+  }
+
+  before(threadId: string, call: ToolCall, agent: SessionAgent | null): { note: string } | { decision: "block"; reason: string } | null {
+    const { tool, input, cwd, helper, helperId, callId } = call;
+    const thread = this.store.getThread(threadId);
+    const project = thread && this.store.getProject(thread.projectId);
+    if (!thread || !project) return null;
+    const { had, stopped } = this.known(threadId);
+    const as = (key: string) => `${helperId ?? helper ?? ""}|${key}`;
+    const me = helper === null ? agent : agent?.helpers.find((h) => h.name === helper);
+    if (tool === "Skill" && typeof input.skill === "string") had.add(as(`skill:${input.skill.split(":").at(-1)}`));
+
+    const line = typeof input.command === "string" ? readCommandLine(input.command) : null;
+    const paths = [...pathsOf({ tool, input, cwd, line }), ...(line?.hidden ? inScript(String(input.command), cwd) : [])];
+    if (paths.length === 0) return null;
+    for (const p of paths) if (!p.changes) had.add(as(p.path));
+    // Whoever only looks something up has no use for them. The reviewer checks against them.
+    if (me && !me.uses.includes("change") && me.name !== "reviewer") return null;
+    const changes = paths.some((p) => p.changes);
+    if (!changes && tool !== "Read") return null;
+
+    const base = thread.worktreePath ?? project.rootPath;
+    const about = (changes ? paths.filter((p) => p.changes) : paths).map((p) => p.path);
+    const inner = new Set(about.map((p) => innerOf(base, p)).filter((rel) => rel !== ""));
+    const parts = [...inner].flatMap((rel) => {
+      // The user's own folder, as for the outer repo; one that was fetched for this chat is only here.
+      const own = join(project.rootPath, rel);
+      const id = insideId(existsSync(join(own, ".git")) ? own : join(base, rel));
+      return [...this.rules.forFiles(id, join(base, rel), about, true), ...this.skills.forFiles(id, join(base, rel), about, true)];
+    });
+    const byItself = mayUseRepoSettings(project, base);
+    const all = [...new Map([...this.rules.forFiles(project.id, base, about, false, byItself), ...this.skills.forFiles(project.id, base, about, false, byItself), ...parts].map((r) => [r.key, r])).values()];
+    // It comes with the file, so it is not said twice.
+    if (tool === "Read") for (const r of all) if (r.byItself) had.add(as(r.key));
+    const now = this.now();
+    const stops = changes && (line === null || writes(line) || (line.hidden && WRITES_IN_SCRIPT.test(String(input.command))));
+    const fresh = all.filter((r) => !had.has(as(r.opened)) && (!had.has(as(r.key)) || (stops && now - (stopped.get(as(r.key)) ?? -Infinity) < AT_ONCE_MS)));
+    if (fresh.length === 0) return null;
+    for (const r of fresh) {
+      had.add(as(r.key));
+      if (stops && !stopped.has(as(r.key))) stopped.set(as(r.key), now);
+    }
+    if (callId !== undefined) {
+      this.given.set(callId, { titles: fresh.map((r) => r.title), stopped: stops });
+      if (this.given.size > MOST_CALLS) this.given.delete(this.given.keys().next().value!);
+    }
+    const text = textOf(fresh);
+    return stops ? { decision: "block", reason: `Not changed yet. This is written about such files, and you have not had it in view:\n\n${text}\n\nMake the change so that it follows this, then call the tool again. You are not stopped for it again.` } : { note: text };
+  }
+}
+
+/** `python3 - <<EOF … open("a.py", "w") …`: agents change files like this too, and the checks can't see inside. */
+const WRITES_IN_SCRIPT = /\bopen\([^)]*,\s*(mode=)?["'][wax]|\bwrite(_text|_bytes|File|FileSync)?\(|\bFile\.write\b/;
+function inScript(command: string, cwd: string): { path: string; changes: boolean }[] {
+  if (!WRITES_IN_SCRIPT.test(command)) return [];
+  return [...new Set([...command.matchAll(/["'`]([\w@.~-]*(?:\/[\w@.~-]+)*\.\w{1,8})["'`]/g)].map((m) => resolve(cwd, m[1]!)))].map((path) => ({ path, changes: true }));
+}
+
+const textOf = (all: readonly ForFiles[]) => all.map((r) => r.text).join("\n\n");
+const writes = (line: CommandLine) => line.commands.some((c) => c.writes.length > 0 || WRITERS.has(c.words[0] ?? ""));

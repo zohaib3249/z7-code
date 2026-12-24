@@ -1,0 +1,569 @@
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+/* The look. Every colour has a light and a dark value; the computer decides which, or the user in Settings (logic/theme.ts).
+   Components use these names only, never a colour of their own. */
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Geist Variable", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Geist Mono Variable", monospace;
+
+  /* Four sizes (12, 13, 14, 16) and one for the title of a page. Two weights: normal and medium. */
+  --text-xs: calc(12px * var(--letters));
+  --text-xs--line-height: calc(16px * var(--letters));
+  --text-sm: calc(13px * var(--letters));
+  --text-sm--line-height: calc(19px * var(--letters));
+  --text-base: calc(14px * var(--letters));
+  --text-base--line-height: calc(21px * var(--letters));
+  --text-lg: calc(16px * var(--letters));
+  --text-lg--line-height: calc(22px * var(--letters));
+  --text-lg--letter-spacing: -0.006em;
+  --text-xl: calc(20px * var(--letters));
+  --text-xl--line-height: calc(26px * var(--letters));
+  --text-xl--letter-spacing: -0.014em;
+  --font-weight-medium: 530;
+
+  /* Small marks, controls, objects, and the box one writes in. */
+  --radius-sm: calc(4px * var(--round));
+  --radius-md: calc(6px * var(--round));
+  --radius-lg: calc(10px * var(--round));
+  --radius-xl: calc(14px * var(--round));
+  --radius-2xl: calc(20px * var(--round));
+
+  /* Only for what floats: menus, dialogs, notices. */
+  --shadow-float: 0 1px 2px var(--color-shade), 0 16px 40px -12px var(--color-shade);
+  /* Under the box one writes in. */
+  --shadow-box: 0 1px 2px rgb(0 0 0 / 0.04), 0 10px 28px -18px var(--color-shade);
+
+  /* What comes, comes quickly and ends softly. */
+  --ease-soft: cubic-bezier(0.22, 0.8, 0.3, 1);
+  --animate-appear: appear 160ms var(--ease-soft) both;
+  /* Only when it takes long enough to be noticed. */
+  --animate-late: appear 200ms ease-out 250ms both;
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* The page, from the back to the front. The greys have a breath of the colour that was picked (logic/look.ts sets the numbers);
+     how light each one is never changes, so every colour can be read the same. */
+  --color-canvas: light-dark(oklch(0.98 calc(0.006 * var(--tint)) var(--base-h)), oklch(0.175 calc(0.022 * var(--tint)) var(--base-h)));
+  --color-page: light-dark(oklch(0.997 calc(0.002 * var(--tint)) var(--base-h)), oklch(0.15 calc(0.02 * var(--tint)) var(--base-h)));
+  --color-card: light-dark(#ffffff, oklch(0.197 calc(0.024 * var(--tint)) var(--base-h)));
+  --color-float: light-dark(#ffffff, oklch(0.22 calc(0.026 * var(--tint)) var(--base-h)));
+  --color-raised: light-dark(oklch(0.967 calc(0.008 * var(--tint)) var(--base-h)), oklch(0.235 calc(0.024 * var(--tint)) var(--base-h)));
+  --color-hover: light-dark(oklch(0.3 calc(0.06 * var(--tint)) var(--base-h) / 0.055), oklch(0.85 calc(0.05 * var(--tint)) var(--base-h) / 0.075));
+  --color-picked: light-dark(oklch(0.3 calc(0.08 * var(--tint)) var(--base-h) / 0.09), oklch(0.85 calc(0.07 * var(--tint)) var(--base-h) / 0.13));
+  --color-lifted: light-dark(#ffffff, oklch(0.295 calc(0.034 * var(--tint)) var(--base-h)));
+  --color-line: light-dark(oklch(0.925 calc(0.008 * var(--tint)) var(--base-h)), oklch(0.85 calc(0.05 * var(--tint)) var(--base-h) / 0.1));
+  --color-edge: light-dark(oklch(0.87 calc(0.012 * var(--tint)) var(--base-h)), oklch(0.85 calc(0.06 * var(--tint)) var(--base-h) / 0.19));
+
+  /* Text. */
+  --color-ink: light-dark(oklch(0.21 calc(0.02 * var(--tint)) var(--base-h)), oklch(0.965 calc(0.006 * var(--tint)) var(--base-h)));
+  --color-quiet: light-dark(oklch(0.505 calc(0.02 * var(--tint)) var(--base-h)), oklch(0.72 calc(0.022 * var(--tint)) var(--base-h)));
+  --color-accent: light-dark(oklch(0.49 calc(var(--main-c) * 0.95) var(--main-h)), oklch(0.8 calc(var(--main-c) * 0.5) var(--main-h)));
+
+  /* The filled button, and what the user wrote. */
+  --color-main: light-dark(oklch(0.52 var(--main-c) var(--main-h)), oklch(0.52 var(--main-c) var(--main-h)));
+  --color-on-main: #ffffff;
+  --color-said: light-dark(oklch(0.95 calc(var(--main-c) * 0.13) var(--main-h)), oklch(0.275 calc(var(--main-c) * 0.32) var(--main-h)));
+  /* Its neighbour, only for the light at the top and around an agent at work. */
+  --color-second: light-dark(oklch(0.68 calc(var(--main-c) * 0.8) calc(var(--main-h) + 55)), oklch(0.72 calc(var(--main-c) * 0.8) calc(var(--main-h) + 55)));
+
+  --color-good: light-dark(#047857, #34d399);
+  --color-ask: light-dark(#a34a05, #fbbf24);
+  --color-bad: light-dark(#c81e1e, #f87171);
+  --color-on-bad: light-dark(#ffffff, #2b0f0c);
+
+  /* Lines of a change, and code. */
+  --color-added: light-dark(#e6f7ee, #0f2a20);
+  --color-added-ink: light-dark(#065f46, #86efc0);
+  --color-removed: light-dark(#fdeaea, #351a1c);
+  --color-removed-ink: light-dark(#991b1b, #fbb4b4);
+
+  /* Only for the words of code and what a terminal writes. */
+  --color-violet: light-dark(#7a3fa8, #cba6ee);
+  --color-teal: light-dark(#0f6b75, #79c8d2);
+
+  /* Under a dialog, and shadows. */
+  --color-scrim: light-dark(rgb(9 9 11 / 0.32), rgb(0 0 0 / 0.6));
+  --color-shade: light-dark(rgb(9 9 11 / 0.1), rgb(0 0 0 / 0.55));
+}
+
+/* Goes round while an agent works. */
+@property --turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes turn {
+  to {
+    --turn: 360deg;
+  }
+}
+
+@layer base {
+  /* What the page Appearance changes. */
+  :root {
+    --main-h: 277;
+    --main-c: 0.21;
+    --base-h: 278;
+    --tint: 1;
+    --letters: 1;
+    --round: 1;
+    --chat-width: 760px;
+    &[data-size="small"] {
+      --letters: 0.93;
+    }
+    &[data-size="large"] {
+      --letters: 1.12;
+    }
+    &[data-corners="sharp"] {
+      --round: 0.35;
+    }
+    &[data-corners="round"] {
+      --round: 1.5;
+    }
+    &[data-width="wide"] {
+      --chat-width: 1000px;
+    }
+    &[data-width="full"] {
+      --chat-width: 100%;
+    }
+    &[data-letters="geist"] {
+      --font-sans: "Geist Variable", -apple-system, system-ui, sans-serif;
+      --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+    }
+    &[data-contrast="high"] {
+      --color-line: light-dark(oklch(0.8 0.01 var(--base-h)), oklch(0.85 0.02 var(--base-h) / 0.28));
+      --color-edge: light-dark(oklch(0.62 0.015 var(--base-h)), oklch(0.85 0.02 var(--base-h) / 0.48));
+      --color-ink: light-dark(#09090b, #ffffff);
+      --color-quiet: light-dark(oklch(0.39 0.02 var(--base-h)), oklch(0.85 0.015 var(--base-h)));
+    }
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  html {
+    color-scheme: light dark;
+  }
+  html[data-theme="light"] {
+    color-scheme: light;
+  }
+  html[data-theme="dark"] {
+    color-scheme: dark;
+  }
+  body {
+    font-size: var(--text-base);
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    background: var(--color-canvas);
+    color: var(--color-ink);
+  }
+  /* Only in the Mac app: here the window is dragged, and its three buttons stand. */
+  .window-bar {
+    display: none;
+    height: 28px;
+    flex-shrink: 0;
+    app-region: drag;
+  }
+  html[data-window="app"] .window-bar {
+    display: block;
+  }
+  @media (display-mode: fullscreen) {
+    html[data-window="app"] .window-bar {
+      display: none;
+    }
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--color-accent) 25%, transparent);
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+    transition: scrollbar-color 0.2s;
+  }
+  /* A bar shows where the pointer is, or the keyboard. */
+  :is(:hover, :focus-within, :focus) {
+    scrollbar-color: var(--color-edge) transparent;
+  }
+  @media (pointer: coarse) {
+    * {
+      scrollbar-color: var(--color-edge) transparent;
+    }
+  }
+  b,
+  strong {
+    font-weight: var(--font-weight-medium);
+  }
+  time,
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+  /* The browser's own, drawn like the rest: keyboard and screen reader know them already. */
+  input[type="checkbox"],
+  input[type="radio"] {
+    appearance: none;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    border: 1px solid color-mix(in oklab, var(--color-quiet) 75%, transparent);
+    border-radius: 4px;
+    background: var(--color-card) center / 12px no-repeat;
+    cursor: pointer;
+    &:hover:enabled {
+      border-color: var(--color-ink);
+    }
+    &:checked:enabled,
+    &:checked {
+      border-color: var(--color-main);
+      background-color: var(--color-main);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 6.3 2.4 2.4 4.6-5.2'/%3E%3C/svg%3E");
+    }
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  }
+  input[type="radio"] {
+    border-radius: 50%;
+    &:checked:enabled,
+    &:checked {
+      background-image: radial-gradient(circle, white 2.5px, transparent 3px);
+      background-size: auto;
+    }
+  }
+  input[type="number"] {
+    appearance: textfield;
+    font-variant-numeric: tabular-nums;
+    &::-webkit-inner-spin-button {
+      appearance: none;
+    }
+  }
+  ::-webkit-search-cancel-button,
+  ::-webkit-calendar-picker-indicator {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    cursor: pointer;
+    background: var(--color-quiet);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='m4 4 8 8M12 4l-8 8'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+  ::-webkit-calendar-picker-indicator {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2v3M10.5 2v3'/%3E%3C/svg%3E");
+  }
+  summary {
+    list-style: none;
+    &::-webkit-details-marker {
+      display: none;
+    }
+    /* Those that bring their own arrow say so with "list-none". */
+    &:not(.list-none)::before {
+      content: "";
+      display: inline-block;
+      flex-shrink: 0;
+      width: 12px;
+      height: 12px;
+      margin-right: 6px;
+      vertical-align: -1px;
+      background: currentColor;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 4 4 4-4 4'/%3E%3C/svg%3E") center / contain no-repeat;
+    }
+    details[open] > &:not(.list-none)::before {
+      rotate: 90deg;
+    }
+  }
+  a,
+  button,
+  input,
+  select,
+  textarea {
+    transition:
+      background-color 0.15s ease-out,
+      border-color 0.15s ease-out,
+      box-shadow 0.15s ease-out,
+      opacity 0.15s ease-out,
+      color 0.15s ease-out;
+  }
+  /* Menus and dialogs grow in from close to their size. */
+  [popover],
+  dialog {
+    transition:
+      opacity 0.14s var(--ease-soft),
+      scale 0.14s var(--ease-soft);
+    &::backdrop {
+      transition: opacity 0.14s ease-out;
+    }
+    @starting-style {
+      opacity: 0;
+      scale: 0.97;
+      &::backdrop {
+        opacity: 0;
+      }
+    }
+  }
+  button:not(:disabled),
+  summary,
+  select {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  /* Every colour there is, to pick one. */
+  .hue {
+    appearance: none;
+    height: 14px;
+    border-radius: 99px;
+    background: linear-gradient(to right in oklch longer hue, oklch(0.68 0.16 0), oklch(0.68 0.16 360));
+    cursor: pointer;
+    &::-webkit-slider-thumb {
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      border: 3px solid white;
+      border-radius: 50%;
+      background: var(--color-main);
+      box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+    }
+    &::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border: 3px solid white;
+      border-radius: 50%;
+      background: var(--color-main);
+    }
+  }
+  /* A soft light from above, where something new begins. */
+  .glow {
+    position: relative;
+    isolation: isolate;
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto;
+      z-index: -1;
+      height: min(560px, 70%);
+      pointer-events: none;
+      background:
+        radial-gradient(52% 78% at 38% -12%, color-mix(in oklab, var(--color-main) 30%, transparent), transparent 72%),
+        radial-gradient(44% 64% at 72% -14%, color-mix(in oklab, var(--color-second) 20%, transparent), transparent 72%);
+    }
+    [data-glow="off"] &::before {
+      display: none;
+    }
+  }
+  /* The box a message is written in: lit while one writes, and a light goes round it while an agent works. */
+  .writing {
+    transition:
+      border-color 0.2s ease-out,
+      box-shadow 0.25s ease-out;
+    &:focus-within {
+      border-color: color-mix(in oklab, var(--color-main) 65%, var(--color-edge));
+    }
+    [data-glow="on"] &:focus-within {
+      box-shadow:
+        var(--shadow-box),
+        0 0 0 3px color-mix(in oklab, var(--color-main) 14%, transparent),
+        0 12px 48px -20px color-mix(in oklab, var(--color-main) 60%, transparent);
+    }
+    &.at-work::after {
+      content: "";
+      position: absolute;
+      inset: -1px;
+      padding: 1.5px;
+      border-radius: inherit;
+      pointer-events: none;
+      background: conic-gradient(from var(--turn), transparent 0 52%, var(--color-main) 72%, var(--color-second) 88%, transparent);
+      mask:
+        linear-gradient(black, black) content-box exclude,
+        linear-gradient(black, black);
+      animation: turn 3.2s linear infinite;
+    }
+  }
+  /* A long list fades out where it goes on. */
+  .fades {
+    mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent);
+  }
+  /* Anything a user writes in. */
+  .field {
+    min-height: 32px;
+    min-width: 0;
+    border: 1px solid var(--color-edge);
+    border-radius: var(--radius-md);
+    background: var(--color-card);
+    padding: 0 10px;
+    color: var(--color-ink);
+    font-size: var(--text-base);
+    &::placeholder {
+      color: var(--color-quiet);
+    }
+    &:hover:enabled {
+      border-color: var(--color-quiet);
+    }
+    &:focus-visible,
+    &:has(:focus-visible) {
+      border-color: var(--color-accent);
+      outline: 1px solid var(--color-accent);
+      outline-offset: 0;
+    }
+    &:disabled {
+      opacity: 0.5;
+    }
+  }
+  textarea.field {
+    padding-block: 6px;
+    line-height: 1.5;
+  }
+  /* One of a few, side by side. What is picked is said with aria-pressed, aria-current or aria-selected, and looks so by it. */
+  .segments {
+    display: inline-flex;
+    flex-shrink: 0;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--radius-lg);
+    background: var(--color-raised);
+    > * {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 28px;
+      @media (pointer: coarse) {
+        min-height: 38px;
+      }
+      padding: 0 10px;
+      font-size: var(--text-sm);
+      white-space: nowrap;
+      border-radius: var(--radius-md);
+      color: var(--color-quiet);
+      &:hover:not(:disabled) {
+        color: var(--color-ink);
+      }
+      &:focus-visible {
+        outline-offset: -2px;
+      }
+      &:is([aria-pressed="true"], [aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-checked="true"]) {
+        background: var(--color-lifted);
+        color: var(--color-ink);
+        box-shadow: 0 1px 2px var(--color-shade);
+      }
+    }
+  }
+  /* Rows that belong together, in one box. */
+  .rows {
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-lg);
+    background: var(--color-card);
+    overflow: clip;
+    > * {
+      padding-inline: 16px;
+      &:first-child {
+        border-top: 0;
+      }
+      &:not(:first-child) {
+        border-top: 1px solid var(--color-line);
+      }
+      /* A row that is one link or button is that up to the edges of the box. */
+      > :is(a, button):only-child {
+        width: calc(100% + 32px);
+        margin-inline: -16px;
+        padding-inline: 16px;
+      }
+    }
+    :is(a, button, summary):focus-visible {
+      outline-offset: -2px;
+    }
+  }
+  /* In the margin of the code editor: a line that is different from the last commit. The editor takes only plain names. */
+  .change-mark {
+    width: 9px !important;
+    margin-left: 3px;
+    border-left: 3px solid var(--color-ask);
+    cursor: pointer;
+    &.change-new {
+      border-left-color: var(--color-good);
+    }
+    /* Something stood below this line. */
+    &.change-deleted {
+      border: 0;
+      &::after {
+        content: "";
+        position: absolute;
+        bottom: -4px;
+        left: 0;
+        border-block: 4px solid transparent;
+        border-left: 6px solid var(--color-bad);
+      }
+    }
+  }
+  .tabs {
+    display: flex;
+    flex-shrink: 0;
+    gap: 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    border-bottom: 1px solid var(--color-line);
+    > :not([popover]) {
+      display: inline-flex;
+      flex-shrink: 0;
+      align-items: center;
+      gap: 6px;
+      min-height: 38px;
+      @media (pointer: coarse) {
+        min-height: 42px;
+      }
+      border-block: 2px solid transparent;
+      padding-inline: 4px;
+      &:first-child {
+        margin-left: -4px;
+      }
+      font-size: var(--text-sm);
+      white-space: nowrap;
+      color: var(--color-quiet);
+      &:hover {
+        color: var(--color-ink);
+      }
+      &:focus-visible {
+        outline-offset: -2px;
+      }
+      &:is([aria-pressed="true"], [aria-current]:not([aria-current="false"]), [aria-selected="true"]) {
+        border-bottom-color: var(--color-accent);
+        color: var(--color-ink);
+      }
+    }
+  }
+}
+
+/* A line between two parts is dragged: no frame takes the pointer, and no text gets marked. */
+[data-dragging] {
+  user-select: none;
+  iframe {
+    pointer-events: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+[data-motion="off"] :is(*, ::before, ::after),
+[data-motion="off"] *::before,
+[data-motion="off"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}

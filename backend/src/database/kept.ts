@@ -1,0 +1,49 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import type { DbPast, DbSaved } from "../../../shared/database.ts";
+import { AppError } from "../lib/errors.ts";
+import { holdsPassword } from "./names.ts";
+import type { Ran } from "./runs.ts";
+
+const MAX_PAST = 2_000;
+const MAX_KEPT_TEXT = 100_000;
+
+/** Queries the user saved, and the last ones that ran. */
+export class Kept {
+  private readonly db: DatabaseSync;
+  constructor(db: DatabaseSync) {
+    this.db = db;
+  }
+
+  saved(): DbSaved[] {
+    return this.db.prepare("SELECT id, name, sql, connection_id AS connectionId, database, at FROM db_saved ORDER BY name COLLATE NOCASE").all() as unknown as DbSaved[];
+  }
+  keep({ id, name, sql, connectionId, database }: { id: string | null; name: string; sql: string; connectionId: string | null; database: string | null }): DbSaved {
+    const title = name.trim();
+    if (title === "" || title.length > 200) throw new AppError("bad_request", "Give the query a name of up to 200 letters.");
+    if (sql.trim() === "") throw new AppError("bad_request", "There is nothing to save yet. Write the query first.");
+    if (holdsPassword(sql, true)) throw new AppError("bad_request", "This query has a password in it, and saved queries are not hidden. Take it out and save it again.");
+    const saved: DbSaved = { id: id ?? randomUUID(), name: title, sql, connectionId, database, at: new Date().toISOString() };
+    this.db
+      .prepare("INSERT INTO db_saved (id, name, sql, connection_id, database, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, sql = excluded.sql, connection_id = excluded.connection_id, database = excluded.database, at = excluded.at")
+      .run(saved.id, saved.name, saved.sql, saved.connectionId, saved.database, saved.at);
+    return saved;
+  }
+  forget(id: string): void {
+    this.db.prepare("DELETE FROM db_saved WHERE id = ?").run(id);
+  }
+
+  past(connectionId: string | null, text: string): DbPast[] {
+    const like = `%${text.trim().replace(/[|%_]/g, "|$&")}%`;
+    const rows = this.db.prepare("SELECT CAST(id AS TEXT) AS id, sql, connection_id AS connectionId, database, at, ms, ok, rows FROM db_past WHERE (? IS NULL OR connection_id = ?) AND sql LIKE ? ESCAPE '|' ORDER BY db_past.id DESC LIMIT 200").all(connectionId, connectionId, like) as unknown as (Omit<DbPast, "ok"> & { ok: number })[];
+    return rows.map((r) => ({ ...r, ok: r.ok === 1 }));
+  }
+  ran(connectionId: string, database: string | null, { sql, ms, ok, rows, reads }: Ran): void {
+    if (sql.trim() === "" || holdsPassword(sql, reads)) return;
+    const last = this.db.prepare("SELECT id, sql, connection_id AS c, database AS d FROM db_past ORDER BY id DESC LIMIT 1").get() as { id: number; sql: string; c: string; d: string | null } | undefined;
+    // The same again, like the next rows of it, is no new line.
+    if (last && last.sql === sql && last.c === connectionId && last.d === database) this.db.prepare("DELETE FROM db_past WHERE id = ?").run(last.id);
+    this.db.prepare("INSERT INTO db_past (sql, connection_id, database, at, ms, ok, rows) VALUES (?, ?, ?, ?, ?, ?, ?)").run(sql.slice(0, MAX_KEPT_TEXT), connectionId, database, new Date().toISOString(), ms, Number(ok), rows);
+    this.db.prepare("DELETE FROM db_past WHERE id <= (SELECT id FROM db_past ORDER BY id DESC LIMIT 1 OFFSET ?)").run(MAX_PAST);
+  }
+}

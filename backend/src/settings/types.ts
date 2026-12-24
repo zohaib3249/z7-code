@@ -1,0 +1,63 @@
+// Types only: the frontend reads them through shared/team.ts.
+
+import type { StayAwake } from "../../../shared/computer.ts";
+import type { ProviderId } from "../../../shared/providers.ts";
+import type { ChatMode } from "../../../shared/work.ts";
+
+export type StartMode = ChatMode;
+export type CopiesDays = 0 | 3 | 7 | 14 | 30;
+export type RepoRefresh = "5min" | "hour" | "manual";
+
+export interface Settings {
+  /** GitHub accounts the user switched off for the left bar. */
+  hiddenAccounts: string[];
+  repoRefresh: RepoRefresh;
+  /** Repos are cloned here. Null = not chosen yet. */
+  workingFolder: string | null;
+  /** One folder per branch. */
+  copiesFolder: string;
+  /** A copy nobody used for so many days is removed when nothing gets lost. 0 = never. */
+  copiesDays: CopiesDays;
+  /** The team rules repo on this computer, if there is one. */
+  teamRepo: string | null;
+  startMode: StartMode;
+  /** Also load the user's personal ~/.claude settings in chats. */
+  ownClaudeSettings: boolean;
+  /** A message that Claude's safety check flagged is taken out of the chat, see `chats/flagged.ts`. */
+  dropFlagged: boolean;
+  /** Other programs than Claude that chats may work with. */
+  otherPrograms: ProviderId[];
+  /** Models that are not offered in chats, and those the user added; both by the id a chat keeps. */
+  hiddenModels: string[];
+  ownModels: string[];
+  /** By program: the account of chats that have none of their own. Left out = this computer's. */
+  usualAccounts: Partial<Record<ProviderId, string>>;
+  minutesPerChat: number;
+  agentsAtOnce: number;
+  /** Everything stops once when so many percent of Claude's 5-hour or weekly limit are used; then it is null again. Null = not set. */
+  stopAtFiveHours: number | null;
+  stopAtWeek: number | null;
+  /** Chats are made shorter by themselves at so many tokens. Null = when they are nearly full. */
+  shortenAt: number | null;
+  /** What a limit stopped goes on by itself when it is over. */
+  goOnAfterReset: boolean;
+  /** When the Mac is kept from going to sleep, and whether its display is too. */
+  stayAwake: StayAwake;
+  displayToo: boolean;
+  /** On battery everything stops below so many percent. Null = off. */
+  stopAtBattery: number | null;
+  setupDone: boolean;
+  /** Notices of the browser. "ask" = the user was not asked yet. */
+  notices: "ask" | "on" | "off";
+}
+
+export interface SettingsView {
+  settings: Settings;
+  /** To write paths as `~/…`. */
+  home: string;
+}
+
+export interface SettingsSaved extends SettingsView {
+  /** What the user should know about this change, in plain words. */
+  notes: string[];
+}

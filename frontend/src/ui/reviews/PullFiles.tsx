@@ -1,0 +1,372 @@
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import type { CodePlace, DiffLine, PullFile, PullRemark } from "../../../../shared/protocol.ts";
+import { many } from "../../logic/pull.ts";
+import { codeAt, placeOf, placeWords, rowOf, rowsOf, type Spot, startsOpen, threads } from "../../logic/reviews.ts";
+import { Button, ErrorText, IconButton } from "../bits.tsx";
+import { PlusMinus } from "../chat/Changed.tsx";
+import { Line, NOT_SHOWN } from "../chat/Changes.tsx";
+import { useAnswer, useOnce } from "../hooks.ts";
+import { Icon } from "../icons.tsx";
+import type { ReviewComment } from "./FileChanges.tsx";
+import { AREA, DraftCard, FoundCard, keysFor, RemarkCard } from "./LineCards.tsx";
+import type { PullLook } from "./pullLook.ts";
+
+export interface MarkedLines {
+  path: string;
+  place: CodePlace;
+  code: string;
+}
+export interface Reviewed {
+  id: string;
+  comments: readonly ReviewComment[];
+  /** Those that don't go out. */
+  without: readonly string[];
+  setWithout: (ids: string[]) => void;
+  /** Those an agent was asked to fix. */
+  asked: readonly string[];
+}
+interface Shared {
+  look: PullLook;
+  review: Reviewed | null;
+  author: string;
+  closed: boolean;
+  onAsk: (lines: MarkedLines, question: string) => void;
+  /** Null = nothing can be changed from here. */
+  onChange: ((lines: MarkedLines, wish: string) => void) | null;
+  onOpen: ((path: string, line: number | null) => void) | null;
+}
+
+const KIND = { new: "New", deleted: "Deleted", moved: "Renamed", changed: null };
+
+/** All changes of a pull request, file by file, with everything that is written on their lines. `above` = what stands between the list and the first file. */
+export function PullFiles({ spot, above, ...shared }: Shared & { spot: Spot; above?: ReactNode }) {
+  const { look, review } = shared;
+  const { shown, error, again, remarks, drafts } = look;
+  const talks = useMemo(() => threads(remarks), [remarks]);
+  // A file from the list below; the address says where the user came in.
+  const [picked, setPicked] = useState<{ path: string; place: CodePlace | null; n: number } | null>(null);
+  useEffect(() => {
+    if (spot.path !== null) setPicked((p) => ({ path: spot.path!, place: spot.place, n: (p?.n ?? 0) + 1 }));
+  }, [spot.path, spot.place?.line, spot.place?.side]);
+  const [unfolded, setUnfolded] = useState<boolean | null>(null);
+  if (!shown) {
+    return error ? (
+      <div className="flex flex-col items-start gap-2">
+        <ErrorText>{error}</ErrorText>
+        <Button onClick={again}>Try again</Button>
+      </div>
+    ) : (
+      <p className="py-6 text-center text-quiet">Loading the changes…</p>
+    );
+  }
+  const { files } = shown;
+  const countOf = (path: string) => talks.filter((t) => t[0]!.path === path).length + drafts.filter((d) => d.path === path).length + (review?.comments.filter((c) => c.path === path).length ?? 0);
+  const known = new Set(files.map((f) => f.path));
+  const listed = unfolded ?? files.length <= 8;
+  const left = drafts.filter((d) => !known.has(d.path));
+  return (
+    <div className="@container">
+      <div className="grid gap-x-5 gap-y-4 @min-[920px]:grid-cols-[230px_minmax(0,1fr)]">
+        <nav aria-label="Changed files" className="@min-[920px]:sticky @min-[920px]:top-3 @min-[920px]:max-h-[calc(100dvh-140px)] @min-[920px]:self-start @min-[920px]:overflow-y-auto">
+          <button type="button" aria-expanded={listed} onClick={() => setUnfolded(!listed)} className="flex min-h-8 items-center gap-2 text-sm font-medium @min-[920px]:hidden">
+            <Icon name={listed ? "down" : "right"} size={12} className="text-quiet" />
+            {many(files.length, "file")}
+          </button>
+          <ul className={`max-h-60 overflow-y-auto @min-[920px]:block @min-[920px]:max-h-none ${listed ? "" : "hidden"}`}>
+            {files.map((f) => {
+              const slash = f.path.lastIndexOf("/") + 1;
+              const n = countOf(f.path);
+              return (
+                <li key={f.path}>
+                  <button type="button" title={f.path} onClick={() => setPicked({ path: f.path, place: null, n: (picked?.n ?? 0) + 1 })} className="flex min-h-7 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-hover pointer-coarse:min-h-10">
+                    <span className={`min-w-0 flex-1 truncate font-mono text-sm ${f.kind === "deleted" ? "line-through" : ""}`}>
+                      {f.path.slice(slash)}
+                      <span className="pl-2 text-xs text-quiet @min-[920px]:hidden">{f.path.slice(0, Math.max(0, slash - 1))}</span>
+                    </span>
+                    {n > 0 && (
+                      <span className="flex items-center gap-1 text-xs text-ask" aria-label={many(n, "comment")}>
+                        <Icon name="comment" size={11} />
+                        {n}
+                      </span>
+                    )}
+                    <PlusMinus plus={f.plus} minus={f.minus} />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+        <div className="flex min-w-0 flex-col gap-4">
+          {above}
+          {look.remarksError && <ErrorText>What others wrote on the lines could not be loaded. {look.remarksError}</ErrorText>}
+          {left.map((d) => (
+            <div key={d.id} className="flex flex-col gap-1">
+              <p className="text-sm text-quiet [overflow-wrap:anywhere]">
+                You wrote this about <span className="font-mono">{d.path}</span>. That file is not in the changes any more, so it can’t be sent on a line.
+              </p>
+              <DraftCard look={look} draft={d} closed={shared.closed} />
+            </div>
+          ))}
+          {files.length === 0 && <p className="text-quiet">{look.of ? "No file is different here." : "This pull request changes no files."}</p>}
+          {files.map((f) => (
+            <OneFile key={f.path} file={f} usual={startsOpen(f, files.length)} talks={talks.filter((t) => t[0]!.path === f.path)} to={picked?.path === f.path ? picked : null} {...shared} />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type To = { place: CodePlace | null; n: number };
+
+function OneFile({ file, usual, talks, to, ...shared }: Shared & { file: PullFile; usual: boolean; talks: PullRemark[][]; to: To | null }) {
+  const { look, review, onOpen } = shared;
+  const [isOpen, setOpen] = useState(usual || to !== null);
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const [near, setNear] = useState(to !== null);
+  useEffect(() => {
+    if (!el || near) return;
+    const watcher = new IntersectionObserver((seen) => seen.some((s) => s.isIntersecting) && setNear(true), { rootMargin: "600px" });
+    watcher.observe(el);
+    return () => watcher.disconnect();
+  }, [el, near]);
+  useEffect(() => {
+    if (!to || !el) return;
+    setOpen(true);
+    setNear(true);
+    if (to.place === null) el.scrollIntoView({ block: "start" });
+  }, [to, el]);
+  const drafts = look.drafts.filter((d) => d.path === file.path);
+  const found = review?.comments.filter((c) => c.path === file.path) ?? [];
+  const n = talks.length + drafts.length + found.length;
+  const slash = file.path.lastIndexOf("/") + 1;
+  return (
+    <section ref={setEl} aria-label={file.path} className="scroll-mt-0 rounded-lg border border-line">
+      <h3 className={`sticky top-0 z-[5] flex min-h-9 items-center gap-2.5 bg-page pr-1.5 pl-3 ${isOpen ? "rounded-t-lg border-b border-line" : "rounded-lg"}`}>
+        <button type="button" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)} title={file.from ? `${file.from} is now ${file.path}` : file.path} className="flex min-h-9 min-w-0 flex-1 items-center gap-2 text-left font-mono text-sm">
+          <Icon name={isOpen ? "down" : "right"} size={12} className="text-quiet" />
+          <span className="truncate">
+            {file.path.slice(slash)}
+            {slash > 0 && <span className="pl-2 text-xs text-quiet">{file.path.slice(0, slash - 1)}</span>}
+          </span>
+        </button>
+        {n > 0 && !isOpen && <span className="shrink-0 text-xs text-ask">{many(n, "comment")}</span>}
+        {KIND[file.kind] && <span className={`shrink-0 text-xs ${file.kind === "deleted" ? "text-bad" : "text-quiet"}`}>{KIND[file.kind]}</span>}
+        <PlusMinus plus={file.plus} minus={file.minus} />
+        {onOpen && file.kind !== "deleted" && <IconButton icon="code" label={`Open ${file.path.slice(slash)} in Code to change it`} onClick={() => onOpen(file.path, null)} />}
+      </h3>
+      {isOpen && file.from && (
+        <p className="border-b border-line px-4 py-2 text-sm text-quiet [overflow-wrap:anywhere]">
+          It was <span className="font-mono">{file.from}</span> before.
+        </p>
+      )}
+      {isOpen && (near ? <Lines file={file} talks={talks} drafts={drafts} found={found} to={to} {...shared} /> : <div className="font-mono text-sm leading-[1.75]" style={{ height: `calc(${file.rows} * 1.75em + 16px)` }} />)}
+    </section>
+  );
+}
+
+const why = (file: PullFile, state: Exclude<PullFile["state"], "lines">): string => {
+  if (state === "same") return file.kind === "new" || file.kind === "deleted" ? "This file is empty." : file.kind === "moved" ? "Only its name changed." : "Its lines are the same. Only how it is stored changed.";
+  return state === "huge" ? "GitHub does not show the changes of this file, because they are too long. Open the pull request on GitHub, or open the code." : NOT_SHOWN[state];
+};
+
+function Lines({ file, talks, drafts, found, to, look, review, author, closed, onAsk, onChange, onOpen }: Shared & { file: PullFile; talks: PullRemark[][]; drafts: PullLook["drafts"]; found: ReviewComment[]; to: To | null }) {
+  const which = { headSha: look.shown!.headSha, path: file.path };
+  const { data, error, refresh } = useAnswer(look.client, look.of ? "pull.file" : "reviews.file", look.of ? { ...look.of, ...which } : { key: look.key, ...which }, []);
+  const box = useRef<HTMLDivElement>(null);
+  const lines = data?.state === "lines" ? data.lines : null;
+  /** The marked rows. While the mouse is still down nothing is written yet. */
+  const [marked, setMarked] = useState<{ one: number; other: number; writing: boolean } | null>(null);
+  const pressed = useRef(false);
+  // Here and not in the card: it moves to another line when one more is taken, and what was typed must come along.
+  const [text, setText] = useState("");
+  const [id, setId] = useState(() => crypto.randomUUID());
+
+  const aim = lines && to?.place ? (rowsOf(lines, to.place)?.[1] ?? rowOf(lines, to.place.line)) : -1;
+  const isThere = lines !== null;
+  useLayoutEffect(() => {
+    if (aim < 0) return;
+    // Files above it may still be loading and get their real height a moment later.
+    const go = () => box.current?.querySelector(`[data-row="${aim}"]`)?.scrollIntoView({ block: "center" });
+    go();
+    const again = setTimeout(go, 400);
+    return () => clearTimeout(again);
+  }, [aim, to?.n, isThere]);
+
+  const at = useMemo(() => {
+    const out = new Map<number, ReactNode[]>();
+    if (!lines) return out;
+    const put = (place: CodePlace | null, card: ReactNode) => {
+      const row = place ? (rowsOf(lines, place)?.[1] ?? -1) : -1;
+      out.set(row, [...(out.get(row) ?? []), card]);
+    };
+    const lostNote = (place: CodePlace | null, was: string) => (place && rowsOf(lines, place) ? null : <p className="pb-1 text-sm text-quiet">{place ? `On ${placeWords(place)}, which is not shown here` : was}</p>);
+    for (const t of talks) put(t[0]!.place, <div key={t[0]!.id}>{lostNote(t[0]!.place, "On lines that changed since")}<RemarkCard look={look} talk={t} /></div>);
+    for (const c of found) {
+      const place = look.found[c.id] ?? null;
+      put(place, <div key={`found ${c.id}`}>{lostNote(place, `It was on line ${c.line}`)}<FoundCard look={look} review={review!.id} comment={c} sent={!review!.without.includes(c.id)} onSend={(on) => review!.setWithout(on ? review!.without.filter((id) => id !== c.id) : [...review!.without, c.id])} asked={review!.asked.includes(c.id)} /></div>);
+    }
+    for (const d of drafts) put(d.place, <div key={d.id}>{lostNote(d.place, `The lines you wrote about are gone, so it can’t be sent on a line. It was ${placeWords(d.was)}:`)}{d.place === null && <pre className="overflow-x-auto px-1 py-1 font-mono text-xs text-quiet">{d.code}</pre>}<DraftCard look={look} draft={d} closed={closed} /></div>);
+    return out;
+  }, [lines, talks, found, drafts, look, review, closed]);
+
+  if (!data) {
+    return error ? (
+      <div className="flex flex-col items-start gap-2 px-4 py-3">
+        <ErrorText>{error}</ErrorText>
+        <Button onClick={refresh}>Try again</Button>
+      </div>
+    ) : (
+      <p className="px-4 py-3 text-sm text-quiet">Loading…</p>
+    );
+  }
+  if (data.state !== "lines") {
+    return (
+      <div className="flex flex-col gap-2 px-4 py-3">
+        <p className="text-sm text-quiet">{why(file, data.state)}</p>
+        {talks.map((t) => (
+          <RemarkCard key={t[0]!.id} look={look} talk={t} />
+        ))}
+        {drafts.map((d) => (
+          <DraftCard key={d.id} look={look} draft={d} closed={closed} />
+        ))}
+      </div>
+    );
+  }
+  const shown = data.lines;
+  const place = marked ? placeOf(shown, marked.one, marked.other) : null;
+  const rows = place && rowsOf(shown, place);
+  const rowAt = (e: PointerEvent) => {
+    const row = (e.target as Element).closest<HTMLElement>("[data-row]");
+    return row && box.current?.contains(row) && !(e.target as Element).closest("[data-cards]") ? Number(row.dataset.row) : null;
+  };
+  const down = (e: PointerEvent) => {
+    const row = rowAt(e);
+    if (e.pointerType !== "mouse" || e.button !== 0 || e.shiftKey || row === null || !(e.target as Element).closest("button")) return;
+    pressed.current = true;
+    setMarked({ one: row, other: row, writing: false });
+    const done = () => {
+      pressed.current = false;
+      setMarked((m) => m && { ...m, writing: true });
+    };
+    addEventListener("pointerup", done, { once: true });
+  };
+  const over = (e: PointerEvent) => {
+    const row = pressed.current ? rowAt(e) : null;
+    if (row !== null && shown[row]!.kind !== "gap") setMarked((m) => (m && !m.writing ? { ...m, other: row } : { one: row, other: row, writing: false }));
+  };
+  const press = (line: DiffLine, more: boolean) => {
+    const row = shown.indexOf(line);
+    setMarked((m) => (m && more ? { ...m, other: row, writing: true } : m && m.one !== m.other && !m.writing ? m : { one: row, other: row, writing: true }));
+  };
+  const wider = (by: 1 | -1) => {
+    const next = (by < 0 ? rows![0] : rows![1]) + by;
+    return shown[next] === undefined || shown[next].kind === "gap" ? null : () => setMarked({ one: by < 0 ? rows![1] : rows![0], other: next, writing: true });
+  };
+  return (
+    <>
+      {at.has(-1) && <div className="flex flex-col gap-2 border-b border-line px-4 py-3">{at.get(-1)}</div>}
+      <div ref={box} onPointerDown={down} onPointerOver={over} className="@container overflow-x-auto py-2 font-mono text-sm leading-[1.75]">
+        <div className="w-max min-w-full">
+          {shown.map((l, i) => (
+            <Row key={i} i={i} line={l} marked={(rows !== null && i >= rows[0] && i <= rows[1]) || i === aim} onNumber={press}>
+              {(at.has(i) || (marked?.writing && rows?.[1] === i)) && (
+                <div data-cards className="sticky left-0 flex w-[min(100cqw,40rem)] flex-col gap-2 px-3 py-2 font-sans text-base sm:px-4">
+                  {at.get(i)}
+                  {marked?.writing && place && rows?.[1] === i && (
+                    <WriteCard
+                      look={look}
+                      path={file.path}
+                      place={place}
+                      id={id}
+                      text={text}
+                      setText={setText}
+                      author={author}
+                      closed={closed}
+                      above={wider(-1)}
+                      below={wider(1)}
+                      onAsk={() => onAsk({ path: file.path, place, code: codeAt(shown, place) }, text.trim())}
+                      onChange={onChange && ((wish) => onChange({ path: file.path, place, code: codeAt(shown, place) }, wish))}
+                      onClose={() => setMarked(null)}
+                      onKept={() => {
+                        setMarked(null);
+                        setText("");
+                        setId(crypto.randomUUID());
+                      }}
+                    />
+                  )}
+                </div>
+              )}
+            </Row>
+          ))}
+        </div>
+      </div>
+      {data.more > 0 && <p className="border-t border-line px-4 py-2 text-sm text-quiet">{data.more.toLocaleString("en")} more lines are not shown, because the file is too long. Look at them on GitHub{onOpen && ", or open the code"}.</p>}
+    </>
+  );
+}
+
+const Row = memo(
+  ({ i, line, marked, onNumber, children }: { i: number; line: DiffLine; marked: boolean; onNumber: (line: DiffLine, more: boolean) => void; children: ReactNode }) => (
+    <div data-row={i}>
+      <Line line={line} marked={marked} onNumber={onNumber} />
+      {children}
+    </div>
+  ),
+  // What a press does depends only on the rows, and they come with a new line.
+  (a, b) => a.line === b.line && a.marked === b.marked && !a.children && !b.children,
+);
+
+/** For the marked lines: write a comment, ask an agent, or let one change them. */
+function WriteCard({ look, path, place, id, text, setText, author, closed, above, below, onAsk, onChange, onClose, onKept }: { look: PullLook; path: string; place: CodePlace; id: string; text: string; setText: (text: string) => void; author: string; closed: boolean; /** One line more. Null = the piece ends there. */ above: (() => void) | null; below: (() => void) | null; onAsk: () => void; onChange: ((wish: string) => void) | null; onClose: () => void; onKept: () => void }) {
+  const { client, key, shown } = look;
+  const save = useOnce();
+  const off = text.trim() === "" || save.busy;
+  const keep = (now: boolean) => {
+    if (off) return;
+    save.run(async (commandId) => {
+      const headSha = shown!.headSha;
+      await client.request("reviews.write", { key, headSha, id, path, place, text });
+      if (now) {
+        await client.request("reviews.sendOne", { key, headSha, id, commandId });
+        look.readRemarks();
+      }
+      onKept();
+    });
+  };
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-edge bg-card p-2.5 text-ink">
+      <div className="flex items-center gap-0.5">
+        <p className="min-w-0 flex-1 truncate pl-1 text-sm text-quiet first-letter:uppercase">{placeWords(place)}</p>
+        <IconButton icon="up" label="Also the line above" disabled={!above} onClick={() => above?.()} />
+        <IconButton icon="arrowDown" label="Also the line below" disabled={!below} onClick={() => below?.()} />
+        <IconButton icon="close" label="Close" onClick={onClose} />
+      </div>
+      <textarea aria-label={`Comment on ${placeWords(place)}`} autoFocus rows={2} value={text} placeholder={look.of ? "Your question about these lines" : `Write to ${author}, or say what an agent should do`} onChange={(e) => setText(e.target.value)} onKeyDown={keysFor(onClose, () => keep(false))} className={AREA} />
+      <ErrorText>{save.error}</ErrorText>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {!closed && (
+          <>
+            <Button look="main" disabled={off} onClick={() => keep(false)}>
+              Add comment
+            </Button>
+            <Button disabled={off} onClick={() => keep(true)}>
+              Send it now
+            </Button>
+          </>
+        )}
+        <span className="flex flex-wrap gap-0.5 sm:ml-auto">
+          <Button look="quiet" className="px-2!" onClick={onAsk}>
+            Ask about this
+          </Button>
+          {onChange && (
+            <Button look="quiet" className="px-2!" onClick={() => onChange(text)}>
+              Let the agent change this
+            </Button>
+          )}
+        </span>
+      </div>
+      {!closed && <p className="pl-1 text-xs text-quiet">“Add comment” keeps it here until you send your answer. Nobody sees it before.</p>}
+    </div>
+  );
+}

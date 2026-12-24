@@ -1,0 +1,167 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { Item, OpenThreadSnapshot, Run, ServerMsg, Thread } from "../../../shared/protocol.ts";
+import type { SubHandler } from "./socket.ts";
+import { ThreadStore } from "./threadStore.ts";
+
+type SubFrame = Extract<ServerMsg, { sub: string }>;
+const S = { sub: "s" };
+const item = (id: string, position: number, text: string, status: Item["status"] = "running") => ({ id, position, text, status, type: "assistant_message" }) as Item;
+const run = (id: string, ordinal: number, status: Run["status"]) => ({ id, ordinal, status }) as Run;
+const thread = { id: "t", title: "T" } as Thread;
+const snapshot = (seq: number, items: Item[] = [], streaming: OpenThreadSnapshot["streaming"] = [], runs: Run[] = []): SubFrame => ({
+  t: "snapshot",
+  ...S,
+  seq,
+  data: { thread, runs, items, checkpoints: [], hasMoreHistory: false, historyCursor: null, streaming },
+});
+const save = (seq: number, i: Item): SubFrame => ({ t: "event", ...S, seq, event: { seq, type: "item.upserted", threadId: "t", payload: i } });
+const delta = (id: string, offset: number, chunk: string): SubFrame => ({ t: "delta", ...S, target: "item", id, offset, chunk });
+const synced = (seq: number): SubFrame => ({ t: "synced", ...S, seq });
+
+function setup() {
+  let handler!: SubHandler;
+  const log = { starts: 0, closed: false };
+  const begin = () => {
+    log.starts += 1;
+    handler.onStart();
+  };
+  const store = new ThreadStore({ subscribe: (_, h) => ((handler = h), { restart: begin, close: () => (log.closed = true) }) }, "t");
+  let changes = 0;
+  store.onChange(() => changes++);
+  begin();
+  changes = 0;
+  return {
+    store,
+    log,
+    begin,
+    cursor: () => handler.cursor(),
+    get: (...frames: SubFrame[]) => frames.forEach((f) => handler.onFrame(f)),
+    texts: () => store.getState().data?.items.map((i) => i.text),
+    changes: () => changes,
+  };
+}
+
+test("catch-up shows as one change, only when complete", () => {
+  const s = setup();
+  s.get(snapshot(5, [item("a", 1, "Hel")], [{ id: "a", text: "Hello" }]));
+  assert.deepEqual([s.store.getState().status, s.store.getState().data, s.cursor(), s.changes()], ["loading", null, undefined, 0]);
+  s.get(synced(5));
+  assert.deepEqual([s.store.getState().status, s.texts(), s.cursor(), s.changes()], ["live", ["Hello"], 5, 1]);
+});
+
+test("live: text grows piece by piece; a save during the answer does not take text back; the final one replaces", () => {
+  const s = setup();
+  s.get(snapshot(1), synced(1), save(2, item("a", 1, "")), delta("a", 0, "Hello"), delta("a", 5, " wor"));
+  assert.deepEqual(s.texts(), ["Hello wor"]);
+  s.get(save(3, item("a", 1, "Hello")));
+  assert.deepEqual(s.texts(), ["Hello wor"]);
+  s.get(delta("a", 9, "ld"), save(4, item("a", 1, "Hello", "completed")));
+  assert.deepEqual(s.texts(), ["Hello"]);
+  assert.equal(s.cursor(), 4);
+});
+
+test("a save with other text than shown replaces it", () => {
+  const s = setup();
+  s.get(snapshot(1, [item("a", 1, "old")]), synced(1), save(2, item("a", 1, "new")));
+  assert.deepEqual(s.texts(), ["new"]);
+});
+
+test("an event that is already in is skipped", () => {
+  const s = setup();
+  s.get(snapshot(5, [item("a", 1, "now", "completed")]), save(4, item("a", 1, "before")), synced(5), save(5, item("a", 1, "before")));
+  assert.deepEqual(s.texts(), ["now"]);
+  assert.equal(s.cursor(), 5);
+});
+
+test("reconnect: the text in progress is resent whole and shows once", () => {
+  const s = setup();
+  s.get(snapshot(1, [item("a", 1, "")]), synced(1), delta("a", 0, "Hel"));
+  s.begin();
+  assert.deepEqual([s.store.getState().status, s.texts()], ["syncing", ["Hel"]]);
+  s.get(save(2, item("a", 1, "Hello")), save(3, item("b", 2, "")), delta("a", 0, "Hello wo"));
+  assert.deepEqual(s.texts(), ["Hel"], "nothing moves until it is complete");
+  s.get(synced(3), delta("a", 8, "rld"));
+  assert.deepEqual(s.texts(), ["Hello world", ""]);
+});
+
+test("a catch-up that breaks off is thrown away; the cursor stays where it was", () => {
+  const s = setup();
+  s.get(snapshot(1, [item("a", 1, "x", "completed")]), synced(1));
+  s.begin();
+  s.get(save(2, item("b", 2, "half")));
+  s.begin();
+  assert.equal(s.cursor(), 1);
+  s.get(synced(1));
+  assert.deepEqual(s.texts(), ["x"]);
+});
+
+test("a lost piece, or text for an unknown item: catch up again instead of showing wrong text", () => {
+  for (const bad of [delta("a", 9, "!"), delta("zz", 3, "!")]) {
+    const s = setup();
+    s.get(snapshot(1, [item("a", 1, "Hel")]), synced(1), save(2, item("b", 2, "")), bad);
+    assert.equal(s.log.starts, 2);
+    assert.deepEqual([s.store.getState().status, s.texts(), s.cursor()], ["syncing", ["Hel", ""], 2]);
+    s.get(delta("a", 0, "Hello"), synced(2));
+    assert.deepEqual(s.texts(), ["Hello", ""]);
+  }
+});
+
+test("a quiet catch-up still moves the cursor, so the next one is short", () => {
+  const s = setup();
+  s.get(snapshot(1), synced(1));
+  s.begin();
+  s.get(synced(90));
+  assert.equal(s.cursor(), 90);
+});
+
+test("a gap inside a catch-up: nothing of it is kept, and it comes again", () => {
+  const s = setup();
+  s.get(snapshot(1, [item("a", 1, "Hel")]), synced(1));
+  s.begin();
+  s.get(save(2, item("b", 2, "x")), delta("zz", 3, "!"), synced(2));
+  assert.deepEqual([s.log.starts, s.cursor(), s.texts()], [3, 1, ["Hel"]]);
+});
+
+test("the server cut us off for being slow: catch up again", () => {
+  const s = setup();
+  s.get(snapshot(1), synced(1), { t: "sub-end", ...S, reason: "overflow" });
+  assert.deepEqual([s.log.starts, s.store.getState().status], [2, "syncing"]);
+});
+
+test("items and runs keep their order; unknown events only move the cursor", () => {
+  const s = setup();
+  s.get(snapshot(1, [item("a", 1, "a"), item("c", 3, "c")], [], [run("r1", 1, "running")]), synced(1), save(2, item("b", 2, "b")));
+  s.get({ t: "event", ...S, seq: 3, event: { seq: 3, type: "run.upserted", threadId: "t", payload: run("r2", 2, "queued") } });
+  s.get({ t: "event", ...S, seq: 4, event: { seq: 4, type: "run.upserted", threadId: "t", payload: run("r1", 1, "completed") } });
+  s.get({ t: "event", ...S, seq: 5, event: { seq: 5, type: "new.thing", threadId: "t", payload: {} } as never });
+  assert.deepEqual(s.texts(), ["a", "b", "c"]);
+  assert.deepEqual(s.store.getState().data!.runs.map((r) => `${r.id} ${r.status}`), ["r1 completed", "r2 queued"]);
+  assert.equal(s.cursor(), 5);
+});
+
+test("a deleted or missing chat ends; a failed load keeps its message", () => {
+  const deleted = setup();
+  deleted.get(snapshot(1), synced(1), { t: "event", ...S, seq: 2, event: { seq: 2, type: "thread.deleted", threadId: "t", payload: thread } });
+  assert.deepEqual([deleted.store.getState().status, deleted.log.closed], ["gone", true]);
+  const missing = setup();
+  missing.get({ t: "sub-end", ...S, reason: "not-found", message: "No chat." });
+  assert.deepEqual([missing.store.getState().status, missing.store.getState().message], ["gone", "No chat."]);
+  const broken = setup();
+  broken.get({ t: "sub-end", ...S, reason: "error", message: "Reload." });
+  assert.deepEqual([broken.store.getState().status, broken.store.getState().message], ["error", "Reload."]);
+});
+
+test("a message that waited moves behind one that went first", () => {
+  const s = setup();
+  s.get(snapshot(1, [item("one", 1, "one"), item("waits", 2, "two")], [], [run("a", 1, "completed"), run("b", 2, "queued")]), synced(1));
+  s.get(save(2, item("goes", 2, "Continue")), save(3, item("waits", 3, "two")));
+  assert.deepEqual(s.texts(), ["one", "Continue", "two"]);
+});
+
+test("an entry that was taken out of the chat leaves the page", () => {
+  const s = setup();
+  s.get(snapshot(5, [item("a", 1, "one", "completed"), item("b", 2, "two", "completed")]), synced(5));
+  s.get({ t: "event", ...S, seq: 6, event: { seq: 6, type: "item.removed", threadId: "t", payload: { id: "a" } } });
+  assert.deepEqual(s.texts(), ["two"]);
+});

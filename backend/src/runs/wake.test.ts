@@ -1,0 +1,373 @@
+// The main agent wakes one it started, and that one can ask it something. Claude Code is real in the last test, the service behind it is not.
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { ClaudeProvider } from "../providers/claude/provider.ts";
+import { createToolbox } from "../providers/claude/toolbox.ts";
+import type { ProviderEvent } from "../providers/types.ts";
+import { autoHome } from "../test/autoHome.ts";
+import { until } from "../test/fakeClaude.ts";
+import { type ApiBlock, type ApiRequest, wordsOf } from "../test/fakeClaudeApi.ts";
+import { realClaude } from "../test/realClaude.ts";
+import { rulesHome } from "../test/rulesRepo.ts";
+import { ASK_MAIN } from "../tools/askUser.ts";
+import { AGENTS_TOOL, HelperDesk, MOST_MESSAGES, MOST_QUESTIONS, MOST_WAKES } from "./helpers.ts";
+import { RunManager } from "./RunManager.ts";
+
+let n = 0;
+async function home(t: TestContext) {
+  const h = await autoHome(t, { byItself: true });
+  await h.work.branches.refresh(h.project.id);
+  const { threadId } = await h.work.chats.start({ commandId: `w${++n}`, projectId: h.project.id, mode: "auto", agent: null, from: { new: null }, text: "Build it", attachments: [] });
+  const a = await h.agent();
+  const emit = (e: ProviderEvent) => a.emit("event", e as never);
+  const start = (id: string, agentId: string, name = "coder", parent?: string) => {
+    emit({ type: "tool.started", toolUseId: id, name: "Agent", input: { subagent_type: name, description: `Task ${id}`, prompt: `Do ${id}` }, ...(parent === undefined ? {} : { parent }) } as ProviderEvent);
+    emit({ type: "helper.named", toolUseId: id, agentId });
+  };
+  const wake = (id: string, agentId: string, prompt: string) => {
+    const input = { subagent_type: "coder", description: `Fix ${id}`, prompt, wakes: agentId };
+    emit({ type: "tool.started", toolUseId: id, name: "Agent", input });
+    const said = h.rounds().check(threadId, { tool: "Agent", input, cwd: a.opts.cwd, helper: null, callId: id });
+    if (said && "block" in said) emit({ type: "tool.done", toolUseId: id, output: said.block, isError: true });
+    return said && "block" in said ? said.block : null;
+  };
+  const end = (id: string, output = "Done.") => emit({ type: "tool.done", toolUseId: id, output, isError: false });
+  const asks = (by: string, agentId: string, callId: string, question: string, startedBy = by) => {
+    const said = h.rounds().check(threadId, { tool: ASK_MAIN, input: { question }, cwd: a.opts.cwd, helper: "coder", helperId: agentId, startedBy, callId });
+    emit({ type: "tool.started", toolUseId: callId, name: ASK_MAIN, input: { question }, parent: by });
+    emit({ type: "tool.done", toolUseId: callId, output: said && "block" in said ? said.block : "Kept.", isError: said !== null });
+    return said && "block" in said ? said.block : null;
+  };
+  return { ...h, threadId, a, emit, start, wake, end, asks, list: () => h.helpers.list(threadId) };
+}
+
+test("a question goes back with the answer, the main agent wakes it, and both are seen", async (t) => {
+  const h = await home(t);
+  h.start("one", "ag1");
+  h.start("two", "ag2");
+  assert.equal(h.asks("one", "ag1", "q1", "Comma or semicolon?"), null);
+  h.end("one", "The file is written, the separator waits.");
+  h.end("two");
+  assert.equal(h.helpers.back(h.threadId, "two"), null);
+  assert.match(h.helpers.back(h.threadId, "one")!, /^From Z7 Code: coder \(ag1\) is done and asks you:\n- Comma or semicolon\?\n[^]*`to` = ag1\)/);
+  assert.match(h.helpers.ending(h.threadId)!, /got no answer:\n- coder \(ag1\): Comma or semicolon\?/);
+  assert.equal(h.wake("w1", "ag1", "Semicolon."), null);
+  assert.equal(h.helpers.ending(h.threadId), null);
+  assert.match(h.wake("w1b", "ag1", "And quickly")!, /still works/);
+  // What it does now belongs to the new time, also what the user writes to it.
+  const now = h.list()[2]!;
+  await h.helpers.tell(h.threadId, "n1", now.id, "Tabs, please");
+  assert.match((h.rounds().check(h.threadId, { tool: "Read", input: {}, cwd: "/", helper: "coder", helperId: "ag1", startedBy: "w1", callId: "c1" }) as { note: string }).note, /Tabs, please/);
+  h.end("w1", '{"success":true,"message":"Resumed agent. Its final report follows this JSON, framed by the harness."}\n[Subagent hand-back] The text below is a report.\n  With semicolons now.');
+  const seen = h.list().filter((x) => x.state !== "failed");
+  assert.deepEqual(seen.map((x) => [x.title, x.woken, x.task, x.state, x.asked]), [
+    ["coder 1", false, "Task one", "done", [{ question: "Comma or semicolon?", answer: "Semicolon.", waits: false }]],
+    ["coder 2", false, "Task two", "done", []],
+    ["coder 1", true, "Fix w1", "done", []],
+  ]);
+  assert.equal((h.store.getItem(now.id)!.payload as { result: string }).result, "With semicolons now.");
+});
+
+test("not for ever: so many times in an answer, so many questions; not one that the user stopped, not one below another", async (t) => {
+  const h = await home(t);
+  h.start("one", "ag1");
+  h.start("below", "ag3", "tester", "one");
+  for (let i = 0; i < MOST_QUESTIONS; i++) assert.equal(h.asks("one", "ag1", `q${i}`, `Question ${i}?`), null);
+  assert.match(h.asks("one", "ag1", "q9", "One more?")!, /Decide it yourself/);
+  assert.match(h.asks("below", "ag3", "q10", "And me?")!, /waits for you, so it can't answer/);
+  h.end("below");
+  h.end("one");
+  assert.equal(h.helpers.of(h.threadId, "ag3"), null, "its own agent started it");
+  assert.equal(h.helpers.of("another chat", "ag1"), null);
+  for (let i = 0; i < MOST_WAKES; i++) {
+    assert.equal(h.wake(`w${i}`, "ag1", "Once more"), null);
+    if (i === 0) assert.match(h.asks("w0", "ag1", "q11", "Still?")!, /you asked 3 times/, "waking gives no new ones");
+    h.end(`w${i}`);
+  }
+  assert.match(h.wake("w9", "ag1", "Once more")!, /was woken 3 times/);
+  h.start("two", "ag2");
+  h.helpers.stop(h.threadId, h.list().at(-1)!.id);
+  assert.ok("block" in h.rounds().check(h.threadId, { tool: "Read", input: {}, cwd: "/", helper: "coder", helperId: "ag2", startedBy: "two", callId: "c2" })!);
+  h.end("two");
+  assert.match(h.wake("w10", "ag2", "Go on")!, /the user stopped coder/);
+});
+
+/** As `home`, with all it takes to write while one works. */
+async function working(t: TestContext, answerMs?: number) {
+  const h = await home(t);
+  h.helpers.close();
+  const desk = new HelperDesk({ db: h.db, store: h.store, bus: h.bus, changes: h.team.changes, rulesOf: () => 0, runs: () => h.runs, ...(answerMs === undefined ? {} : { answerMs }) });
+  desk.start();
+  t.after(() => desk.close());
+  h.a.busy = true;
+  const call = (tool: string, input: Record<string, unknown>, callId: string, by?: { agentId: string; name?: string; startedBy: string }) => {
+    const said = desk.check(h.threadId, { tool, input, cwd: h.a.opts.cwd, helper: by ? (by.name ?? "coder") : null, callId, ...(by ? { helperId: by.agentId, startedBy: by.startedBy } : {}) });
+    return said && "block" in said ? said.block : said ? said.note : null;
+  };
+  const write = (id: string, to: string, message: string) => {
+    const input = { to, agent: "coder", message };
+    const block = call("SendMessage", input, id);
+    h.emit({ type: "tool.started", toolUseId: id, name: "SendMessage", input });
+    h.emit({ type: "tool.done", toolUseId: id, output: block ?? "Queued", isError: block !== null });
+    return block;
+  };
+  const ask = (callId: string, question: string, waits = true) => {
+    assert.equal(call(ASK_MAIN, { question }, callId, { agentId: "ag1", startedBy: "one" }), null);
+    h.emit({ type: "tool.started", toolUseId: callId, name: ASK_MAIN, input: { question }, parent: "one" });
+    return desk.ask(h.threadId, callId, question, waits).then((said) => (h.emit({ type: "tool.done", toolUseId: callId, output: said, isError: false }), said));
+  };
+  return { ...h, desk, call, write, ask, lines: () => desk.list(h.threadId) };
+}
+
+test("the main agent writes to one that works: seen as sent, then as read; only so often, but an answer always gets through", async (t) => {
+  const h = await working(t);
+  h.start("one", "ag1");
+  for (let i = 0; i < MOST_MESSAGES; i++) assert.equal(h.write(`m${i}`, "ag1", `Word ${i}`), null);
+  h.emit({ type: "message.arrived", toolUseId: "m0" });
+  assert.deepEqual(h.lines()[0]!.told.slice(0, 2), [{ text: "Word 0", read: true }, { text: "Word 1", read: false }]);
+  assert.match(h.write("m8", "ag1", "One more")!, /wrote 6 times to coder/);
+  const asked = h.ask("q1", "Which one?");
+  assert.equal(h.lines()[0]!.asked[0]!.waits, true);
+  assert.match(h.a.added[0]!.text, /coder \(ag1\) asks you while it works[^]*Which one\?[^]*It waits for you/);
+  assert.equal(h.a.added[0]!.from, "app", "never as the user");
+  assert.equal(h.write("m9", "ag1", "The second"), null);
+  assert.match(await asked, /The main agent answered/);
+  assert.deepEqual(h.lines()[0]!.asked, [{ question: "Which one?", answer: "The second", waits: false }]);
+  assert.equal(h.lines()[0]!.told.length, MOST_MESSAGES, "the answer is no message of its own, and what was refused was not sent");
+});
+
+test("one that asks and goes on meanwhile; one whose main agent says nothing goes on alone; nobody reachable: it is kept", async (t) => {
+  const h = await working(t, 30);
+  h.start("one", "ag1");
+  assert.match(await h.ask("q1", "Comma?", false), /The main agent has it\. Go on/);
+  assert.equal(h.desk.ending(h.threadId, true), null, "it doesn't wait, so nobody is reminded");
+  const second = h.ask("q2", "Tabs?");
+  assert.match(h.desk.ending(h.threadId, true)!, /coder \(ag1\) asked you something and waits/);
+  assert.equal(h.desk.ending(h.threadId, true), null, "once");
+  assert.match(await second, /has not answered in 5 minutes\. Go on without it/);
+  h.a.busy = false;
+  assert.match(await h.ask("q3", "Colour?"), /^Kept\./);
+});
+
+test("a word of the user or their Stop lets one go on that waits for the main agent; one that they stopped is not written to", async (t) => {
+  const h = await working(t);
+  h.start("one", "ag1");
+  const first = h.ask("q1", "Comma?");
+  await h.desk.tell(h.threadId, "n1", h.lines()[0]!.id, "Take the comma");
+  assert.match(await first, /Message from the user, sent in Z7 Code: Take the comma/);
+  assert.equal(h.desk.view(h.threadId, h.lines()[0]!.id).notes[0]!.state, "read");
+  const second = h.ask("q2", "Tabs?");
+  h.desk.stop(h.threadId, h.lines()[0]!.id);
+  assert.match(await second, /the user stopped you/);
+  assert.match(h.write("m1", "ag1", "Go on anyway")!, /the user stopped coder/);
+});
+
+test("what needs the result of another waits for it: a plan, the code, then tests and a review; one kind works side by side", async (t) => {
+  const h = await working(t);
+  const may = (name: string) => h.call("Agent", { subagent_type: name }, `try-${name}`);
+  h.start("plan", "ag0", "planner");
+  assert.match(may("coder")!, /planner still works[^]*you are told then/);
+  assert.equal(may("Explore"), null);
+  h.end("plan");
+  assert.equal(may("coder"), null);
+  h.start("one", "ag1");
+  assert.equal(may("coder"), null);
+  assert.equal(may("ui-designer"), null);
+  assert.match(may("tester")!, /coder still works/);
+  assert.match(may("reviewer")!, /coder still works/);
+  h.end("one");
+  assert.deepEqual([may("tester"), may("reviewer")], [null, null]);
+});
+
+test("the main agent doesn't change a file that one is changing, and looks how far they are only now and then", async (t) => {
+  const h = await working(t);
+  const look = () => h.desk.tool(h.threadId).run({});
+  h.start("one", "ag1");
+  const file = join(h.a.opts.cwd, "limits.ts");
+  assert.equal(h.call("Edit", { file_path: file }, "e1", { agentId: "ag1", startedBy: "one" }), null);
+  h.emit({ type: "tool.started", toolUseId: "e1", name: "Edit", input: { file_path: file }, parent: "one" });
+  assert.match(h.call("Write", { file_path: file }, "e2")!, /another agent is changing this file/);
+  assert.match(String(await look()), /^- coder \(ag1\), “Task one”: less than a minute, 1 steps\. [^]*Changed so far: limits\.ts\.$/);
+  await assert.rejects(look(), /You looked a moment ago/);
+  assert.equal(AGENTS_TOOL, "mcp__user__agents");
+  assert.match(h.desk.shortened(h.threadId)!, /Still at work for you[^]*coder \(ag1\), “Task one”/);
+  h.end("one");
+  assert.equal(h.call("Write", { file_path: file }, "e3"), null);
+  assert.equal(h.desk.shortened(h.threadId), null);
+});
+
+type Say = ApiBlock | ApiBlock[] | null;
+/** The real Claude Code in a chat with a coder, a tester and all else. `lead` and `coder` say what the two do next; null = all is said. */
+async function real(t: TestContext, { lead, coder, tester, answerMs, tokens }: { lead: (last: string, r: ApiRequest) => Say | Promise<Say>; coder: (last: string, r: ApiRequest) => Say | Promise<Say>; tester?: (last: string) => Say | Promise<Say>; answerMs?: number; tokens?: () => number }) {
+  const claude = realClaude(t);
+  const h = rulesHome(t);
+  const folder = join(h.dir, "demo-rewards");
+  const thread = h.store.createThread({ projectId: h.project.id, model: "claude-sonnet-4-5", runtimeMode: "full-access", workspaceKind: "existing", worktreePath: folder, title: "Export", mode: "auto", agentType: "lead", agentSnapshot: h.team.agents.snapshot(h.project.id, "lead") });
+  const is = (r: ApiRequest, name: string) => wordsOf(r.system).includes(`You are "${name}"`);
+  const list = (say: Say): ApiBlock[] => (say === null ? [{ text: "All done." }] : Array.isArray(say) ? say : [say]);
+  const last = (r: ApiRequest) => wordsOf(r.messages.at(-1));
+  const api = await claude.api(async (r) => {
+    if (/Respond with TEXT|summary of the conversation/i.test(last(r))) return [{ text: "<summary>SHORT-STORY</summary>" }];
+    return is(r, "Coder") ? list(await coder(last(r), r)) : is(r, "Tester") ? list((await tester?.(last(r))) ?? null) : is(r, "Team") ? list(await lead(last(r), r)) : [{ text: "ok" }];
+  }, tokens);
+  const config = join(h.dir, "home");
+  let runs: RunManager;
+  const desk = new HelperDesk({ db: h.db, store: h.store, bus: h.bus, changes: h.team.changes, rulesOf: () => 0, runs: () => runs, ...(answerMs === undefined ? {} : { answerMs }) });
+  desk.start();
+  const make = () =>
+    (runs = new RunManager({ db: h.db, store: h.store, stream: h.stream, skillsFor: (th) => h.team.skillsFor(th), folderFor: async () => ({ path: folder, notes: [] }), provider: new ClaudeProvider({ env: { PATH: process.env.PATH, HOME: config, CLAUDE_CONFIG_DIR: join(config, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", CLAUDE_CODE_AUTO_COMPACT_WINDOW: "100000" },
+      check: async (opts, call) => { const said = desk.check(opts.threadId, call); return said && "block" in said ? { decision: "block", reason: said.block } : h.team.check(opts, call); },
+      helperBack: (id, call) => desk.back(id, call), helperOf: (id, agent) => desk.of(id, agent), ending: (id, _, working) => desk.ending(id, working), tools: createToolbox(h.team.tools, h.team.jira, undefined, undefined, (id) => [desk.tool(id)], undefined, (id) => (callId, question, waits) => desk.ask(id, callId, question, waits)) }) }));
+  make();
+  t.after(async () => (desk.close(), runs.shutdown()));
+  const send = async (text: string) => runs.dispatch({ commandId: text, threadId: thread.id, text });
+  const over = (what: string) => until(() => !["running", "waiting", "queued"].includes(h.store.getThread(thread.id)!.runState), `the answer to ${what}`, 45_000).catch((e: Error) => { throw new Error(`${e.message}; ${h.store.getThread(thread.id)!.runState}; ${JSON.stringify(desk.list(thread.id))}`); });
+  const items = () => h.store.getSnapshot(thread.id, { window: false })!.items;
+  return { ...h, folder, threadId: thread.id, desk, send, over, items, of: (name: string) => api.requests.filter((r) => is(r, name)), last, runs: () => runs, restart: async () => { await runs.shutdown(); make(); }, list: () => desk.list(thread.id).filter((x) => x.state !== "failed"), idOf: (name = "Coder") => desk.list(thread.id).map((x) => (h.store.getItem(x.id)!.payload as { title: string; agentId?: string })).find((p) => p.title === name)!.agentId! };
+}
+const start = (type = "coder", more = {}): ApiBlock => ({ tool: "Agent", input: { subagent_type: type, description: `Task of the ${type}`, prompt: `Do the ${type}'s part`, ...more } });
+const write = (to: string, message: string): ApiBlock => ({ tool: "SendMessage", input: { to, summary: message, message } });
+const slow = (seconds: number): ApiBlock => ({ tool: "Bash", input: { command: `node -e "setTimeout(() => {}, ${seconds * 1000})"`, description: "Wait" } });
+const BEGAN = /Async agent launched|Resuming agent/;
+
+test("the real Claude Code: the main agent writes to one that works, and it is there at the next step; all is one answer", { timeout: 90_000 }, async (t) => {
+  let told = 0;
+  const h = await real(t, {
+    lead: (last) => (/^Go$/m.test(last) ? start("coder", { run_in_background: false }) : BEGAN.test(last) ? write(h.idOf(), "USE-TABS") : /USE-TABS|Message queued/.test(last) ? ((told += 1), { text: "It knows." }) : /CODER-DONE/.test(last) ? { text: "All is done." } : null),
+    coder: (last) => (/coder's part/.test(last) ? slow(2) : /USE-TABS/.test(last) ? slow(1) : { text: "CODER-DONE" }),
+  });
+  await h.send("Go");
+  await until(() => told > 0, "it was written");
+  assert.deepEqual(h.list().map((x) => [x.state, x.told]), [["working", [{ text: "USE-TABS", read: false }]]]);
+  assert.equal(h.store.getThread(h.threadId)!.runState, "running", "the main agent said its part, the coder works");
+  await until(() => h.list()[0]!.told[0]!.read, "it is with the coder");
+  assert.equal(h.list()[0]!.state, "working");
+  await h.over("Go");
+  assert.equal(h.of("Coder").filter((r) => /USE-TABS/.test(h.last(r))).length, 1);
+  assert.deepEqual(h.items().filter((i) => i.type === "assistant_message" && i.parentItemId === null).map((i) => i.text), ["It knows.", "All is done."]);
+  assert.equal(new Set(h.items().map((i) => i.runId)).size, 1);
+  const item = h.store.getItem(h.list()[0]!.id)!.payload as { result: string; dollars: number | null };
+  assert.equal(item.result, "CODER-DONE");
+  assert.ok(item.dollars! > 0, "its cost is counted");
+});
+
+test("the real Claude Code: one asks in the middle of its work, the main agent answers, and it goes on; two at once don't mix", { timeout: 90_000 }, async (t) => {
+  const h = await real(t, {
+    lead: (last) => {
+      if (/^Go$/m.test(last)) return [start(), { tool: "Agent", input: { subagent_type: "helper", description: "Look", prompt: "Look around" } }];
+      const asks = /\((\w+)\) asks you while it works[^\n]*\n(.*)/.exec(last);
+      if (asks) return write(asks[1]!, `ANSWER to ${asks[2]}`);
+      return { text: "I wait." };
+    },
+    coder: (last) => (/coder's part/.test(last) ? { tool: ASK_MAIN, input: { question: "Comma or semicolon?" } } : /ANSWER to Comma/.test(last) ? slow(1) : { text: "CODER-DONE" }),
+  });
+  await h.send("Go");
+  await h.over("Go");
+  const [first] = h.list();
+  assert.deepEqual([first!.asked, first!.told], [[{ question: "Comma or semicolon?", answer: "ANSWER to Comma or semicolon?", waits: false }], []]);
+  assert.equal(h.list().filter((x) => x.name === "coder").length, 1, "it was not woken for it");
+  const got = h.of("Coder").find((r) => /ANSWER to Comma/.test(h.last(r)))!;
+  assert.match(h.last(got), /The main agent answered/);
+  assert.ok(!h.of("Team").some((r) => /is done and asks you/.test(h.last(r))), "an answered question is not asked again");
+});
+
+test("the real Claude Code: no answer in time, so it goes on and says so; the question comes with its answer", { timeout: 90_000 }, async (t) => {
+  let ends = 0;
+  const h = await real(t, {
+    answerMs: 1500,
+    lead: (last) => (/^Go$/m.test(last) ? start() : /is done and asks you/.test(last) ? write(h.idOf(), "LATE-ANSWER") : { text: `Hm ${(ends += 1)}.` }),
+    coder: (last) => (/coder's part/.test(last) ? { tool: ASK_MAIN, input: { question: "Comma?" } } : /LATE-ANSWER/.test(last) ? { text: "CODER-AGAIN" } : { text: "CODER-ALONE" }),
+  });
+  await h.send("Go");
+  await h.over("Go");
+  assert.match(h.last(h.of("Coder")[1]!), /has not answered in/);
+  assert.ok(h.of("Team").some((r) => /Coder \(\w+\) asked you something and waits/.test(h.last(r))), "it is reminded once when it ends its turn without an answer");
+  assert.match(h.last(h.of("Team").find((r) => /is done and asks you/.test(h.last(r)))!), /- Comma\?[^]*CODER-ALONE/, "both in one go");
+  assert.deepEqual(h.list().map((x) => [x.woken, x.state, x.asked]), [[false, "done", [{ question: "Comma?", answer: "LATE-ANSWER", waits: false }]], [true, "done", []]]);
+});
+
+test("the real Claude Code: a message that comes too late wakes it, and that is shown as such", { timeout: 90_000 }, async (t) => {
+  const h = await real(t, {
+    lead: async (last) => (/^Go$/m.test(last) ? start() : BEGAN.test(last) ? (await until(() => h.of("Coder").length > 1, "it ends"), write(h.idOf(), "ONE-MORE")) : { text: "Fine." }),
+    coder: async (last) => (/coder's part/.test(last) ? slow(0) : /ONE-MORE/.test(last) ? { text: "CODER-AGAIN" } : (await new Promise((r) => setTimeout(r, 1500)), { text: "CODER-DONE" })),
+  });
+  await h.send("Go");
+  await h.over("Go");
+  assert.deepEqual(h.list().map((x) => [x.woken, x.task, x.state, x.told]), [[false, "Task of the coder", "done", []], [true, "ONE-MORE", "done", []]]);
+  assert.deepEqual(h.list().map((x) => (h.store.getItem(x.id)!.payload as { result: string }).result), ["CODER-DONE", "CODER-AGAIN"]);
+});
+
+test("the real Claude Code: the user is answered while helpers work; Stop ends them all; a restart in the middle goes on", { timeout: 120_000 }, async (t) => {
+  let how = "";
+  const h = await real(t, {
+    lead: (last) => (/USER-ASKS/.test(last) ? { text: "ANSWER-FOR-USER" } : /^Go$/m.test(last) || /^Go-on$/m.test(last) ? start() : /GO-ON-WITH-IT|Continue where you left off/.test(last) ? write(h.idOf(), "CARRY-ON") : { text: "I wait." }),
+    coder: (last) => (/CARRY-ON/.test(last) ? { text: "CODER-CARRIED-ON" } : how === "" || /sleep|coder's part/.test(last) ? slow(30) : { text: "CODER-DONE" }),
+  });
+  await h.send("Go");
+  await until(() => h.items().some((i) => i.text === "I wait."), "the main agent waits", 20_000);
+  const { runId, kind } = await h.send("USER-ASKS how far it is");
+  assert.equal(kind, "started");
+  await until(() => h.items().some((i) => i.text === "ANSWER-FOR-USER"), "the user is answered", 10_000);
+  assert.equal((await h.send("USER-ASKS how far it is")).kind, "replayed", "twice is once");
+  const own = h.items().filter((i) => i.type === "user_message");
+  assert.deepEqual([own.map((i) => i.text), new Set(own.map((i) => i.runId)).size, own[1]!.runId], [["Go", "USER-ASKS how far it is"], 1, runId]);
+  assert.equal(h.list()[0]!.state, "working");
+  assert.match(wordsOf(h.of("Team").find((r) => /USER-ASKS/.test(h.last(r)))!.messages.at(-1)), /The user wrote this while agents work for you/);
+  // Restart: the run goes on by itself, and the main agent wakes the one that was cut off.
+  how = "restarted";
+  await h.restart();
+  h.runs().recover();
+  await until(() => h.of("Coder").some((r) => /CARRY-ON/.test(h.last(r))), "it goes on", 30_000);
+  await h.over("the restart");
+  assert.deepEqual(h.list().map((x) => [x.woken, x.state]), [[false, "stopped"], [true, "done"]]);
+
+  how = "";
+  await h.send("Go-on");
+  await until(() => h.list().length === 3 && h.list()[2]!.state === "working" && h.of("Coder").length > 2, "a new one works", 20_000);
+  await h.runs().stop(h.threadId);
+  await h.over("the stop");
+  assert.equal(h.list()[2]!.state, "stopped");
+  assert.equal(h.store.db.prepare("SELECT status FROM runs WHERE thread_id = ? ORDER BY ordinal DESC LIMIT 1").get(h.threadId)!.status, "interrupted");
+  const calls = h.of("Coder").length + h.of("Team").length;
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(h.of("Coder").length + h.of("Team").length, calls, "nobody goes on");
+});
+
+test("the real Claude Code: woken after a restart and after the chat was shortened; nobody else is written to", { timeout: 120_000 }, async (t) => {
+  let used = 10;
+  const steps: (() => ApiBlock)[] = [
+    () => start(),
+    () => write("some-other-session", "Hello"),
+    () => ((used = 10), { text: "First answer." }),
+    () => write(h.idOf(), "AFTER-RESTART"),
+    () => ((used = 195_000), { tool: ASK_MAIN, input: { question: "Who am I?" } }),
+    () => ((used = 10), write(h.idOf(), "AFTER-SHORTENED")),
+  ];
+  const h = await real(t, { tokens: () => used, lead: (last) => (BEGAN.test(last) ? { text: "I wait." } : (steps.shift()?.() ?? null)), coder: () => said.shift() ?? { text: "CODER-DONE" } });
+  const said: ApiBlock[] = [{ tool: "SendMessage", input: { to: "main", summary: "x", message: "x" } }, { text: "CODER-ONE" }];
+  await h.send("one");
+  await h.over("one");
+  const { of, last } = h;
+  assert.ok(of("Team").some((r) => /Blocked: here you can only write to an agent you started/.test(last(r))));
+  assert.ok(!of("Coder")[0]!.tools!.some((x) => x.name === "SendMessage"));
+  await h.restart();
+  await h.send("two");
+  await h.over("two");
+  assert.ok(of("Coder").some((r) => /AFTER-RESTART/.test(last(r)) && /coder's part/.test(wordsOf(r.messages))), "it still knows all of it");
+  assert.ok(of("Coder").some((r) => /AFTER-SHORTENED/.test(last(r)) && /AFTER-RESTART/.test(wordsOf(r.messages))), "the helper knows it, though the main agent only has the short story");
+  assert.match(wordsOf(of("Team").at(-1)!.messages), /SHORT-STORY/);
+  assert.match(wordsOf(of("Team").map((r) => r.messages.at(-1))), /only an agent that the main agent started asks it/);
+  assert.deepEqual(h.list().map((x) => [x.title, x.task, x.woken, x.state]), [["Coder", "Task of the coder", false, "done"], ["Coder", "AFTER-RESTART", true, "done"], ["Coder", "AFTER-SHORTENED", true, "done"]]);
+  assert.equal(h.store.allOfType(h.threadId, "approval_request").length, 0);
+});
+
+test("the real Claude Code: a command whose time is up is ended, and starts nothing later", { timeout: 60_000 }, async (t) => {
+  const h = await real(t, { lead: (last) => (/^Go$/m.test(last) ? { tool: "Bash", input: { command: `node -e "setTimeout(() => {}, 20000)"`, timeout: 1500, description: "Wait" } } : { text: "I go on." }), coder: () => null });
+  await h.send("Go");
+  await h.over("Go");
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.match(h.last(h.of("Team")[1]!), /took longer than its timeout and was ended/);
+  assert.ok(!h.of("Team").some((r) => /was moved to the background/.test(wordsOf(r.messages))));
+  assert.equal(h.of("Team").length, 2);
+});

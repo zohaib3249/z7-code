@@ -1,0 +1,127 @@
+import type { ToolPayload } from "../../../shared/protocol.ts";
+
+export interface Part {
+  label: string;
+  text: string;
+  tone?: "add" | "remove";
+}
+
+const text = (v: unknown): string => (typeof v === "string" ? v : JSON.stringify(v, null, 2));
+const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
+
+/** Tools of a connected service are called `mcp__<service>__<tool>`. */
+function toolName(tool: string): string {
+  const [, service, name] = /^mcp__(.+?)__(.+)$/.exec(tool) ?? [];
+  return service && name ? `${name} (from ${service})` : tool;
+}
+
+/** One line for a finished or running tool. */
+export function toolTitle(tool: string, input: Record<string, unknown>, folder: string | null = null): string {
+  const about = (words: string, ...keys: string[]) => {
+    const what = keys.map((k) => str(input[k])).find((v) => v !== null);
+    // From the chat's folder on; the rest is the same for every file.
+    return what ? `${words} ${folder === null ? what : what.replaceAll(`${folder}/`, "")}` : null;
+  };
+  const line = (() => {
+    switch (tool) {
+      case "Bash":
+        return about("Command:", "command");
+      case "Edit":
+      case "NotebookEdit":
+        return about("Change", "file_path", "notebook_path");
+      case "Write":
+        return about("Write", "file_path");
+      case "Read":
+        return about("Read", "file_path");
+      case "Grep":
+      case "Glob":
+        return about("Search for", "pattern");
+      case "WebFetch":
+        return about("Open web page", "url");
+      case "WebSearch":
+        return about("Search the web for", "query");
+      case "Task":
+      case "Agent":
+        return about("Helper:", "description");
+      case "Skill":
+        return str(input.skill) ? `Open skill ${str(input.skill)!.split(":").at(-1)}` : null;
+      case "TaskCreate":
+        return about("Add to the to-do list:", "subject");
+      case "mcp__user__ask_main":
+        return about("Ask the main agent:", "question");
+      case "ToolSearch":
+        return "Get a tool ready";
+      case "SendMessage":
+        return about("Write to another agent:", "message");
+      case "mcp__user__agents":
+        return "Look how far its agents are";
+      case "mcp__user__connections":
+        return str(input.uses) ? `Look up which repos use ${str(input.uses)}` : str(input.repo) ? `Look up what ${str(input.repo)} shares with other repos` : "Look up how the repos hang together";
+      case "mcp__user__chat_notes":
+        return about("Look in other chats of this repo for", "find") ?? about("Look again at", "read") ?? "Look up what was decided, planned and added in this chat";
+      case "mcp__user__get_repo":
+        return about("Get the code of", "repo");
+      case "mcp__user__work_in":
+        return about("Give work to an agent in", "repo");
+      case "mcp__user__start_program":
+        return about("Start a program:", "name") ?? about("Start a program:", "command");
+      case "mcp__user__program":
+        return input.stop === true ? "Stop a program" : "Look at what a program wrote";
+      case "mcp__user__later":
+        return about("Plan to look again:", "why") ?? (input.remove === undefined ? "Look up what is planned" : "Take out what was planned");
+      case "mcp__user__look":
+        return `Look at ${input.page === "/" ? "the page" : (str(input.page) ?? "the page")}${input.width === "phone" ? ", phone width" : ""}`;
+      default:
+        return null;
+    }
+  })();
+  return visible(line ?? `Tool: ${toolName(tool)}`).replace(/\s+/g, " ");
+}
+
+const LABELS: Record<string, string> = {
+  command: "Command",
+  file_path: "File",
+  notebook_path: "File",
+  path: "Folder or file",
+  old_string: "Text to take out",
+  new_string: "Text to put in",
+  new_source: "Text to put in",
+  content: "New content of the whole file",
+  url: "Address",
+  query: "Search words",
+  prompt: "Instructions",
+  description: "Explanation",
+};
+/** The heart of the matter comes first; the rest keeps Claude's order. */
+const FIRST = ["file_path", "notebook_path", "command", "url", "old_string", "new_string", "new_source", "content"];
+
+/** All of a tool's input. Every field is kept: the user must see all they say yes to. */
+export function inputParts(input: Record<string, unknown>): Part[] {
+  const rank = (key: string) => (FIRST.indexOf(key) + 1 || FIRST.length + 1);
+  return Object.entries(input)
+    .filter(([key, value]) => !(key === "replace_all" && value === false))
+    .sort(([a], [b]) => rank(a) - rank(b))
+    .map(([key, value]) => {
+      if (key === "replace_all") return { label: "Where", text: "Everywhere this text is found in the file" };
+      if (key === "dangerouslyDisableSandbox" && value === true) return { label: "Protection", text: "Runs without the usual limits on what a command can reach" };
+      const tone = key === "old_string" ? { tone: "remove" as const } : key === "new_string" ? { tone: "add" as const } : {};
+      return { label: LABELS[key] ?? visible(key).replaceAll("_", " "), text: visible(text(value)) || "(empty)", ...tone };
+    });
+}
+
+export function outputNote({ output, truncated }: ToolPayload): string | null {
+  if (truncated) return "The output was very long. The end of it was not kept.";
+  return output === "" ? "No output." : null;
+}
+
+/** An emoji is often made of a visible sign plus a joiner or a colour mark; those are left alone. */
+const HIDDEN =
+  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u180e\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0e\ufeff\uffa0]|[\u{e0000}-\u{e0fff}]|(?<!\p{Extended_Pictographic}\ufe0f?)[\u200d\ufe0f]/gu;
+
+/**
+ * Characters that show nothing or turn text around could make a command look like another one, so they are
+ * spelled out. New lines and tabs stay.
+ */
+export function visible(value: string): string {
+  return value.replace(/\r\n/g, "\n").replace(HIDDEN, (c) => `[hidden character ${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`);
+}

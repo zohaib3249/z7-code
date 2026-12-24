@@ -1,0 +1,17 @@
+name: billing
+github: acme/billing
+summary: Writes the invoices, once a month.
+read_from: {branch: main, commit: 0f1e2d3, date: 2026-12-01}
+connections:
+  - id: postgres:shop.public.orders
+    direction: in
+    what: Orders of the month
+    config: SHOP_DB_NAME
+    evidence: [README.md:1]
+    status: confirmed
+  - id: s3:acme-invoices-{env}/pdf
+    direction: out
+    what: One PDF for each invoice
+    config: INVOICE_BUCKET
+    evidence: [README.md:1]
+    status: confirmed

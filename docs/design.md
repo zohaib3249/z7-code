@@ -1,0 +1,260 @@
+# Z7 Code: design (POC)
+
+A small app that takes over ideas and some code of T3 Code (MIT, see `docs/licences/t3code.txt`).
+
+## Stack
+- `backend/`  Node 26 (runs .ts directly), Hono + WebSocket, SQLite (`node:sqlite`). Data in `~/.z7-code`.
+- `frontend/` React + Vite + Tailwind. Talks to the backend through the Vite proxy (`/api`, `/ws`).
+- pnpm workspace, two packages, no Effect.
+
+## Build order
+1. ✓ Blank backend + frontend that talk to each other.
+2. GitHub accounts → scan all repos → clone (one or many) through the right account.
+3. Chat with an agent in its own worktree (Claude Agent SDK), agents from the skills repo, guardrails.
+4. Knowledge: skills repo manager in the app; notes on commit, repo docs updated when a PR merges.
+5. Jira / Google through MCP.
+
+## The look
+
+A tool for work: calm, dense, exact. All of it is in `frontend/src/index.css` and `frontend/src/ui/bits.tsx`.
+
+- **Colours are made from four numbers** (24 Dec, asked for by the user): the colour of buttons and links, how strong it is, and which
+  colour the greys have a breath of. `logic/look.ts` sets them, `index.css` makes the rest. How light each one is never changes, so text can be
+  read in every colour (`look.test.ts` checks it). Settings, page Appearance: Midnight (the usual), Aurora, Ocean, Forest, Ember, Graphite or an own one.
+- **A soft light only in two places:** above a new chat, and around the message box, where it goes round while an agent works.
+  Both can be switched off, like all movement.
+- **Colour says something or is not there.** One colour (`accent`, `main`) for the main action
+  and links; `good`, `ask`, `bad` only for a state. No other gradient or glow, no colour per mode, repo or kind. `violet` and `teal`
+  only in code and the terminal.
+- **One quiet box for what belongs together** (since 24 Dec, asked for by the user): related rows stand in one `rows` card with a
+  hairline between them, its title above it. Never a box in a box. A shadow only on what floats (`shadow-float`). Every page
+  begins with `PageHead`, or `PageBar` where it has a list of its own.
+- **Smooth** (24 Dec, asked for by the user): colours change in 0.15 s, menus and dialogs fade in, rows of the left bar slide to their
+  new place (`ui/glide.ts`). A chat is fetched when the pointer rests on it, so it opens at once (`warmThread` in `ui/hooks.ts`), and a page
+  shows its last answer while it asks again. Who asked the system for less motion gets none.
+- **Corners** 4 for small marks, 6 for controls, 10 for cards, 20 for the box one writes a message in. The letters are the system's own font. **Letters** 12, 13, 14, 16 and 20 px, normal and medium.
+- **One family of controls**, 32 px high, 28 in dense rows, 40 for fingers: `Button` (main, plain, quiet; one main per place),
+  `IconButton`, `Select`, `Switch` (counts at once), `Menu`, `Dialog`, `field` for writing, `segments` to pick one of a few,
+  `tabs` to change what is below. Checkboxes and radios are the browser's, drawn in `index.css`. A `title` is enough for a
+  hint: `Tooltip` draws it.
+- **An icon only where it replaces a word** (or says what kind of thing it is), never beside a label as decoration.
+- **A state is a dot, in words only when it needs the user, runs or failed.** What is simply finished says nothing.
+- **A sentence under a control only if it prevents a mistake.**
+- **The head of a chat** is one row where it fits. On a phone two, the app's own bar among them: menu, Chat / Details / Code, Stop,
+  and the rest behind the three dots; then repo, branch and tabs. Tabs are never cut at the edge: what doesn't fit is
+  under "10 more", the open one always shows (`frontend/src/logic/tabs.ts`).
+- **Beside a chat** stands only what has something in it; "+" has the rest. What arrives gets its tab by itself and never takes
+  the place of what is looked at. The line between two parts is dragged with `ui/Divider.tsx`, the size kept in the browser.
+
+## The lock: an agent can't press the user's buttons
+Merging, sending, allowing and changing guardrails are for the user only. The backend can't tell a page from a program
+that says it is one, so what agents run never gets as far as the backend: it runs under macOS `sandbox-exec` with the rules in
+`backend/src/lib/lock.ts`. macOS passes the lock on to every child, also to one that cuts itself loose (setsid, nohup).
+
+Behind the lock: Claude and all its commands, helpers and tool servers; questions to Claude outside of a chat; the page of a
+repo and its install; all git the app runs in a repo (hooks and filters are the repo's programs). Not behind it: `gh`, and the
+terminal below a chat, which is the user's.
+
+| Closed | Why |
+|---|---|
+| the ports of the backend, the page (Vite) and paired devices, to call and to listen on | pressing; standing in for the page |
+| writing in the app's folder, except in the chat's own copy; moving a folder above it | the database |
+| reading `z7.db`, `sign-ins.key` and the folder `tailscale` in the app's folder | the chats of all repos; the key of the saved sign-ins; the key of this app in the private network |
+| running `tailscale` and the app's own helper for it (`remote/`) | they can open ports of this computer to others |
+| what "never" says for everybody in the chat: change or open a path, run a program | a script hides what it does from the check of the command line |
+| the app's code, start-up files of shells, `LaunchAgents`, programs the app starts by name (`gh`, `node`, …), also to install or sign in to another one | they would run later without the lock |
+| signals and debuggers, except to what the same lock started | taking over the app or its Node |
+| `launchctl`, `open`, `osascript`, `cron`, `at`, `sudo`, the user's open tmux, SSH to this computer | starting something outside |
+
+The rest is open: internet, other local ports, all other files, the Keychain, Docker. A start costs about 10 ms, each git call too.
+
+**Saved sign-ins** (Jira, Slack, Google, secrets of connected tools) are in the Keychain, sealed with the key in `sign-ins.key`
+(`lib/keychain.ts`). Any program can ask the Keychain, Claude Code itself has to, but behind the lock the key can't be read.
+Values from before that are sealed the first time they are used. Another app folder has its own key and its own entries.
+
+**Guardrails in the lock** (`Guard.closed`, `closedProfile`): from every repo, the repo and the chat's main agent, never those of one
+helper, because all share one process. A change makes another `sessionKey`, so the next message starts a new process.
+- Git may still write and read there, or a merge breaks off half done. `git` on the command line is seen by the check.
+- `node_modules`, virtual environments and `.git` are left out of names and patterns, so installs work.
+- Left to the check alone: secret files (AWS, kubectl and tests need them), programs Claude Code or a connected tool needs
+  (`sh`, `node`, `git`, …), `run terraform apply` (only `run terraform` is a program).
+
+- **No lock, no agent.** If macOS refuses it, Claude and previews don't start and the chat says why.
+  `Z7_WITHOUT_LOCK=1` starts the app without it; every new chat says so.
+- **No lock inside a lock.** Claude Code's own `sandbox` setting is turned off in the app, and the chat says so. Chrome in a
+  test needs `--no-sandbox`; `swift build` needs `--disable-sandbox`.
+- An agent can't change the copy of Z7 Code that is running. Work on it from another folder or in a chat with its own copy.
+- Second look, for what comes through anyway: `ws/peer.ts` refuses programs the app started, and containers.
+- No secret for the page: agents run as the same user and could read it wherever the page gets it from.
+
+Not covered:
+- **What agents can do without the app.** A script can use the user's `gh` sign-in and whatever else is signed in on this computer.
+  Besides the paths and programs above, guardrails only see the command line.
+- **Secrets of a connected tool while it runs**: they are in the environment of its program, which `ps -E` and `ps eww` show to the
+  same user. They stand on no command line (tested). The check refuses these two; a script of an agent can still ask macOS itself.
+  **Branch protection on GitHub stays the last lock for merging.**
+- What the user runs outside of the app from a repo an agent changed (scripts, hooks in a terminal): it runs as the user.
+- Programs of the user that take orders from others: Docker (a container can be given the app's folder), a browser started with
+  remote control, a local web proxy, an editor.
+- A second Z7 Code on ports other than 4310 and 5310.
+
+## Phone and other devices: what keeps the way in safe
+Code in `backend/src/link/` and `remote/`. Asked for by the user on 24 Dec: the app runs on the computer, the phone controls it over Tailscale.
+Off until switched on (Settings, "Phone and other devices").
+
+phone → the user's private network (Tailscale, HTTPS) → helper → listener on 127.0.0.1:4320 → the same methods as the page
+
+- **The helper** (`remote/`, about 240 lines around Tailscale's own Go library `tsnet`) joins the user's network as a device of its own,
+  "z7-code". It only listens and passes on. No Funnel, SSH, routes or exit node, and nothing listens on the local network or the internet.
+  `remote/network/` joins and stands alone, so an Android app can use it later; `main.go` passes on. Licences: `docs/licences/tailscale.txt`.
+  It gets its orders on its standard input, says how it is on its output, and ends when that input closes, so also when the app is killed.
+- **The listener** is apart from the page's port, which stays as it was. It answers only the helper.
+- **HTTPS always.** Without HTTPS names in the user's network it says how to switch them on. It never falls back to an open page.
+
+| Threat | Answer |
+|---|---|
+| Somebody else in the private network | The helper only lets in devices signed in to Tailscale as the same user, and that alone is not enough: without a secret of its own a device gets the page to enter a code, and nothing else |
+| Guessing the way in | The link ends with 10 random letters that go with the code of 8. Both are needed: without the right end no try counts, so a stranger can't use up the user's tries. 5 tries, 5 minutes, one use, compared in constant time. Then the user says yes on the computer |
+| A flood | Small and short requests only from those not known, and the oldest one waiting loses its place. Nothing is ever locked for good, and nothing rests on an address |
+| A stolen cookie | 256 random bits, `HttpOnly`, `Secure`, `SameSite=Strict`, `__Host-`. The database, closed to agents, has only its hash. Not used for 60 days = gone |
+| Another website or app in the phone's browser | `Host` and `Origin` must be exactly the one address; no page can put it in a frame |
+| An agent on this computer | The lock closes port 4320, the helper's program and its folder `tailscale/` (its key), and the program `tailscale`, which can open ports to others. The helper proves itself with a secret made at each start, given on its input, never on a command line or in the environment. Pairing methods are `onlyPage`, and never for a device. Without the lock this can't be switched on |
+| A lost phone | Remove ends its connections at once, and its cookie is worth nothing. Its page turns into the one for the code |
+
+**A paired device can do here what the user can**, the terminal too. That is said where it is switched on. Only at the computer itself (`onlyHere`):
+- pairing, removing and seeing devices, and this switch: a lost phone must not bring in others;
+- what would still be there after the phone was removed, or gives agents more: accounts, sign-ins, keys, tools, plugins, guardrails. This is
+  against a wrong tap and for a clean removal. It is no wall, as the terminal can do much of it;
+- what needs this computer's screen: signing in to programs and to Google.
+
+Pages of repos and artifacts are not shown on a device: they come from ports of this computer, and opening those as well is more than this needs.
+
+- **Not Tailscale's own app on the Mac**, as T3 can use (`tailscale serve`): one thing more to install, and its settings belong to the user.
+- **Not T3's other way**, a downloaded `cloudflared` with their account and relay: that puts the computer on the internet, behind a server of others.
+- **What Tailscale sees:** its servers know the devices, their names and addresses, and when they are there; what goes over it is encrypted from
+  device to device. Uploading logs is switched off (`TS_NO_LOGS_NO_SUPPORT`). The name of the device and the network gets public
+  with its certificate, as every HTTPS name does.
+
+Not covered: who can use the terminal here can read the helper's key. Someone who takes over the user's Tailscale account can get as far as the page for the code.
+A container the user lets agents start could reach the listener, which gives it nothing.
+
+## Other agent programs: the fence
+A chat can work with Cursor, OpenCode, Gemini, Antigravity, Codex or Grok instead of Claude (`backend/src/providers/others/`). Off until the
+user turns one on in Settings. One router (`providers/router.ts`) picks by the chat's model, so runs, Stop, limits, cards and
+snapshots are the same. OpenCode, Gemini, Antigravity, Cursor and Grok speak the Agent Client Protocol (`acp.ts`), Codex its app-server (`codex.ts`).
+
+Claude's hook runs before every tool. These programs only ask when they want to, so three things hold them:
+1. **Told to ask for everything**: with settings of the app that win over the user's and the repo's (`programs.ts`), written anew
+   at each start. A yes is always for one call, never "always".
+2. **The same check and the same cards** (`session.ts`): a call is put into Claude's words (`steps.ts`) and goes through `team.check`,
+   "only looks", and the cards. What can't be read, or a check that breaks, is a no. A call that was not asked for ends the
+   answer, unless it is one that would have needed no OK.
+3. **The fence**, on top of the lock (`fenceProfile` in `lib/lock.ts`), for all it does and starts:
+
+| Closed | But |
+|---|---|
+| writing anywhere | the chat's folder (not in Brainstorm and Investigate), git's data of it without hooks and config, one temp folder of the chat, the program's own folder |
+| reading files in the home folder and the app's | the chat's folder, pages of the rules, what tools are made of (dot folders without sign-ins) |
+| secret files (`.env`, keys, …), everywhere there | samples |
+| `gh`, `ssh`, git's helpers for the internet, Docker, kubectl, `security` | Cursor needs `security` for its own sign-in |
+| sockets of other programs | names of computers |
+
+So nothing can be pushed or fetched there: the user does it. Without the lock none of these programs starts.
+
+- OpenCode and Gemini were seen to ask before each tool. Nobody saw that of Cursor, Antigravity, Codex and Grok, so there "ask me first" counts as "never".
+- The app's own tools, helpers, steps on Auto and Detail are only for Claude. `ProviderView.modes` says what a program can do.
+- Another program can't go on with a conversation. It begins a new one with a summary, also when the chat comes back to one it had
+  before: that one missed a part. Which one a session belongs to is known from the model of its last run.
+- Never run `opencode auth list` or `opencode models` from the app: they leave a service running that is not behind the lock. Never
+  set `NO_BROWSER` for Gemini: it takes our first message for a sign-in code then, and sends it to Google.
+- Google ended Gemini CLI for personal accounts on 18 June 2026; Antigravity (`agy acp`) is what they have now. It runs unchanged, with a
+  folder and a sign-in of its own in `<data>/programs/antigravity/home`, so nothing of the user's `~/.gemini` is read. It must be told to
+  `authenticate` before anything else. A program can be switched on before it is ready: its card then opens with what to do.
+- **Your API models** (`api`, `backend/src/providers/api/`): any service with a key, and models on this computer (Ollama, ...). OpenCode runs
+  them too, but in a folder of its own, without the user's OpenCode sign-ins. It is told only the one address, model and key of the chat. The
+  key comes from the Keychain as `Z7_MODEL_KEY`, never in a file, and the shell of its commands takes it away. A new address
+  needs the key typed again. OpenCode tries for ever when a service doesn't answer, so `givesUp` ends it.
+- **More than one account** for Claude, Codex, Gemini and OpenCode (`backend/src/accounts/`; asked for by the user on 24 Dec, in place of
+  their script `claude-account`). Nothing is swapped and nobody is stopped: each account has a folder in `<data>-accounts/<program>/<id>`
+  with only its sign-in, all else in there is a link to the usual folder, and the program is told the folder (`CLAUDE_CONFIG_DIR`,
+  `CODEX_HOME`, ...). So a chat goes on with another account and two can be used at once. `threads.account` null = the usual one
+  (setting `usualAccounts`). The terminal of the user keeps the sign-in of this computer. Cursor and Grok can't be told a folder.
+  A copy of each sign-in lies sealed in `<data>/sign-ins`: kept before a chat starts, after answers and before a switch, only when it can
+  be used and is newer. It comes back by itself when an account of the app lost its own; for this computer's only with a click.
+  Which accounts there are stands in the app's own folder (`accounts/<program>/<id>.json`), where no agent writes. The lock of a chat
+  lets it write only in the folder of its own account, and a folder that turned into a link is refused.
+  Claude's limits are read and held per account (`limits/stops.ts`); after a switch a stopped chat goes on.
+- **Install and Sign in** in Settings run its maker's command from a fixed list (`providers/install.ts`, `programs.ts`; the page only says
+  which one) in a terminal like that below a chat: the user's own shell, without the lock, for the page only.
+- Looking what a program has starts it in an empty folder and sends nothing to a model. Its sign-in is its own; the app never reads it.
+
+Not covered: a program reads its own sign-in, so a script it runs could too. File names in the home folder can be listed.
+A server of the user on this computer that takes orders (an own `opencode serve`) can be called.
+
+## Chats: folders, `@` and `/`, skills, limits, context
+- **A chat needs a folder, not a repo.** New chat lists every repo and folder used before and opens new ones. Without git there is no own copy
+  of the files, no branch and no pull request: the chat works in the folder itself.
+- **`@` names files and folders, `/` skills and commands.** A picked skill goes along as one sentence that tells the agent to open it.
+  Commands (`shared/commands.ts`): `/compact`, `/loop`, `/review`, `/test`, `/simplify`, `/security`, `/explain`, `/recap`, and a skill of the
+  same name comes first. Modes are not in the list, they have their own button. `/loop 10m …` sends the task now and again by itself, 50
+  times at most (`later/laters.ts`); without a time the agent goes on in rounds until it is done.
+- **Plugins, Skills, MCP servers and Apps** (like Jira) are four pages of Settings, each with its own way to add (`backend/src/plugins/`,
+  `tools/servers/`). An MCP server is pasted as its instructions say, or filled in by hand; what it still needs is asked for right away. Agents get names and one line about each, and open the
+  rest themselves. Rules are still given in full, because a rule nobody opened is not followed. Hooks and agents of a plugin are not taken.
+  With `strict: false` a plugin has only the skills its list names. A tool that needs a key stays off until it is filled in.
+- **Limits** (`limits/others.ts`, `providers/others/usage.ts`): each program is asked by its own command, in percent only; the app never takes
+  its sign-in. Codex: app-server. Grok: `grok usage --json`. OpenCode: a private server, and only its Go plan and budgets have numbers.
+  Cursor: `/usage` on a screen the app gives it (`cursorScreen.ts`), as `cursor-agent usage` would go to a model as a message in versions
+  that don't know it. Gemini tells nothing. A program is asked at most every 2 minutes, or with Refresh.
+- **Context** (`chats/context.ts`, kept in `threads.context`): what the program says itself; else counted by the app, and the page says it
+  is a guess. The parts (instructions, rules, tools, chat) are the program's for Claude and counted for all others.
+- **Shortening**: `/compact`, the button, or by itself: at the size that is set, else when it is nearly full (the app steps in at 90 %). A program that can't do it forgets its session and goes on with a
+  summary by the app.
+- **Picking another program in Detail** moves the chat to Investigate and says so, because Detail is only for Claude.
+
+## The Mac app
+`pnpm app:build` puts backend, page and a Node into "Z7 Code.app" (`desktop/`, how in its README). It is the same backend, which shows the
+built page itself (`page.ts`) on the port 4310. What keeps it safe:
+
+| Rule | How |
+|---|---|
+| The lock holds as before | the whole bundle can't be written or moved by an agent (`bundleOf` in `lib/lock.ts`), nor signalled, nor opened by `open` or AppleScript |
+| An agent can't put words into the page | what the window keeps lies in `<data>/window`, where agents neither write nor read |
+| The window is let in, agents are not | it is a child of the app, not of the backend, so `ws/peer.ts` tells them apart without knowing of Electron |
+| A page gets nothing of the computer | no Node, own sandbox, no bridge at all between page and app; of what a browser can ask only notices and the clipboard, and only for our page |
+| Only our page in the window | all other links go to the browser, and only http, https and mail |
+| The app is no tool for others | it can't be started as Node or with a debugger, and its own code is checked when it opens |
+| One at a time | `lib/onlyOne.ts` holds `<data>/in-use.db`, whatever the port, for `pnpm start` too |
+
+Not covered: opened by hand with `--remote-debugging-port` it can be steered from that port, like any browser. An agent can't open it like that.
+
+## Databases: what keeps data and passwords safe
+Code in `backend/src/database/`. Only the page can call it (`onlyPage`): no agent, tool or automation.
+
+| Rule | How |
+|---|---|
+| "Only read" is held by the database, not by our reading of the SQL | Postgres and MySQL: a read-only transaction around each run, which can't be switched back. SQLite: file opened read-only, in a program of its own |
+| The one exception: SQL Server has no such mode | only statements known to read are sent, and all is undone afterwards. A login that may only read is the safe way |
+| "Ask" shows a change first | the yes is good once, for 5 minutes, for exactly that text, connection, database and tab. What can't be told counts as a change; what counts as reading runs read-only too |
+| Production | always asks, and the server takes a yes only with the connection's name typed beside it |
+| What works outside of the database (`dblink`, server files, programs) | refused by name in "only read" (`outside.ts`), also behind views and functions, whose text is read first |
+| Nobody's change is overwritten | an edit in the grid holds the row and compares the old values before it writes |
+| Passwords | typed ones in the Keychain (sealed, see above); ones from a pod are read at each connect and never kept. Taken out of errors, shown SQL and history. Never on a command line |
+| Nothing runs twice | a lost connection is made anew, the statement is not repeated |
+| Kubernetes | only what was picked; the cluster is always named, nothing is created or changed. The page gets names of variables, never values |
+| `kubectl` runs behind the lock | the user's Kubernetes settings name programs for signing in, and an agent could write there. They keep their caches as ever, but can't open a browser: the app says what to run in a terminal |
+| Claude | gets names, types, the user's words and SQL, and the error without values. Never passwords or hosts. Rows only after the user's yes: per connection, on production per conversation (kept in memory) |
+| What Claude runs (`talks.ts`) | one reading statement at a time, in a session of its own that is read-only by the database whatever the connection may, and always undone. Refused: changes, unknown functions, a second statement, what reaches outside or tells about the server and its logins. Per question 8 statements, 50 rows each, 20 seconds each, 5 minutes in all. Never in SQL Server: it has no read-only mode |
+| What rows say | goes to Claude marked as data; its answers are shown as plain text, without links or pictures. The worst a row can do is a wrong answer or a statement the user still has to run |
+
+- SQLite runs in a child process, because its work can't be stopped from inside; ending the process is the stop.
+- New logins in Postgres: the password is turned into its check value here, so the server's log never sees it.
+
+Not covered:
+- A way out of the database under a name that isn't known, or put together from pieces inside a function, and what a table on another
+  server does there. **For production use a login that may only read: that is the sure way**, the rest comes on top.
+- An edit compares only the old values the page has: very long and binary ones are left out, and the question says which.
+- What the user types into the SQL goes along to Claude, also when it is private.
+- After the yes Claude can read every table the login can, not only the ones on the screen.
+- An agent can still reach a database with what it finds on this computer (`kubectl`, `psql`, `.env`). Guardrails are for that.
+- SQL Server was only tested against a stand-in, never a real one.

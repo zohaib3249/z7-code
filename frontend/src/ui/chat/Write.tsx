@@ -1,0 +1,316 @@
+import { useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
+import type { Hold } from "../../../../shared/limits.ts";
+import { pageOf, readPicked } from "../../../../shared/pageComment.ts";
+import { SHORTEN } from "../../../../shared/context.ts";
+import { openQuestion } from "../../../../shared/openQuestion.ts";
+import { WITHOUT_REPO } from "../../../../shared/withoutRepo.ts";
+import { planOf } from "../../../../shared/plan.ts";
+import type { AgentSnapshot, Allowance, ChatMode, LineComment, Run, When } from "../../../../shared/protocol.ts";
+import type { ChatDraft } from "../../logic/newChat.ts";
+import { onlyClaude, programOf } from "../../logic/models.ts";
+import { type Doing, heldText } from "../../logic/limits.ts";
+import { chatHref, HREF, newChatHref } from "../../logic/route.ts";
+import { picksOf } from "../../logic/picks.ts";
+import { isActive } from "../../logic/timeline.ts";
+import { useWho } from "../../logic/who.ts";
+import type { WsClient } from "../../rpc/socket.ts";
+import type { ThreadData } from "../../rpc/threadStore.ts";
+import { pickable } from "../AgentPicker.tsx";
+import { Button, Dialog, ErrorText, IconButton, Link } from "../bits.tsx";
+import { AddContext, SlackOffers } from "../context/AddContext.tsx";
+import { goTo, useAction, useAnswer } from "../hooks.ts";
+import { OpenElsewhere, useOpenIn } from "./Elsewhere.tsx";
+import { UsageLine } from "./Usage.tsx";
+import { GivenDialog } from "../skills/GivenDialog.tsx";
+import { LaterRows, SendLater } from "./Later.tsx";
+import { ProgramRows } from "./Programs.tsx";
+import { ContextLine } from "./ContextLine.tsx";
+import { LimitLine } from "./LimitLine.tsx";
+import { MessageCard } from "./MessageCard.tsx";
+import { ModelPicker, useProviders } from "../ModelPicker.tsx";
+
+const askFor = (who: string): Record<ChatMode, string> => ({ auto: `Tell ${who} what to change`, brainstorm: "Say what you think", plan: `Tell ${who} what to work out`, investigate: "Ask what you want to know", debug: "Say what goes wrong" });
+
+/** Below the chat: what waits, the message box, and what this chat may and used. */
+export function Write({ client, data, repoId, draft, connected, byItself, needsClaude, halt }: { client: WsClient; data: ThreadData; /** What the server knows the repo by. */ repoId: string; draft: ChatDraft; connected: boolean; /** It goes on without the user. */ byItself: boolean; /** Why no other program can answer here. */ needsClaude: string | null; /** The buttons that stop, hold and continue. Null = nothing runs. */ halt: ReactNode }) {
+  const who = useWho();
+  const { thread, runs, items } = data;
+  const s = useSyncExternalStore(draft.onChange, draft.getState);
+  const plain = thread.projectId === WITHOUT_REPO;
+  const agents = useAnswer(client, "agents.list", { projectId: plain ? null : repoId }, ["agents", "settings"]);
+  const comments = useAnswer(client, "comments.list", { threadId: thread.id }, ["comments"]).data?.comments ?? [];
+  const providers = useProviders(client);
+  const program = programOf(providers, thread.model);
+  const way = useAction({ again: true });
+  const waiting = runs.filter((r) => r.status === "queued").sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
+  const running = runs.some(isActive);
+  /** Then the main agent is free, and what the user writes goes into this answer. */
+  const agentsWork = waiting.length === 0 && items.some((i) => i.type === "subagent" && i.status === "running" && i.parentItemId === null);
+  const { openIn, refresh } = useOpenIn(client, thread, running);
+  const set = (patch: { mode?: typeof thread.mode; agent?: string | null }) => way.run(() => client.request("thread.set", { threadId: thread.id, mode: patch.mode ?? thread.mode ?? "auto", agent: patch.agent === undefined ? thread.agentType : patch.agent }));
+  const findFiles = useCallback(async (query: string) => (await client.request("files.find", { of: { threadId: thread.id }, query })).found, [client, thread.id]);
+  const skills = useAnswer(client, "skills.list", { projectId: plain ? null : repoId }, ["agents", "settings", "repos"]).data?.skills.filter((s) => s.used);
+  const shorten = () => void way.run(() => client.request("thread.send", { commandId: crypto.randomUUID(), threadId: thread.id, text: SHORTEN, attachments: [], comments: [] }));
+  const commands = [
+    { name: "compact", about: "Make the chat shorter, so more fits in", run: shorten },
+    { name: "new", about: plain ? "Start another chat" : "Start another chat in this repo", run: () => goTo(newChatHref(thread.projectId)) },
+    { name: "fork", about: "A second chat that knows everything up to here", run: () => void way.run(async () => goTo(chatHref((await client.request("thread.fork", { threadId: thread.id, runId: null })).threadId))) },
+  ];
+  // What is written while Claude itself asks is the answer.
+  const question = openQuestion(items);
+  const sendLater = (when: When) =>
+    void draft.send(
+      { mode: thread.mode ?? "auto", agent: thread.agentType },
+      async ({ commandId, text, attachments }) => {
+        await client.request("later.add", { commandId, threadId: thread.id, text, attachments, comments: comments.map((c) => c.id), when });
+      },
+      [...comments.map((c) => c.id), JSON.stringify(when)],
+    );
+  const send = () =>
+    void draft.send(
+      { mode: thread.mode ?? "auto", agent: thread.agentType },
+      async ({ commandId, text, attachments }) => {
+        await client.request("thread.send", { commandId, threadId: thread.id, text, attachments, comments: comments.map((c) => c.id), ...(question ? { picked: picksOf(question.id) } : {}) });
+      },
+      comments.map((c) => c.id),
+    );
+  const archived = thread.archivedAt !== null;
+  const last = runs.findLast((r) => r.status !== "queued");
+  const hold = useAnswer(client, "limits.chat", { threadId: thread.id }, ["limits", "settings"]).data?.hold ?? null;
+  const isShort = useAnswer(client, "computer.get", {}, ["computer"]).data?.line?.past === "memory";
+  const limited = last?.errorClass === "usage_limit" && last.usageLimitResetAt !== null && Date.parse(last.usageLimitResetAt) > Date.now();
+  return (
+    <div className="mx-auto flex w-full max-w-(--chat-width) flex-col gap-2 px-5 pt-2 pb-3">
+      <LaterRows client={client} threadId={thread.id} connected={connected} />
+      <ProgramRows client={client} threadId={thread.id} connected={connected} />
+      {waiting.map((r) => (
+        <Waiting key={r.id} client={client} run={r} text={items.find((i) => i.id === r.userItemId)?.text ?? ""} why={r.queueHeld ? "held" : running ? "answer" : hold ? "stopped" : limited ? "limit" : openIn ? "elsewhere" : isShort ? "memory" : "others"} connected={connected} />
+      ))}
+      {hold && !archived && <Held client={client} threadId={thread.id} hold={hold} doing={question ? "asks" : running ? "works" : "still"} told={!running && last?.errorClass === "usage_limit"} connected={connected} />}
+      {openIn && !archived && <OpenElsewhere client={client} threadId={thread.id} openIn={openIn} connected={connected} onDone={refresh} />}
+      <ErrorText>{s.error ?? way.error}</ErrorText>
+      {archived ? (
+        <Unarchive client={client} threadId={thread.id} />
+      ) : (
+        <>
+        <div className="@container flex min-h-6 flex-wrap items-center justify-center gap-x-2">
+          <LimitLine client={client} provider={program.id} of={{ threadId: thread.id }} working={running} />
+          <ContextLine client={client} threadId={thread.id} provider={program.id} working={running} onShorten={shorten} />
+        </div>
+        <MessageCard
+          small
+          halt={halt}
+          atWork={running}
+          text={s.text}
+          onText={(text) => draft.change({ text })}
+          placeholder={question ? "Or answer in your own words" : byItself ? "Step in at any time" : running && agentsWork ? `Write any time. ${who} gets it now, its agents go on` : running ? `Write the next message. ${who} gets it after this answer` : thread.mode === "plan" && items.some((i) => i.type === "proposed_plan") ? "Ask for a change to the plan" : plain ? "Write a message" : askFor(who)[thread.mode ?? "auto"]}
+          sending={s.sending}
+          files={s.files}
+          adding={s.adding}
+          onFiles={(files) => void draft.add(files)}
+          onRemoveFile={(id) => draft.remove(id)}
+          plain={plain}
+          mode={thread.mode}
+          modes={program.modes}
+          onMode={(mode) => void set({ mode })}
+          agents={pickable(agents.data)}
+          agent={thread.agentType}
+          agentTitle={(thread.agentSnapshot as AgentSnapshot | null)?.title ?? who}
+          onAgent={(agent) => void set({ agent })}
+          canSend={draft.isReady(comments.length > 0) && connected}
+          onSend={send}
+          label="Send"
+          model={<ModelPicker side="up" client={client} account={thread.account} onAccount={thread.partOf === null ? (account) => void way.run(() => client.request("thread.account", { threadId: thread.id, account })) : undefined} providers={providers} model={thread.model} effort={thread.effort} only={onlyClaude(needsClaude, plain ? null : thread.mode)} disabled={!connected} onPick={(model, effort, mode) =>
+            void way.run(async () => {
+              if (mode) await client.request("thread.set", { threadId: thread.id, mode, agent: thread.agentType });
+              await client.request("thread.model", { threadId: thread.id, model, effort });
+            })
+          } />}
+          later={<SendLater client={client} threadId={thread.id} canSend={draft.isReady(comments.length > 0) && !s.sending} connected={connected} programs={!plain && thread.interactionMode !== "plan"} onPick={sendLater} />}
+          extra={
+            <>
+              {comments.length > 0 && <CommentChips client={client} threadId={thread.id} comments={comments} />}
+              <SlackOffers client={client} text={s.text} files={s.files} disabled={s.sending} onAdd={(files) => draft.take(files)} />
+            </>
+          }
+          adds={<AddContext client={client} disabled={s.sending} onAdd={(files) => draft.take(files)} />}
+          findFiles={plain ? undefined : findFiles}
+          skills={skills}
+          commands={commands}
+        />
+        </>
+      )}
+      <div className="flex min-h-5 flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-quiet">
+        {s.sending && !connected && <span className="text-ask">This is sent as soon as the connection is back.</span>}
+        <UsageLine client={client} data={data} />
+        <GivenLink client={client} threadId={thread.id} />
+        <Allowed client={client} threadId={thread.id} />
+      </div>
+    </div>
+  );
+}
+
+function Unarchive({ client, threadId }: { client: WsClient; threadId: string }) {
+  const back = useAction({ again: true });
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line px-3 py-2">
+      <p className="text-quiet">This chat is archived.</p>
+      <ErrorText>{back.error}</ErrorText>
+      <Button disabled={back.phase !== "ready"} onClick={() => void back.run(() => client.request("thread.archive", { threadId, archived: false }))}>
+        Bring it back
+      </Button>
+    </div>
+  );
+}
+
+/** Everything is stopped, so what is sent now waits too. */
+function Held({ client, threadId, hold, doing, told, connected }: { client: WsClient; threadId: string; hold: Hold; doing: Doing; /** The chat ends with why. */ told: boolean; connected: boolean }) {
+  const go = useAction({ again: true });
+  return (
+    <section aria-label="All agents are stopped" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-line py-1.5 pr-1.5 pl-3 text-sm">
+      <p role="status" className="min-w-0 flex-[1_1_260px]">
+        {!told && `${hold.text} `}
+        <span className="text-quiet">{heldText(hold, doing, Date.now())}</span>{" "}
+        <Link href={HREF.limits} className="whitespace-nowrap text-accent hover:underline">
+          Open Limits
+        </Link>
+      </p>
+      <ErrorText>{go.error}</ErrorText>
+      <Button disabled={go.phase !== "ready" || !connected} onClick={() => void go.run(() => client.request("limits.goOn", { threadId }))}>
+        Go on anyway
+      </Button>
+    </section>
+  );
+}
+
+const WHY = {
+  held: "Not sent: the chat was stopped. Send it when you want.",
+  answer: "Waits for this answer to end",
+  limit: "Waits until you can use Claude again",
+  stopped: "Waits until the agents go on",
+  others: "Starts by itself when another chat is done or waits for you",
+  memory: "Starts by itself when this Mac has more memory free",
+  elsewhere: "Goes by itself when the session is closed there",
+};
+
+/** A message Claude has not got yet. */
+function Waiting({ client, run, text, why, connected }: { client: WsClient; run: Run; text: string; why: keyof typeof WHY; connected: boolean }) {
+  const [edited, setEdited] = useState<string | null>(null);
+  const action = useAction({ again: true });
+  const at = { threadId: run.threadId, runId: run.id };
+  const off = action.phase !== "ready" || !connected;
+  const save = () =>
+    void action.run(async () => {
+      await client.request("waiting.change", { ...at, text: edited! });
+      setEdited(null);
+    });
+  return (
+    <section aria-label="Waiting message" className="flex flex-col gap-1.5 rounded-md border border-line px-3 py-1.5">
+      {edited === null ? (
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1 py-1">
+            <p className="line-clamp-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{text || "Files and comments only"}</p>
+            <p className="text-xs text-quiet">{WHY[why]}</p>
+          </div>
+          <Button look="quiet" className="px-2.5!" disabled={off} onClick={() => setEdited(text)}>
+            Edit
+          </Button>
+          {why !== "others" && why !== "memory" && why !== "elsewhere" && why !== "stopped" && (
+            <Button className="px-2.5!" disabled={off} title={why === "answer" ? "Stops the answer in progress" : undefined} onClick={() => void action.run(() => client.request("waiting.now", at))}>
+              Send now
+            </Button>
+          )}
+          <IconButton icon="close" label="Remove this message" disabled={off} onClick={() => void action.run(() => client.request("waiting.remove", at))} />
+        </div>
+      ) : (
+        <>
+          <textarea aria-label="Waiting message" autoFocus rows={2} value={edited} onChange={(e) => setEdited(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setEdited(null)} className="field-sizing-content max-h-[30vh] resize-none rounded-md bg-raised px-2.5 py-2 outline-none" />
+          <div className="flex justify-end gap-2">
+            <Button look="quiet" onClick={() => setEdited(null)}>
+              Cancel
+            </Button>
+            <Button look="main" disabled={off || edited.trim() === ""} onClick={save}>
+              Save
+            </Button>
+          </div>
+        </>
+      )}
+      <ErrorText>{action.error}</ErrorText>
+    </section>
+  );
+}
+
+function CommentChips({ client, threadId, comments }: { client: WsClient; threadId: string; comments: readonly LineComment[] }) {
+  return (
+    <ul aria-label="Comments that go along" className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+      {comments.map((c) => (
+        <li key={c.id} className="flex max-w-full items-center gap-1.5 rounded-md bg-raised py-0.5 pr-0.5 pl-2 text-sm" title={c.text}>
+          {pageOf(c.path) !== null ? (
+            <span className="max-w-40 truncate text-xs text-quiet">{readPicked(c.code).name}</span>
+          ) : planOf(c.path) === null ? (
+            <span className="shrink-0 font-mono text-xs text-quiet">
+              {c.path.split("/").at(-1)}:{c.line}
+            </span>
+          ) : (
+            <span className="shrink-0 text-xs text-quiet">Plan</span>
+          )}
+          <span className="max-w-48 truncate">{c.text}</span>
+          <IconButton icon="close" label={planOf(c.path) === null ? `Remove the comment on ${c.path} line ${c.line}` : `Remove the comment on “${readPicked(c.code).name}”`} className="size-6!" onClick={() => void client.request("comments.remove", { threadId, id: c.id }).catch(() => {})} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function GivenLink({ client, threadId }: { client: WsClient; threadId: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="underline underline-offset-2 hover:text-ink">
+        Rules and pages
+      </button>
+      {open && <GivenDialog client={client} of={{ threadId }} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function Allowed({ client, threadId }: { client: WsClient; threadId: string }) {
+  const who = useWho();
+  const [open, setOpen] = useState(false);
+  const all = useAnswer(client, "allowances.list", { threadId }, ["allowances"]).data?.allowances ?? [];
+  if (all.length === 0 && !open) return null;
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="underline underline-offset-2 hover:text-ink">
+        {all.length === 1 ? "1 thing is always allowed" : `${all.length} things are always allowed`}
+      </button>
+      {open && (
+        <Dialog title="Always allowed in this chat" onClose={() => setOpen(false)}>
+          <div className="flex flex-col gap-1 p-4">
+            <p className="pb-2 text-sm text-quiet">{who} does these without asking you. Your guardrails still stop what they never allow.</p>
+            {all.length === 0 && <p>Nothing any more. {who} asks again.</p>}
+            {all.map((a) => (
+              <AllowedRow key={a.id} client={client} threadId={threadId} a={a} />
+            ))}
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+function AllowedRow({ client, threadId, a }: { client: WsClient; threadId: string; a: Allowance }) {
+  const remove = useAction();
+  return (
+    <div className="flex items-center gap-3 border-t border-line py-2">
+      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        <p>{(a.words.charAt(0).toUpperCase() + a.words.slice(1)).replaceAll("`", "")}</p>
+        {a.example !== "" && <p className="text-xs text-quiet">First allowed for: {a.example}</p>}
+        <ErrorText>{remove.error}</ErrorText>
+      </div>
+      <Button disabled={remove.phase !== "ready"} onClick={() => void remove.run(() => client.request("allowances.remove", { threadId, id: a.id }))}>
+        Remove
+      </Button>
+    </div>
+  );
+}

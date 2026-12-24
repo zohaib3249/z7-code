@@ -1,0 +1,73 @@
+# The Mac app. On a tag like v0.1.0 it goes to the release; started by hand it is kept with the run for a week.
+# Not on every push: a Mac at GitHub costs ten times the minutes in a private repo.
+name: Mac app
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: Run the backend's tests first
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag and desktop/package.json name the same version
+        if: github.ref_type == 'tag'
+        run: |
+          version="v$(node -p 'require("./desktop/package.json").version')"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but desktop/package.json says $version. Change the version there, then make the tag again."
+            exit 1
+          fi
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.0.0
+          cache: pnpm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: remote/go.mod
+          cache-dependency-path: remote/go.sum
+      - run: pnpm install --frozen-lockfile
+      - name: Tests of the backend
+        if: github.event_name == 'workflow_dispatch' && inputs.tests
+        run: pnpm --filter @z7/backend test
+      - run: pnpm --filter @z7/desktop test
+      - run: pnpm remote:build
+      - run: pnpm app:build --dmg
+      - run: mv desktop/dist/*.dmg z7-code-mac.dmg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: z7-code-mac
+          path: z7-code-mac.dmg
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: z7-code-mac
+      - name: Put it into the release
+        run: |
+          # The Android app comes from its own workflow, so the release may be there already.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Z7 Code $GITHUB_REF_NAME" --generate-notes || gh release view "$GITHUB_REF_NAME" >/dev/null
+          gh release upload "$GITHUB_REF_NAME" z7-code-mac.dmg --clobber

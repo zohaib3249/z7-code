@@ -1,0 +1,9 @@
+{
+  "name": "web-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node serve.ts",
+    "test": "node --test \"src/**/*.test.ts\""
+  }
+}

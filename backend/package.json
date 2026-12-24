@@ -1,0 +1,33 @@
+{
+  "name": "@z7/backend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --experimental-strip-types src/index.ts",
+    "start": "node --experimental-strip-types src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --experimental-strip-types \"src/**/*.test.ts\"",
+    "live:smoke": "node --experimental-strip-types scripts/claude-smoke.ts",
+    "live:record": "node --experimental-strip-types scripts/record-fixture.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.321",
+    "@hono/node-server": "^2.1.13",
+    "@hono/node-ws": "^1.3.2",
+    "@mermaid-js/tiny": "12.4.1",
+    "chart.js": "4.6.3",
+    "hono": "^5.0.4",
+    "mssql": "^12.8.9",
+    "mysql2": "^3.27.0",
+    "node-pty": "1.1.0",
+    "pg": "^8.23.1",
+    "rolldown": "1.5.1",
+    "tailwindcss": "4.3.5"
+  },
+  "devDependencies": {
+    "@types/mssql": "^12.3.2",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.1.2"
+  }
+}

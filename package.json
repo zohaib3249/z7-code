@@ -1,0 +1,16 @@
+{
+  "name": "z7-code",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "start": "pnpm -r --parallel run start",
+    "dev": "pnpm -r --parallel dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "try": "node dev/try.mjs",
+    "app:build": "node desktop/build.ts",
+    "remote:build": "node remote/build.ts"
+  }
+}

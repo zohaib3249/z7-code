@@ -1,0 +1,927 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { get, type IncomingMessage } from "node:http";
+import { connect, createServer } from "node:net";
+import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { parseEnv } from "node:util";
+import type { PreviewCommand, PreviewPart, PreviewProgram, PreviewSide, PreviewView, PythonChoice } from "../../../shared/work.ts";
+import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
+import { type ChatStore, threadNotFound } from "../chats/store.ts";
+import type { Thread } from "../chats/types.ts";
+import { git } from "../git/git.ts";
+import { emptyInner } from "../git/inner.ts";
+import type { Snapshots } from "../git/snapshots.ts";
+import type { Closes } from "../guardrails/rules.ts";
+import type { Changes } from "../lib/changes.ts";
+import { AppError } from "../lib/errors.ts";
+import { exec } from "../lib/exec.ts";
+import { isAppPort, locked, lockProblem } from "../lib/lock.ts";
+import { listProcesses, withDescendants } from "../lib/processTree.ts";
+import { Held, standIns } from "../programs/held.ts";
+import { type Program, Programs } from "../programs/programs.ts";
+import { bringNode, closedFor, halfOf, sameLock, type Packages } from "../workspace/packages.ts";
+import { Pythons } from "../workspace/pythons.ts";
+import { bringSettings, settingFiles } from "../workspace/settingFiles.ts";
+import { cleanEnv } from "../workspace/terminals.ts";
+import { findApps, type Found, listed, missingOf, type Part, partOf, type Plan, withoutText } from "./apps.ts";
+import { installCommand, lockOf, portIn, repoAbove, usualPort, withPort, wordsOf } from "./command.ts";
+import { type Need, type PythonEnv, pythonNeed, readSmall, upTo, withPython } from "./environment.ts";
+import { fillEnv, leftOutText, readTask } from "./launch.ts";
+import { type Proxy, startProxy } from "./proxy.ts";
+
+const SHOWN_LINES = 60;
+/** Longer than this and it is not coming. */
+const START_MS = 5 * 60_000;
+/** Nobody looks at it: it ends, and starts again when somebody does. */
+const IDLE_MS = 10 * 60_000;
+const POLL_MS = 250;
+/** A page that somebody else started: how often it is looked whether it is still there. */
+const THERE_MS = 5000;
+
+type Which = "now" | "before";
+/** One program of a side, while it runs and after. */
+interface Running {
+  id: string;
+  part: Part;
+  step: boolean;
+  state: PreviewPart["state"];
+  /** Above what the program writes: the line it was started with. */
+  first: string[];
+  program: Program | null;
+  proxy: Proxy | null;
+  /** Where it answers, once it does. */
+  at: { host: string; port: number } | null;
+  /** Where others look for it. */
+  known: number | null;
+  address: string | null;
+  problem: string | null;
+  held: Held;
+}
+interface Side {
+  key: string;
+  which: Which;
+  /** Where the files are. */
+  root: string;
+  /** Where packages and settings files come from when they are not in `root`. */
+  from: string | null;
+  /** The user's own folder, when the chat works in a copy. */
+  own: string | null;
+  state: PreviewSide["state"];
+  command: PreviewCommand;
+  plan: Plan | null;
+  parts: Running[];
+  /** What is installed right now, and what was before. */
+  installing: Program | null;
+  lines: string[];
+  notes: string[];
+  needs: Need | null;
+  /** The user pressed the button that says what is installed. */
+  mayInstall: boolean;
+  problem: string | null;
+  address: string | null;
+  startedAt: string;
+  seen: number;
+  /** What it was made from; only for "before". */
+  sha: string | null;
+  /** Of a page without a program. */
+  proxy: Proxy | null;
+  /** Looks whether something was held back. */
+  watch: NodeJS.Timeout | undefined;
+  /** When its output was last told to the page. */
+  told: number;
+  over: AbortController;
+  done: Promise<void>;
+  /** What its program may not change: the packages of the user's own folder. */
+  closes: Closes[];
+}
+
+export interface PreviewsDeps {
+  db: DatabaseSync;
+  store: ChatStore;
+  snapshots: Snapshots;
+  changes: Changes;
+  dataDir: string;
+  packages?: Pick<Packages, "ready" | "kept" | "bringSettings" | "before"> | undefined;
+  programs?: Programs;
+  pythons?: Pythons;
+  /** Brings the code of repos inside the repo into a copy that was made without. What it says is for the user. */
+  fill?: (threadId: string) => Promise<string[]>;
+}
+
+/** Something is missing that can be installed. */
+class Missing extends AppError {
+  readonly need: Need;
+  constructor(need: Need) {
+    super("conflict", need.text);
+    this.need = need;
+  }
+}
+
+/** The page of a repo, as the chat's files are now and as they were: its own programs are started, shown, and always ended again. */
+export class Previews {
+  private readonly deps: PreviewsDeps;
+  private readonly programs: Programs;
+  private readonly pythons: Pythons;
+  private readonly all = new Map<string, Side>();
+  /** Folders whose page the user stopped. */
+  private readonly stopped = new Set<string>();
+  /** Copies whose inner repos were looked after since the app started. */
+  private readonly filled = new Map<string, Promise<string[]>>();
+  private readonly timer: NodeJS.Timeout;
+
+  constructor(deps: PreviewsDeps) {
+    this.deps = deps;
+    this.programs = deps.programs ?? new Programs(deps.db);
+    this.pythons = deps.pythons ?? new Pythons(deps.dataDir);
+    this.timer = setInterval(() => {
+      for (const s of this.all.values()) if (s.state !== "failed" && Date.now() - s.seen > IDLE_MS) void this.end(s);
+    }, 10_000);
+    this.timer.unref();
+  }
+
+  /** Call once at start-up: what still runs since the app was cut off ends. */
+  recover(tries = 5): void {
+    this.programs.recover(tries);
+    void rm(this.beforeFolder, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+  }
+
+  async get(threadId: string): Promise<PreviewView> {
+    const thread = this.thread(threadId);
+    const folder = folderOf(thread);
+    const off = { command: this.commandOf(thread.projectId), offers: [], aside: [], asks: null, pythons: [], step: null, auto: false, hasPage: true, files: [], now: view(undefined), before: view(undefined), beforeIs: null, stopped: false };
+    if (folder.state !== "ready") return { ...off, folder: folder.state };
+    const { path } = folder;
+    const now = this.all.get(keyOf(path, "now"));
+    const before = this.all.get(keyOf(path, "before"));
+    for (const s of [now, before]) if (s) s.seen = Date.now();
+    const own = this.ownFolder(thread, path);
+    const aside = own === null ? [] : await this.fill(threadId, path);
+    const found = await this.find(path, own);
+    const inner = own === null ? [] : await emptyInner(path);
+    const saved = off.command;
+    const picked = saved === null || isElsewhere(saved) ? null : planOf(path, saved, found);
+    // Said once for the repo, but not in the files of this chat: another way is offered in its place.
+    const gone = saved === null || isElsewhere(saved) ? null : picked === null ? `“${saved.entry === "all" ? "All apps" : saved.entry?.split("#").slice(1).join("#")}”, which was started here before, is not in the launch file any more.` : (missing(path, picked, saved, inner) ?? null);
+    const command = gone === null ? saved : null;
+    if (gone !== null && !now) aside.push(`${gone} Pick how to start it below.`);
+    for (const f of inner) if (gone === null || !gone.includes(` ${f} `)) aside.push(`The code of ${f} is not in this chat's copy: it is a repo of its own that could not be brought along.`);
+    const left = leftOutText(found.leftOut);
+    if (left) aside.push(left);
+    const was = await this.was(thread, path);
+    // It shows what was there before the newest change, also when that changed.
+    if (before && before.sha !== null && was && was.sha !== before.sha && (before.state === "ready" || before.state === "starting")) {
+      before.sha = was.sha;
+      await this.deps.snapshots.putAt(path, was.sha, before.root).catch((err: unknown) => console.error("the files from before could not be renewed", err));
+    }
+    const plans = found.plans.filter((p) => missing(path, p, p.command, inner) === null).slice(0, 24);
+    const best = command === null ? (plans[0] ?? null) : picked;
+    return {
+      folder: "ready",
+      command,
+      offers: plans.map((p) => ({ id: p.id, kind: p.kind, name: p.name, command: p.command, programs: p.parts.map((x) => this.programView(path, own, x)), page: p.command.entry === undefined || p.parts.some((x) => x.page), step: p.step, without: withoutText(p.without) })),
+      aside,
+      asks: best && this.asks(path, best),
+      pythons: this.saidPythons(path, best),
+      step: now && now.state !== "failed" && !now.parts.some((r) => r.step) ? (now.plan?.step ?? null) : null,
+      auto: command !== null && (picked === null || command.entry === undefined || picked.parts.some((p) => p.page)) && !(best && this.asks(path, best)),
+      hasPage: found.hasPage,
+      files: own === null ? [] : (await settingFiles(own)).filter((f) => !existsSync(join(path, f))),
+      now: view(now),
+      before: view(before),
+      // Several programs with ports of their own can't run twice, and a repo inside the repo has a past of its own.
+      beforeIs: command !== null && (isElsewhere(command) || (picked?.parts.length ?? 0) > 1 || picked?.parts.some((p) => repoAbove(path, p.cwd) !== path)) ? null : (was?.is ?? null),
+      stopped: this.stopped.has(path),
+    };
+  }
+
+  /** Something to show here? The repo's own folder answers while the chat has none yet. */
+  async has(threadId: string): Promise<boolean> {
+    const thread = this.thread(threadId);
+    if (thread.projectId === WITHOUT_REPO) return false;
+    // Nothing starts before it is said, so this is also true for one that runs.
+    if (this.commandOf(thread.projectId) !== null) return true;
+    const folder = folderOf(thread);
+    const path = folder.state === "ready" ? folder.path : this.deps.store.getProject(thread.projectId)?.rootPath;
+    return path !== undefined && isFolder(path) && (await this.find(path, this.ownFolder(thread, path))).hasPage;
+  }
+
+  async say(threadId: string, given: PreviewCommand): Promise<void> {
+    const thread = this.thread(threadId);
+    const command = given.command.trim();
+    const words = wordsOf(command);
+    if (words.length === 0 && command !== "") throw new AppError("bad_request", "Write the command that starts the page.");
+    const folder = given.folder.trim().replace(/^(\.\/)+|\/+$/g, "");
+    if (folder.startsWith("/") || folder.split("/").includes("..")) throw new AppError("bad_request", "The folder is named from the top folder of the repo, like apps/web.");
+    const { port, entry } = given;
+    if (port !== null && !(Number.isInteger(port) && port > 0 && port < 65536)) throw new AppError("bad_request", "The port is a number from 1 to 65535, like 3000.");
+    // In there it would have the rights of our own page.
+    if (port !== null && isAppPort(port)) throw new AppError("bad_request", `Port ${port} belongs to Z7 Code itself. Write the port of the repo's page, or leave it empty.`);
+    const at = folderOf(thread);
+    if (at.state === "ready" && !isFolder(join(at.path, folder))) throw new AppError("bad_request", `There is no folder ${folder} in this repo.`);
+    if (entry !== undefined && at.state === "ready" && !(await this.find(at.path, this.ownFolder(thread, at.path))).plans.some((p) => p.id === entry)) throw new AppError("bad_request", "This is not in the launch file any more. Pick another way to start.");
+    this.deps.db.prepare("INSERT INTO previews (project_id, command, folder, port, with_files, entry) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project_id) DO UPDATE SET command = excluded.command, folder = excluded.folder, port = excluded.port, with_files = excluded.with_files, entry = excluded.entry").run(thread.projectId, command, folder, port, given.withFiles ? 1 : 0, entry ?? null);
+    if (at.state === "ready") await this.closeIn(at.path);
+    this.deps.changes.tell("preview");
+  }
+
+  /** Which Python a folder of the repo uses, for everything the app runs there. */
+  sayPython(threadId: string, folder: string, choice: string | null): void {
+    const at = folderOf(this.thread(threadId));
+    if (at.state !== "ready") throw new AppError("conflict", "There are no files yet. They come with the first message.");
+    if (folder.startsWith("/") || folder.split("/").includes("..")) throw new AppError("bad_request", "The folder is named from the top folder of the repo, like apps/web.");
+    this.pythons.say(at.path, folder, choice);
+    this.deps.changes.tell("preview");
+  }
+
+  /** Twice is once. One that failed starts again. `install` = the user pressed the button that says what is installed. */
+  async start(threadId: string, which: Which, install = false): Promise<void> {
+    const thread = this.thread(threadId);
+    if (thread.archivedAt !== null) throw new AppError("conflict", "This chat is in the archive. Bring it back to see its page.");
+    const folder = folderOf(thread);
+    if (folder.state === "none") throw new AppError("conflict", "There are no files yet. They come with the first message.");
+    if (folder.state === "missing") throw new AppError("conflict", "The files of this chat are gone. Start a new chat to go on.");
+    const { path } = folder;
+    const command = this.commandOf(thread.projectId);
+    if (!command) throw new AppError("conflict", "Say first how the page of this repo is started.");
+    const own = this.ownFolder(thread, path);
+    const withProgram = command.command !== "" || command.entry !== undefined;
+    const problem = withProgram ? lockProblem("The page") : null;
+    if (problem !== null) throw new AppError("conflict", problem);
+    if (which === "before" && isElsewhere(command)) throw new AppError("conflict", "This page is started outside of the app, so there is none from before.");
+    let plan: Plan | null = null;
+    if (withProgram) {
+      if (own !== null) await this.fill(threadId, path);
+      plan = planOf(path, command, await this.find(path, own));
+      if (!plan) throw new AppError("conflict", "What was started here before is not in the launch file any more. Pick another way to start.");
+      const gone = missing(path, plan, command, own === null ? [] : await emptyInner(path));
+      if (gone !== null) throw new AppError("conflict", `${gone} Pick another way to start.`);
+      const asks = this.asks(path, plan);
+      if (asks) throw new AppError("conflict", `Pick first which Python ${asks.folder === "" ? "the top folder" : asks.folder} uses: there are several here.`);
+      if (which === "before" && plan.parts.length > 1) throw new AppError("conflict", "Several programs run here, and they can't run twice, so there is no page from before.");
+    }
+    this.stopped.delete(path);
+    const key = keyOf(path, which);
+    const known = this.all.get(key);
+    if (known && known.state !== "failed") return;
+    if (known) await this.end(known);
+    // With one port for both only one of them can run.
+    const second = command.port === null ? undefined : this.all.get(keyOf(path, which === "now" ? "before" : "now"));
+    if (second) await this.end(second);
+    const was = which === "before" ? await this.was(thread, path) : null;
+    if (which === "before" && !was) throw new AppError("conflict", "Nothing is different yet, so there is no page from before.");
+    // Asked twice at the same moment.
+    if (this.all.get(key)) return;
+    const root = which === "now" ? path : join(this.beforeFolder, createHash("sha256").update(path).digest("hex").slice(0, 24));
+    const from = which === "now" ? own : path;
+    const side: Side = { key, which, root, from, own, watch: undefined, told: 0, state: "copying", command, plan: plan && (root === path ? plan : moved(plan, path, root)), parts: [], installing: null, lines: [], notes: [], needs: null, mayInstall: install, problem: null, address: null, startedAt: new Date().toISOString(), seen: Date.now(), sha: was?.sha ?? null, proxy: null, over: new AbortController(), done: Promise.resolve(), closes: [] };
+    this.all.set(key, side);
+    this.deps.changes.tell("preview");
+    side.done = this.run(side, path).catch((err: unknown) => {
+      if (side.over.signal.aborted) return;
+      if (!(err instanceof AppError)) console.error("the preview failed", err);
+      if (err instanceof Missing) side.needs = err.need;
+      this.fail(side, err instanceof AppError ? err.message : "The page could not be started. Try again.");
+    });
+  }
+
+  /** The step the launch file wants before the start, beside what runs. */
+  async step(threadId: string): Promise<void> {
+    const folder = folderOf(this.thread(threadId));
+    const s = folder.state === "none" ? undefined : this.all.get(keyOf(folder.path, "now"));
+    if (!s || s.state === "failed" || !s.plan?.step || !s.plan.stepIn) throw new AppError("conflict", "Start the programs first, then run this step.");
+    if (s.parts.some((r) => r.step && r.state === "running")) return;
+    const tasks = readTask(s.plan.stepIn.file, s.plan.stepIn.workspace, s.plan.step, shell());
+    if (!tasks) throw new AppError("conflict", "This step can't be run here. Run it in your editor, or in a terminal of this chat.");
+    s.parts = s.parts.filter((r) => !r.step);
+    const r = running({ name: s.plan.step, folder: "", cwd: s.root, words: [], kind: "other", python: null, env: {}, envFile: null, page: false, score: -1, port: null }, "step");
+    r.state = "running";
+    s.parts.push(r);
+    this.deps.changes.tell("preview");
+    void (async () => {
+      for (const t of tasks) {
+        r.first = [...r.first, ...(r.program?.lines ?? []), `$ ${t.words.at(-1)!.replaceAll(s.root, ".")}`];
+        const { env } = this.envFor(s, { ...r.part, cwd: t.cwd, env: t.env }, r.held);
+        const watch = setInterval(() => this.programs.look(), 1000);
+        // What it leaves running is what it is for; it ends with the rest.
+        const code = await this.spawn(s, t.words, t.cwd, env, { name: t.name, held: r.held, keep: true, started: (p) => (r.program = p) }).finally(() => clearInterval(watch));
+        if (s.over.signal.aborted) return;
+        if (code === 0) continue;
+        [r.state, r.problem] = ["failed", code === null ? "This step could not be started." : "This step ended with an error. What it wrote stands below."];
+        return this.deps.changes.tell("preview");
+      }
+      r.state = "ended";
+      this.deps.changes.tell("preview");
+    })();
+  }
+
+  async stop(threadId: string): Promise<void> {
+    const folder = folderOf(this.thread(threadId));
+    if (folder.state === "none") return;
+    this.stopped.add(folder.path);
+    await this.closeIn(folder.path);
+  }
+
+  seen(threadId: string): void {
+    const { worktreePath } = this.thread(threadId);
+    for (const s of this.all.values()) if (worktreePath !== null && (s.key === keyOf(worktreePath, "now") || s.key === keyOf(worktreePath, "before"))) s.seen = Date.now();
+  }
+
+  /** The address of the page, for a look at it: started if the user said how. `app` = which one, when several have a page. */
+  async address(threadId: string, signal?: AbortSignal, app?: string): Promise<{ port: number; also?: string } | { problem: string }> {
+    const v = await this.get(threadId);
+    if (v.now.state === "off" && !v.auto) return { problem: v.asks ? "The user has to pick first which Python is used. Ask them to do that in the Preview tab." : (v.aside[0] ?? "What is started here has no page.") };
+    await this.start(threadId, "now");
+    const key = keyOf(this.thread(threadId).worktreePath!, "now");
+    for (;;) {
+      const s = this.all.get(key);
+      if (!s || signal?.aborted) return { problem: "It was stopped." };
+      s.seen = Date.now();
+      const v = view(s);
+      if (v.state === "failed") return { problem: [v.problem ?? "", ...v.lines.slice(-20)].join("\n") };
+      const wanted = app === undefined ? undefined : v.parts.find((p) => p.page && (p.name.toLowerCase() === app.toLowerCase() || p.folder.toLowerCase() === app.toLowerCase()));
+      if (app !== undefined && !wanted && v.parts.length > 0) return { problem: `There is no page called ${app}. These have one: ${v.parts.filter((p) => p.page).map((p) => p.name).join(", ")}.` };
+      const it = wanted ?? v;
+      if (it.state === "failed") return { problem: [it.problem ?? "", ...it.lines.slice(-20)].join("\n") };
+      if (it.state === "ready" && it.port === null) return { problem: "What runs here has no page." };
+      if (it.state === "ready") return { port: it.port!, ...(v.parts.length > 1 ? { also: v.parts.map((p) => `${p.name}: ${p.state === "failed" ? `failed. ${p.problem ?? ""}` : p.state === "ready" || p.state === "running" ? "runs" : p.state}`).join("\n") } : {}) };
+      await new Promise((r) => setTimeout(r, POLL_MS));
+    }
+  }
+
+  /** The chat goes away or into the archive. Another chat may still use the folder. */
+  async closeOf(chat: Pick<Thread, "id" | "projectId" | "worktreePath"> | null): Promise<void> {
+    if (!chat?.worktreePath) return;
+    const { worktreePath } = chat;
+    if (this.deps.store.listThreads({ projectId: chat.projectId }).some((t) => t.id !== chat.id && t.archivedAt === null && t.worktreePath === worktreePath)) return;
+    await this.closeIn(worktreePath);
+  }
+
+  /** Does the page of this folder run, or the one from before? */
+  isIn(folder: string): boolean {
+    return (["now", "before"] as const).some((w) => (this.all.get(keyOf(folder, w))?.state ?? "failed") !== "failed");
+  }
+
+  async closeIn(folder: string): Promise<void> {
+    await Promise.all((["now", "before"] as const).map((w) => this.all.get(keyOf(folder, w))).map((s) => s && this.end(s)));
+  }
+
+  async close(): Promise<void> {
+    clearInterval(this.timer);
+    await Promise.all([...this.all.values()].map((s) => this.end(s)));
+    if (!this.deps.programs) await this.programs.close();
+  }
+
+  // ---------- what there is to start ----------
+
+  private async find(path: string, own: string | null): Promise<Found> {
+    return findApps({ root: path, own, listed: await filesIn(path) });
+  }
+
+  /** Once per copy, and again when it was not there. */
+  private async fill(threadId: string, path: string): Promise<string[]> {
+    const { fill } = this.deps;
+    if (!fill || (this.filled.has(path) && (await emptyInner(path)).length === 0)) return [];
+    let on = this.filled.get(path);
+    if (!on) {
+      on = fill(threadId).catch((err: unknown) => (console.error("the inner repos could not be brought", err), []));
+      this.filled.set(path, on);
+    }
+    return [...(await on)];
+  }
+
+  /** Where its Python is looked for: the folder of its file, else where it runs. */
+  private placeOf(root: string, p: Part): string {
+    const file = p.words.find((w) => /\.py$/.test(w));
+    const at = file === undefined ? p.cwd : dirname(isAbsolute(file) ? file : join(p.cwd, file));
+    return at === root || at.startsWith(`${root}/`) ? at : p.cwd;
+  }
+
+  private pythonOf(root: string, p: Part): { env: PythonEnv | null; said: boolean } | { ask: PythonChoice[]; folder: string } {
+    if (p.python !== null && existsSync(p.python)) {
+      const home = dirname(dirname(p.python));
+      if (existsSync(join(home, "pyvenv.cfg")) || existsSync(join(home, "conda-meta"))) return { env: { home, name: relative(root, home).startsWith("..") ? home : relative(root, home), broken: false }, said: true };
+      return { env: null, said: true };
+    }
+    const place = this.placeOf(root, p);
+    const picked = this.pythons.pick(root, place);
+    return "ask" in picked ? { ...picked, folder: relative(root, place) } : picked;
+  }
+
+  private asks(root: string, plan: Plan): PreviewView["asks"] {
+    for (const p of plan.parts) {
+      if (p.kind !== "python") continue;
+      const picked = this.pythonOf(root, p);
+      if ("ask" in picked) return { folder: picked.folder, choices: picked.ask };
+    }
+    return null;
+  }
+
+  private saidPythons(root: string, plan: Plan | null): PreviewView["pythons"] {
+    const folders = new Set(plan?.parts.filter((p) => p.kind === "python").flatMap((p) => [...upTo(root, this.placeOf(root, p))].map((at) => relative(root, at))) ?? []);
+    return [...folders].flatMap((folder) => {
+      const picked = this.pythons.saidFor(root, folder);
+      return picked === null ? [] : [{ folder, picked, choices: this.pythons.choices(root) }];
+    });
+  }
+
+  private programView(root: string, own: string | null, p: Part): PreviewProgram {
+    const need = this.needOf(root, own, p);
+    const python = p.kind === "python" ? this.pythonOf(root, p) : null;
+    const node = existsSync(join(p.cwd, "package.json")) ? (nodeModules(root, p.cwd) ?? (need === null && own !== null ? "node_modules" : null)) : null;
+    return { name: p.name, folder: p.folder, command: shown(root, p), page: p.page, port: p.port, uses: need ? null : python && "env" in python ? (python.env?.name ?? null) : node, needs: need && { text: need.text, command: need.command } };
+  }
+
+  /** What has to be installed before this can start. */
+  private needOf(root: string, own: string | null, p: Part): Need | null {
+    if (p.kind === "python") {
+      const python = this.pythonOf(root, p);
+      if ("ask" in python || (python.env === null && python.said) || (python.env !== null && !python.env.broken)) return null;
+      return pythonNeed(root, this.placeOf(root, p), p.name);
+    }
+    const install = this.installOf(root, relative(root, p.cwd), own);
+    if (!install) return null;
+    const at = lockOf(repoAbove(root, p.cwd), p.cwd).folder;
+    return { text: `${p.name} needs packages that are not installed yet. They go into ${relative(root, join(at, "node_modules"))}.`, steps: [install], at, env: {}, command: install.join(" ") };
+  }
+
+  // ---------- starting ----------
+
+  private async run(s: Side, chatFolder: string): Promise<void> {
+    const { signal } = s.over;
+    const { from } = s;
+    if (s.which === "before") await this.deps.snapshots.putAt(chatFolder, s.sha!, s.root);
+    if (isElsewhere(s.command)) return this.show(s, s.command.port!);
+    if (!s.plan) {
+      const folder = join(s.root, s.command.folder);
+      if (!isFolder(folder)) throw new AppError("conflict", s.which === "before" ? "The page was not there before." : `There is no folder ${s.command.folder} in this chat's files.`);
+      s.proxy = await startProxy(portsFor(s.key));
+      s.proxy.to({ folder });
+      return this.ready(s, folderName(s.command.folder));
+    }
+    const { parts } = s.plan;
+    if (s.which === "before" && parts.some((p) => missingOf(s.root, p) !== null)) throw new AppError("conflict", "The page was not there before.");
+    // The chat's start may be bringing them right now.
+    if (s.which === "now") await this.deps.packages?.ready(chatFolder);
+    if (from !== null && s.which === "now") s.closes = closedFor(from);
+    if (from !== null) await this.bring(s, from);
+    if (signal.aborted) return;
+    // The files from before have no packages of their own in git; Python's are used where they are.
+    const pythons = parts.map((p, i) => (p.kind === "python" ? this.pythonOf(s.which === "now" ? s.root : chatFolder, s.which === "now" ? p : moved(s.plan!, s.root, chatFolder).parts[i]!) : null));
+    const needs = parts.map((p, i) => (s.which === "before" && pythons[i] ? null : this.needOf(s.root, null, p))).filter((n): n is Need => n !== null);
+    for (const need of needs.filter((n, i) => needs.findIndex((o) => o.at === n.at && o.command === n.command) === i)) {
+      // Into the user's own folder, or a new environment: only after their click.
+      if (need.steps.length === 0 || !(s.mayInstall || (from !== null && /^(npm|pnpm|yarn|bun)$/.test(need.steps[0]![0]!)))) throw new Missing(need);
+      await this.install(s, need);
+      if (signal.aborted) return;
+    }
+    // It starts by itself later on, without the list being seen.
+    const bare = s.plan.without.filter((w) => w.bare).map((w) => w.name);
+    if (bare.length > 0) s.notes.push(`Started without ${listed(bare)}: the packages are not installed yet. To install and start ${bare.length === 1 ? "it" : "one"}, pick it under “Change how it starts”.`);
+    this.pythons.look(s.root);
+    const isOne = parts.length === 1;
+    const ordered = parts.filter((p) => p.page).sort((a, b) => b.score - a.score);
+    s.parts = [...ordered, ...parts.filter((p) => !p.page)].map((p, i) => running(p, String(i)));
+    for (const [i, r] of s.parts.filter((x) => x.part.page).entries()) r.proxy = await startProxy(portsFor(i === 0 ? s.key : `${s.key}:${r.part.name}`));
+    if (signal.aborted) return void (await Promise.all(s.parts.map((r) => r.proxy?.close())));
+    this.go(s, "starting");
+    let held = 0;
+    s.watch = setInterval(() => {
+      const now = s.parts.reduce((n, r) => n + r.held.list().length, 0);
+      if (now !== held) this.deps.changes.tell("preview");
+      held = now;
+    }, 1000);
+    s.watch.unref();
+    const taken = new Set<number>();
+    const each = s.parts.map((r) => {
+      const at = parts.indexOf(r.part);
+      const python = pythons[at] ?? null;
+      return this.runPart(s, r, python && "env" in python ? python.env : null, taken).catch((err: unknown) => {
+        if (signal.aborted) return;
+        if (isOne) throw err;
+        if (!(err instanceof AppError)) console.error("a program of the preview failed", err);
+        if (err instanceof Missing) s.needs ??= err.need;
+        [r.state, r.problem] = ["failed", err instanceof AppError ? err.message : `${r.part.name} could not be started. Try again.`];
+        void this.programs.stop(r.program ?? NEVER);
+        this.deps.changes.tell("preview");
+      });
+    });
+    await Promise.all(each);
+    if (signal.aborted) return;
+    if (s.parts.every((r) => r.state === "failed")) throw new AppError("internal", "None of the programs could be started.");
+  }
+
+  private async install(s: Side, need: Need): Promise<void> {
+    this.go(s, "installing");
+    const python = /(^|\/)(python3?|uv|poetry|pipenv|conda)$/.test(need.steps[0]![0]!);
+    // One that is shared with the user's folder gets its own first.
+    if (python && s.which === "now") await this.deps.packages?.before(s.root, "pip install");
+    const held = new Held();
+    try {
+      for (const step of need.steps) {
+        s.lines.push(`$ ${step.map((w) => (w.startsWith(`${s.root}/`) ? relative(s.root, w) : w)).join(" ")}`);
+        const env = { ...withPython(this.plainEnv(held), null), ...need.env };
+        const code = await this.spawn(s, step, need.at, env, { name: "install", held, started: (p) => (s.installing = p) });
+        s.lines.push(...(s.installing?.lines ?? []));
+        s.installing = null;
+        if (s.over.signal.aborted) return;
+        if (code !== 0) throw new AppError("internal", code === null ? `The packages could not be installed: ${step[0]} is not on this computer. Install it, then start again.` : `The packages could not be installed with ${need.command}.`);
+      }
+    } finally {
+      held.end();
+    }
+  }
+
+  private async runPart(s: Side, r: Running, python: PythonEnv | null, taken: Set<number>): Promise<void> {
+    const { signal } = s.over;
+    const { part } = r;
+    const { env, hide } = this.envFor(s, part, r.held, python);
+    if (part.envFile !== null && hide === null) s.notes.push(`The settings file ${relative(s.root, part.envFile)} is not there, so ${part.name} starts without it.`);
+    for (let again = false; ; again = true) {
+      const { words, port, more } = await this.portFor(s, r, env, taken);
+      r.first.push(`$ ${words.map((w) => w.replaceAll(`${s.root}/`, "")).join(" ")}`);
+      const ended = this.spawn(s, words.map((w) => fillEnv(w, env)), part.cwd, { ...env, ...more }, { name: part.name, held: r.held, hide: hide ?? [], started: (p) => (r.program = p) });
+      const failed = (code: number | null, words: string) => {
+        const lines = r.program?.lines.slice(-30) ?? [];
+        const module = lines.map((l) => /No module named '?([\w-]+)/.exec(l)?.[1]).findLast(Boolean);
+        const need = module && part.kind === "python" && !existsSync(join(part.cwd, module)) && s.which === "now" ? pythonNeed(s.root, this.placeOf(s.root, part), part.name, true) : null;
+        if (need) return new Missing({ ...need, text: python ? `${part.name} needs the Python package “${module}”, which is not in ${python.name}. ${need.command === "" ? "" : "It can be installed now."}`.trim() : need.text });
+        return new AppError("internal", code === null ? "The program could not be started. Check the command." : words);
+      };
+      if (!part.page) {
+        r.state = "running";
+        this.deps.changes.tell("preview");
+        const code = await ended;
+        if (signal.aborted) return;
+        if (code !== 0) throw failed(code, `${part.name} ended with an error.`);
+        r.state = "ended";
+        return this.deps.changes.tell("preview");
+      }
+      const found = await Promise.race([this.waitFor(s, r, port), ended]);
+      if (signal.aborted) return;
+      if (typeof found === "object" && found !== null) {
+        r.at = found;
+        r.known = part.port ?? usualPort(s.command.command, part.cwd);
+        r.proxy!.to({ host: found.host, port: found.port, usual: r.known, others: () => new Map(s.parts.filter((o) => o !== r && o.at !== null).flatMap((o) => [...new Set([o.known ?? o.at!.port, o.at!.port])].map((p) => [p, o.at!] as const))) });
+        r.address = `localhost:${found.port}`;
+        r.state = "ready";
+        this.programs.look();
+        this.deps.changes.tell("preview");
+        const code = await ended;
+        if (signal.aborted) return;
+        throw new AppError("internal", `The page's program ended by itself${code === null || code === 0 ? "" : ", with an error"}.`);
+      }
+      // Somebody took the port in between.
+      if (!again && s.command.port === null && r.program?.lines.slice(-30).some((l) => /EADDRINUSE|address already in use|port \d+ is (already )?in use|port is already in use/i.test(l))) {
+        taken.add(port);
+        continue;
+      }
+      throw failed(found, "The page's program ended before it showed anything.");
+    }
+  }
+
+  /** The words with the port in them. A free one for a page by itself; the one others know for programs that belong together. */
+  private async portFor(s: Side, r: Running, env: Record<string, string>, taken: Set<number>): Promise<{ words: string[]; port: number; more: Record<string, string> }> {
+    const { part } = r;
+    const said = (words: readonly string[], port: number) => words.map((w) => w.replaceAll("{port}", String(port)));
+    if (s.command.entry === undefined) {
+      const own = s.command.port;
+      // Else the page of another program would be shown as this one.
+      if (own !== null && (await isTaken(own))) throw new AppError("conflict", `Port ${own} is in use by another program. Stop that one, or leave the port empty to get a free one. If it is this page, already running, leave the command empty.`);
+      const port = own ?? (await freePort());
+      return { words: withPort(s.command.command, part.cwd, port), port, more: { PORT: String(port) } };
+    }
+    if (!part.page) return { words: part.words, port: 0, more: {} };
+    const wanted = part.port;
+    const move = part.words.some((w) => w.includes("{port}")) ? (n: number) => said(part.words, n) : portIn(part.words, part.cwd).move;
+    if (wanted === null) {
+      const port = await freePort();
+      return { words: move ? move(port) : part.words, port, more: env.PORT === undefined ? { PORT: String(port) } : {} };
+    }
+    const mine = s.which === "now" && !taken.has(wanted) && !isAppPort(wanted);
+    taken.add(wanted);
+    if (mine && !(await isTaken(wanted))) return { words: said(part.words, wanted), port: wanted, more: { PORT: String(wanted) } };
+    if (!move && env.PORT === undefined) throw new AppError("conflict", `Port ${wanted} is in use by another program, and ${part.name} can't be started on another one. Stop that one, then start again.`);
+    const port = await freePort();
+    if (s.which === "now") {
+      const asking = s.parts.filter((o) => o !== r && this.pointsAt(s, o.part, wanted)).map((o) => o.part.name);
+      s.notes.push(`Port ${wanted} is in use by another program, so ${part.name} runs at port ${port} for now.${asking.length > 0 ? ` ${asking.join(" and ")} ${asking.length === 1 ? "has" : "have"} port ${wanted} written in ${asking.length === 1 ? "its" : "their"} settings and will reach that other program instead. Stop it, then start again.` : s.parts.length > 1 ? ` What looks for it at port ${wanted} doesn't find it there.` : ""}`);
+    }
+    return { words: move ? move(port) : part.words, port, more: { PORT: String(port) } };
+  }
+
+  /** Is another program's port written in the settings this one starts with? Only yes or no comes out of here. */
+  private pointsAt(s: Side, part: Part, port: number): boolean {
+    const at = new RegExp(`(localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0):${port}\\b`);
+    if (Object.values({ ...this.fileEnv(s, part), ...part.env }).some((v) => at.test(v))) return true;
+    return ["ts", "js", "mjs", "mts", "cjs"].flatMap((e) => [`next.config.${e}`, `vite.config.${e}`]).concat("package.json").some((f) => at.test(readSmall(join(part.cwd, f))));
+  }
+
+  private plainEnv(held: Held): Record<string, string> {
+    const env = cleanEnv();
+    return { ...env, TERM: "dumb", NO_COLOR: "1", FORCE_COLOR: "0", BROWSER: "none", CI: "", /* Else it leaves a program behind when it ends. */ NEXT_TELEMETRY_DISABLED: "1", PYTHONUNBUFFERED: "1", ...held.env, PATH: [standIns(this.deps.dataDir), env.PATH ?? ""].join(delimiter) };
+  }
+
+  /** Null = the file it names is not there. What is in it goes to its program and nowhere else. */
+  private fileEnv(s: Side, part: Part): Record<string, string> | null {
+    if (part.envFile === null) return {};
+    // Not in the copy: the user's own folder has it. Never one from outside of both.
+    for (const [root, path] of [[s.root, part.envFile], ...(s.from === null ? [] : [[s.from, join(s.from, relative(s.root, part.envFile))]])] as [string, string][]) {
+      try {
+        if (!realpathSync(path).startsWith(`${realpathSync(root)}/`) || statSync(path).size > 1024 * 1024) continue;
+        return parseEnv(readFileSync(path, "utf8")) as Record<string, string>;
+      } catch {
+        // not there
+      }
+    }
+    return null;
+  }
+
+  private envFor(s: Side, part: Part, held: Held, python: PythonEnv | null = null): { env: Record<string, string>; hide: string[] | null } {
+    const base = withPython(this.plainEnv(held), python);
+    const file = this.fileEnv(s, part);
+    // Scripts that know VS Code keep to its output; anywhere else they open windows.
+    const env: Record<string, string> = { ...base, ...(s.command.entry === undefined ? {} : { TERM_PROGRAM: "vscode" }), ...file };
+    for (const [k, v] of Object.entries(part.env)) env[k] = fillEnv(v, env);
+    const bins = [...upTo(s.root, part.cwd)].map((at) => join(at, "node_modules", ".bin")).filter((at) => part.kind === "node" && existsSync(at));
+    env.PATH = [standIns(this.deps.dataDir), ...(python === null || python.broken ? [] : [join(python.home, "bin")]), ...bins, ...(part.kind === "python" ? [] : [this.pythons.look(s.root)]), env.PATH ?? ""].join(delimiter);
+    return { env, hide: file === null ? null : Object.values(file).filter((v) => v.length >= 6 && !/^(true|false|\d{1,6}|(https?:\/\/)?(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?\/?)$/i.test(v)) };
+  }
+
+  /** A page that runs already. It is only looked at: nothing of it is started or ended here. */
+  private async show(s: Side, port: number): Promise<void> {
+    const { signal } = s.over;
+    const found = await look(port, signal);
+    if (signal.aborted) return;
+    if (!found) throw new AppError("conflict", `Nothing answers at localhost:${port}. Start the page there, then start the preview again.`);
+    s.proxy = await startProxy(portsFor(s.key));
+    s.proxy.to({ host: found.host, port, usual: port });
+    this.ready(s, `localhost:${port}`);
+    for (let missed = 0; missed < 2; ) {
+      await new Promise((r) => setTimeout(r, THERE_MS).unref());
+      if (signal.aborted) return;
+      missed = (await isOpen(port, found.host)) ? 0 : missed + 1;
+    }
+    if (!signal.aborted) throw new AppError("conflict", `The page at localhost:${port} does not answer any more. Start it there, then start the preview again.`);
+  }
+
+  /** What git doesn't have: packages, and files with settings of this computer. */
+  private async bring(s: Side, from: string): Promise<void> {
+    for (const p of s.plan!.parts) {
+      for (const at of new Set([lockOf(repoAbove(s.root, p.cwd), p.cwd).folder, p.cwd])) {
+        const repo = repoAbove(s.root, at);
+        const brought = await bringNode(repo, join(from, relative(s.root, repo)), at, { strict: s.which === "now", signal: s.over.signal });
+        // The chat's own may be on their way just now.
+        if (s.which === "before" && s.own !== null && !existsSync(join(at, "node_modules"))) await bringNode(repo, join(s.own, relative(s.root, repo)), at, { strict: false, signal: s.over.signal });
+        if (s.which === "now") this.deps.packages?.kept(repo, brought);
+        if (s.over.signal.aborted) return;
+      }
+    }
+    if (!s.command.withFiles) return;
+    if (s.which === "now" && this.deps.packages) await this.deps.packages.bringSettings(from, s.root);
+    else await bringSettings(from, s.root, {}, halfOf(s.root), s.which === "before");
+  }
+
+  /** Runs it and keeps what it writes. Gives back its exit code; null = it never ran. */
+  private spawn(s: Side, [command = "", ...args]: string[], cwd: string, env: Record<string, string>, { name, held, hide = [], keep = false, started }: { name: string; held: Held; hide?: string[]; keep?: boolean; started: (p: Program) => void }): Promise<number | null> {
+    // A Mac has no `python`, only `python3`.
+    const word = command === "python" && !(env.PATH ?? "").split(delimiter).some((d) => existsSync(join(d, "python"))) ? "python3" : command;
+    // An agent can write what runs here.
+    const [program, words] = locked(word, args, { env, cwd, open: [s.root], closed: { roots: [], rules: s.closes } });
+    const p = this.programs.start({
+      owner: s.key,
+      name,
+      argv: [program, ...words],
+      cwd,
+      env,
+      hide,
+      leftovers: keep ? "keep" : "end",
+      onOutput: (text) => {
+        for (const line of text.split("\n")) held.heard(line);
+        // A page that is there is not asked for again with every line; what it says is looked at now and then.
+        const calm = s.parts.length > 0 && s.parts.every((r) => r.state !== "starting");
+        if (calm && Date.now() - s.told < 2000) return;
+        s.told = Date.now();
+        this.deps.changes.tell("preview");
+      },
+    });
+    started(p);
+    return p.ended;
+  }
+
+  /** The port that was given, or the one it took instead; the one with a page before one without. */
+  private async waitFor(s: Side, r: Running, given: number): Promise<{ host: string; port: number } | null> {
+    const started = Date.now();
+    let answers: { host: string; port: number } | null = null;
+    let answeredAt = 0;
+    for (let round = 0; !s.over.signal.aborted && r.program?.state === "running"; round++) {
+      const ports = round % 4 === 3 || answers !== null ? [...new Set([given, ...(await portsOf(r.program.pid))])] : [given];
+      for (const port of ports) {
+        const at = await look(port, s.over.signal);
+        if (!at) continue;
+        if (at.page) return at;
+        answers ??= at;
+        if (answeredAt === 0) answeredAt = Date.now();
+      }
+      // An API beside the page is often faster than the page.
+      if (answers && Date.now() - answeredAt > (s.parts.length > 1 ? 3000 : 15_000)) return answers;
+      if (Date.now() - started > START_MS) throw new AppError("internal", "The page did not come within 5 minutes.");
+      await new Promise((r) => setTimeout(r, POLL_MS));
+    }
+    return new Promise(() => {});
+  }
+
+  private installOf(root: string, folder: string, from: string | null): string[] | null {
+    const at = join(root, folder);
+    if (!existsSync(join(at, "package.json"))) return null;
+    const repo = repoAbove(root, at);
+    const lock = lockOf(repo, at);
+    if (existsSync(join(at, "node_modules")) || existsSync(join(lock.folder, "node_modules"))) return null;
+    const theirs = from === null ? null : join(from, relative(root, repo));
+    if (theirs !== null && isFolder(join(theirs, relative(repo, lock.folder), "node_modules")) && sameLock(repo, theirs, lock.folder)) return null;
+    return installCommand(lock.manager);
+  }
+
+  // ---------- small things ----------
+
+  private go(s: Side, state: Side["state"]): void {
+    s.state = state;
+    this.deps.changes.tell("preview");
+  }
+
+  private ready(s: Side, address: string): void {
+    s.address = address;
+    this.go(s, "ready");
+  }
+
+  private fail(s: Side, problem: string): void {
+    s.problem = problem;
+    for (const r of s.parts) {
+      if (r.program) void this.programs.stop(r.program);
+      void r.proxy?.close();
+      r.proxy = null;
+      if (r.state !== "ended") r.state = "failed";
+    }
+    void s.proxy?.close();
+    s.proxy = null;
+    this.go(s, "failed");
+  }
+
+  private async end(s: Side): Promise<void> {
+    if (this.all.get(s.key) !== s) return;
+    this.all.delete(s.key);
+    s.over.abort();
+    clearInterval(s.watch);
+    this.deps.changes.tell("preview");
+    await this.programs.stopAll(s.key);
+    await Promise.all([s.proxy, ...s.parts.map((r) => r.proxy)].map((p) => p?.close()));
+    await s.done.catch(() => {});
+    // Something may have begun in the last moment.
+    await this.programs.stopAll(s.key);
+    for (const r of s.parts) r.held.end();
+    if (s.which === "before") {
+      await rm(s.root, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+      await rm(`${s.root}.index`, { force: true }).catch(() => {});
+    }
+  }
+
+  private get beforeFolder(): string {
+    return join(this.deps.dataDir, "previews");
+  }
+
+  private thread(threadId: string): Thread {
+    const thread = this.deps.store.getThread(threadId);
+    if (!thread) throw threadNotFound();
+    return thread;
+  }
+
+  /** The user's own folder of the repo, when the chat works in a copy. */
+  private ownFolder(thread: Thread, path: string): string | null {
+    const root = this.deps.store.getProject(thread.projectId)?.rootPath;
+    return root === undefined || root === path || !isFolder(root) ? null : root;
+  }
+
+  private commandOf(projectId: string): PreviewCommand | null {
+    const row = this.deps.db.prepare("SELECT command, folder, port, with_files, entry FROM previews WHERE project_id = ?").get(projectId) as { command: string; folder: string; port: number | null; with_files: number; entry: string | null } | undefined;
+    return row ? { command: row.command, folder: row.folder, port: row.port, withFiles: row.with_files === 1, ...(row.entry === null ? {} : { entry: row.entry }) } : null;
+  }
+
+  /** Before the last answer that changed files; without one, how the branch began. */
+  private async was(thread: Thread, folder: string): Promise<{ sha: string; is: "answer" | "branch" } | null> {
+    const { store, snapshots } = this.deps;
+    const snapshot = store.getSnapshot(thread.id);
+    const changed = new Set(snapshot?.checkpoints.filter((c) => c.kind === "after" && (c.files?.length ?? 0) > 0).map((c) => c.runId));
+    const run = snapshot?.runs.findLast((r) => changed.has(r.id) && r.undoneAt === null && r.checkpointBefore !== null);
+    if (run) return { sha: run.checkpointBefore!, is: "answer" };
+    const start = await snapshots.startOf(thread.id);
+    if (start === null) return null;
+    const moved = await snapshots.changedSince(folder, start);
+    return moved && moved.length > 0 ? { sha: start, is: "branch" } : null;
+  }
+}
+
+/** Somebody else starts it. */
+const isElsewhere = (c: PreviewCommand) => c.command === "" && c.port !== null && c.entry === undefined;
+const keyOf = (folder: string, which: Which) => `${which}:${folder}`;
+const folderName = (folder: string) => (folder === "" ? "index.html" : `${folder}/index.html`);
+const filesIn = async (path: string): Promise<string[]> => (await git(path, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"], { maxBytes: 256 * 1024 * 1024 })).stdout.split("\0").filter(Boolean);
+const isFolder = (path: string) => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+
+function folderOf(thread: Thread): { state: "none" } | { state: "missing" | "ready"; path: string } {
+  const path = thread.worktreePath;
+  if (path === null || thread.worktreeState === "creating") return { state: "none" };
+  return { state: isFolder(path) ? "ready" : "missing", path };
+}
+
+/** What the saved command starts, with what is found now. Null = its entry is gone. */
+function planOf(root: string, c: PreviewCommand, found: Found): Plan | null {
+  if (c.entry !== undefined) return found.plans.find((p) => p.id === c.entry) ?? null;
+  const name = c.folder === "" ? "The page" : c.folder.split("/").at(-1)!;
+  const known = found.plans.find((p) => p.kind === "app" && p.command.command === c.command && p.command.folder === c.folder);
+  return { id: "", kind: "app", name, command: c, parts: c.command === "" ? [] : [{ ...partOf(root, c, known?.name ?? name), port: c.port ?? partOf(root, c, name).port }], step: null, stepIn: null, without: [] };
+}
+function missing(root: string, plan: Plan, c: PreviewCommand, inner: readonly string[]): string | null {
+  if (plan.parts.length === 0 && c.command === "" && c.entry === undefined) return isFolder(join(root, c.folder)) ? null : `The folder ${c.folder} is not in this chat's files.`;
+  for (const p of plan.parts) {
+    const gone = missingOf(root, p, inner);
+    if (gone !== null) return gone;
+  }
+  return null;
+}
+/** The same in another folder. */
+function moved(plan: Plan, from: string, to: string): Plan {
+  const at = (text: string) => (text === from ? to : text.replaceAll(`${from}/`, `${to}/`));
+  return { ...plan, parts: plan.parts.map((p) => ({ ...p, cwd: at(p.cwd), words: p.words.map(at), python: p.python && at(p.python), envFile: p.envFile && at(p.envFile), env: Object.fromEntries(Object.entries(p.env).map(([k, v]) => [k, at(v)])) })) };
+}
+const running = (part: Part, id: string): Running => ({ id, part, step: id === "step", state: "starting", first: [], program: null, proxy: null, at: null, known: part.port, address: null, problem: null, held: new Held() });
+const NEVER = { id: "" } as Program;
+/** For the user: without the long way to the repo. */
+const shown = (root: string, p: Part) => p.words.map((w) => w.replaceAll(`${p.cwd}/`, "").replaceAll(`${root}/`, "")).join(" ").replace(/\s*\S*\{port\}/, "").replace(/ --(server\.)?port$/, "");
+const nodeModules = (root: string, folder: string): string | null => {
+  for (const at of upTo(root, folder)) if (existsSync(join(at, "node_modules"))) return relative(root, join(at, "node_modules"));
+  return null;
+};
+const shell = () => (/\/(zsh|bash)$/.test(process.env.SHELL ?? "") && existsSync(process.env.SHELL!) ? process.env.SHELL! : ["/bin/zsh", "/bin/bash", "/bin/sh"].find((x) => existsSync(x))!);
+
+const partView = (r: Running): PreviewPart => ({ id: r.id, name: r.part.name, folder: r.part.folder, state: r.state, page: r.part.page, step: r.step, port: r.state === "ready" ? (r.proxy?.port ?? null) : null, address: r.state === "ready" ? r.address : null, lines: [...r.first, ...(r.program?.lines ?? [])].slice(-SHOWN_LINES), problem: r.problem });
+
+function view(s: Side | undefined): PreviewSide {
+  if (s === undefined) return { state: "off", port: null, address: null, lines: [], problem: null, startedAt: null, parts: [], notes: [], needs: null };
+  const held = s.parts.flatMap((r) => (r.held.list().length === 0 ? [] : [`${r.part.name} wanted to open ${listed(r.held.list())}. That was held back: nothing opens from here. What it writes is in its output.`]));
+  const all = { startedAt: s.startedAt, notes: [...s.notes, ...held], needs: s.needs && { text: s.needs.text, command: s.needs.command }, parts: s.parts.map(partView) };
+  const main = s.parts.find((r) => r.part.page && r.state !== "failed") ?? s.parts.find((r) => r.part.page) ?? null;
+  const lines = [...s.lines, ...(s.installing?.lines ?? []), ...(main ? [...main.first, ...(main.program?.lines ?? [])] : (s.parts[0] ? partView(s.parts[0]).lines : []))].slice(-SHOWN_LINES);
+  if (s.state !== "starting" || s.parts.length === 0) return { ...all, state: s.state, port: s.state === "ready" ? (s.proxy?.port ?? null) : null, address: s.address, lines, problem: s.problem };
+  if (main) return { ...all, state: main.state === "ready" ? "ready" : main.state === "failed" ? "failed" : "starting", port: main.state === "ready" ? main.proxy!.port : null, address: main.address, lines, problem: main.problem };
+  return { ...all, state: "ready", port: null, address: null, lines, problem: null };
+}
+
+/** Always the same ones first, so what the page keeps in the browser is there again next time. */
+function portsFor(key: string): number[] {
+  const n = createHash("sha256").update(key).digest().readUInt32BE(0);
+  return [0, 1, 2, 3, 4].map((i) => 21_000 + ((n + i * 7919) % 20_000));
+}
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const s = createServer();
+    s.once("error", reject).listen(0, "127.0.0.1", () => {
+      const { port } = s.address() as { port: number };
+      s.close(() => resolve(port));
+    });
+  });
+}
+
+/** Where this program and those it started can be reached. */
+async function portsOf(pid: number | undefined): Promise<number[]> {
+  if (pid === undefined) return [];
+  const pids = withDescendants(listProcesses(), [pid]).map((p) => p.pid);
+  const r = await exec("lsof", ["-nP", "-a", "-p", pids.join(","), "-iTCP", "-sTCP:LISTEN", "-Fn"], { timeoutMs: 5000 });
+  return [...r.stdout.matchAll(/^n.*:(\d+)$/gm)].map((m) => Number(m[1])).sort((a, b) => a - b);
+}
+
+const isOpen = (port: number, host: string) =>
+  new Promise<boolean>((done) => {
+    const s = connect(port, host);
+    const say = (yes: boolean) => (s.destroy(), done(yes));
+    s.setTimeout(1000, () => say(false)).on("connect", () => say(true)).on("error", () => say(false));
+  });
+
+const isTaken = async (port: number) => (await isOpen(port, "127.0.0.1")) || (await isOpen(port, "::1"));
+
+/** Null = nothing answers there. */
+async function look(port: number, signal: AbortSignal): Promise<{ host: string; port: number; page: boolean } | null> {
+  for (const host of ["127.0.0.1", "::1"]) {
+    if (!(await isOpen(port, host))) continue;
+    const from = await new Promise<IncomingMessage | null>((done) => {
+      // The first answer can take long: everything is put together only then.
+      const r = get({ host, port, path: "/", headers: { host: `localhost:${port}`, accept: "text/html" }, signal, timeout: 60_000 }, done);
+      r.on("timeout", () => r.destroy()).on("error", () => done(null));
+    });
+    if (!from) continue;
+    from.on("error", () => {}).destroy();
+    return { host, port, page: /text\/html/.test(from.headers["content-type"] ?? "") || [301, 302, 303, 307, 308].includes(from.statusCode ?? 0) };
+  }
+  return null;
+}

@@ -1,0 +1,34 @@
+// A command an agent runs can say it is the page. Where it was started from gives it away.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { startTestServer, TestClient } from "../test/wsHarness.ts";
+
+test("the page may, a program without an address may not, and one that Z7 Code started may not even with the page's address", async (t) => {
+  const s = await startTestServer();
+  t.after(async () => {
+    await s.server.close();
+    await s.runs.shutdown();
+    await s.work.stop();
+  });
+  const origin = `http://127.0.0.1:${s.server.port}`;
+  const params = { threadId: "nope", path: "a", kind: "file" as const };
+  const ask = async (headers?: Record<string, string>) => {
+    const c = await TestClient.open(s.url(), headers);
+    c.send({ t: "req", id: "1", method: "code.create", params });
+    const r = await c.waitFor((m) => m.t === "res");
+    c.close();
+    return JSON.stringify(r);
+  };
+  assert.match(await ask(), /Only the page of z7-code/);
+  assert.doesNotMatch(await ask({ origin }), /Only the page/);
+  const script = `
+    import { TestClient } from ${JSON.stringify(new URL("../test/wsHarness.ts", import.meta.url).href)};
+    const c = await TestClient.open(${JSON.stringify(s.url())}, { origin: ${JSON.stringify(origin)} });
+    c.send({ t: "req", id: "1", method: "code.create", params: ${JSON.stringify(params)} });
+    console.log(JSON.stringify(await c.waitFor((m) => m.t === "res")));
+    process.exit(0);`;
+  const { stdout } = await promisify(execFile)("sh", ["-c", `"$0" --experimental-strip-types --input-type=module -e "$1"; exit 0`, process.execPath, script]);
+  assert.match(stdout, /Only the page of z7-code/);
+});

@@ -1,0 +1,241 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { providerOf, setUpKey } from "../../shared/providers.ts";
+import { claudeAs } from "./accounts/homes.ts";
+import { Accounts } from "./accounts/accounts.ts";
+import { claudeStatus } from "./providers/claude/status.ts";
+import { createChatBus } from "./chats/bus.ts";
+import { ChatContexts } from "./chats/context.ts";
+import { ChatStore } from "./chats/store.ts";
+import { StreamBuffer } from "./chats/streamBuffer.ts";
+import { createAutomations } from "./automations/automations.ts";
+import { Auto, both, withAuto } from "./auto/auto.ts";
+import { Checklist } from "./checklist/checklist.ts";
+import { Doing } from "./doing/doing.ts";
+import { APP_DO } from "./doing/names.ts";
+import { appTools } from "./doing/tools.ts";
+import { pullKey } from "./automations/store.ts";
+import { startFrameServer } from "./artifacts/frame.ts";
+import { repoFile } from "./artifacts/repoFile.ts";
+import { Computer } from "./computer/computer.ts";
+import { caffeinate, pretend } from "./computer/awake.ts";
+import { noNewCopy, takesRoom } from "./computer/room.ts";
+import { realSenses, sensesFrom } from "./computer/senses.ts";
+import { readConfig } from "./config.ts";
+import { Databases } from "./database/databases.ts";
+import { aroundFrom } from "./database/find/around.ts";
+import { Devices } from "./link/devices.ts";
+import { HELPER } from "./link/helper.ts";
+import { Kube } from "./database/kube/kube.ts";
+import { openDb } from "./db.ts";
+import { answerDesktop, tellDesktop } from "./desktop.ts";
+import { AppError } from "./lib/errors.ts";
+import { endAll } from "./lib/exec.ts";
+import { clockIs } from "../../shared/clock.ts";
+import { twelveHours } from "./lib/clockSetting.ts";
+import { Keychain } from "./lib/keychain.ts";
+import { lockAround, SIGN_IN_KEY } from "./lib/lock.ts";
+import { onlyOne } from "./lib/onlyOne.ts";
+import { quitOnSignals } from "./lib/quit.ts";
+import { askClaude } from "./providers/claude/ask.ts";
+import { askUsage } from "./limits/ask.ts";
+import { OtherLimits } from "./limits/others.ts";
+import { Stops } from "./limits/stops.ts";
+import { ApiConnections } from "./providers/api/connections.ts";
+import { OtherPrograms } from "./providers/others/provider.ts";
+import { ProviderRouter } from "./providers/router.ts";
+import { ClaudeProvider } from "./providers/claude/provider.ts";
+import { cutBefore } from "./providers/claude/resume.ts";
+import { Laters } from "./later/laters.ts";
+import { programTools } from "./later/programTools.ts";
+import { asCommand, Running, START_PROGRAM } from "./later/running.ts";
+import { laterTool } from "./later/tool.ts";
+import { createToolbox } from "./providers/claude/toolbox.ts";
+import type { SessionOptions, ToolCall, ToolVerdict } from "./providers/types.ts";
+import { lookTool } from "./preview/look.ts";
+import { connectionsTool, getRepoTool, offerRepoTool } from "./rules/mapTool.ts";
+import { mergeOrder } from "./rules/repoMap.ts";
+import { HelperDesk } from "./runs/helpers.ts";
+import { RunManager } from "./runs/RunManager.ts";
+import { startServer } from "./server.ts";
+import { findRules } from "./settings/findRules.ts";
+import { createTeam } from "./team.ts";
+import { dbFile } from "./lib/oldName.ts";
+import { OtherCode } from "./workspace/otherCode.ts";
+import { pythonFirst } from "./workspace/pythons.ts";
+import { asksFirst, RepoWork } from "./workspace/repoWork.ts";
+import { createWork } from "./workspace/work.ts";
+
+/** Turn a start-up failure into one line the user can act on. */
+function startupMessage(err: unknown, port: number | undefined): string | null {
+  if (err instanceof AppError) return err.message;
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  if (code === "EADDRINUSE") {
+    return `Port ${port} is already in use. Close the other Z7 Code, or set Z7_PORT to another number.`;
+  }
+  if (code === "EACCES" && port !== undefined) {
+    return `Port ${port} can't be used by this user. Set Z7_PORT to a number above 1024.`;
+  }
+  return null;
+}
+
+let port: number | undefined;
+try {
+  const config = readConfig();
+  port = config.port;
+  mkdirSync(config.dataDir, { recursive: true });
+  onlyOne(config.dataDir);
+  clockIs(twelveHours());
+  lockAround(config.dataDir, config.port, config.devicesPort);
+  const db = openDb(dbFile(config.dataDir));
+  const bus = createChatBus();
+  const store = new ChatStore(db, bus);
+  const stream = new StreamBuffer(store, bus);
+  const secrets = new Keychain(config.keychainPath, join(config.dataDir, SIGN_IN_KEY));
+  const team = createTeam({ db, store, dataDir: config.dataDir, secrets, slackBase: config.slackBase, googleBase: config.googleBase, ask: (question) => computer.during(() => askClaude({ ...question, env: usual(), usage: (info) => stops.heard(info), reached, ...(config.claudePath === undefined ? {} : { executable: config.claudePath }) })) });
+  // Without them agents work without the team's skills and rules, and nobody would notice.
+  team.settings.lookForTeamRepo(({ workingFolder }) => findRules({ workingFolder, repos: store.listProjects().map((p) => p.rootPath) }));
+  const accounts: Accounts = new Accounts({
+    dataDir: config.dataDir,
+    keyFile: join(config.dataDir, SIGN_IN_KEY),
+    settings: team.settings,
+    store,
+    changes: team.changes,
+    security: config.keychainPath,
+    status: async (env) => {
+      const now = await claudeStatus(config.claudePath, env);
+      return { signedIn: now.state === "ok", who: now.state === "ok" ? now.name : null };
+    },
+  });
+  accounts.isAtWork = (provider, id) => (db.prepare("SELECT id, model FROM threads WHERE run_state IN ('running', 'waiting') AND deleted_at IS NULL").all() as { id: string; model: string }[]).some((t) => providerOf(t.model) === provider && accounts.at(t.id, provider) === id);
+  accounts.used = (id) => stops.known(id);
+  accounts.onMove = (threadIds) => stops.moved(threadIds);
+  accounts.endSignIn = (provider, id) => work.terminals.closeOf(setUpKey(provider, id));
+  /** What Claude Code is started with outside of the chats: the usual account. */
+  const usual = () => claudeAs(process.env, accounts.vars("claude", accounts.of(null)));
+  const apiModels = new ApiConnections(db, secrets);
+  const others = new OtherPrograms({ dataDir: config.dataDir, api: apiModels, accounts: { of: (threadId, id) => accounts.of(threadId, id), began: (threadId, id, account) => accounts.began(threadId, id, account), ready: (id, account, closed) => accounts.ready(id, account, closed), vars: (id, account) => accounts.vars(id, account), folder: (id, account) => accounts.folder(id, account), usual: (id) => accounts.usualFolder(id) }, isOn: (id) => team.settings.get().otherPrograms.includes(id), check: (opts, call) => check(opts, call) });
+  const work = createWork({ db, others, accounts, apiModels, store, team, dataDir: config.dataDir, ghPath: config.ghPath, claudePath: config.claudePath, trashPath: config.trashPath, ...(config.gitBase === undefined ? {} : { gitBase: (host: string) => `${config.gitBase}/${host}` }) });
+  /** A command finds its packages, and an install does not go into the user's own ones. */
+  const withPackages = async (verdict: ToolVerdict, { cwd, threadId }: SessionOptions, { tool, input, cwd: at }: ToolCall): Promise<ToolVerdict> => {
+    const full = verdict.decision !== "block" && tool === "Bash" && takesRoom(String(input.command ?? "")) ? await computer.noRoom("nothing is installed or cloned") : null;
+    if (full !== null) return { decision: "block", reason: `${full} Tell the user; don't delete anything to make room.` };
+    if (verdict.decision !== "block" && tool === "Bash" && work.branches.copyAt(cwd)) await work.packages.before(cwd, String(input.command ?? ""));
+    const ask = verdict.decision !== "block" && tool === "Bash" ? pythonFirst(work.pythons, store, { threadId, root: cwd, cwd: at, command: String(input.command ?? "") }) : null;
+    if (ask !== null) return { decision: "block", reason: ask };
+    return verdict;
+  };
+  const otherCode = new OtherCode({ store, elsewhere: work.elsewhere, map: team.repoMap, folderOf: team.folderOf, bring: (github, step) => work.getRepo(github, step) });
+  const computer: Computer = new Computer({
+    db,
+    settings: team.settings,
+    changes: team.changes,
+    senses: config.computerFile === undefined ? realSenses : sensesFrom(config.computerFile),
+    startHolder: config.computerFile !== undefined ? pretend : process.platform === "darwin" ? caffeinate : null,
+    env: process.env,
+    folders: () => [config.dataDir, team.settings.get().copiesFolder],
+    stops: () => stops,
+    runs: () => runs,
+    onBack: () => {
+      automations.engine.lookSoon();
+      void work.github.refresh();
+    },
+  });
+  const reached = (yes: boolean) => (yes ? computer.network.worked() : computer.network.failed(true));
+  const offline = () => computer.isOffline();
+  work.github.offline = offline;
+  team.newest.offline = offline;
+  work.clones.noRoom = () => computer.noRoom("the repo was not fetched");
+  const stops: Stops = new Stops({ outside: () => computer.outside(), db, store, settings: team.settings, limits: team.guard.limits, changes: team.changes, accountOf: (threadId) => (threadId !== null && runs.isAnswering(threadId) ? accounts.at(threadId) : accounts.of(threadId)), atWork: () => (db.prepare("SELECT id, model FROM threads WHERE run_state IN ('running', 'waiting') AND deleted_at IS NULL").all() as { id: string; model: string }[]).filter((t) => providerOf(t.model) === "claude").map((t) => accounts.at(t.id)), read: (account) => askUsage({ executable: config.claudePath, env: claudeAs(process.env, accounts.vars("claude", account)) }), runs: () => runs });
+  team.jobs.gate = stops;
+  const checklist: Checklist = new Checklist({ db, store, changes: team.changes, runs: () => runs, planOf: (threadId) => work.plans.newest(threadId)?.steps ?? [] });
+  /** Before every tool call of every chat, whichever program makes it. */
+  const check = async (opts: SessionOptions, given: ToolCall): Promise<ToolVerdict> => {
+    const stopping = await runs.before(opts.threadId, given.callId);
+    if (stopping) return stopping;
+    if (given.tool === START_PROGRAM && (opts.interactionMode === "plan" || given.helper !== null)) return { decision: "block", reason: "Only the chat's own agent starts programs, and not while the chat only looks." };
+    if (given.tool === APP_DO && given.helper !== null) return { decision: "block", reason: "Only the chat's own agent asks the user for this. Tell it in your answer what you found." };
+    const call = asCommand(given, opts.cwd);
+    return withAuto(both(auto.check(opts.threadId, call), () => checklist.check(opts.threadId, call)), () => otherCode.check(opts.threadId, opts.skills?.agent ?? null, call, async () => withPackages(await team.check(opts, call), opts, call)));
+  };
+  const contexts: ChatContexts = new ChatContexts(store, (threadId) => runs.contextOf(threadId), () => team.settings.get().shortenAt);
+  const runs: RunManager = new RunManager({ answered: (threadId) => void contexts.keep(threadId).catch((err: unknown) => console.error(`could not keep how much of chat ${threadId} is in view`, err)), tooLong: (threadId) => contexts.isTooLong(threadId), limits: stops, db, store, stream, atOnce: () => computer.atOnce(team.settings.get().agentsAtOnce), unreachable: () => computer.network.lost(), skillsFor: (thread) => team.skillsFor(thread), pageOf: (thread, path) => team.pageTitle(thread.projectId, path), rulesGiven: (callId) => team.rulesGiven(callId), folderFor: async (thread, text, signal) => (await noNewCopy(thread, computer), work.chats.folderFor(thread, text, signal)), filesFor: (files) => work.attachments.forClaude(files), asks: work.asks, snapshots: work.snapshots, plans: work.plans, checklist, autoNote: (run, plan) => [auto.note(run, plan), laters.note(run), doing.note(run)].filter(Boolean).join("\n\n") || null, catchUp: (threadId) => work.sessions.beforeMessage(threadId), flagged: { drops: () => team.settings.get().dropFlagged, cut: (sessionId, turnIds) => cutBefore(sessionId, turnIds), dropFiles: (ids, threadId) => work.attachments.drop(ids, threadId) }, isOpenElsewhere: async (threadId) => (await work.sessions.openIn(threadId)) !== null, provider: new ProviderRouter(new ClaudeProvider({ usage: (info, account) => (accounts.keepSoon("claude", account), stops.heard(info, account)), accounts: { of: (threadId) => accounts.of(threadId), vars: (id) => accounts.vars("claude", id), ready: (id) => accounts.ready("claude", id), began: (threadId, id) => accounts.began(threadId, "claude", id) }, reached, env: { ...process.env, CLAUDE_ENV_FILE: work.pythons.envFile() }, ...(config.claudePath === undefined ? {} : { executable: config.claudePath }), check, helperBack: (threadId, callId) => helpers.back(threadId, callId), helperOf: (threadId, agentId) => helpers.of(threadId, agentId), ending: (threadId, text, working) => (working ? helpers.ending(threadId, true) : (otherCode.ending(threadId, text) ?? helpers.ending(threadId) ?? checklist.ending(threadId))), reminder: (threadId, why, helper) => {
+    if (why === "shortened") team.shortened(threadId);
+    return [why === "helper" ? otherCode.told(threadId, helper) : null, work.chatNotes.reminder(threadId, why), why === "shortened" ? checklist.shortened(threadId) : null, why === "shortened" ? helpers.shortened(threadId) : null].filter(Boolean).join("\n\n") || null;
+  }, tools: createToolbox(team.tools, team.jira, team, { artifacts: team.artifacts, readFile: (threadId, path) => repoFile(work.files, threadId, path) }, (threadId, skills) => [work.chatNotes.tool(threadId), ...(skills?.agent?.helpers.length ? [helpers.tool(threadId)] : []), ...appTools(doing, threadId, skills?.alone === true), ...(skills?.alone ? [] : [laterTool(laters, threadId), ...(!skills?.noRepo && (skills?.agent?.uses.includes("commands") ?? true) && store.getThread(threadId)?.interactionMode !== "plan" ? programTools(running, threadId, skills?.closed?.rules ?? []) : [])]), ...(skills?.mode === "auto" && auto.mayLead(threadId) ? [auto.tool(threadId)] : []), ...(skills?.mode === "debug" || skills?.mode === "auto" ? [lookTool(work.previews, threadId)] : []), ...(skills?.worksIn ? [repoWork.tool(threadId)] : []), ...(skills?.map ? [connectionsTool(team.repoMap, team.folderOf, { elsewhere: work.elsewhere, threadId, named: (repos) => otherCode.named(threadId, repos) })] : []), ...(skills?.noRepo ? [offerRepoTool((repo) => work.elsewhere.find(repo))] : []), ...(skills?.fetches ? [getRepoTool((repo) => work.elsewhere.find(repo), (github) => otherCode.bring(threadId, github), (repo, files) => otherCode.files(threadId, repo, () => work.elsewhere.someFiles(repo, threadId, files)), (repo) => work.elsewhere.stateOf(repo.root!, repo.github))] : [])], (threadId, way, send) => auto.took(threadId, way, send), (threadId) => (callId, question, waits) => helpers.ask(threadId, callId, question, waits)) }), others) });
+  work.connect(runs);
+  work.chats.goesOn = (threadId) => auto.isOn(threadId);
+  work.copies.goesOn = (threadId) => auto.isOn(threadId) || automations.store.isAtWork(threadId) || running.isBusy(threadId) || laters.list(threadId).length > 0;
+  const repoWork = new RepoWork({ db, store, bus, chats: work.chats, elsewhere: work.elsewhere, branches: work.branches, branchOf: (id) => work.branches.follow(id), repoMap: team.repoMap, runs: () => runs, goesOn: (threadId) => auto.isOn(threadId) });
+  team.guard.asksFirst = (threadId, call) => asksFirst(call, { repoWork, elsewhere: work.elsewhere, map: team.repoMap, threadId });
+  const automations = createAutomations({ db, chats: store, bus, team, work, runs, stopped: () => stops.hold() !== null, offline: { is: offline, failed: () => computer.network.failed(false) }, held: (repo, branch) => auto.holds(repo, branch) });
+  const helpers = new HelperDesk({ db, store, bus, changes: team.changes, rulesOf: (projectId) => team.rules.count(projectId), orderOf: (from, repo) => mergeOrder(team.repoMap.of(from), repo), runs: () => runs });
+  const auto: Auto = new Auto({ db, store, bus, helpers, checklist, changes: team.changes, decisions: team.decisions, branches: work.branches, snapshots: work.snapshots, placeOf: team.placeOf, runs: () => runs, pull: () => automations.pull, taken: (repo, number) => automations.store.runs({ subject: pullKey({ ...repo, number }), states: ["waiting", "working"] }).length > 0, onOver: (threadId) => repoWork.look(threadId), later: { waits: (id) => running.waits(id), lost: (id, since) => running.lost(id, since) } });
+  work.chats.onStop = (threadId, stop) => auto.stopFor(threadId, stop);
+  const laters = new Laters({ db, store, bus, changes: team.changes, runs: () => runs, limits: team.guard.limits });
+  const doing = new Doing({ db, store, decisions: team.decisions, changes: team.changes, runs: () => runs });
+  const running = new Running({ db, store, bus, changes: team.changes, programs: work.programs, pythons: work.pythons, packages: work.packages, isCopy: (path) => work.branches.copyAt(path) !== null, guard: team.guard, laters, dataDir: config.dataDir });
+  work.onLeave = (path) => running.leaveFolder(path);
+  const databases = new Databases({ db, secrets, changes: team.changes, jobs: team.jobs, kube: new Kube({ program: config.kubectlPath }), find: {
+    ...(config.aroundFile === undefined ? {} : { around: aroundFrom(config.aroundFile) }),
+    folders: () => [...store.listProjects().map((p) => p.rootPath), ...(team.settings.get().workingFolder === null ? [] : [team.settings.get().workingFolder!])],
+    leaveOut: () => [config.dataDir, team.settings.get().copiesFolder],
+  } });
+  const devices = new Devices({ db, changes: team.changes, dataDir: config.dataDir, port: config.devicesPort, helper: config.helperPath ?? HELPER });
+  const frame = await startFrameServer();
+  const server = await startServer({ db, bus, store, stream, runs, contexts, otherLimits: new OtherLimits((id, account) => others.usage(id, account), team.changes), team, work, automations, auto, checklist, helpers, stops, computer, laters, running, databases, devices, doing, frame, stopParts: (threadId) => repoWork.stopParts(threadId) }, { port: config.port, dataDir: config.dataDir, pageDir: config.pageDir });
+  // Only now: when the port was free, no other Z7 Code is working on these chats.
+  team.recover();
+  work.snapshots.sweep();
+  await computer.start();
+  runs.recover();
+  stops.start();
+  computer.follow();
+  team.changes.listen((what) => {
+    if (what === "settings") runs.startWaiting();
+  });
+  work.start();
+  automations.start();
+  helpers.start();
+  auto.start();
+  repoWork.start();
+  laters.start();
+  doing.start();
+  running.start();
+  team.newest.start();
+  void devices.start();
+  quitOnSignals(async () => {
+    await devices.stop();
+    await server.close();
+    await frame.close();
+    await databases.close();
+    automations.stop();
+    auto.stop();
+    helpers.close();
+    repoWork.stop();
+    laters.stop();
+    doing.stop();
+    stops.stop();
+    computer.stop();
+    running.stop();
+    await work.stop();
+    team.close();
+    await runs.shutdown();
+    await endAll();
+    db.close();
+  });
+  answerDesktop({ atWork: () => (db.prepare("SELECT count(*) AS n FROM threads WHERE run_state IN ('running', 'waiting') AND deleted_at IS NULL").get() as { n: number }).n });
+  await tellDesktop({ ready: server.port });
+  console.log(`Z7 Code backend on http://127.0.0.1:${server.port} (data: ${config.dataDir})`);
+} catch (err) {
+  const plain = startupMessage(err, port);
+  if (plain) {
+    console.error(plain);
+  } else {
+    console.error("Z7 Code could not start. The details below are for a bug report.");
+    console.error(err);
+  }
+  const inUse = (err as NodeJS.ErrnoException | null)?.code === "EADDRINUSE";
+  await tellDesktop({ problem: inUse ? `Another program already uses port ${port}, most likely Z7 Code in a terminal. Stop it there with Ctrl-C, then open the app again.` : (plain ?? "Something unexpected went wrong. Open the app again. If it happens again, restart the Mac.") });
+  process.exit(1);
+}

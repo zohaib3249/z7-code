@@ -1,0 +1,455 @@
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { PartLine, Project, Thread } from "../../../../shared/protocol.ts";
+import { whoAnswers } from "../../../../shared/providers.ts";
+import { WITHOUT_REPO } from "../../../../shared/withoutRepo.ts";
+import type { ChatDraft } from "../../logic/newChat.ts";
+import type { Choice } from "../../logic/pick.ts";
+import { chatViewHref, firstTab, HREF, newChatHref, readChatView, SIDE_TABS, toPart, type ChatView, type SideTab } from "../../logic/route.ts";
+import { insertMention } from "../../logic/mention.ts";
+import { terminalCommand } from "../../logic/claudeSessions.ts";
+import { fitting, placesOf, placeText, wholePull, worksNow } from "../../logic/parts.ts";
+import { OpenPath } from "../../logic/paths.ts";
+import { isActive, timeline } from "../../logic/timeline.ts";
+import { openTab, sideTabs, type Filled } from "../../logic/tabs.ts";
+import { Who } from "../../logic/who.ts";
+import type { WsClient } from "../../rpc/socket.ts";
+import { isLive } from "../../logic/auto.ts";
+import { AutoAsk, AutoBar, HaltButton, HaltError, PauseButton } from "../auto/InChat.tsx";
+import { OfChat, WritingCards } from "../artifacts/Card.tsx";
+import { Blank, Button, ErrorText, IconButton, Link, Menu, type MenuItem } from "../bits.tsx";
+import { goTo, useAction, useAnswer, useConnection, useQuery, useThread, useWidth } from "../hooks.ts";
+import { Icon } from "../icons.tsx";
+import { loadEditor } from "../code/editor.ts";
+import { inSpareTime, later } from "../later.tsx";
+import { RepoSettings } from "../RepoSettings.tsx";
+import { TextPicture } from "../Pictures.tsx";
+import { TakeBack } from "./Getting.tsx";
+import { settledStamp, WritePlan } from "./Decisions.tsx";
+import { PullButton, usePulls, usePullWords, type PullWords } from "../pull/PullPanel.tsx";
+import { Select } from "../Select.tsx";
+import { OfPart, PartAsks, PartsInHead, StopParts } from "./Parts.tsx";
+import { Beside } from "./Beside.tsx";
+import { SidePanel } from "./SidePanel.tsx";
+import { ConnectDialog } from "./ConnectDialog.tsx";
+import { ConnectRepo, Rows } from "./Rows.tsx";
+import { Scroller } from "./Scroller.tsx";
+import { Write } from "./Write.tsx";
+
+/** A big part of the app, so it comes when it is needed. */
+const CodePage = later(() => import("../code/CodePage.tsx").then((m) => m.CodePage));
+const Terminals = later(() => import("../code/Terminals.tsx").then((m) => m.Terminals));
+
+const NONE: readonly PartLine[] = [];
+/** `width` below this shows one thing at a time. */
+const TWO_FIT = 900;
+/** Below this the head keeps only what is used all the time; the rest is in its menu. */
+const ONE_ROW = 768;
+const MAC = /Mac/.test(navigator.platform);
+
+/** What was opened with "+" in this chat, until it is closed. */
+function useOpened(threadId: string): [readonly SideTab[], (next: readonly SideTab[]) => void] {
+  const key = `z7:tabs:${threadId}`;
+  const [opened, setOpened] = useState<readonly SideTab[]>(() => {
+    const kept = localStorage.getItem(key)?.split(",") ?? [];
+    return SIDE_TABS.filter((t) => kept.includes(t));
+  });
+  return [
+    opened,
+    (next) => {
+      setOpened(next);
+      try {
+        if (next.length === 0) localStorage.removeItem(key);
+        else localStorage.setItem(key, next.join());
+      } catch {
+        // Only not kept.
+      }
+    },
+  ];
+}
+
+export function ChatPage({ top, openMenu, client, threadId, project, repoId, name, threads, repos, draft, draftOf }: { /** The first row on a phone, for as long as there is no chat to show. */ top: ReactNode; openMenu: () => void; client: WsClient; threadId: string; project: Project | undefined; /** What the server knows the repo by, see App. */ repoId: string | undefined; /** The repo as the left bar calls it. */ name: string; threads: readonly Thread[]; /** All there are, to connect one. */ repos: readonly Choice[]; draft: ChatDraft; draftOf: (about: string) => ChatDraft }) {
+  const { status, message, data, older } = useThread(client, threadId);
+  const agents = useAnswer(client, "helpers.list", { threadId }, ["helpers"]);
+  const parts = agents.data?.parts ?? NONE;
+  const connected = useConnection(client) === "open";
+  const query = useQuery();
+  /** No repo: only the conversation, what Claude made to look at, and what it was given. */
+  const plain = (data?.thread.projectId ?? repoId) === WITHOUT_REPO;
+  const place = useMemo(() => {
+    const at = readChatView(query);
+    return !plain || parts.length > 0 ? at : { ...at, page: "agent" as const };
+  }, [query, plain, parts.length > 0]);
+  /** On a phone the terminal is on the screen alone, so whatever else is opened takes its place. */
+  const oneThing = useRef(false);
+  const show = useCallback((patch: Partial<ChatView>) => {
+    const closes = oneThing.current && ("page" in patch || "view" in patch || "tab" in patch);
+    goTo(chatViewHref(threadId, { ...readChatView(location.search), ...(closes ? { term: null } : {}), ...patch }), { replace: true });
+  }, [threadId]);
+  const isCode = place.page === "code";
+  const hasCode = data !== null && (!plain || parts.length > 0);
+  useEffect(() => (hasCode ? inSpareTime(CodePage.load, loadEditor) : undefined), [hasCode]);
+  /** Once looked at, both stay as they are while the other is on the screen. */
+  const [codeSeen, setCodeSeen] = useState(isCode);
+  if (isCode && !codeSeen) setCodeSeen(true);
+  useEffect(() => {
+    if (!hasCode) return;
+    const jump = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.key.toLowerCase() !== "e") return;
+      if (!e.metaKey && (e.target as Element | null)?.closest?.(".xterm")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      show({ page: readChatView(location.search).page === "code" ? "agent" : "code" });
+    };
+    window.addEventListener("keydown", jump, true);
+    return () => window.removeEventListener("keydown", jump, true);
+  }, [show, hasCode]);
+  const folder = data?.thread.worktreePath ?? null;
+  const opener = useMemo(() => ({ folder, open: (path: string, at: number | null) => show({ ...toPart(null), page: "code", open: path, at }), picture: (path: string, name: string) => <TextPicture src={`/api/chat-file?chat=${threadId}&path=${encodeURIComponent(path)}`} name={name} path={path} /> }), [folder, show, threadId]);
+  /** In which repo it was opened by a click, not by a reload: there one is started if none is. */
+  const [termAsked, setTermAsked] = useState<string | null>(null);
+  const [box, setBox] = useState<HTMLElement | null>(null);
+  const width = useWidth(box);
+  const wide = width >= TWO_FIT;
+  const narrow = width < ONE_ROW;
+  oneThing.current = narrow;
+  const projectId = data?.thread.projectId;
+  // The page asks before the chat is there; "" is no repo.
+  const clone = useAnswer(client, "clone.get", { projectId: projectId ?? "-" }, ["clones", "repos"]).data?.clone ?? null;
+  const autoAnswer = useAnswer(client, "auto.get", { threadId }, ["auto", "plans", "decisions"]);
+  const auto = autoAnswer.data;
+  const round = auto?.round ?? null;
+  const rows = useMemo(() => (data ? timeline(data.items, data.runs, data.checkpoints) : []), [data]);
+  const ownBranch = data ? (data.thread.branch ?? (data.thread.workspaceKind === "existing" ? data.thread.baseRef : null)) : null;
+  const places = useMemo(() => placesOf(plain ? null : { threadId, repo: name, branch: ownBranch }, parts), [plain, threadId, name, ownBranch, parts]);
+  /** The repo that Changes, Code and the terminal are about. */
+  const here = places.find((p) => p.threadId === place.part) ?? places[0];
+  const pulls = usePulls(client, parts.length === 0 ? [] : places.map((p) => p.threadId), place.tab === "pull");
+  const pullWords = usePullWords(client, hasCode ? threadId : null);
+  const changes = useAnswer(client, "changes.get", hasCode && here ? { threadId: here.threadId } : null, ["files"]);
+  const page = useAnswer(client, "preview.has", data !== null && !plain ? { threadId } : null, ["preview", "files"]).data?.page;
+  const has = useAnswer(client, "thread.has", { threadId }, ["plans", "checklist", "artifacts", "writing", "tickets", "decisions"]);
+  // What it was given and what was settled comes with the messages.
+  const said = useMemo(() => data && `${data.runs.length} ${settledStamp(data)}`, [data]);
+  const { refresh: lookAgain } = has;
+  useEffect(() => lookAgain(), [lookAgain, said]);
+  const [opened, setOpened] = useOpened(threadId);
+  const [full, setFull] = useState(false);
+  const leaveFull = useCallback(() => setFull(false), []);
+  /** The tab the page picked by itself. */
+  const wasTab = useRef<SideTab | null>(null);
+
+  const hasFolder = here !== undefined && (here.part !== null || (data !== null && data.thread.worktreePath !== null));
+  const hasTerminal = hasFolder && data?.thread.archivedAt === null;
+  /** Where the keyboard was before it. */
+  const beforeTerm = useRef<Element | null>(null);
+  const toggleTerminal = () => {
+    if (place.term !== null) {
+      show({ term: null });
+      const back = beforeTerm.current;
+      return void requestAnimationFrame(() => back instanceof HTMLElement && back.isConnected && back.focus());
+    }
+    beforeTerm.current = document.activeElement;
+    setTermAsked(here?.threadId ?? null);
+    leaveFull();
+    show({ term: 1 });
+  };
+  const termKey = useRef<(() => void) | null>(null);
+  termKey.current = hasTerminal ? toggleTerminal : null;
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey || e.code !== "Backquote" || !termKey.current || document.querySelector("dialog[open]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      termKey.current();
+    };
+    window.addEventListener("keydown", on, true);
+    return () => window.removeEventListener("keydown", on, true);
+  }, []);
+  useEffect(() => (hasTerminal ? inSpareTime(Terminals.load) : undefined), [hasTerminal]);
+  const [stopping, setStopping] = useState(false);
+  /** Which repo to connect: one by name, or "" to pick. Null = the dialog is closed. */
+  const [connecting, setConnecting] = useState<string | null>(null);
+
+  if (status === "gone") {
+    return (
+      <>
+        {top}
+        <Blank title="This chat is gone">
+          <p className="text-quiet">{message}</p>
+          <Link href={HREF.home} className="text-accent underline">
+            Go to the start page
+          </Link>
+        </Blank>
+      </>
+    );
+  }
+  if (status === "error") {
+    return (
+      <>
+        {top}
+        <Blank title="This chat could not be loaded">
+          <ErrorText>{message}</ErrorText>
+          <Button onClick={() => location.reload()}>Reload the page</Button>
+        </Blank>
+      </>
+    );
+  }
+  if (!data)
+    return (
+      <>
+        {top}
+        <Blank title={connected ? "Loading…" : "Connecting…"} />
+      </>
+    );
+
+  const { thread, runs } = data;
+  const who = whoAnswers(thread.model);
+  // Until Claude has it, stopping means taking it back.
+  const takeBack = (words: string) => (
+    <TakeBack client={client} threadId={threadId} connected={connected} draftOf={draftOf}>
+      {words}
+    </TakeBack>
+  );
+  const addTo = (threadId: string) => (words: string) => {
+    const other = draftOf(`chat:${threadId}`);
+    const { text } = other.getState();
+    other.change({ text: insertMention(text, text.length, text.length, words).text });
+    openPart(threadId);
+  };
+  const addToChat = (words: string) => {
+    const { text } = draft.getState();
+    draft.change({ text: insertMention(text, text.length, text.length, words).text });
+    show({ page: "agent", view: place.view === "side" ? (wide ? "both" : "chat") : place.view });
+  };
+  const running = runs.find(isActive);
+  const last = runs.findLast((r) => r.status !== "queued" && r.status !== "cancelled");
+  const pull = () => show({ ...toPart(null), page: "agent", tab: "pull", view: wide ? "both" : "side" });
+  const openPart = (agent: string) => show({ page: "agent", tab: "agents", agent, view: wide ? "both" : "side" });
+  const busyParts = parts.filter(worksNow);
+  /** A part of another chat gets no repos of its own. */
+  const mayConnect = thread.partOf === null && thread.archivedAt === null && !clone;
+  const connector = !mayConnect ? null : { has: (repo: string) => places.some((p) => p.repo.toLowerCase() === repo.toLowerCase()), open: setConnecting };
+  const leads = thread.partOf === null ? undefined : threads.find((t) => t.id === thread.partOf);
+  const canPlan = thread.mode === "brainstorm" && thread.archivedAt === null && !clone && last?.status === "completed" && last.source !== "terminal" && thread.badge !== "question" && !runs.some((r) => r.status === "queued");
+  const own = thread.workspaceKind === "existing";
+  const filled: Filled = {
+    steps: round !== null,
+    checklist: has.data?.checklist ?? false,
+    agents: parts.length + (agents.data?.helpers.length ?? 0) > 0,
+    resources: has.data?.resources ?? false,
+    plan: has.data?.plan ?? data.items.some((i) => i.type === "proposed_plan"),
+    decisions: has.data?.decisions ?? false,
+    // Until git has answered: what the answers so far changed.
+    changes: changes.data ? changes.data.files.length > 0 : data.checkpoints.some((c) => c.files.length > 0),
+    pull: parts.length > 0 || pullWords !== null,
+    artifacts: has.data?.artifacts ?? false,
+  };
+  const { tabs, more } = sideTabs({ plain, parts: parts.length > 0, noGit: changes.data?.state === "plain", page: page === true, filled, opened, asked: place.tab });
+  const tab = openTab({ tabs, filled, asked: place.tab, was: wasTab.current, first: plain ? "agents" : firstTab(thread.mode, round !== null) });
+  const allKnown = [has, agents, autoAnswer, ...(hasCode ? [changes] : [])].every((a) => a.data !== null || a.error !== null);
+  if (place.tab === null && allKnown) wasTab.current = tab !== null && filled[tab] ? tab : null;
+  /** Also one that is empty and was opened by hand, or is named in the address. */
+  const isAny = tabs.some((t) => filled[t.id] || t.closes) || (tab !== null && tab === place.tab);
+  const view = wide ? (place.view ?? (isAny ? "both" : "chat")) : place.view === "side" ? "side" : "chat";
+  const isFull = full && !isCode && view !== "chat" && tab === "preview";
+  if (full && !isFull) setFull(false);
+  const side = {
+    tabs,
+    more,
+    tab,
+    add: (id: SideTab) => {
+      setOpened([...opened.filter((t) => t !== id), id]);
+      show({ tab: id });
+    },
+    close: (id: SideTab) => {
+      setOpened(opened.filter((t) => t !== id));
+      if (tab === id) show({ tab: null, view: wide ? "both" : "side" });
+    },
+  };
+  const term = hasFolder ? place.term : null;
+  /** One thing at a time. */
+  const termAlone = narrow && term !== null;
+  /** Beside the way back to the chat, while something else is on the screen. */
+  const working = running && (running.status === "waiting" ? <span aria-label={`${who} needs you`} className="size-1.5 rounded-full bg-ask" /> : <span aria-label={`${who} is working`} className="size-1.5 animate-pulse rounded-full bg-good" />);
+  const halts = [
+    running && clone && <Fragment key="back">{takeBack("Stop")}</Fragment>,
+    isLive(round) && !clone && <PauseButton key="pause" client={client} threadId={threadId} round={round} connected={connected} />,
+    running && !clone && (!isLive(round) || round.state === "paused") && <Stop key={running.id} client={client} threadId={threadId} connected={connected} asked={running.stopRequestedAt !== null} which={busyParts.length > 0 ? () => setStopping(true) : null} />,
+    !running && busyParts.length > 0 && <HaltButton key="parts" icon="stop" label="Stop" title={`Stop the work in ${busyParts.map((p) => p.repo).join(" and ")}`} tone="bad" disabled={!connected} onClick={() => setStopping(true)} />,
+  ].filter(Boolean);
+  const halt = halts.length > 0 ? halts : null;
+  /** They stand in the message box. Where that is not on the screen, in the head. */
+  const haltInHead = isCode || view === "side" || termAlone ? halt : null;
+  const where = (className: string) => (
+    <h1 className={`flex min-w-0 items-center gap-1.5 text-sm ${className}`}>
+      {leads && (
+        <Link href={chatViewHref(leads.id, { ...readChatView(""), tab: "agents", agent: threadId })} className="flex shrink-0 items-center gap-1 text-quiet hover:text-ink" title={`This is a part of the chat ${leads.title}. Go there`}>
+          <Icon name="back" size={14} />
+          Main chat
+        </Link>
+      )}
+      {isCode && parts.length > 0 && here ? (
+        <Select aria-label="Which repo to show" className="min-w-0 border-transparent! bg-transparent! px-1! text-sm" value={here.threadId} onPick={(id) => show(toPart(id === threadId ? null : id))} options={places.map((p) => ({ value: p.threadId, label: placeText(p) }))} />
+      ) : (
+        <>
+      <Link href={newChatHref(thread.projectId)} className={`shrink-0 font-medium hover:underline ${plain && narrow ? "hidden" : ""}`} title={plain ? "Start another chat without a repo" : "Start another chat in this repo"}>
+        {name}
+      </Link>
+      {(thread.branch ?? (own ? thread.baseRef : null)) !== null && (
+        <>
+          <span className="text-quiet">/</span>
+          <span className="truncate font-mono text-xs text-quiet" title={own ? `Works in your own folder: ${thread.worktreePath ?? name}` : `Works in a separate copy: ${thread.worktreePath ?? ""}`}>
+            {thread.branch ?? thread.baseRef}
+          </span>
+        </>
+      )}
+      {plain && mayConnect && parts.length === 0 && (
+        <button type="button" onClick={() => setConnecting("")} className="shrink-0 text-quiet underline underline-offset-2 hover:text-ink">
+          Connect a repo
+        </button>
+      )}
+      <PartsInHead places={places.filter((p) => p.part !== null)} fits={fitting(places, narrow ? 0 : width / 17) - (plain ? 0 : 1)} open={openPart} />
+        </>
+      )}
+    </h1>
+  );
+  /** Only this chat. The others stand in the list on the left. */
+  const title = (className: string) => (
+    <span className={`min-w-0 truncate text-sm ${className}`} title={thread.title}>
+      {thread.title}
+    </span>
+  );
+  return (
+    <Who value={who}>
+    <div ref={setBox} className="flex min-h-0 flex-1 flex-col">
+      {stopping && <StopParts client={client} threadId={threadId} repos={busyParts.map((p) => p.repo).join(" and ")} main={running !== undefined} onClose={() => setStopping(false)} />}
+      {connecting !== null && (
+        <ConnectDialog
+          client={client}
+          threadId={threadId}
+          repos={repos}
+          wanted={connecting || null}
+          first={plain}
+          waits={plain && running !== undefined}
+          onClose={() => setConnecting(null)}
+          onDone={(chat) => {
+            setConnecting(null);
+            if (chat !== threadId) openPart(chat);
+          }}
+        />
+      )}
+      {narrow ? (
+        <header className="relative border-b border-line">
+          <div className="flex min-h-11 flex-wrap items-center gap-2 px-2 py-1">
+            <span className="contents md:hidden">
+              <IconButton icon="menu" label="Show repos and chats" onClick={openMenu} />
+            </span>
+            <div role="group" aria-label="What to show" className="segments">
+              <button type="button" aria-pressed={!termAlone && !isCode && view === "chat"} onClick={() => show({ page: "agent", view: "chat" })}>
+                Chat
+                {isCode && working}
+              </button>
+              <button type="button" aria-pressed={!termAlone && !isCode && view === "side"} onClick={() => show({ page: "agent", view: "side" })}>
+                Details
+              </button>
+              {hasCode && (
+                <button type="button" aria-pressed={!termAlone && isCode} onClick={() => show({ page: "code" })}>
+                  Code
+                </button>
+              )}
+            </div>
+            <div className="ml-auto flex items-center gap-2">
+              {haltInHead}
+              <More pull={plain ? null : pullWords} command={terminalCommand(thread)} terminal={hasTerminal ? { text: term === null ? "Open the terminal" : "Hide the terminal", onPick: toggleTerminal } : null} openPull={pull} connect={mayConnect ? { text: plain ? "Connect a repo" : "Add another repo", onPick: () => setConnecting("") } : null} newChat={{ text: `New chat ${plain ? "without a repo" : `in ${name}`}`, onPick: () => goTo(newChatHref(thread.projectId)) }} />
+            </div>
+          </div>
+          <div className="flex items-center gap-3 px-3">
+            {where("max-w-[38%] shrink-0")}
+            <span aria-hidden className="h-4 border-l border-edge" />
+            {title("flex-1 py-2")}
+          </div>
+        </header>
+      ) : (
+        <header className={`relative flex min-h-11 items-center gap-x-3 border-b border-line px-3 ${wide ? "" : "flex-wrap"}`}>
+          <nav aria-label="Agent or code" className={!hasCode ? "hidden" : "segments my-1.5"}>
+            {(["agent", "code"] as const).map((page) => (
+              <button key={page} type="button" aria-current={place.page === page ? "page" : undefined} title={`${page === "agent" ? `The chat with ${who}` : "All files of this branch, to change them yourself"} (${MAC ? "⇧⌘E" : "Ctrl+Shift+E"} goes to the other)`} onClick={() => show({ page })}>
+                {page === "agent" ? "Agent" : "Code"}
+                {page === "agent" && isCode && working}
+              </button>
+            ))}
+          </nav>
+          {where(wide ? `${parts.length > 0 ? "max-w-[50%]" : "max-w-[34%]"} shrink-0` : "min-w-40 flex-1")}
+          {title(wide ? "flex-1" : "order-1 basis-full pb-2")}
+          <div className={`ml-auto flex shrink-0 items-center gap-2 ${plain ? "my-1.5" : ""}`}>
+            {hasTerminal && <IconButton icon="terminal" label={`${term === null ? "Open" : "Hide"} the terminal (${MAC ? "⌃`" : "Ctrl+`"})`} aria-pressed={term !== null} onClick={toggleTerminal} className={term !== null ? "bg-picked text-ink" : ""} />}
+            {hasCode && <PullButton words={pullWords} whole={parts.length > 0 ? wholePull(places, pulls.views) : null} shown={!isCode && view !== "chat" && tab === "pull"} open={pull} />}
+            {haltInHead}
+            <div role="group" aria-label="What to show" className={isCode ? "hidden" : "segments"}>
+              {([["chat", "Chat"], ...(wide ? [["both", "Both"] as const] : []), ["side", "Details"]] as const).map(([id, words]) => (
+                <button key={id} type="button" aria-pressed={view === id} onClick={() => show({ view: id })}>
+                  {words}
+                </button>
+              ))}
+            </div>
+          </div>
+        </header>
+      )}
+      <div className={`${isCode || termAlone ? "hidden" : "flex"} min-h-0 flex-1`}>
+        <section aria-label="Chat" className={`${view === "side" ? "hidden" : "flex"} min-w-0 flex-1 flex-col`}>
+          <Scroller asking={running?.status === "waiting"} working={running !== undefined} older={data.cursor === null ? null : older}>
+            {rows.length === 0 && runs.length === 0 && <p className="py-12 text-center text-quiet">{plain ? "Nothing here yet. Write the first message." : `Nothing here yet. Tell ${who} what to do in this repo.`}</p>}
+            <OpenPath value={plain ? null : opener}>
+              <OfChat client={client} threadId={threadId} peek={place.tab === null && wide && place.view !== "chat" && (tab === null || tab === "artifacts" || !filled[tab])} open={(artifact) => show({ tab: "artifacts", artifact, version: null, view: wide ? "both" : "side" })}>
+              <ConnectRepo value={connector}>
+              <Rows client={client} rows={rows} data={data} connected={connected} clone={clone} takeBack={clone && takeBack("Take it back")} onOpenPull={pull} onOpenChanges={() => show({ ...toPart(null), tab: "changes", view: wide ? "both" : "side" })} onOpenAgent={(agent) => show({ tab: "agents", agent, view: wide ? "both" : "side" })} onOpenPlan={(version) => show({ tab: "plan", plan: version === rows.findLast((r) => r.kind === "plan")?.plan.version ? null : version, view: wide ? "both" : "side" })} />
+              </ConnectRepo>
+              <WritingCards />
+              </OfChat>
+            </OpenPath>
+            {/* One that is open beside the chat shows its own card there. */}
+            <PartAsks client={client} parts={view === "both" && tab === "agents" ? parts.filter((p) => p.threadId !== place.agent) : parts} connected={connected} open={openPart} />
+            {round?.ask && <AutoAsk key={round.ask.decisionId} client={client} ask={round.ask} connected={connected} />}
+            {canPlan && <WritePlan key={last!.id} client={client} threadId={threadId} connected={connected} />}
+            <RepoSettings client={client} project={clone ? undefined : project} />
+          </Scroller>
+          {view === "chat" && round && <AutoBar round={round} open={() => show({ tab: "steps", view: wide ? "both" : "side" })} />}
+          <Write client={client} data={data} repoId={repoId ?? thread.projectId} draft={draft} connected={connected} byItself={isLive(round)} needsClaude={thread.partOf !== null ? "This chat does a part for another chat. Only Claude can do that." : parts.length > 0 ? "Other repos are connected to this chat. Only Claude works in more than one." : isLive(round) ? "Claude is working through steps. Stop it to use other programs." : null} halt={haltInHead ? null : halt} />
+        </section>
+        {view !== "chat" && (
+          <Beside both={view === "both"} full={isFull} leaveFull={leaveFull}>
+            <SidePanel client={client} data={data} connected={connected} place={place} side={side} full={isFull} setFull={setFull} changes={changes} auto={round && auto} show={show} draft={draft} draftOf={draftOf} agents={agents} places={places} pulls={pulls} connect={mayConnect ? () => setConnecting("") : null} toChat={() => (leaveFull(), show({ page: "agent", view: wide ? "both" : "chat" }))} />
+          </Beside>
+        )}
+      </div>
+      {codeSeen && (
+        <div className={`${isCode && !termAlone ? "flex" : "hidden"} min-h-0 flex-1 flex-col`}>
+          {here?.part ? (
+            <OfPart key={here.threadId} client={client} threadId={here.threadId}>
+              {(data) => <CodePage client={client} data={data} place={place} visible={isCode} show={show} addToChat={addTo(here.threadId)} />}
+            </OfPart>
+          ) : (
+            <CodePage client={client} data={data} place={place} visible={isCode} show={show} addToChat={addToChat} />
+          )}
+        </div>
+      )}
+      {term !== null && here && <Terminals key={here.threadId} client={client} threadId={here.threadId} shown={term} where={parts.length > 0 ? placeText(here) : null} alone={termAlone} asked={termAsked === here.threadId} locked={thread.archivedAt !== null} show={(term) => show({ term })} />}
+    </div>
+    </Who>
+  );
+}
+
+/** What has no room in a narrow head. */
+function More({ pull, command, terminal, openPull, connect, newChat }: { /** Null = nothing to send or to see. */ pull: PullWords | null; /** Goes on with it in the terminal. */ command: string | null; terminal: MenuItem | null; openPull: () => void; connect: MenuItem | null; newChat: MenuItem }) {
+  return <Menu label="More for this chat" className="size-8! pointer-coarse:size-10!" items={[...(pull ? [{ text: pull.merged ? `${pull.text}, merged` : pull.text, onPick: openPull }] : []), ...(terminal ? [terminal] : []), ...(connect ? [connect] : []), ...(command ? [{ text: "Copy the command for the terminal", onPick: () => void navigator.clipboard.writeText(command) }] : []), newChat]} />;
+}
+
+function Stop({ client, threadId, connected, asked, which }: { client: WsClient; threadId: string; connected: boolean; asked: boolean; /** Other repos work too: asks which of it stops. */ which: (() => void) | null }) {
+  const stop = useAction();
+  return (
+    <>
+      <HaltError>{stop.error}</HaltError>
+      <HaltButton icon="stop" label={stop.phase === "ready" && !asked ? "Stop" : "Stopping…"} title={stop.phase === "ready" && !asked ? "Stop this answer" : "Stopping…"} tone="bad" disabled={stop.phase !== "ready" || !connected || asked} onClick={which ?? (() => void stop.run(() => client.request("thread.stop", { threadId })))} />
+    </>
+  );
+}

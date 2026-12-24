@@ -1,0 +1,23 @@
+name: web-app
+github: acme/web-app
+summary: The website where customers see their weekly report.
+read_from: {branch: main, commit: 1a2b3c4, date: 2026-12-18}
+skills:
+  - release
+deploys:
+  - {target: eks, name: web-app, branches: {dev: dev, prod: main}, evidence: [serve.ts:9]}
+connections:
+  - id: api:api-server/reports
+    direction: in
+    what: GET. The rows of the weekly report
+    config: API_URL
+    evidence: [src/page.ts:1]
+    status: confirmed
+  - id: kinesis:user-events-{env}
+    direction: out
+    what: One event for each visit and download
+    config: EVENTS_STREAM
+    evidence: [src/page.ts:5]
+    status: inferred
+unknowns:
+  - Who reads the download events besides demo-rewards

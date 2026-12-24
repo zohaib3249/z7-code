@@ -1,0 +1,80 @@
+import { STOPS, whenText } from "../../../shared/automationText.ts";
+import type { FoundChat } from "../../../shared/doing.ts";
+import type { MethodName } from "../../../shared/protocol.ts";
+import { pullState } from "../../../shared/states.ts";
+import type { AutomationFields } from "../../../shared/team.ts";
+import type { ReviewFile } from "../../../shared/work.ts";
+import { settingsLook } from "./settings.ts";
+import { type Look, maybe, num, str, wrong } from "./kinds.ts";
+
+const REPO = { "repo?": "The folder of a repo inside the chat's own" };
+const inside = (repo: string | null) => (repo === null ? {} : { repo });
+const file = (f: ReviewFile) => `${f.path}${f.from ? ` (was ${f.from})` : ""} [${f.kind}] +${f.additions} -${f.deletions}`;
+const look = (name: string, group: string, method: MethodName, about: string, takes: Record<string, string>, run: Look["look"]): Look => ({ kind: "look", name, group, method, about, takes, look: run });
+const auto = (a: AutomationFields) => ({ starts: whenText(a.trigger), agent: a.agent ?? "none, it reminds", repo: a.repo ? `${a.repo.owner}/${a.repo.name}` : "every repo", stops: STOPS[a.stop], does: a.what });
+
+const SHOWN_CHATS = 100;
+const ONLY = {
+  open: (c: FoundChat) => !c.archived,
+  finished: (c: FoundChat) => !c.archived && !["running", "queued", "waiting", "limited"].includes(c.state),
+  settled: (c: FoundChat) => !c.archived && c.done,
+  archived: (c: FoundChat) => c.archived,
+};
+/** What is brought back is picked: Claude reads names and states, not whole records. */
+export const LOOKS: readonly Look[] = [
+  look("changes", "Changes and commits", "code.review", "What is changed and not committed: still to review, and accepted", {}, async (_, ctx) => {
+    const r = await ctx.read("code.review", { threadId: ctx.threadId });
+    return { branch: r.branch, to_review: r.open.map(file), accepted: r.accepted.map(file), ...(r.more > 0 ? { not_listed: r.more } : {}), commits_not_on_github: r.unsent, ...(r.inner.length === 0 ? {} : { repos_inside: r.inner.map((i) => ({ repo: i.path, branch: i.branch, commits_not_on_github: i.unsent })) }) };
+  }),
+  look("my_pull_request", "Pull requests", "pull.get", "How far this chat's branch is, and its pull request", REPO, async (given, ctx) => {
+    const v = await ctx.read("pull.get", { threadId: ctx.threadId, ...inside(maybe(given, "repo")) });
+    return { ...(v.not ? { not_possible: v.not } : {}), repo: v.on ? `${v.on.owner}/${v.on.name}` : null, branch: v.branch, goes_into: v.base, here: v.here, pull_request: v.pull && { number: v.pull.number, title: v.pull.title, state: pullState(v.pull).words, checks: v.pull.checkList.map((c) => `${c.name}: ${c.state}`) }, comments: v.comments.length, problem: v.problem };
+  }),
+  look("pull_requests", "Pull requests", "pull.list", "All open pull requests of this repo, and branches without one", REPO, async (given, ctx) => {
+    const l = await ctx.read("pull.list", { threadId: ctx.threadId, ...inside(maybe(given, "repo")) });
+    return { repo: `${l.repo.owner}/${l.repo.name}`, main: l.main, open: l.open.map((p) => ({ number: p.number, title: p.title, by: p.author, mine: p.mine, branch: p.branch, into: p.base, state: pullState(p).words })), ...(l.more > 0 ? { not_listed: l.more } : {}), branches: l.branches.map((b) => b.name), problem: l.problem };
+  }),
+  look("pull_request", "Pull requests", "pull.one", "One pull request of this repo: its text, checks and comments", { number: "Its number", ...REPO }, async (given, ctx) => {
+    const number = num(given, "number");
+    if (number === null) throw wrong("Give `number`.");
+    const { pull: p, mine, comments } = await ctx.read("pull.one", { threadId: ctx.threadId, ...inside(maybe(given, "repo")), number });
+    return { number, title: p.title, by: p.author, mine, state: pullState(p).words, branch: p.branch, into: p.base, commit: p.headSha, i_may_merge: p.mayMerge, ways_to_merge: p.styles, checks: p.checkList.map((c) => ({ name: c.name, state: c.state, needed: c.required })), text: p.text, comments: comments.map((c) => ({ id: c.id, by: c.author, at: c.path ? `${c.path}:${c.line}` : null, text: c.text })) };
+  }),
+  look("waiting", "What waits for the user", "decision.list", "What is in the Inbox: questions, plans, drafts", {}, async (_, ctx) => (await ctx.read("decision.list", {})).open.map((d) => ({ what: d.title, kind: d.kind, chat: d.chat, repo: d.repo }))),
+  look("reviews", "What waits for the user", "automations.needs", "Pull requests where somebody waits for the user's review", {}, async (_, ctx) => (await ctx.read("automations.needs", {})).reviews.map((r) => ({ key: r.key, title: r.title, by: r.author, state: r.state, said: r.said, url: r.url }))),
+  look("chats", "Chats", "chats.find", "Chats, last used first. settled = the user put it aside as done", { "words?": "Of the title, repo or branch", "only?": "open (not in the archive), finished (open, and nothing goes on or waits in it), settled or archived" }, async (given, ctx) => {
+    const { chats: all, more } = await ctx.read("chats.find", { text: maybe(given, "words") ?? "" });
+    const only = maybe(given, "only");
+    if (only !== null && !Object.hasOwn(ONLY, only)) throw wrong(`\`only\` is one of: ${Object.keys(ONLY).join(", ")}.`);
+    const chats = only === null ? all : all.filter(ONLY[only as keyof typeof ONLY]);
+    const left = more + Math.max(0, chats.length - SHOWN_CHATS);
+    return { this_chat: ctx.threadId, how_many: chats.length, chats: chats.slice(0, SHOWN_CHATS).map((c) => ({ id: c.id, title: c.title, repo: c.repo, branch: c.branch, state: c.state, used: c.updatedAt.slice(0, 10), ...(c.done ? { settled: true } : {}), ...(c.archived ? { archived: true } : {}) })), ...(left > 0 ? { not_listed: left } : {}) };
+  }),
+  look("repos", "Chats", "repos.list", "The user's repos, here and on GitHub", {}, async (_, ctx) => {
+    const { local, remote } = await ctx.read("repos.list", {});
+    return { here: local.map((r) => ({ name: ctx.repoName(r.projectId), github: r.github && `${r.github.owner}/${r.github.name}`, ...(r.missing ? { folder_is_gone: true } : {}) })), only_on_github: remote.map((r) => `${r.owner}/${r.name}`) };
+  }),
+  look("copies", "Chats", "copies.list", "Copies of repos that chats made, their size and what would be lost", {}, async (_, ctx) => (await ctx.read("copies.list", {})).copies.map((c) => ({ path: c.path, repo: c.repo, branch: c.branch, megabytes: c.bytes === null ? null : Math.round(c.bytes / 1e6), last_used: c.lastUsed, in_use: c.busy, only_here: c.stays, chats: c.chats.map((x) => x.title) }))),
+  look("automations", "Automations", "automations.list", "The automations, and what they did last", {}, async (_, ctx) => {
+    const { automations, runs } = await ctx.read("automations.list", {});
+    return { automations: automations.map((a) => ({ id: a.id, title: a.title, on: a.on, made_by_user: a.own, ...auto(a), last: a.last?.said ?? null, next: a.nextAt })), runs: runs.slice(0, 20).map((r) => ({ automation: r.automation, state: r.state, said: r.said, at: r.at })) };
+  }),
+  look("agents", "Automations", "agents.list", "The agents an automation can work with", {}, async (_, ctx) => (await ctx.read("agents.list", { projectId: null })).agents.filter((a) => a.used).map((a) => ({ name: a.name, about: a.description }))),
+  look("tickets", "Tickets", "jira.find", "Find Jira tickets", { words: "Words or a number" }, async (given, ctx) => (await ctx.read("jira.find", { text: str(given, "words", 500) })).tickets.map((t) => ({ key: t.key, title: t.title, status: t.status, for: t.assignee, due: t.due }))),
+  look("ticket_steps", "Tickets", "jira.ticket", "Where a ticket stands and where it can go", { ticket: "Its number" }, async (given, ctx) => {
+    const { ticket: t, steps, chats } = await ctx.read("jira.ticket", { key: str(given, "ticket", 50).toUpperCase() });
+    return { key: t.key, title: t.title, status: t.status, can_go_to: steps.map((s) => s.name), chats };
+  }),
+  look("plugins", "Plugins, skills and MCP servers", "plugins.list", "Plugins and skills that were added", {}, async (_, ctx) => (await ctx.read("plugins.list", {})).plugins.map((p) => ({ name: p.title, kind: p.kind, on: p.on, from: p.from, skills: p.skills.map((s) => s.name), mcp_servers: p.tools }))),
+  // Never the values: some are typed in by the user.
+  look("mcp_servers", "Plugins, skills and MCP servers", "tools.list", "The MCP servers, on or off, and what is still to be filled in", {}, async (_, ctx) => {
+    const { servers, needs } = await ctx.read("tools.list", {});
+    return servers.map((s) => ({ name: s.name, about: s.about, on: s.on, still_to_fill_in: needs[s.id] ?? [], last_test: s.tested?.message ?? null }));
+  }),
+  look("artifacts", "Artifacts", "artifacts.list", "The artifacts that were made", { "all?": "true = of all chats, not only this one" }, async (given, ctx) => (await ctx.read("artifacts.list", { threadId: given.all === true ? null : ctx.threadId, deleted: false })).artifacts.slice(0, 100).map((a) => ({ id: a.id, title: a.title, kind: a.kind, version: a.version, chat: a.chat }))),
+  settingsLook,
+  look("limits", "Limits", "limits.get", "How much of Claude's limits is used, when they start anew, and what stops the work", {}, async (_, ctx) => {
+    const l = await ctx.read("limits.get", { threadId: ctx.threadId });
+    return { limits: l.windows.map((w) => ({ name: w.name, percent_used: w.percent, percent_left: w.percent === null ? null : Math.max(0, 100 - w.percent), starts_anew: w.resetsAt, as_of: w.at })), problem: l.problem, stopped_because: l.stops.map((s) => s.text), agents_at_work: l.working };
+  }),
+];

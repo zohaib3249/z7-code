@@ -1,0 +1,155 @@
+import { useEffect, useLayoutEffect, useRef } from "react";
+import type { ArtifactRow, ArtifactWriting } from "../../../../shared/protocol.ts";
+import { KIND, sizeText } from "../../logic/artifacts.ts";
+import type { ChatView } from "../../logic/route.ts";
+import { HREF } from "../../logic/route.ts";
+import { age } from "../../logic/sidebar.ts";
+import type { WsClient } from "../../rpc/socket.ts";
+import type { ThreadData } from "../../rpc/threadStore.ts";
+import { Blank, Button, ErrorText, Link } from "../bits.tsx";
+import { useAnswer, useNow } from "../hooks.ts";
+import { WRITING } from "./Card.tsx";
+import { Document } from "./Document.tsx";
+import { KindMark, Small } from "./Small.tsx";
+import { Table } from "./Table.tsx";
+import { Viewer } from "./Viewer.tsx";
+
+/** What was made in a chat, beside it. */
+export function ArtifactsPanel({ client, data, connected, place, show, toChat }: { client: WsClient; data: ThreadData; connected: boolean; place: ChatView; show: (patch: Partial<ChatView>) => void; toChat: () => void }) {
+  const { id: threadId, worktreePath } = data.thread;
+  const list = useAnswer(client, "artifacts.list", { threadId, deleted: false }, ["artifacts"]);
+  const writing = useAnswer(client, "artifacts.writing", { threadId }, ["writing"]).data?.writing;
+  const all = list.data?.artifacts;
+  const following = place.artifact === WRITING;
+  const last = all?.reduce<ArtifactRow | null>((best, a) => (best === null || a.updatedAt > best.updatedAt ? a : best), null);
+  /** What was made last before this one. */
+  const before = useRef<string | null>(null);
+  useEffect(() => {
+    if (following && writing?.length && before.current === null) before.current = last?.updatedAt ?? "";
+  }, [following, writing, last]);
+  // It is written: the next one that is there is the one. None comes when Claude was stopped, or the call went wrong.
+  const written = following && writing?.length === 0 && last !== undefined;
+  const made = written && last !== null && (before.current === null || last.updatedAt > before.current) ? last.id : null;
+  useEffect(() => {
+    if (!written) return;
+    const go = () => {
+      before.current = null;
+      show({ artifact: made, version: null });
+    };
+    if (made !== null) return go();
+    const timer = setTimeout(go, 4000);
+    return () => clearTimeout(timer);
+  }, [written, made]);
+  if (following) return writing?.[0] ? <Growing key={writing[0].callId} client={client} writing={writing[0]} back={() => show({ artifact: null })} /> : <Blank title="Loading…" />;
+  if (place.artifact !== null) {
+    return (
+      <Viewer
+        key={place.artifact}
+        client={client}
+        id={place.artifact}
+        place={{ threadId, hasFolder: worktreePath !== null, version: place.version, setVersion: (version) => show({ version }), back: () => show({ artifact: null, version: null }), connected, toChat, toChanges: () => show({ tab: "changes" }) }}
+      />
+    );
+  }
+  if (!all) return <Blank title={list.error ? "The artifacts could not be loaded" : "Loading…"}>{list.error && <><ErrorText>{list.error}</ErrorText><Button onClick={list.refresh}>Try again</Button></>}</Blank>;
+  if (all.length === 0 && !writing?.length) {
+    return (
+      <Blank title="Nothing made yet">
+        <p className="text-quiet">Pages, documents, diagrams and tables that Claude makes in this chat show here. Ask for one, like “make a dashboard of the test times” or “draw how these parts talk to each other”.</p>
+        <Link href={HREF.artifacts} className="text-accent underline">
+          All artifacts
+        </Link>
+      </Blank>
+    );
+  }
+  return (
+    <div className="@container min-h-0 flex-1 overflow-y-auto p-3.5">
+      <ul className="grid grid-cols-1 gap-3 @lg:grid-cols-2">
+        {writing?.map((w) => (
+          <li key={w.callId}>
+            <button type="button" onClick={() => show({ artifact: WRITING })} className="flex size-full min-h-[92px] items-center gap-3 rounded-lg border border-line bg-card px-3.5 text-left hover:border-edge">
+              <KindMark kind={w.kind} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{w.title}</span>
+                <span className="text-sm text-good">Claude is writing it</span>
+              </span>
+            </button>
+          </li>
+        ))}
+        {all.map((a) => (
+          <li key={a.id}>
+            <Row client={client} artifact={a} open={() => show({ artifact: a.id, version: null })} />
+          </li>
+        ))}
+      </ul>
+      <p className="pt-4 text-center text-sm">
+        <Link href={HREF.artifacts} className="text-quiet underline hover:text-ink">
+          All artifacts, of every chat
+        </Link>
+      </p>
+    </div>
+  );
+}
+
+function Row({ client, artifact: a, open }: { client: WsClient; artifact: ArtifactRow; open: () => void }) {
+  const now = useNow();
+  return (
+    <button type="button" onClick={open} className="flex w-full flex-col overflow-hidden rounded-lg border border-line bg-card text-left hover:border-edge">
+      <span className="relative block aspect-[16/9] w-full border-b border-line">
+        <Small client={client} artifact={a} />
+      </span>
+      <span className="flex w-full items-center gap-2 px-3 py-2.5">
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">{a.title}</span>
+          <span className="block truncate text-xs text-quiet">
+            {a.version > 1 && `Version ${a.version}, `}
+            {age(a.updatedAt, now)}
+          </span>
+        </span>
+        <span className="shrink-0 text-xs text-quiet">{KIND[a.kind].words}</span>
+      </span>
+    </button>
+  );
+}
+
+/** Only the end of a very long one: it is still being written. */
+const MOST = 60_000;
+const NO_FILES: never[] = [];
+
+/** It grows while Claude writes. Pages and drawings show as text until they are whole: half of a script does not run. */
+function Growing({ client, writing: w, back }: { client: WsClient; writing: ArtifactWriting; back: () => void }) {
+  const area = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+  useLayoutEffect(() => {
+    if (atEnd.current && area.current) area.current.scrollTop = area.current.scrollHeight;
+  }, [w.text]);
+  return (
+    <section aria-label={w.title} className="flex min-h-0 flex-1 flex-col">
+      <header className="flex min-h-11 items-center gap-2.5 border-b border-line px-3.5 py-1.5">
+        <KindMark kind={w.kind} />
+        <h2 className="min-w-0 flex-1 truncate text-base font-medium">{w.title}</h2>
+        <span className="inline-flex shrink-0 items-center gap-2 text-sm text-good">
+          <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-good" />
+          Writing, {sizeText(w.text.length)}
+        </span>
+        <Button look="quiet" className="px-2!" onClick={back}>
+          All of this chat
+        </Button>
+      </header>
+      {w.kind === "table" ? (
+        <Table text={w.text} marking={false} onSpot={() => {}} />
+      ) : (
+        <div
+          ref={area}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+          }}
+          className="min-h-0 flex-1 overflow-y-auto px-5 py-5"
+        >
+          {w.kind === "document" ? <Document client={client} text={w.text} files={NO_FILES} growing whole /> : <pre className="font-mono text-sm leading-relaxed whitespace-pre-wrap text-quiet [overflow-wrap:anywhere]">{w.text.slice(-MOST)}</pre>}
+        </div>
+      )}
+    </section>
+  );
+}

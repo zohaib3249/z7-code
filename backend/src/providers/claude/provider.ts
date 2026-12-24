@@ -1,0 +1,81 @@
+import { existsSync } from "node:fs";
+import type { Provider, ProviderSession, SessionOptions, ToolCheck, HelperBack, HelperOf, Reminder, Ending } from "../types.ts";
+import { claudeAs } from "../../accounts/homes.ts";
+import { MAIN_ACCOUNT } from "../../../../shared/accounts.ts";
+import { claudeEnv, MANAGED_MCP_FILE } from "./env.ts";
+import { sessionKey } from "./options.ts";
+import { findResumePoint } from "./resume.ts";
+import { ClaudeSession, type ClaudeSessionDeps, ToolsStuck } from "./session.ts";
+import type { Toolbox } from "./toolbox.ts";
+
+export interface ClaudeProviderOptions {
+  env?: NodeJS.ProcessEnv;
+  executable?: string;
+  /** Before every tool call. Left out = only the built-in guardrails. */
+  check?: ToolCheck;
+  helperBack?: HelperBack;
+  helperOf?: HelperOf;
+  reminder?: Reminder;
+  ending?: Ending;
+  usage?: (info: Parameters<NonNullable<ClaudeSessionDeps["usage"]>>[0], account: string) => void;
+  /** Which account a chat uses. Left out = the one of this computer. */
+  accounts?: { of(threadId: string): string; vars(id: string): Record<string, string>; ready(id: string): Promise<void>; began(threadId: string, id: string): void };
+  reached?: ClaudeSessionDeps["reached"];
+  /** The user's own tool servers. Left out = none. */
+  tools?: Toolbox;
+  toolsTimeoutMs?: number;
+}
+
+export class ClaudeProvider implements Provider {
+  readonly id = "claude";
+  private readonly options: ClaudeProviderOptions;
+
+  constructor(options: ClaudeProviderOptions = {}) {
+    this.options = options;
+  }
+
+  sessionKey(opts: SessionOptions): string {
+    const account = this.accountOf(opts);
+    // With another account it is another process, that goes on with the same conversation.
+    return account === MAIN_ACCOUNT ? sessionKey(opts) : `${sessionKey(opts)} ${account}`;
+  }
+
+  private accountOf({ threadId }: SessionOptions): string {
+    return this.options.accounts?.of(threadId) ?? MAIN_ACCOUNT;
+  }
+
+  async openSession(opts: SessionOptions, signal?: AbortSignal): Promise<ProviderSession> {
+    const { env = process.env, executable, check, helperBack, helperOf, reminder, ending, usage, reached, tools, toolsTimeoutMs } = this.options;
+    const resumeAt = opts.resumeAt !== undefined ? opts.resumeAt : opts.resume || opts.copyOf ? await findResumePoint(opts.copyOf ?? opts.nativeSessionId, env) : undefined;
+    const account = this.accountOf(opts);
+    const key = this.sessionKey(opts);
+    this.options.accounts?.began(opts.threadId, account);
+    await this.options.accounts?.ready(account);
+    const open = (toolbox: Toolbox | undefined) =>
+      ClaudeSession.open(opts, {
+        key,
+        env: claudeAs(claudeEnv(env, opts.threadId), this.options.accounts?.vars(account)),
+        managedMcp: existsSync(MANAGED_MCP_FILE),
+        ...(check === undefined ? {} : { check }),
+        ...(helperBack === undefined ? {} : { helperBack }),
+        ...(helperOf === undefined ? {} : { helperOf }),
+        ...(reminder === undefined ? {} : { reminder }),
+        ...(ending === undefined ? {} : { ending }),
+        ...(usage === undefined ? {} : { usage: (info) => usage(info, account) }),
+        ...(reached === undefined ? {} : { reached }),
+        ...(toolbox === undefined ? {} : { tools: toolbox }),
+        ...(toolsTimeoutMs === undefined ? {} : { toolsTimeoutMs }),
+        ...(resumeAt === undefined ? {} : { resumeAt }),
+        ...(signal === undefined ? {} : { signal }),
+        ...(executable === undefined ? {} : { executable }),
+      });
+    try {
+      return await open(tools);
+    } catch (err) {
+      if (!(err instanceof ToolsStuck) || !tools) throw err;
+      // Once more without them: a chat that can't use a tool is better than none.
+      console.error(`claude hung on the tool servers of chat ${opts.threadId}; starting it without them`);
+      return open({ open: async () => ({ servers: {}, failed: (opts.skills?.tools ?? []).map((t) => ({ name: t.name, why: "It took too long to answer." })) }), failed: tools.failed, ...(tools.heard === undefined ? {} : { heard: tools.heard }) });
+    }
+  }
+}

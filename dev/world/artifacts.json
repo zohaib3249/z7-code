@@ -1,0 +1,46 @@
+[
+  {
+    "when": "dashboard",
+    "say": "I'll put the numbers of the report on one page.",
+    "pause": 40,
+    "input": {
+      "title": "Weekly report",
+      "kind": "component",
+      "text": "import { useState } from \"react\";\nimport { Page, Grid, Card, Stat, Table, Badge, Choice } from \"ui\";\nimport { BarChart } from \"charts\";\nimport { Users } from \"icons\";\n\nconst ROWS = [\n  { customer: \"Blue Door Bakery\", date: \"2026-12-14\", total: 129.5, paid: true },\n  { customer: \"Nordic Tools\", date: \"2026-12-15\", total: 480, paid: true },\n  { customer: \"Lena's Flowers\", date: \"2026-12-16\", total: 74.25, paid: false },\n  { customer: \"Harbour, Boats & Co\", date: \"2026-12-18\", total: 1305, paid: false },\n];\n\nexport default function Report() {\n  const [show, setShow] = useState(\"all\");\n  const rows = ROWS.filter((r) => show === \"all\" || r.paid === (show === \"paid\"));\n  return (\n    <Page title=\"Weekly report\" about=\"From src/rows.ts, week of 14 December\" actions={<Choice label=\"Show\" options={[\"all\", \"paid\", \"open\"]} value={show} onChange={setShow} />}>\n      <Grid>\n        <Stat label=\"Total\" value={rows.reduce((sum, r) => sum + r.total, 0)} unit=\"€\" />\n        <Stat label=\"Customers\" value={rows.length} icon={Users} />\n      </Grid>\n      <Card title=\"By customer\">\n        <BarChart horizontal data={rows} x=\"customer\" y=\"total\" format={(v) => \"€\" + v} />\n      </Card>\n      <Card title=\"All orders\">\n        <Table search rows={rows} columns={[\"customer\", \"date\", { key: \"total\", align: \"right\" }, { key: \"paid\", render: (ok) => <Badge tone={ok ? \"good\" : \"ask\"}>{ok ? \"Paid\" : \"Open\"}</Badge> }]} />\n      </Card>\n    </Page>\n  );\n}\n"
+    }
+  },
+  {
+    "when": "write a document",
+    "say": "I'll write it down.",
+    "pause": 30,
+    "input": {
+      "title": "How totals are made",
+      "kind": "document",
+      "text": "# How totals are made\n\nEvery order has a total in **cents**. `src/totals.ts` adds them up, and only there. (mistake)\n\n```mermaid\nflowchart LR\n  shop[Shop] --> api[api-server] --> web[web-app]\n```\n\n| Step | Where |\n|---|---|\n| Read orders | api-server |\n| Add up | web-app |\n\n## Total\n\n1. An empty report is 0.\n2. It is rounded only when it is shown.\n"
+    }
+  },
+  {
+    "when": "draw a diagram",
+    "input": { "title": "From order to report", "kind": "diagram", "text": "sequenceDiagram\n  participant B as Browser\n  participant A as api-server\n  participant D as Database\n  B->>A: GET /reports\n  A->>D: orders of the user\n  D-->>A: rows\n  A-->>B: rows and total\n" }
+  },
+  {
+    "when": "make a table",
+    "input": { "title": "Orders", "kind": "table", "text": "Customer,Date,Total\nBlue Door Bakery,2026-12-14,129.50\nNordic Tools,2026-12-15,480.00\nLena's Flowers,2026-12-16,74.25\n\"Harbour, Boats & Co\",2026-12-18,1305.00\n" }
+  },
+  {
+    "when": "a picture",
+    "input": { "title": "Logo", "kind": "picture", "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 120 120\"><rect width=\"120\" height=\"120\" rx=\"24\" fill=\"#1f5fd1\"/><path d=\"M30 84V54M52 84V36M74 84V62M96 84V28\" stroke=\"white\" stroke-width=\"10\" stroke-linecap=\"round\"/></svg>" }
+  },
+  {
+    "when": "some code",
+    "input": { "title": "Orders without a customer", "kind": "code", "language": "sql", "text": "SELECT id, date, total\nFROM shop.public.orders\nWHERE customer_id IS NULL\nORDER BY date DESC\nLIMIT 100;\n" }
+  },
+  {
+    "when": "plain page",
+    "input": { "title": "Colour picker", "kind": "page", "text": "<!doctype html>\n<html>\n<style>body{font:16px system-ui;padding:24px;background:var(--page);color:var(--ink)}#box{height:120px;border-radius:12px;margin-top:16px}</style>\n<h1>Pick a colour</h1>\n<input type=\"range\" min=\"0\" max=\"360\" value=\"210\" id=\"hue\" aria-label=\"Colour\">\n<div id=\"box\"></div>\n<script>const show=()=>{document.getElementById('box').style.background=`hsl(${document.getElementById('hue').value} 70% 50%)`};document.getElementById('hue').oninput=show;show()</script>\n</html>\n" }
+  },
+  {
+    "when": "broken page",
+    "input": { "title": "A page with a mistake", "kind": "component", "text": "import { Page } from \"ui\";\n\nexport default function Broken() {\n  const rows = undefined;\n  return <Page title=\"Broken\">{rows.length}</Page>;\n}\n" }
+  }
+]

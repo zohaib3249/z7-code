@@ -1,0 +1,36 @@
+[
+ {
+  "repo": "acme/web-app",
+  "branch": "holiday-hours",
+  "by": "priya-s",
+  "hoursAgo": 50,
+  "commits": [
+   {
+    "message": "Show when a shop is closed",
+    "files": {
+     "src/holidays.ts": "/** Days a shop is closed. */\nexport const HOLIDAYS = [\"2026-12-25\", \"2027-01-01\"];\n"
+    }
+   }
+  ]
+ },
+ {
+  "repo": "acme/web-app",
+  "branch": "APP-150-week-totals",
+  "here": true,
+  "hoursAgo": 3,
+  "commits": [
+   {
+    "message": "Add up each week",
+    "files": {
+     "src/weeks.ts": "import type { Row } from \"./rows.ts\";\nimport { total } from \"./totals.ts\";\n\n/** The sum of one week. */\nexport const weekTotal = (rows: Row[]): number => total(rows);\n"
+    }
+   },
+   {
+    "message": "Test the week totals",
+    "files": {
+     "src/weeks.test.ts": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { weekTotal } from \"./weeks.ts\";\n\ntest(\"a week without orders is zero\", () => {\n  assert.equal(weekTotal([]), 0);\n});\n"
+    }
+   }
+  ]
+ }
+]

@@ -1,0 +1,7 @@
+{
+  "rewards": {
+    "dailyLogin": 10,
+    "firstPost": 50,
+    "dailyLimit": 500
+  }
+}

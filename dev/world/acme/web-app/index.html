@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Weekly report</title>
+    <link rel="stylesheet" href="/src/page.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Weekly report</h1>
+      <p id="week">Week of 14 December</p>
+    </header>
+    <main>
+      <div class="bar">
+        <label>From <input type="date" value="2026-12-14" /></label>
+        <button class="loud" id="download">Download</button>
+      </div>
+      <section class="numbers">
+        <div><span>Orders</span><strong id="orders"></strong></div>
+        <div><span>Total</span><strong id="total"></strong></div>
+        <div><span>Good weeks in a row</span><strong id="streak"></strong></div>
+      </section>
+      <table>
+        <thead><tr><th>Customer</th><th>Date</th><th>Total</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </main>
+    <script type="module" src="/src/page.ts"></script>
+  </body>
+</html>

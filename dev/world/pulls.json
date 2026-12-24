@@ -1,0 +1,27 @@
+[
+  { "owner": "acme", "name": "web-app", "number": 20, "title": "Count good weeks", "text": "Shows how many good weeks in a row a customer had.", "author": "sam-acme", "branch": "good-weeks", "state": "merged", "hoursAgo": 70 },
+  {
+    "owner": "acme", "name": "web-app", "number": 21, "title": "Dark mode for reports", "text": "Follows the setting of the computer. APP-139", "author": "sam-acme", "branch": "dark-mode", "hoursAgo": 20,
+    "checks": [{ "name": "Unit tests", "state": "ok", "runId": 5 }, { "name": "Lint", "state": "ok", "runId": 6 }],
+    "comments": [{ "by": "priya-s", "hoursAgo": 19, "body": "Looks good on my phone. Can the dark colours follow the system setting?" }, { "by": "helper[bot]", "hoursAgo": 18, "body": "Preview of this branch is ready." }]
+  },
+  {
+    "owner": "acme", "name": "web-app", "number": 22, "title": "Download reports as CSV", "text": "The button beside the date saves the report as a file. APP-140", "author": "sam-acme", "branch": "csv-download", "hoursAgo": 6,
+    "checks": [
+      { "name": "Unit tests", "state": "failed", "required": true, "runId": 7, "log": "2026-12-22T10:00:00.1234567Z ✔ a name with a comma stays one cell\n2026-12-22T10:00:00.1334567Z \u001b[31m✖ a name with a quote stays one cell\u001b[0m\n2026-12-22T10:00:00.1434567Z   expected '\"The \"\"Old\"\" Mill\",2026-12-18,1.00'\n2026-12-22T10:00:00.1534567Z   got      'The \"Old\" Mill,2026-12-18,1.00'\n" },
+      { "name": "Lint", "state": "ok", "runId": 8 }
+    ],
+    "lines": [{ "by": "priya-s", "hoursAgo": 5, "path": "src/csv.ts", "line": 4, "body": "A name with a quote in it breaks the file. Please double the quotes and always put them around." }],
+    "comments": [{ "by": "omar-r", "hoursAgo": 4, "body": "Which rows are in the file, all of them or only the ones on the page?" }]
+  },
+  { "owner": "acme", "name": "web-app", "number": 23, "title": "A week without orders doesn't end the streak", "text": "Shops that close for a week lost their streak.", "author": "priya-s", "openedHoursAgo": 59, "sent": [{"hoursAgo": 60, "lost": true}, {"hoursAgo": 40, "replaces": true, "commits": [{"message": "Let a week be empty", "files": {"src/streak.ts": "/** Good weeks in a row, counted from the newest. */\nexport function streak(weeks: (boolean | null)[]): number {\n  const bad = weeks.indexOf(false);\n  return bad === -1 ? weeks.length : bad;\n}\n"}}]}, {"hoursAgo": 30, "commits": [{"message": "Skip empty weeks", "files": {"src/streak.ts": "/** Good weeks in a row, counted from the newest. */\nexport function streak(weeks: (boolean | null)[]): number {\n  const counted = weeks.filter((w) => w !== null);\n  const bad = counted.indexOf(false);\n  return bad === -1 ? counted.length : bad;\n}\n"}}, {"message": "Say it in the notes", "files": {"NOTES.md": "A week without orders is no bad week.\n"}}]}, {"hoursAgo": 14, "replaces": true, "commits": [{"message": "Skip weeks without orders\n\nShops that close for a week lost their streak. An empty week is now left out before the weeks are counted.", "files": {"src/streak.ts": "/** Good weeks in a row, counted from the newest. */\nexport function streak(weeks: (boolean | null)[]): number {\n  const counted = weeks.filter((w) => w !== null);\n  const bad = counted.indexOf(false);\n  return bad === -1 ? counted.length : bad;\n}\n"}}]}], "branch": "streak-rule", "reviewers": ["sam-acme"], "hoursAgo": 9, "checks": [{ "name": "Unit tests", "state": "ok", "runId": 9 }] },
+  { "owner": "acme", "name": "web-app", "number": 24, "title": "Fix a typo in the README", "text": "Small one.", "author": "omar-r", "branch": "fix-typo", "fork": true, "reviewers": ["sam-acme"], "hoursAgo": 30 },
+  {
+    "owner": "acme", "name": "api-server", "number": 31, "title": "Answer faster for customers with many orders", "text": "One query instead of one for each order, and the answer is kept for a minute. APP-141", "author": "priya-s", "branch": "faster-reports", "reviewers": ["sam-acme"], "hoursAgo": 2,
+    "checks": [{ "name": "Unit tests", "state": "running", "runId": 10 }]
+  },
+  {
+    "owner": "Example-Science-Lab", "name": "demo-rewards", "number": 41, "title": "At most 500 points a day", "text": "Some users earn thousands of points a day. What is over the limit is cut. APP-142", "author": "omar-r", "branch": "daily-limit", "reviewers": ["sam-science"], "hoursAgo": 3,
+    "checks": [{ "name": "Unit tests", "state": "ok", "runId": 11 }]
+  }
+]

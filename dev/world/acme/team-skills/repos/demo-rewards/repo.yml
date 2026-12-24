@@ -1,0 +1,19 @@
+name: demo-rewards
+github: Example-Science-Lab/demo-rewards
+summary: Gives users points for what they do and adds them up.
+read_from: {branch: main, commit: 9a8b7c6, date: 2026-12-19}
+skills:
+  - postgres
+connections:
+  - id: kinesis:user-events-{env}
+    direction: in
+    what: What users did, to give points for it
+    config: EVENTS_STREAM
+    evidence: [README.md:3]
+    status: confirmed
+  - id: postgres:rewards.public.awards
+    direction: both
+    what: One row for each award
+    config: REWARDS_DB_NAME
+    evidence: [src/db/awards.ts:3]
+    status: confirmed

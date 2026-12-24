@@ -1,0 +1,56 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { MODE_NAMES } from "../../../shared/modes.ts";
+import { PROVIDERS } from "../../../shared/providers.ts";
+import type { ChatMode } from "../../../shared/work.ts";
+import type { SessionAgent } from "../providers/types.ts";
+import { LEAD } from "./builtin.ts";
+import type { AgentSnapshot } from "./types.ts";
+
+// In a chat with another program than Claude one agent does everything: it has no helpers and none of the app's tools,
+// so nothing here may name them.
+
+const TEAM_OF_ONE = `You do the whole piece of work yourself. It went well when the user gets what they asked for and every claim in your answer was seen by you.
+1. Look at the code before you change it: follow the flow from where it starts to where it ends, and find who else uses what you change.
+2. Make the smallest change that does all of what was asked. Use what the repo has already. Change nothing beside it.
+3. Run the tests that belong to it, and read your own change once more as a stranger would.
+Ask when something only the user knows changes the result: put the question at the end of your answer, with the choices and the one you would take.
+End with what changed, what was checked and how, and what is still open. A test that nobody ran is not passed.`;
+
+/** The chat's agent for a program that works alone. `who` = that program: an agent called "Claude" is Claude itself, so here it is the program. */
+export function soloAgent(snapshot: AgentSnapshot, who: string, parts: readonly string[]): { agent: SessionAgent; instructions: string } {
+  const team = snapshot.name === LEAD;
+  const itself = snapshot.title === PROVIDERS.claude;
+  const uses = (team ? ["read", "change", "commands", "web"] : snapshot.uses.filter((u) => u !== "jira")) as AgentSnapshot["uses"];
+  const files = snapshot.context.filter((c) => c.always).map((c) => `<context name="${c.name}">\n${c.text.trimEnd()}\n</context>`);
+  const others = snapshot.context.filter((c) => !c.always);
+  return {
+    agent: { name: snapshot.name, title: itself ? who : snapshot.title, uses, tools: [], never: snapshot.never ?? [], ask: snapshot.ask ?? [], helpers: [] },
+    instructions: [
+      team ? TEAM_OF_ONE : `${itself ? "" : `You are "${snapshot.title}": ${snapshot.description}\n\n`}${snapshot.instructions}`,
+      ...files,
+      others.length > 0 && /^[~/]/.test(snapshot.folder) ? `Read these when you need them. They are in ${join(snapshot.folder.replace(/^~/, homedir()), "context")}: ${others.map((c) => c.name).join(", ")}` : "",
+      (snapshot.stopForOk ?? null) === null ? "" : `Stop and get the user's OK: ${snapshot.stopForOk}. Ask at the end of your answer and wait. No answer is not an OK.`,
+      uses.includes("change") ? "" : "You may not change files in this chat, also not with a command. If something has to change, say what and where.",
+      ...parts,
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+  };
+}
+
+/** Only what there is and what it is for: the steps are read when they are needed. `copies` = where they lie. */
+export const soloSkills = (copies: string | null, skills: readonly { name: string; description: string }[]): string =>
+  copies === null || skills.length === 0 ? "" : `# Skills\nSteps for some kinds of work. Is one about what is asked? Read its file before you start, and follow it. The files are ${join(copies, "skills")}/<name>/SKILL.md:\n${skills.map((s) => `- ${s.name}: ${short(s.description)}`).join("\n")}`;
+const short = (text: string) => (text.length > 240 ? `${text.slice(0, 239).trimEnd()}…` : text).replace(/\s+/g, " ");
+
+const WAYS: Partial<Record<ChatMode, string>> = {
+  auto: "You go from one step to the next by yourself, until it is done. Something to find out: answer it. Something that doesn't work: find the cause and prove it first. Something to change: make the change, with a test. Don't ask whether you may; ask only what only the user knows. Commit if the rules let you. Pushing and pull requests are the user's click.",
+  brainstorm: "You find out together with the user what should be built and why. You don't plan or build it. Every answer is a short chat message, at most 150 words, no headings, tables or lists of files, with your opinion when it was asked for and at most one question.",
+  investigate: "You find something out and change nothing. The answer comes first, then what shows it with file and line, then how sure you are and what you could not check, in 150 words at the most. No fix unless the user asks.",
+  debug: "Something is wrong. You find the first place where it goes wrong and prove it, before you change anything in the repo. Then the smallest fix, with a test that fails without it. The answer names the cause first and has 150 words at the most.",
+};
+/** Detail shows its plan with a tool of the app, and Auto carries it out with helpers. */
+export const SOLO_MODES = Object.keys(WAYS) as ChatMode[];
+
+export const soloMode = (mode: ChatMode | null): string => (mode === null || WAYS[mode] === undefined ? "" : `# This chat is in the mode ${MODE_NAMES[mode]}\n${WAYS[mode]}`);

@@ -1,0 +1,8 @@
+
+document.getElementById("download")!.addEventListener("click", async () => {
+  const { toCsv } = await import("/src/csv.ts");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([toCsv(SAMPLES)], { type: "text/csv" }));
+  link.download = "report.csv";
+  link.click();
+});

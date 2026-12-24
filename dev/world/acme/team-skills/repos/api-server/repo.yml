@@ -1,0 +1,24 @@
+name: api-server
+github: acme/api-server
+summary: Makes the reports from orders and points and gives them to the website.
+read_from: {branch: main, commit: 5d6e7f8, date: 2026-12-18}
+skills:
+  - postgres
+connections:
+  - id: api:api-server/reports
+    direction: out
+    what: GET. The rows of the weekly report
+    evidence: [src/server.ts:12]
+    status: confirmed
+  - id: postgres:shop.public.orders
+    direction: in
+    what: Orders of a user
+    config: SHOP_DB_NAME
+    evidence: [src/orders.ts:16]
+    status: confirmed
+  - id: postgres:rewards.public.awards
+    direction: in
+    what: Points of a user, for the report
+    config: REWARDS_DB_NAME
+    evidence: [README.md:3]
+    status: inferred

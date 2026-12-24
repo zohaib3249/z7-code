@@ -1,0 +1,8 @@
+import { USER_SERVER } from "../tools/askUser.ts";
+
+export const APP_LOOK = `mcp__${USER_SERVER}__app_look`;
+export const APP_DO = `mcp__${USER_SERVER}__app_do`;
+/** All that stands in every conversation; the rest Claude asks the tool. */
+export const APP_LINE = `${APP_LOOK} and ${APP_DO}: what this app has a button for, when the user asks for it: accept and commit changes, push, pull requests, reviews, other chats, automations, tickets, plugins, skills, MCP servers, artifacts, settings, limits, a page of the app. The first one looks, the second one shows the user a card they press. For these use them, not commands like git commit, git push or gh.`;
+/** In a chat that works alone. */
+export const APP_LOOK_LINE = `${APP_LOOK}: how things stand in this app: changes, pull requests, chats, automations, tickets, limits. It only looks.`;

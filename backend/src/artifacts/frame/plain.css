@@ -1,0 +1,162 @@
+/* A look for every plain element an agent writes, in pages of HTML and in components. It stands in the layer "base", so a
+   class or a style of the page always wins. Elements that carry classes about their look are left to them. */
+*, ::before, ::after { box-sizing: border-box; }
+html { background: var(--page); color: var(--ink); font-family: "Geist Variable", system-ui, sans-serif; font-size: 16px; -webkit-text-size-adjust: 100%; }
+body { margin: 28px clamp(16px, 4vw, 36px) 48px; font-size: 15px; line-height: 1.55; }
+/* A component that brings no edge of its own. */
+#root > :not([data-page]) { padding: 28px clamp(16px, 4vw, 36px) 48px; }
+body:has(> #root) { margin: 0; }
+::selection { background: color-mix(in oklab, var(--accent) 28%, transparent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* text */
+h1, h2, h3, h4, h5, h6 { font-weight: 600; line-height: 1.25; text-wrap: balance; margin: 0; }
+h1 { font-size: 26px; letter-spacing: -0.02em; line-height: 1.18; }
+h2 { font-size: 18px; letter-spacing: -0.01em; }
+h3 { font-size: 15px; }
+h4, h5, h6 { font-size: 14px; }
+p, ul, ol, dl, pre, blockquote, figure, table, fieldset, details, hr, form { margin: 0; }
+:is(p, li, dd, blockquote):not([class]) { max-width: 72ch; text-wrap: pretty; }
+/* Space between what stands below each other. What stands in a row or grid has its own. */
+:not([class*="flex"], [class*="grid"], [class*="space-y"], [style*="flex"], [style*="grid"]) > * + :is(p, ul, ol, dl, pre, blockquote, figure, table, fieldset, details, hr, form, h4, h5, h6):not([class]) { margin-top: 0.8em; }
+:not([class*="flex"], [class*="grid"], [class*="space-y"], [style*="flex"], [style*="grid"]) > * + :is(h3, fieldset):not([class]) { margin-top: 1.7em; }
+:not([class*="flex"], [class*="grid"], [class*="space-y"], [style*="flex"], [style*="grid"]) > * + h2:not([class]) { margin-top: 2em; }
+:is(h1, h2, h3, h4) + :is(p, ul, ol, dl, table):not([class]) { margin-top: 0.4em; }
+b, strong { font-weight: 600; }
+small { font-size: 13px; color: var(--quiet); }
+a { color: var(--accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover { text-decoration-thickness: 2px; }
+:is(ul, ol):not([class]) { padding-left: 1.4em; }
+ul:not([class]) { list-style: disc; }
+ol:not([class]) { list-style: decimal; }
+ul:not([class]) ul:not([class]) { list-style: circle; }
+li:not([class]) + li:not([class]) { margin-top: 0.3em; }
+li::marker { color: var(--quiet); font-variant-numeric: tabular-nums; }
+dl:not([class]) { display: grid; grid-template-columns: minmax(7em, max-content) minmax(0, 1fr); gap: 6px 20px; }
+dl:not([class]) > div:not([class]) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+dt { color: var(--quiet); }
+dd { margin: 0; }
+blockquote:not([class]) { padding-left: 1.5em; color: var(--quiet); }
+hr { height: 0; border: 0; border-top: 1px solid var(--line); }
+:not([class*="flex"]) > * + hr:not([class]) { margin-block: 28px; }
+mark { background: color-mix(in oklab, var(--ask) 22%, transparent); color: inherit; border-radius: 2px; padding: 0 2px; }
+abbr[title] { text-decoration: underline dotted; text-underline-offset: 3px; }
+figcaption { margin-top: 8px; font-size: 13px; color: var(--quiet); }
+img, video, svg, canvas { max-width: 100%; }
+img, video { height: auto; }
+
+/* code */
+code, kbd, samp, pre { font-family: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.9em; }
+code { overflow-wrap: break-word; }
+:not(pre) > code:not([class]) { background: var(--raised); border-radius: 3px; padding: 0.1em 0.3em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+pre:not([class]) { background: var(--raised); border-radius: 6px; padding: 12px 14px; font-size: 13px; line-height: 1.55; overflow-x: auto; }
+pre code { font-size: inherit; }
+kbd { border: 1px solid var(--edge); border-radius: 4px; padding: 0.05em 0.4em; }
+
+/* tables: a column is as wide as what is in it, words stay whole, and a wide one scrolls by itself (tables.js) */
+table { border-collapse: collapse; }
+table:not([class*="w-"], [style*="width"]) { width: 100%; }
+table:not([class*="text-"]) { font-size: 14px; line-height: 1.45; }
+caption { padding-bottom: 8px; text-align: left; font-size: 13px; color: var(--quiet); }
+:is(th, td):not([class*="p-"], [class*="px-"], [class*="py-"]) { padding: 9px 20px 9px 0; }
+:is(th, td):not([class*="p-"], [class*="px-"], [class*="pr-"]):last-child { padding-right: 0; }
+th, td { text-align: left; vertical-align: top; }
+thead th { vertical-align: bottom; font-size: 13px; font-weight: 550; color: var(--quiet); white-space: nowrap; border-bottom: 1px solid var(--edge); }
+tbody th { font-weight: 550; }
+tbody tr { border-bottom: 1px solid var(--line); }
+tfoot :is(th, td) { font-weight: 600; border-top: 1px solid var(--edge); }
+:is(th, td)[data-number] { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+[data-number] + :is(th, td):not([data-number], [class*="p-"], [class*="px-"], [class*="pl-"]) { padding-left: 16px; }
+table[data-wide] [data-number] + :is(th, td) { padding-left: 4px !important; }
+td[data-long] { min-width: 17em; }
+/* A few short columns stand near each other, not at both ends of the page. */
+table[data-few] { width: auto !important; }
+table[data-few] :is(th, td):not(:last-child) { padding-right: 40px; }
+table[data-wide] { display: block; width: auto; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+
+/* Always to be seen, so nobody misses what stands further right. */
+.sideways::-webkit-scrollbar, table[data-wide]::-webkit-scrollbar { height: 8px; width: 8px; }
+.sideways::-webkit-scrollbar-thumb, table[data-wide]::-webkit-scrollbar-thumb { background: var(--edge); border-radius: 4px; }
+
+/* things to press and fill in */
+button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; margin: 0; }
+button { background: none; border: 0; padding: 0; border-radius: 6px; }
+button:not(:disabled), summary, select, label:has(> :is([type="checkbox"], [type="radio"])) { cursor: pointer; }
+:is(button, input, select, textarea, fieldset):disabled { opacity: 0.5; }
+:is(button[data-look], button:not([class*="bg-"], [class*="border"], [class*="text-"], [class*="p-"], [class*="px-"], [class*="underline"], [class*="font-"], [role="tab"]), input:is([type="button"], [type="submit"], [type="reset"])) { display: inline-flex; min-height: 34px; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--edge); border-radius: 6px; background: var(--card); color: var(--ink); padding: 0 13px; font-size: 14px; font-weight: 500; white-space: nowrap; }
+:is(button[data-look="plain"], button:not([class*="bg-"], [class*="border"], [class*="text-"], [class*="p-"], [class*="px-"], [class*="underline"], [class*="font-"], [role="tab"])):hover:enabled { border-color: var(--quiet); background: var(--hover); }
+:is(button[data-look="main"], button[type="submit"]:not([class*="bg-"], [class*="border"], [class*="text-"]), input[type="submit"]) { border-color: transparent; background: var(--main); color: var(--on-main); }
+:is(button[data-look="main"], button[type="submit"]:not([class*="bg-"], [class*="border"], [class*="text-"]), input[type="submit"]):hover:enabled { border-color: transparent; background: color-mix(in oklab, var(--main) 88%, var(--ink)); }
+button[data-look="quiet"] { border-color: transparent; background: none; color: var(--quiet); }
+button[data-look="quiet"]:hover:enabled { border-color: transparent; background: var(--hover); color: var(--ink); }
+::file-selector-button { height: 24px; margin-right: 10px; border: 1px solid var(--edge); border-radius: 4px; background: var(--card); color: var(--ink); padding: 0 9px; font: inherit; font-size: 13px; }
+
+:is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="button"], [type="submit"], [type="reset"], [type="image"]), select, textarea):not([class*="border"], [class*="bg-"]) { width: 100%; max-width: 100%; min-width: 0; min-height: 34px; border: 1px solid var(--edge); border-radius: 6px; background-color: var(--card); padding: 5px 10px; font-size: 14px; line-height: 1.5; }
+:is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="button"], [type="submit"], [type="reset"]), select, textarea):hover:enabled { border-color: var(--quiet); }
+:is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="button"], [type="submit"], [type="reset"]), select, textarea):focus-visible { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
+:is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="button"], [type="submit"], [type="reset"]), select, textarea):user-invalid { border-color: var(--bad); }
+input[type="number"] { font-variant-numeric: tabular-nums; }
+input[type="file"] { padding-left: 4px; color: var(--quiet); }
+::placeholder { color: var(--quiet); opacity: 1; }
+textarea:not([rows], [class*="h-"]) { min-height: 84px !important; } textarea { resize: vertical; field-sizing: content; }
+select:not([multiple], [size]) { appearance: none; -webkit-appearance: none; padding-right: 30px !important; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23808080' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 4.500 3 3 3-3'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; }
+option { background: var(--card); color: var(--ink); }
+:is([type="checkbox"], [type="radio"]) { width: 16px; height: 16px; flex-shrink: 0; margin: 0; vertical-align: -3px; accent-color: var(--main); }
+input[type="color"] { width: 44px; height: 34px; border: 1px solid var(--edge); border-radius: 6px; background: var(--card); padding: 3px; cursor: pointer; }
+input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 3px; }
+/* A label above its field; one with a box to tick stays on its line. */
+label:not([class]) { font-size: 14px; }
+label:not([class]):has(> :is(input:not([type="checkbox"], [type="radio"]), select, textarea)) { display: block; max-width: 26em; font-size: 13px; color: var(--quiet); }
+label:not([class]) > :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { display: block; margin-top: 4px; color: var(--ink); }
+:not([class*="flex"], [class*="grid"]) > label:has(> :is(input:not([type="checkbox"], [type="radio"]), select, textarea)):not([class]) + label:has(> :is([type="checkbox"], [type="radio"])):not([class]) { margin-top: 12px; }
+label:not([class]):has(> :is([type="checkbox"], [type="radio"])) { display: flex; align-items: baseline; gap: 8px; min-height: 28px; }
+label:not([class]) > :is([type="checkbox"], [type="radio"]) { position: relative; top: 2px; }
+:not([class*="flex"], [class*="grid"]) > label:not([class]) + label:has(> :is(input:not([type="checkbox"], [type="radio"]), select, textarea)):not([class]) { margin-top: 12px; }
+fieldset:not([class]) { min-width: 0; border: 0; border-top: 1px solid var(--line); padding: 10px 0 0; }
+fieldset { min-width: 0; }
+legend { padding: 0 10px 0 0; font-size: 14px; font-weight: 600; }
+
+input[type="range"] { appearance: none; -webkit-appearance: none; display: block; width: 100%; height: 20px; background: none; cursor: pointer; }
+input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--main) var(--at, 0), var(--edge) var(--at, 0)); }
+input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--edge); }
+input[type="range"]::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--main); }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--main); box-shadow: 0 0 0 3px var(--page); }
+input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--main); box-shadow: 0 0 0 3px var(--page); }
+
+progress, meter { appearance: none; -webkit-appearance: none; display: inline-block; width: 100%; max-width: 26em; height: 6px; border: 0; border-radius: 3px; background: var(--hover); overflow: hidden; vertical-align: middle; }
+progress::-webkit-progress-bar { background: var(--hover); }
+progress::-webkit-progress-value { background: var(--main); border-radius: 3px; }
+progress::-moz-progress-bar { background: var(--main); }
+meter::-webkit-meter-inner-element { display: block; height: 100%; }
+meter::-webkit-meter-bar { height: 6px; border: 0; border-radius: 3px; background: var(--hover); }
+meter::-webkit-meter-optimum-value { background: var(--good); }
+meter::-webkit-meter-suboptimum-value { background: var(--ask); }
+meter::-webkit-meter-even-less-good-value { background: var(--bad); }
+output:not([class]) { font-variant-numeric: tabular-nums; font-weight: 600; }
+
+details:not([class]) { border-block: 1px solid var(--line); }
+:not([class*="flex"], [class*="grid"], [class*="space-y"], [style*="flex"], [style*="grid"]) > details:not([class]) + details:not([class]) { border-top: 0; margin-top: 0; }
+details:not([class]) > summary { display: flex; align-items: center; gap: 8px; padding: 10px 0; font-weight: 550; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+details:not([class]) > summary::before { content: ""; width: 6px; height: 6px; margin: 0 4px 0 2px; border: solid var(--quiet); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+details:not([class])[open] > summary::before { transform: rotate(45deg) translate(-1px, -1px); }
+details:not([class])[open] { padding-bottom: 14px; }
+details:not([class]) > summary + * { margin-top: 0; }
+dialog:not([class]) { width: min(34rem, 94vw); border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); padding: 20px; }
+dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+
+/* What is in a part of a page stands below each other with some air, whatever it is. */
+.flow > * + * { margin-top: 14px; }
+.flow > :is(p, ul, ol, dl):not([class]) + :is(p, ul, ol, dl):not([class]) { margin-top: 0.8em; }
+.page > * + * { margin-top: 22px; }
+.page > :is(p, ul, ol, dl):not([class]) + :is(p, ul, ol, dl):not([class]), .page > :is(h2, h3) + * { margin-top: 0.8em; }
+.page > * + :is(.part, h2:not([class])) { margin-top: 36px; }
+/* A named part has a line above it; one inside another has none. */
+.part { border-top: 1px solid var(--line); padding-top: 14px; }
+.part .part { border-top: 0; padding-top: 0; }
+.part .part h2 { font-size: 15px; letter-spacing: 0; }
+/* The row of names above it has a line already. */
+[role="tabpanel"] .part:first-child { border-top: 0; padding-top: 0; }
+[class*="grid"] > .part, [class*="flex"] > .part { margin-top: 0; }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }

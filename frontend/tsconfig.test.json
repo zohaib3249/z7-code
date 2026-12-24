@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "typeRoots": [
+      "../backend/node_modules/@types"
+    ],
+    "types": [
+      "node"
+    ],
+    "verbatimModuleSyntax": true
+  },
+  "include": [
+    "src/rpc",
+    "src/logic",
+    "scripts"
+  ],
+  "exclude": []
+}

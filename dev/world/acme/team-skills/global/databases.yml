@@ -1,0 +1,7 @@
+postgres:
+  shop:
+    what: Orders and customers
+    settings: [SHOP_DB_NAME]
+  rewards:
+    what: Points of users
+    settings: [REWARDS_DB_NAME]

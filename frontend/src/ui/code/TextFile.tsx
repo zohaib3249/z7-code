@@ -1,0 +1,297 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import type { LineEnds, WorkFile } from "../../../../shared/protocol.ts";
+import { sizeText } from "../../logic/artifacts.ts";
+import type { Desk, Doc } from "../../logic/desk.ts";
+import { editorLook, onEditorLook } from "../../logic/editorLook.ts";
+import { useWho } from "../../logic/who.ts";
+import { Button, Menu } from "../bits.tsx";
+import { useAnswer, useWidth } from "../hooks.ts";
+import { linesText } from "./ChangeThis.tsx";
+import { CHANGE_MARK, useChangeMarks, useSymbols } from "./marks.ts";
+import { languageName, LOOK, ModelBuffer, monaco, pickedLook, placeIn, uriOf } from "./monaco.ts";
+import { keyName, PathLine, type PaneTools } from "./Panes.tsx";
+import { Palette } from "./QuickOpen.tsx";
+
+const READ_ONLY = {
+  cut: "This file is very big. Only its beginning is shown, and it can't be changed here.",
+  rights: "This file is locked on your computer, so it can't be changed here.",
+  archived: "This chat is in the archive. Bring it back to change its files.",
+};
+
+function Note({ children, tone = "quiet" }: { children: ReactNode; tone?: "quiet" | "ask" | "bad" }) {
+  return (
+    <div role={tone === "quiet" ? undefined : "alert"} className={`flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-3 py-2 text-sm ${tone === "ask" ? "text-ask" : tone === "bad" ? "text-bad" : "text-quiet"}`}>
+      {children}
+    </div>
+  );
+}
+
+const SMALL = "min-h-[30px]! px-2.5!";
+/** A line is gone to once, not again when its file comes back on the screen. */
+const went = new WeakSet<object>();
+/** Where each file was scrolled to, per side. */
+const seen = new Map<string, monaco.editor.ICodeEditorViewState>();
+
+/** Kinds of indenting to pick from; 0 = tabs. */
+const INDENTS = [2, 4, 8, 0];
+const ENDS: Record<LineEnds, string> = { lf: "LF, as on Mac and Linux", crlf: "CRLF, as on Windows" };
+const ITEM = "flex h-full shrink-0 items-center px-1.5 hover:bg-hover hover:text-ink";
+
+/** A file with text, in the editor. `waiting` = the next file is on its way and takes its place in a moment. */
+export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting, tools }: { desk: Desk; threadId: string; at: number; doc: Doc; view: Extract<NonNullable<Doc["view"]>, { state: "text" }>; git: WorkFile | undefined; archived: boolean; waiting: boolean; tools: PaneTools }) {
+  const who = useWho();
+  const { path } = doc;
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const width = useWidth(box);
+  const [editor, setEditor] = useState<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const [mark, setMark] = useState({ line: 1, column: 1, count: 0, from: 0, to: 0 });
+  const readOnly = archived ? "archived" : view.readOnly;
+  const model = (desk.bufferOf(path) as ModelBuffer | undefined)?.model;
+  const { jump } = desk.getState();
+  const look = useSyncExternalStore(onEditorLook, editorLook);
+
+  const marked = mark.count > 0 ? { from: mark.from, to: mark.to } : null;
+  const forChat = !view.secret && !archived;
+  const say = useRef({ ask: () => {}, change: () => {}, compare: () => {} });
+  say.current = { ask: () => tools.ask(path, marked), change: () => tools.change(path, marked), compare: () => tools.compare(path) };
+  const mayAsk = useRef<monaco.editor.IContextKey<boolean> | null>(null);
+
+  useLayoutEffect(() => {
+    if (!box) return;
+    const place = placeIn(box);
+    const made = monaco.editor.create(place, { ...LOOK, ...pickedLook(editorLook(), box.clientWidth), model: null });
+    setEditor(made);
+    tools.editors.set(at, made);
+    const onMark = () => {
+      const s = made.getSelection();
+      const m = made.getModel();
+      if (!s || !m) return;
+      const empty = s.isEmpty();
+      // A mark that ends at the start of a line does not hold that line.
+      const to = !empty && s.endColumn === 1 && s.endLineNumber > s.startLineNumber ? s.endLineNumber - 1 : s.endLineNumber;
+      setMark({ line: s.positionLineNumber, column: s.positionColumn, count: empty ? 0 : m.getValueLengthInRange(s), from: s.startLineNumber, to });
+    };
+    made.onDidChangeCursorSelection(onMark);
+    made.onDidChangeModel(onMark);
+    made.onMouseDown((e) => e.target.element?.classList.contains(CHANGE_MARK) && say.current.compare());
+    mayAsk.current = made.createContextKey("z7ForChat", false);
+    for (const [id, label] of [["ask", "Ask in chat"], ["change", "Change this…"]] as const)
+      made.addAction({ id: `z7.${id}`, label, precondition: "z7ForChat", contextMenuGroupId: "0_claude", contextMenuOrder: id === "ask" ? 1 : 2, run: () => say.current[id]() });
+    return () => {
+      if (tools.editors.get(at) === made) tools.editors.delete(at);
+      setEditor(null);
+      // After the place in the file was noted down, just below.
+      queueMicrotask(() => (made.dispose(), place.remove()));
+    };
+  }, [box]);
+
+  // The file before stays until the next one is there, so switching never shows an empty page.
+  useLayoutEffect(() => {
+    if (!editor || !model) return;
+    const key = `${at}:${model.uri.toString()}`;
+    editor.setModel(model);
+    // Shown a second time beside itself: at the same place.
+    const beside = tools.editors.get(1 - at);
+    const old = seen.get(key) ?? (beside?.getModel() === model ? beside.saveViewState() : null);
+    if (old) editor.restoreViewState(old);
+    return () => {
+      const now = editor.getModel() === model && editor.saveViewState();
+      if (now) seen.set(key, now);
+    };
+  }, [editor, model, at]);
+  useLayoutEffect(() => editor?.updateOptions(pickedLook(look, width)), [editor, look, width]);
+  useLayoutEffect(() => editor?.updateOptions({ readOnly: waiting || readOnly !== null || doc.theirs !== null, readOnlyMessage: { value: waiting ? "The next file is opening." : readOnly ? READ_ONLY[readOnly] : "Pick one of the two texts first." } }), [editor, readOnly, doc.theirs, waiting]);
+
+  useEffect(() => mayAsk.current?.set(forChat), [editor, forChat]);
+
+  const mine = desk.getState().focus === at;
+  useEffect(() => {
+    if (!editor || !mine || jump?.path !== path || !model || went.has(jump)) return;
+    went.add(jump);
+    const line = Math.min(jump.line, model.getLineCount());
+    const start = { lineNumber: line, column: jump.mark?.column ?? 1 };
+    if (jump.mark) editor.setSelection(monaco.Range.fromPositions(start, model.getPositionAt(model.getOffsetAt(start) + jump.mark.length)));
+    else editor.setPosition(start);
+    // The first drawing may still be to come.
+    requestAnimationFrame(() => editor.revealLineInCenterIfOutsideViewport(line, monaco.editor.ScrollType.Immediate));
+    // A list that is walked through with the keys keeps them.
+    if (!jump.mark) editor.focus();
+  }, [editor, jump, path, model, mine]);
+  // A file that was just opened takes the keyboard, a list with the keyboard in it keeps it.
+  useEffect(() => {
+    if (mine && (document.activeElement === document.body || document.activeElement?.closest("[role=tablist], .monaco-editor"))) editor?.focus();
+  }, [editor, model, mine]);
+
+  const last = useAnswer(tools.client, "code.textAt", git?.unknown || view.secret || view.readOnly === "cut" ? null : { threadId, path: git?.from ?? path, at: "head" }, ["files"]);
+  useChangeMarks(editor, model, last.data?.state === "text" ? last.data.text : null);
+  const symbols = useSymbols(editor, model);
+  const problems = useProblems(threadId, path);
+  const act = (id: string) => (editor?.focus(), void editor?.getAction(id)?.run());
+  const goTo = (line: number) => (editor?.setPosition({ lineNumber: line, column: 1 }), editor?.revealLineInCenterIfOutsideViewport(line), editor?.focus());
+  const indent = useIndent(model);
+  const [language, setLanguage] = useState<{ model: monaco.editor.ITextModel; id: string } | null>(null);
+  const [picking, setPicking] = useState(false);
+  const languageId = language !== null && language.model === model ? language.id : (model?.getLanguageId() ?? "plaintext");
+  const roomy = width >= 560;
+  return (
+    <>
+      <PathLine
+        path={path}
+        reveal={tools.reveal}
+        symbols={symbols.slice(-2).map((s) => ({ name: s.name, go: () => goTo(s.selectionRange.startLineNumber) }))}
+        end={
+          <>
+            {forChat && roomy && (
+              <>
+                <button type="button" title={`Puts ${marked ? linesText(marked) : "this file"} into your message`} onClick={() => say.current.ask()} className={ITEM}>
+                  Ask in chat
+                </button>
+                <button type="button" title={`Tell ${who} what to change in ${marked ? linesText(marked) : "this file"}`} onClick={() => say.current.change()} className={ITEM}>
+                  Change this
+                </button>
+              </>
+            )}
+            {forChat && !roomy && <Menu label="More for this file" className="h-full! w-8! rounded-none!" items={[{ text: `Ask in chat about ${marked ? linesText(marked) : "this file"}`, onPick: () => say.current.ask() }, { text: `Change ${marked ? linesText(marked) : "this file"}…`, onPick: () => say.current.change() }]} />}
+            {!readOnly && !doc.theirs && (doc.unsaved || doc.gone || doc.saving === "now") && (
+              <Button look={mine ? "main" : "plain"} className="ml-1 min-h-5.5! px-2! text-xs! pointer-coarse:min-h-7!" disabled={doc.saving === "now"} title={`Save (${keyName("⌘S", "Ctrl+S")})`} onClick={() => void desk.save(path)}>
+                {doc.saving === "now" ? "Saving…" : "Save"}
+              </Button>
+            )}
+          </>
+        }
+      />
+      {doc.gone && (
+        <Note tone="ask">
+          <span className="flex-1">This file was deleted or moved. The text is still here.</span>
+          {!archived && (
+            <Button className={SMALL} disabled={doc.saving === "now"} onClick={() => void desk.save(path)}>
+              Save it again
+            </Button>
+          )}
+        </Note>
+      )}
+      {doc.saving === "waiting" && <Note tone="ask">Z7 Code can't be reached. The file is saved as soon as it is back. Your text is kept in this browser.</Note>}
+      {doc.error && (
+        <Note tone="bad">
+          <span className="flex-1 [overflow-wrap:anywhere]">{doc.error}</span>
+          {doc.unsaved && (
+            <Button className={SMALL} disabled={doc.saving === "now"} onClick={() => void desk.save(path)}>
+              Save again
+            </Button>
+          )}
+        </Note>
+      )}
+      {doc.notKept && <Note tone="ask">This browser has no room to keep unsaved text. Save before you close or reload this page.</Note>}
+      {readOnly && <Note>{READ_ONLY[readOnly]}</Note>}
+      {view.older && !readOnly && <Note>This file is written in an older way of storing letters. It is saved the same way.</Note>}
+      <div className={`relative min-h-0 flex-1 ${doc.theirs ? "hidden" : ""}`}>
+        <div ref={setBox} className="absolute inset-0" />
+      </div>
+      {doc.theirs && model && <TwoTexts desk={desk} path={path} mine={model} theirs={doc.theirs.text} saving={doc.saving === "now"} />}
+      {tools.status &&
+        mine &&
+        createPortal(
+          <>
+            {problems.length > 0 && (
+              <button type="button" title="Go to the next problem in this file" onClick={() => act("editor.action.marker.next")} className={`${ITEM} ${problems.some((p) => p.severity === monaco.MarkerSeverity.Error) ? "text-bad!" : "text-ask!"}`}>
+                {problems.length === 1 ? "1 problem" : `${problems.length} problems`}
+              </button>
+            )}
+            <span className="flex-1" />
+            <button type="button" title={`Go to a line (${keyName("⌃G", "Ctrl+G")})`} onClick={() => act("editor.action.gotoLine")} className={`${ITEM} tabular-nums`}>
+              Ln {mark.line}, Col {mark.column}
+              {mark.count > 0 && ` (${mark.count} marked)`}
+            </button>
+            {model && !readOnly && (
+              <Menu
+                label="How lines are indented"
+                className={`${ITEM} w-auto! rounded-none! max-sm:hidden!`}
+                items={[
+                  ...INDENTS.map((n) => ({ text: n === 0 ? "Indent with tabs" : `Indent with ${n} spaces`, onPick: () => model.updateOptions(n === 0 ? { insertSpaces: false } : { insertSpaces: true, tabSize: n, indentSize: n }) })),
+                  { text: "Turn all indents into spaces", onPick: () => act("editor.action.indentationToSpaces") },
+                  { text: "Turn all indents into tabs", onPick: () => act("editor.action.indentationToTabs") },
+                ]}
+              >
+                {indent}
+              </Menu>
+            )}
+            {!readOnly && !doc.gone && view.ends && (
+              <Menu
+                label="How the lines of this file end"
+                className={`${ITEM} w-auto! rounded-none! max-sm:hidden!`}
+                items={(Object.keys(ENDS) as LineEnds[]).filter((e) => e !== view.ends).map((e) => ({ text: `Save with ${ENDS[e]}`, onPick: () => void desk.save(path, e) }))}
+              >
+                {view.ends.toUpperCase()}
+              </Menu>
+            )}
+            <button type="button" title="Pick another language for the colours" onClick={() => setPicking(true)} className={ITEM}>
+              {languageName(languageId)}
+            </button>
+            <span className="flex h-full items-center px-1.5 max-md:hidden">{sizeText(view.sizeBytes)}</span>
+          </>,
+          tools.status,
+        )}
+      {picking && model && <Palette label="Pick a language" hint="Name of a language" rows={languages().map((l) => ({ id: l.id, text: l.name, end: l.id === languageId ? "Now" : undefined }))} pick={(id) => (monaco.editor.setModelLanguage(model, id), setLanguage({ model, id }))} onClose={() => setPicking(false)} />}
+    </>
+  );
+}
+
+const languages = () => [...new Map(monaco.languages.getLanguages().map((l) => [l.id, { id: l.id, name: languageName(l.id) }])).values()].sort((a, b) => a.name.localeCompare(b.name));
+
+/** The words for how lines are indented now. */
+function useIndent(model: monaco.editor.ITextModel | undefined): string {
+  return useSyncExternalStore(
+    useCallback((fn) => {
+      const off = model?.onDidChangeOptions(fn);
+      return () => off?.dispose();
+    }, [model]),
+    () => {
+      const o = model && !model.isDisposed() ? model.getOptions() : null;
+      return o === null ? "" : o.insertSpaces ? `Spaces: ${o.indentSize}` : "Tabs";
+    },
+  );
+}
+
+/** The file changed while the user wrote in it: what is there now on the left, the user's own on the right, which can still be changed. */
+function TwoTexts({ desk, path, mine, theirs, saving }: { desk: Desk; path: string; mine: monaco.editor.ITextModel; theirs: string; saving: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const original = monaco.editor.createModel(theirs, mine.getLanguageId());
+    const place = placeIn(box.current!);
+    const diff = monaco.editor.createDiffEditor(place, { ...LOOK, readOnly: false, originalEditable: false, renderSideBySide: true, renderSideBySideInlineBreakpoint: 700, renderMarginRevertIcon: true, renderOverviewRuler: false, hideUnchangedRegions: { enabled: true } });
+    diff.setModel({ original, modified: mine });
+    return () => {
+      diff.dispose();
+      place.remove();
+      setTimeout(() => original.dispose(), 5000);
+    };
+  }, [mine, theirs]);
+  return (
+    <>
+      <Note tone="ask">
+        <span className="min-w-60 flex-1">This file was changed while you were writing in it. Left: how it is now. Right: your text; an arrow between them takes a part from the left.</span>
+        <Button className={SMALL} disabled={saving} onClick={() => desk.takeTheirs(path)}>
+          Use the left
+        </Button>
+        <Button look="main" className={SMALL} disabled={saving} onClick={() => void desk.keepMine(path)}>
+          Save the right
+        </Button>
+      </Note>
+      <div className="relative min-h-0 flex-1">
+        <div ref={box} className="absolute inset-0" />
+      </div>
+    </>
+  );
+}
+
+function useProblems(threadId: string, path: string): monaco.editor.IMarker[] {
+  const read = useCallback(() => monaco.editor.getModelMarkers({ resource: uriOf(threadId, path) }).filter((m) => m.severity >= monaco.MarkerSeverity.Warning), [threadId, path]);
+  const [list, setList] = useState(read);
+  useEffect(() => {
+    setList(read());
+    const off = monaco.editor.onDidChangeMarkers((uris) => uris.some((u) => u.toString() === uriOf(threadId, path).toString()) && setList(read()));
+    return () => off.dispose();
+  }, [read, threadId, path]);
+  return list;
+}

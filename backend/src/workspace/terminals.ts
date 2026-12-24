@@ -1,0 +1,341 @@
+import { withInstalled } from "../providers/install.ts";
+import { homedir } from "node:os";
+import { randomUUID } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import type { IPty } from "node-pty";
+import type { TerminalInfo } from "../../../shared/work.ts";
+import { type ChatStore, threadNotFound } from "../chats/store.ts";
+import type { Changes } from "../lib/changes.ts";
+import { AppError } from "../lib/errors.ts";
+import { exec } from "../lib/exec.ts";
+import { realPath } from "../lib/realPath.ts";
+import type { ChatFiles } from "./files.ts";
+
+const MAX_PER_CHAT = 12;
+/** So much of what was written is there again after a reload. */
+const KEEP = 400_000;
+/** More than this waiting for a page: the program is held until it has caught up. */
+const MAX_WAITING = 2 * 1024 * 1024;
+const BATCH_MS = 8;
+const QUIET_MS = 700;
+/** A program that is told to end gets this long. */
+const END_MS = 1500;
+
+/** The other end: a page that shows the terminal. */
+export interface Screen {
+  readonly waiting: number;
+  out(data: string): void;
+  /** Somebody else, or this page, gave it another size. */
+  size(cols: number, rows: number): void;
+  ended(code: number | null): void;
+}
+
+interface Terminal {
+  id: string;
+  threadId: string;
+  folder: string;
+  pty: IPty;
+  number: number;
+  /** What runs in it; the shell's own name when nothing else does. */
+  program: string;
+  kept: string[];
+  keptSize: number;
+  screens: Set<Screen>;
+  pending: string;
+  batch: NodeJS.Timeout | undefined;
+  quiet: NodeJS.Timeout | undefined;
+  held: NodeJS.Timeout | undefined;
+  /** Enter was pressed: once it is quiet again, files may be different. */
+  entered: boolean;
+  /** The line being typed, and whether the user said goodbye with it: the shell then ends with the code of whatever ran before. */
+  line: string;
+  leaving: boolean;
+  ended: Promise<void>;
+  code: number | null | undefined;
+}
+
+/** Real shells of the user in a chat's folder. Kept in memory only: nothing of them goes into the database, a log or to an agent. */
+export class Terminals {
+  private readonly deps: { /** What goes first in PATH, so `python` is the one of the folder it is typed in. */ pythonsIn?: (folder: string) => string; /** Before one opens in a copy of a repo; what it gives back is written on top. Null = it is no copy. */ before?: (threadId: string) => Promise<string | null>; store: ChatStore; files: ChatFiles; changes: Changes; /** Somebody opened or closed a terminal in this chat. */ used?: (threadId: string) => void; shell?: { command: string; args: string[] } };
+  private readonly all = new Map<string, Terminal>();
+
+  constructor(deps: Terminals["deps"]) {
+    this.deps = deps;
+  }
+
+  list(threadId: string): TerminalInfo[] {
+    return [...this.all.values()].filter((t) => t.threadId === threadId).map((t) => ({ id: t.id, number: t.number, program: this.programOf(t), busy: this.isBusy(t), over: t.code !== undefined }));
+  }
+
+  async open(threadId: string, cols: number, rows: number): Promise<{ id: string }> {
+    const { store, files } = this.deps;
+    const folderNow = () => {
+      const thread = store.getThread(threadId);
+      if (!thread) throw threadNotFound();
+      if (thread.archivedAt !== null) throw new AppError("conflict", "This chat is in the archive. Bring it back to use its terminal.");
+      return files.folderOf(threadId);
+    };
+    folderNow();
+    const first = (await this.deps.before?.(threadId)) ?? null;
+    // The chat can have gone away meanwhile.
+    const folder = folderNow();
+    const mine = [...this.all.values()].filter((t) => t.threadId === threadId);
+    if (mine.length >= MAX_PER_CHAT) throw new AppError("conflict", `${MAX_PER_CHAT} terminals are open in this chat. Close one first.`);
+    const { command, args } = this.deps.shell ?? { command: shellOf(), args: argsOf(shellOf(), this.deps.pythonsIn?.(folder)) };
+    const t = await this.begin(threadId, folder, command, args, withFirst(first === null ? cleanEnv() : withoutPython(cleanEnv()), command, this.deps.pythonsIn?.(folder)), cols, rows, first);
+    this.deps.used?.(threadId);
+    return { id: t.id };
+  }
+
+  /** One command of the app's own in the user's shell, as if typed there; only one at a time under this name. `ended` = with its code. */
+  async run(name: string, line: string, folder: string, cols: number, rows: number): Promise<{ id: string; ended: Promise<number | null> }> {
+    await this.closeOf(name);
+    const env = cleanEnv();
+    const t = await this.begin(name, folder, shellOf(), ["-l", "-i", "-c", line], { ...env, PATH: withInstalled(env, homedir()) }, cols, rows, null);
+    return { id: t.id, ended: t.ended.then(() => t.code ?? null) };
+  }
+
+  private async begin(threadId: string, folder: string, command: string, args: string[], env: Record<string, string>, cols: number, rows: number, first: string | null): Promise<Terminal> {
+    const { changes } = this.deps;
+    let pty: IPty;
+    try {
+      const { spawn } = await loadPty();
+      pty = spawn(command, args, { name: "xterm-256color", cwd: folder, cols: clamp(cols), rows: clamp(rows), env });
+    } catch (err) {
+      console.error("no terminal", err);
+      throw new AppError("internal", "The terminal could not be started. Close some programs, then try again.");
+    }
+    let over!: () => void;
+    const numbers = new Set([...this.all.values()].filter((t) => t.threadId === threadId).map((t) => t.number));
+    let number = 1;
+    while (numbers.has(number)) number += 1;
+    const t: Terminal = { id: randomUUID(), threadId, folder, pty, number, program: command.split("/").at(-1)!, kept: first ? [first] : [], keptSize: first?.length ?? 0, screens: new Set(), pending: "", batch: undefined, quiet: undefined, held: undefined, entered: false, line: "", leaving: false, ended: new Promise((r) => (over = r)), code: undefined };
+    this.all.set(t.id, t);
+    pty.onData((data) => this.data(t, data));
+    pty.onExit(({ exitCode }) => {
+      this.flush(t);
+      t.code = exitCode;
+      for (const s of t.screens) s.ended(exitCode);
+      over();
+      changes.tell("terminals");
+      changes.tell("files");
+      // Typed "exit": it is done with. One that failed stays to be read.
+      if (exitCode === 0 || t.leaving) this.forget(t);
+    });
+    changes.tell("terminals");
+    return t;
+  }
+
+  /** Null = there is no such terminal (any more). Gives back what the page can do with it. */
+  attach(threadId: string, id: string, screen: Screen): { type(data: string): void; resize(cols: number, rows: number): void; leave(): void } | null {
+    const t = this.all.get(id);
+    if (!t || t.threadId !== threadId) return null;
+    this.flush(t);
+    screen.size(t.pty.cols, t.pty.rows);
+    screen.out(t.kept.join(""));
+    if (t.code !== undefined) screen.ended(t.code);
+    else t.screens.add(screen);
+    return {
+      type: (data) => {
+        if (t.code !== undefined) return;
+        if (data.includes("\r")) t.entered = true;
+        const lines = (t.line + data).split("\r");
+        t.line = lines.at(-1)!.slice(-200);
+        if (lines.length > 1) t.leaving = /^\s*(exit|logout)\s*$/.test(lines.at(-2)!);
+        else if (data === "\x04") t.leaving = true;
+        t.pty.write(data);
+      },
+      resize: (cols, rows) => {
+        const [c, r] = [clamp(cols), clamp(rows)];
+        if (t.code !== undefined || (c === t.pty.cols && r === t.pty.rows)) return;
+        t.pty.resize(c, r);
+        for (const s of t.screens) s.size(c, r);
+      },
+      leave: () => void t.screens.delete(screen),
+    };
+  }
+
+  async close(threadId: string, id: string): Promise<void> {
+    const t = this.all.get(id);
+    if (t && t.threadId === threadId) await this.end(t);
+  }
+
+  /** The chat goes into the archive or away. */
+  async closeOf(threadId: string): Promise<void> {
+    await Promise.all([...this.all.values()].filter((t) => t.threadId === threadId).map((t) => this.end(t)));
+  }
+
+  /** How many are open in this folder. */
+  countIn(folder: string): number {
+    return [...this.all.values()].filter((t) => t.folder === realPath(folder) && t.code === undefined).length;
+  }
+
+  /** The folder is taken away. */
+  async closeIn(folder: string): Promise<void> {
+    await Promise.all([...this.all.values()].filter((t) => t.folder === realPath(folder)).map((t) => this.end(t)));
+  }
+
+  async stop(): Promise<void> {
+    await Promise.all([...this.all.values()].map((t) => this.end(t)));
+  }
+
+  // ----------
+
+  private data(t: Terminal, data: string): void {
+    t.pending += data;
+    t.batch ??= setTimeout(() => this.flush(t), BATCH_MS);
+    clearTimeout(t.quiet);
+    t.quiet = setTimeout(() => this.calm(t), QUIET_MS);
+    t.quiet.unref();
+  }
+
+  private flush(t: Terminal): void {
+    clearTimeout(t.batch);
+    t.batch = undefined;
+    if (t.pending === "") return;
+    const data = t.pending;
+    t.pending = "";
+    t.kept.push(data);
+    t.keptSize += data.length;
+    while (t.keptSize > KEEP && t.kept.length > 1) t.keptSize -= t.kept.shift()!.length;
+    for (const s of t.screens) s.out(data);
+    this.hold(t);
+  }
+
+  /** A program can write faster than a page can draw. */
+  private hold(t: Terminal): void {
+    if (t.held || ![...t.screens].some((s) => s.waiting > MAX_WAITING)) return;
+    t.pty.pause();
+    t.held = setInterval(() => {
+      if (t.code === undefined && [...t.screens].some((s) => s.waiting > MAX_WAITING / 4)) return;
+      clearInterval(t.held);
+      t.held = undefined;
+      if (t.code === undefined) t.pty.resume();
+    }, 50);
+  }
+
+  private calm(t: Terminal): void {
+    if (t.code !== undefined) return;
+    const before = t.program;
+    if (this.programOf(t) !== before) this.deps.changes.tell("terminals");
+    // Git's own folder is not watched, and a commit made here should be seen.
+    if (t.entered) this.deps.changes.tell("files");
+    t.entered = false;
+  }
+
+  private programOf(t: Terminal): string {
+    if (t.code === undefined) t.program = (t.pty.process || t.program).split("/").at(-1)!.replace(/^-/, "");
+    return t.program;
+  }
+
+  private isBusy(t: Terminal): boolean {
+    const { command } = this.deps.shell ?? { command: shellOf() };
+    return t.code === undefined && this.programOf(t) !== command.split("/").at(-1);
+  }
+
+  /** Asks first, as closing a window does; then everything that was started in it ends. */
+  private async end(t: Terminal): Promise<void> {
+    if (t.code === undefined) {
+      // Asked before: once its shell is gone, a program can no longer be told apart from others.
+      const started = await this.startedIn(t);
+      try {
+        if (t.held) t.pty.resume();
+        t.pty.kill("SIGHUP");
+      } catch {
+        // just ended by itself
+      }
+      const late = setTimeout(() => killAll(started), END_MS);
+      await Promise.race([t.ended, new Promise((r) => setTimeout(r, END_MS + 1000).unref())]);
+      clearTimeout(late);
+      killAll(started);
+    }
+    this.forget(t);
+  }
+
+  private async startedIn(t: Terminal): Promise<number[]> {
+    const tty = (await exec("ps", ["-o", "tty=", "-p", String(t.pty.pid)])).stdout.trim();
+    if (!/^tty|^pts/.test(tty)) return [t.pty.pid];
+    const r = await exec("ps", ["-t", tty, "-o", "pid="]);
+    return r.stdout.split("\n").map(Number).filter((n) => n > 1 && n !== process.pid);
+  }
+
+  private forget(t: Terminal): void {
+    clearTimeout(t.batch);
+    clearTimeout(t.quiet);
+    clearInterval(t.held);
+    if (!this.all.delete(t.id)) return;
+    this.deps.used?.(t.threadId);
+    this.deps.changes.tell("terminals");
+  }
+}
+
+function killAll(pids: readonly number[]): void {
+  for (const pid of pids) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // gone
+    }
+  }
+}
+
+const clamp = (n: number) => Math.max(2, Math.min(1000, Math.floor(n) || 80));
+const shellOf = () => {
+  const own = process.env.SHELL;
+  return own && existsSync(own) ? own : ["/bin/zsh", "/bin/bash", "/bin/sh"].find((s) => existsSync(s))!;
+};
+
+/** As in a window of its own: without what Z7 Code and what started it put in. */
+export function cleanEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(npm_|PNPM_|Z7_|FAKE_|INIT_CWD$|NODE_TEST_CONTEXT$|NODE_OPTIONS$)/.test(k)) env[k] = v;
+  return { ...(env.LANG || env.LC_ALL ? {} : { LANG: "en_US.UTF-8" }), ...env, TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "z7-code" };
+}
+
+/**
+ * The user's own shell files put their programs first, so ours have to come after them. zsh looks for its files in
+ * ZDOTDIR: ours read the user's own, one by one, and then put the folder in front.
+ */
+function withFirst(env: Record<string, string>, shell: string, first: string | undefined): Record<string, string> {
+  if (first === undefined) return env;
+  const now = { ...env, PATH: `${first}:${env.PATH ?? ""}` };
+  if (!shell.endsWith("/zsh")) return now;
+  const at = `${first}.zsh`;
+  mkdirSync(at, { recursive: true });
+  for (const name of [".zshenv", ".zprofile", ".zshrc", ".zlogin"]) {
+    // Between two of them the user's own folder is back, so what their files look up is right.
+    const text = `ZDOTDIR=$Z7_ZDOTDIR\n[ -f "$ZDOTDIR/${name}" ] && . "$ZDOTDIR/${name}"\nZ7_ZDOTDIR=$ZDOTDIR\n${name === ".zlogin" ? `path=(${JSON.stringify(first)} \${path:#${first}})\n${env.ZDOTDIR === undefined ? "unset ZDOTDIR" : ":"}\nunset Z7_ZDOTDIR\n` : `ZDOTDIR=${JSON.stringify(at)}\n`}`;
+    if (!existsSync(join(at, name)) || readFileSync(join(at, name), "utf8") !== text) writeFileSync(join(at, name), text);
+  }
+  return { ...now, Z7_ZDOTDIR: env.ZDOTDIR ?? env.HOME ?? "", ZDOTDIR: at };
+}
+const argsOf = (shell: string, first: string | undefined): string[] => {
+  if (first === undefined) return ["-l"];
+  if (shell.endsWith("/fish")) return ["-l", "-C", `set -gx PATH '${first}' $PATH`];
+  if (!shell.endsWith("/bash")) return ["-l"];
+  // bash takes a file of ours only when it is no login shell, so it reads what a login would.
+  const file = `${first}.bash`;
+  writeFileSync(file, `[ -f /etc/profile ] && . /etc/profile\nfor f in ~/.bash_profile ~/.bash_login ~/.profile; do [ -f "$f" ] && . "$f" && break; done\nexport PATH='${first}':"$PATH"\n`);
+  return ["--init-file", file, "-i"];
+};
+
+/** Started from a terminal with a Python environment on, the app would hand the one of the user's folder on to a copy. */
+function withoutPython({ VIRTUAL_ENV, VIRTUAL_ENV_PROMPT: _, ...env }: Record<string, string>): Record<string, string> {
+  if (VIRTUAL_ENV === undefined) return env;
+  return { ...env, PATH: (env.PATH ?? "").split(":").filter((p) => p !== join(VIRTUAL_ENV, "bin")).join(":") };
+}
+
+let loading: Promise<typeof import("node-pty")> | undefined;
+/** Loaded when the first terminal opens. Its small helper comes without the right to run. */
+function loadPty(): Promise<typeof import("node-pty")> {
+  loading ??= (async () => {
+    const helper = join(dirname(createRequire(import.meta.url).resolve("node-pty/package.json")), "prebuilds", `${process.platform}-${process.arch}`, "spawn-helper");
+    if (existsSync(helper) && (statSync(helper).mode & 0o111) === 0) chmodSync(helper, 0o755);
+    const loaded = await import("node-pty");
+    return (loaded as unknown as { default?: typeof loaded }).default ?? loaded;
+  })();
+  loading.catch(() => (loading = undefined));
+  return loading;
+}

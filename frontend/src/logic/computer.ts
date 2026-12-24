@@ -1,0 +1,47 @@
+import { clock } from "../../../shared/clock.ts";
+import { type ComputerView, gigabytes, SOON_MINUTES, type StayAwake } from "../../../shared/computer.ts";
+import type { CopyRow } from "../../../shared/protocol.ts";
+
+export const AWAKE: Record<StayAwake, string> = { work: "While agents work", always: "Always while the app runs", never: "Never" };
+
+/** What it does right now. */
+export function awakeText({ awake, battery }: ComputerView, setting: StayAwake): string {
+  if (awake.problem) return awake.problem;
+  const why = awake.why ? `: ${awake.why.charAt(0).toLowerCase()}${awake.why.slice(1)}` : "";
+  if (awake.on) return `Awake now${why || (setting === "work" ? ": the last work has just ended" : "")}`;
+  if (setting === "never") return "Sleeps as set in System Settings, also in the middle of work";
+  if (battery && !battery.onPower && (setting === "always" || awake.why)) return "The battery is too low, so it may sleep";
+  return "May sleep now: nothing is at work";
+}
+
+/** What keeping it awake can't do. Said where it is set. */
+export const ASLEEP = `Closing the lid still puts it to sleep, unless it is on power with a display connected. Nothing runs while it sleeps. Afterwards a planned message is still sent if it is less than a day late, and a missed automation runs once. The Mac also stays awake from ${SOON_MINUTES} minutes before something planned.`;
+
+export function batteryText({ battery, fewer }: Pick<ComputerView, "battery" | "fewer">): string {
+  if (!battery) return "";
+  const now = `${battery.percent}% now, ${battery.onPower ? "on power" : "on battery"}${battery.lowPower ? " and saving power" : ""}`;
+  return fewer ? `${now}. At most ${fewer.most} agents work at once until it has power` : now;
+}
+
+export function networkText({ network: { state, since, until } }: Pick<ComputerView, "network">): { text: string; bad: boolean } {
+  if (state === "ok") return { text: "No problem known. It is checked when something can’t be reached", bad: false };
+  const at = since === null ? "" : ` since ${clock(since)}`;
+  const next = until === null ? "It is checked again every minute or less" : `It is tried again at ${clock(until)}`;
+  if (state === "offline") return { text: `The internet can’t be reached${at}. ${next}. A VPN or the sign-in page of a Wi-Fi can also be the reason`, bad: true };
+  return { text: `Claude can’t be reached${at}. ${next}`, bad: true };
+}
+
+export function memoryText(memory: NonNullable<ComputerView["memory"]>): { text: string; bad: boolean } {
+  if (memory === "short") return { text: "Short. No further agents start until it is better; those at work go on. Closing other programs helps", bad: true };
+  return { text: memory === "tight" ? "Well used. Agents work as usual" : "Enough", bad: false };
+}
+
+export function diskText({ free, level }: NonNullable<ComputerView["disk"]>): { text: string; bad: boolean } {
+  const now = `${gigabytes(free)} free`;
+  if (level === "full") return { text: `${now}. Agents make no new copies of repos and install nothing until there is more`, bad: true };
+  return level === "low" ? { text: `${now}, and agents need room for copies of repos`, bad: true } : { text: now, bad: false };
+}
+
+/** Copies no agent needs now that take the most room. */
+export const biggest = (copies: readonly CopyRow[], most = 3): CopyRow[] =>
+  copies.filter((c) => !c.busy && (c.bytes ?? 0) > 0).sort((a, b) => b.bytes! - a.bytes!).slice(0, most);

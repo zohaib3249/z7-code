@@ -1,0 +1,423 @@
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { accountName, type AccountView, MAIN_ACCOUNT } from "../../../shared/accounts.ts";
+import { type ProviderId, providerOf, PROVIDERS } from "../../../shared/providers.ts";
+import type { ChatStore } from "../chats/store.ts";
+import type { Changes } from "../lib/changes.ts";
+import { AppError } from "../lib/errors.ts";
+import { KeyedLock } from "../lib/keyedLock.ts";
+import { accountsOf } from "../lib/lock.ts";
+import { sealFor, unsealFrom } from "../lib/keychain.ts";
+import type { SettingsStore } from "../settings/store.ts";
+import { claudeAs, hasOwn, HOMES, link, readJson, sameServers, writeJson, writePrivate } from "./homes.ts";
+import { type SignIn, SignIns } from "./signIns.ts";
+
+/** While a chat works, its program makes the sign-in new now and then. */
+const KEEP_EVERY_MS = 5 * 60_000;
+const readText = (text: string): Record<string, unknown> | null => {
+  try {
+    return JSON.parse(text) as Record<string, unknown> | null;
+  } catch {
+    return null;
+  }
+};
+const SECOND_LOOK_MS = 1_500;
+const ID = /^[a-z0-9-]{4,40}$/;
+
+export interface AccountsDeps {
+  /** Holds the kept copies: agents can't read or write in there. */
+  dataDir: string;
+  /** Opens them. */
+  keyFile: string;
+  settings: Pick<SettingsStore, "get" | "update">;
+  store: Pick<ChatStore, "getThread" | "limitedChats">;
+  changes: Changes;
+  /** Asks Claude Code who is signed in. Nothing is said to Claude. */
+  status: (env: NodeJS.ProcessEnv) => Promise<{ signedIn: boolean; who: string | null }>;
+  security?: string | undefined;
+  env?: NodeJS.ProcessEnv;
+  signIns?: SignIns;
+}
+
+interface Seen {
+  state: AccountView["state"];
+  who: string | null;
+}
+interface Copy {
+  stamp: number;
+  text: string;
+  at: string;
+}
+
+/**
+ * The accounts of each program. Nothing is ever swapped: every account but the computer's own has a folder with its own
+ * sign-in (`homes.ts`), and a chat's program is told which one to use. Which there are stands in the app's folder.
+ */
+export class Accounts {
+  private readonly deps: AccountsDeps;
+  private readonly env: NodeJS.ProcessEnv;
+  private readonly root: string;
+  private readonly signIns: SignIns;
+  private readonly turns = new KeyedLock();
+  private readonly seen = new Map<string, Seen>();
+  private readonly keptAt = new Map<string, number>();
+  /** An account is about to be removed: does a chat work with it? */
+  isAtWork: (provider: ProviderId, id: string) => boolean = () => false;
+  /** These chats have another account now. */
+  onMove: (threadIds: string[]) => void = () => {};
+  /** Ends a sign-in that is still going on. */
+  endSignIn: (provider: ProviderId, id: string) => Promise<void> = async () => {};
+  /** Percent used, by account; only Claude says it. */
+  used: (id: string) => AccountView["used"] = () => [];
+
+  constructor(deps: AccountsDeps) {
+    this.deps = deps;
+    this.env = deps.env ?? process.env;
+    // Beside the app's folder: programs have to write in there, and in the app's nobody can.
+    this.root = accountsOf(deps.dataDir);
+    this.signIns = deps.signIns ?? new SignIns({ security: deps.security, env: this.env });
+  }
+
+  can(provider: ProviderId): boolean {
+    return HOMES[provider] !== undefined;
+  }
+
+  // ---------- which one ----------
+
+  /** Which one a chat uses; without a chat, the usual one. One that was removed counts as none. */
+  of(threadId: string | null, provider: ProviderId = "claude"): string {
+    if (!this.can(provider)) return MAIN_ACCOUNT;
+    let thread = threadId === null ? null : this.deps.store.getThread(threadId);
+    if (thread?.partOf) thread = this.deps.store.getThread(thread.partOf) ?? thread;
+    if (thread?.account && this.has(provider, thread.account)) return thread.account;
+    const usual = this.deps.settings.get().usualAccounts[provider];
+    return usual !== undefined && this.has(provider, usual) ? usual : MAIN_ACCOUNT;
+  }
+
+  /** What a program is told so that it uses this account. Nothing for the computer's own. */
+  vars(provider: ProviderId, id: string): Record<string, string> {
+    return id === MAIN_ACCOUNT || !this.can(provider) ? {} : HOMES[provider]!.vars(this.folderOf(provider, id), this.usualFolder(provider));
+  }
+
+  /** Where the program keeps its things without us. */
+  usualFolder(provider: ProviderId): string {
+    return HOMES[provider]?.usual(this.env) ?? "";
+  }
+
+  /** Where it keeps its things; null = where it always does. */
+  folder(provider: ProviderId, id: string): string | null {
+    return id === MAIN_ACCOUNT || !this.can(provider) ? null : this.folderOf(provider, id);
+  }
+
+  /**
+   * Before a program starts with it: its folder is complete, a lost sign-in comes back from the copy, and a good one is
+   * kept. Never fails: without a sign-in the program itself says what to do.
+   */
+  async ready(provider: ProviderId, id: string, closed: readonly string[] = []): Promise<void> {
+    if (!this.can(provider)) return;
+    try {
+      this.complete(provider, id, closed);
+      let now = await this.signIns.read(provider, this.folder(provider, id));
+      // The computer's own one may be signed out on purpose, in a terminal.
+      const lost = () => !now?.usable && id !== MAIN_ACCOUNT && this.copyOf(provider, id) !== null;
+      if (lost() && (await this.signIns.isThere(provider, this.folder(provider, id)))) {
+        // Another chat's program may be writing a new one right now.
+        await new Promise((r) => setTimeout(r, SECOND_LOOK_MS));
+        now = await this.signIns.read(provider, this.folder(provider, id));
+      }
+      if (lost()) await this.putBack(provider, id);
+      else await this.keep(provider, id);
+    } catch (err) {
+      console.error(`the ${provider} account ${id} could not be made ready`, wordsOf(err));
+    }
+  }
+
+  /** The account the program of a chat was started with: it keeps that until the next answer. */
+  private readonly started = new Map<string, { provider: ProviderId; id: string }>();
+  began(threadId: string, provider: ProviderId, id: string): void {
+    this.started.set(threadId, { provider, id });
+  }
+  /** Of a chat that is answering. */
+  at(threadId: string, provider: ProviderId = "claude"): string {
+    const s = this.started.get(threadId);
+    return s?.provider === provider ? s.id : this.of(threadId, provider);
+  }
+
+  /** Changes with each new sign-in, not when the program only renews it. Null = nobody is signed in. */
+  async mark(provider: ProviderId, id: string): Promise<string | null> {
+    const now = this.can(provider) ? await this.signIns.read(provider, this.folder(provider, id)) : null;
+    if (!now?.usable) return null;
+    const lasting = readText(now.text)?.refresh_token;
+    return createHash("sha256").update(typeof lasting === "string" ? lasting : now.text).digest("hex");
+  }
+
+  // ---------- the copies ----------
+
+  /** Keeps the sign-in as it is now, when it works and is newer than the copy. An empty or old one never takes the place of a good one. */
+  keep(provider: ProviderId, id: string): Promise<void> {
+    return this.turns.run(`${provider}/${id}`, async () => {
+      this.keptAt.set(`${provider}/${id}`, Date.now());
+      // Removed meanwhile.
+      if (!this.has(provider, id)) return;
+      const now = await this.signIns.read(provider, this.folder(provider, id));
+      if (!now?.usable) return;
+      const before = this.copyOf(provider, id);
+      if (before !== null && (before.text === now.text || before.stamp > now.stamp)) return;
+      this.writeCopy(provider, id, now);
+      this.deps.changes.tell("providers");
+    });
+  }
+  /** After an answer. Cheap when it was done a moment ago. */
+  keepSoon(provider: ProviderId, id: string): void {
+    if (!this.can(provider) || Date.now() - (this.keptAt.get(`${provider}/${id}`) ?? 0) < KEEP_EVERY_MS) return;
+    this.keep(provider, id).catch((err: unknown) => console.error(`the ${provider} sign-in could not be kept`, wordsOf(err)));
+  }
+
+  async putBack(provider: ProviderId, id: string): Promise<void> {
+    this.mustHave(provider, id);
+    await this.turns.run(`${provider}/${id}`, async () => {
+      const copy = this.copyOf(provider, id);
+      if (copy === null) throw new AppError("not_found", "There is no copy of this sign-in. Sign in again.");
+      const now = await this.signIns.read(provider, this.folder(provider, id));
+      if (now?.usable) throw new AppError("conflict", "This account is signed in, so nothing was changed.");
+      await this.signIns.write(provider, this.folder(provider, id), copy.text);
+    });
+    await this.look(provider, id);
+  }
+
+  private copyFile = (provider: ProviderId, id: string) => join(this.deps.dataDir, "sign-ins", `${provider}-${id}`);
+  private copyOf(provider: ProviderId, id: string): Copy | null {
+    try {
+      const text = unsealFrom(this.deps.keyFile, `${provider}/${id}`, readFileSync(this.copyFile(provider, id), "utf8"));
+      return text === null ? null : (JSON.parse(text) as Copy);
+    } catch {
+      return null;
+    }
+  }
+  private writeCopy(provider: ProviderId, id: string, { stamp, text }: SignIn): void {
+    writePrivate(this.copyFile(provider, id), sealFor(this.deps.keyFile, `${provider}/${id}`, JSON.stringify({ stamp, text, at: new Date().toISOString() } satisfies Copy)));
+  }
+
+  // ---------- what the user does ----------
+
+  list(provider: ProviderId): AccountView[] | null {
+    if (!this.can(provider)) return null;
+    const usual = this.of(null, provider);
+    return this.ids(provider).map((id) => {
+      const seen = this.seen.get(`${provider}/${id}`);
+      if (seen === undefined) void this.look(provider, id);
+      const { name, who } = this.noteOf(provider, id);
+      const copy = this.copyOf(provider, id);
+      const state = seen?.state ?? "looking";
+      return { id, name, who: seen?.who ?? who, state, usual: id === usual, kept: copy?.at ?? null, canPutBack: copy !== null && state === "signed-out", used: provider === "claude" ? this.used(id) : [] };
+    });
+  }
+
+  add(provider: ProviderId): { id: string } {
+    if (!this.can(provider)) throw new AppError("conflict", `${PROVIDERS[provider]} can only have one account on a computer.`);
+    const id = randomUUID().slice(0, 8);
+    this.note(provider, id, { name: null, who: null });
+    this.complete(provider, id);
+    this.deps.changes.tell("providers");
+    return { id };
+  }
+
+  rename(provider: ProviderId, id: string, name: string): void {
+    this.mustHave(provider, id);
+    if (name.trim().length > 60) throw new AppError("bad_request", "This name is too long. Use at most 60 letters.");
+    this.note(provider, id, { ...this.noteOf(provider, id), name: name.trim() || null });
+    this.deps.changes.tell("providers");
+  }
+
+  async remove(provider: ProviderId, id: string): Promise<void> {
+    this.mustHave(provider, id);
+    if (id === MAIN_ACCOUNT) throw new AppError("conflict", "This is the sign-in of this computer. It can't be removed here.");
+    if (this.isAtWork(provider, id)) throw new AppError("conflict", "A chat is working with this account. Wait until it is done or stop it, then remove the account.");
+    await this.endSignIn(provider, id);
+    const moved = this.movedBy(provider);
+    await this.turns.run(`${provider}/${id}`, async () => {
+      const folder = this.folderOf(provider, id);
+      await this.signIns.drop(provider, folder);
+      rmSync(this.noteFile(provider, id), { force: true });
+      rmSync(this.copyFile(provider, id), { force: true });
+      // Links go, what they lead to stays. What is only in there is kept.
+      if (hasOwn(HOMES[provider]!, folder)) {
+        mkdirSync(join(this.root, "removed"), { recursive: true });
+        renameSync(folder, join(this.root, "removed", `${provider}-${id}`));
+      } else rmSync(folder, { recursive: true, force: true });
+    });
+    this.seen.delete(`${provider}/${id}`);
+    this.deps.changes.tell("providers");
+    this.onMove(moved());
+  }
+
+  /** All chats without one of their own. */
+  async use(provider: ProviderId, id: string): Promise<void> {
+    this.mustHave(provider, id);
+    await this.keepBoth(provider, this.of(null, provider), id);
+    const { settings, changes } = this.deps;
+    const moved = this.movedBy(provider);
+    settings.update({ usualAccounts: { ...settings.get().usualAccounts, [provider]: id } });
+    changes.tell("providers");
+    this.onMove(moved());
+  }
+
+  /** Call it before a change, and what it gives back after it: the chats a limit stopped, with their parts, that have another account since. */
+  private movedBy(provider: ProviderId): () => string[] {
+    const before = this.deps.store.limitedChats().filter((t) => providerOf(t.model) === provider).map((t) => ({ id: t.id, had: this.of(t.id, provider) }));
+    return () => before.filter((t) => this.of(t.id, provider) !== t.had).map((t) => t.id);
+  }
+
+  /** For one chat. The one it leaves is kept, the one it takes is complete. */
+  async move(threadId: string, to: string | null, set: () => void): Promise<void> {
+    const provider = providerOf(this.deps.store.getThread(threadId)?.model ?? "");
+    if (to !== null) this.mustHave(provider, to);
+    await this.keepBoth(provider, this.of(threadId, provider), to ?? this.of(null, provider));
+    const moved = this.movedBy(provider);
+    set();
+    this.onMove(moved());
+  }
+  private async keepBoth(provider: ProviderId, from: string, to: string): Promise<void> {
+    if (from === to) return;
+    await this.keep(provider, from).catch((err: unknown) => console.error(`the ${provider} sign-in could not be kept`, wordsOf(err)));
+    await this.ready(provider, to);
+  }
+
+  /** Asks again who is signed in. Never rejects. */
+  async look(provider: ProviderId, id: string): Promise<void> {
+    const key = `${provider}/${id}`;
+    if (!this.seen.has(key)) this.seen.set(key, { state: "looking", who: null });
+    let seen: Seen = { state: "signed-out", who: null };
+    try {
+      if (provider === "claude") {
+        const { signedIn, who } = await this.deps.status(claudeAs(this.env, this.vars(provider, id)));
+        seen = { state: signedIn ? "ready" : "signed-out", who };
+      } else {
+        const now = await this.signIns.read(provider, this.folder(provider, id));
+        seen = { state: now?.usable ? "ready" : "signed-out", who: now?.who ?? null };
+      }
+    } catch (err) {
+      console.error(`the ${provider} account ${id} could not be looked at`, wordsOf(err));
+    }
+    if (!this.has(provider, id)) {
+      // Removed meanwhile: a sign-in that ended after that must not stay behind.
+      this.seen.delete(key);
+      await this.signIns.drop(provider, this.folderOf(provider, id)).catch(() => {});
+      return;
+    }
+    this.seen.set(key, seen);
+    const note = this.noteOf(provider, id);
+    if (seen.who !== null && seen.who !== note.who) this.note(provider, id, { ...note, who: seen.who });
+    this.deps.changes.tell("providers");
+  }
+  /** Of every account of this program. */
+  lookAgain(provider?: ProviderId): void {
+    for (const key of [...this.seen.keys()]) if (provider === undefined || key.startsWith(`${provider}/`)) this.seen.delete(key);
+  }
+
+  // ---------- from the script `claude-account` ----------
+
+  /** How many it has that are not here yet. Only names and addresses are read. */
+  found(): number {
+    return this.ofScript().length;
+  }
+  async bringOver(): Promise<{ brought: number; failed: string[] }> {
+    const failed: string[] = [];
+    let brought = 0;
+    for (const { name, identity, who } of this.ofScript()) {
+      const kept = await this.signIns.ofScript(name);
+      if (!kept?.usable) {
+        failed.push(name);
+        continue;
+      }
+      const { id } = this.add("claude");
+      const folder = this.folderOf("claude", id);
+      this.note("claude", id, { name, who });
+      writeJson(join(folder, ".claude.json"), { ...readJson(join(folder, ".claude.json")), ...identity, hasCompletedOnboarding: true });
+      await this.signIns.write("claude", folder, kept.text);
+      await this.look("claude", id);
+      if (this.seen.get(`claude/${id}`)?.state === "ready") {
+        await this.keep("claude", id);
+        brought += 1;
+      } else {
+        await this.remove("claude", id);
+        failed.push(name);
+      }
+    }
+    return { brought, failed };
+  }
+  private ofScript(): { name: string; identity: Record<string, unknown>; who: string | null }[] {
+    const folder = join(this.env.HOME || homedir(), ".claude-accounts");
+    if (!existsSync(folder)) return [];
+    const mailOf = (raw: Record<string, unknown> | null) => {
+      const mail = (raw?.oauthAccount as { emailAddress?: unknown } | undefined)?.emailAddress;
+      return typeof mail === "string" ? mail : null;
+    };
+    // The one that is active there is the computer's own: used from two places, one would sign the other out.
+    const here = new Set([mailOf(readJson(join(this.env.HOME || homedir(), ".claude.json"))), ...this.ids("claude").map((id) => this.noteOf("claude", id).who)]);
+    return readdirSync(folder)
+      .filter((f) => /^[\w.-]+\.json$/.test(f))
+      .flatMap((f) => {
+        const raw = readJson(join(folder, f));
+        const who = mailOf(raw);
+        return raw === null || who === null || here.has(who) ? [] : [{ name: f.slice(0, -5), identity: { oauthAccount: raw.oauthAccount, ...(raw.userID === undefined ? {} : { userID: raw.userID }) }, who }];
+      });
+  }
+
+  // ---------- small things ----------
+
+  private ids(provider: ProviderId): string[] {
+    const at = join(this.deps.dataDir, "accounts", provider);
+    const ids = existsSync(at) ? readdirSync(at).flatMap((n) => (n.endsWith(".json") && ID.test(n.slice(0, -5)) && n !== `${MAIN_ACCOUNT}.json` ? [n.slice(0, -5)] : [])) : [];
+    const made = (id: string) => String(readJson(this.noteFile(provider, id))?.madeAt ?? "");
+    return [MAIN_ACCOUNT, ...ids.sort((a, b) => made(a).localeCompare(made(b)))];
+  }
+  has(provider: ProviderId, id: string): boolean {
+    return id === MAIN_ACCOUNT || (ID.test(id) && existsSync(this.noteFile(provider, id)));
+  }
+  private mustHave(provider: ProviderId, id: string): void {
+    if (!this.can(provider) || !this.has(provider, id)) throw new AppError("not_found", "This account is not there any more. Pick another one.");
+  }
+  private folderOf(provider: ProviderId, id: string): string {
+    if (!ID.test(id)) throw new Error(`not an account: ${id}`);
+    return join(this.root, provider, id);
+  }
+  /** In the app's folder, where no agent writes. */
+  private noteFile(provider: ProviderId, id: string): string {
+    if (!ID.test(id)) throw new Error(`not an account: ${id}`);
+    return join(this.deps.dataDir, "accounts", provider, `${id}.json`);
+  }
+  private noteOf(provider: ProviderId, id: string): { name: string | null; who: string | null } {
+    const raw = readJson(this.noteFile(provider, id));
+    const text = (v: unknown) => (typeof v === "string" ? v : null);
+    return { name: text(raw?.name), who: text(raw?.who) };
+  }
+  private note(provider: ProviderId, id: string, value: { name: string | null; who: string | null }): void {
+    writeJson(this.noteFile(provider, id), { madeAt: readJson(this.noteFile(provider, id))?.madeAt ?? new Date().toISOString(), ...value });
+  }
+  private complete(provider: ProviderId, id: string, closed: readonly string[] = []): void {
+    if (id === MAIN_ACCOUNT) return;
+    const folder = this.folderOf(provider, id);
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const usual = this.usualFolder(provider);
+    mkdirSync(usual, { recursive: true });
+    link(HOMES[provider]!, folder, usual, closed);
+    if (provider === "claude") sameServers(folder, this.env);
+  }
+
+  /** Null = there is only one, so nobody has to be told. */
+  titleOf(provider: ProviderId, id: string): string | null {
+    return this.can(provider) && this.ids(provider).length > 1 ? this.nameOf(provider, id) : null;
+  }
+
+  /** Refuses what is no account. */
+  nameOf(provider: ProviderId, id: string): string {
+    this.mustHave(provider, id);
+    return accountName({ id, ...this.noteOf(provider, id) });
+  }
+}
+
+/** Never the whole thing: what a program printed can hold a sign-in. */
+const wordsOf = (err: unknown) => (err instanceof Error ? err.message : "unknown");

@@ -1,0 +1,268 @@
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { ChangedWhat, MethodName, MethodParams, MethodResult, Project, RepoSettingsView } from "../../../shared/protocol.ts";
+import { Action, type ActionState } from "../logic/action.ts";
+import { plainError } from "../logic/errors.ts";
+import { readRoute, type Route } from "../logic/route.ts";
+import { ShellStore, type ShellState } from "../rpc/shellStore.ts";
+import type { ConnectionStatus, WsClient } from "../rpc/socket.ts";
+import { ThreadStore, type ThreadState } from "../rpc/threadStore.ts";
+
+interface Store<S> {
+  getState(): S;
+  onChange(listener: () => void): () => void;
+  close(): void;
+}
+
+const LOADING = { status: "loading", message: null, data: null } as const;
+const loading = () => LOADING;
+const never = () => () => {};
+
+/** Opens the store while the component is on screen. `open` must not change; use a `key` for another subject. */
+function useStore<S>(open: () => Store<S>): S | typeof LOADING {
+  const [store, setStore] = useState<Store<S> | null>(null);
+  const opener = useRef(open);
+  useEffect(() => {
+    const opened = opener.current();
+    setStore(opened);
+    return () => opened.close();
+  }, []);
+  return useSyncExternalStore<S | typeof LOADING>(store?.onChange ?? never, store?.getState ?? loading);
+}
+
+export const useShell = (client: WsClient): ShellState => useStore(() => new ShellStore(client));
+/** Chats that were looked at last stay open for a while, so going back to one shows it at once. */
+const KEPT = 6;
+type Kept = ThreadStore & { uses: number };
+const warm = new WeakMap<WsClient, Map<string, Kept>>();
+/** Also called when the pointer comes to rest on a chat: it is there when it is clicked. */
+export function warmThread(client: WsClient, threadId: string): Kept {
+  const all = warm.get(client) ?? new Map<string, Kept>();
+  warm.set(client, all);
+  const known = all.get(threadId);
+  const store = known ?? Object.assign(new ThreadStore(client, threadId), { uses: 0 });
+  // The one used last stands last.
+  all.delete(threadId);
+  all.set(threadId, store);
+  if (!known) coolThreads(client, threadId);
+  return store;
+}
+function coolThreads(client: WsClient, but?: string): void {
+  const all = warm.get(client)!;
+  const idle = [...all].filter(([id, s]) => s.uses === 0 && id !== but);
+  idle.forEach(([id, s], i) => {
+    const { status } = s.getState();
+    if (i >= idle.length - KEPT && status !== "gone" && status !== "error") return;
+    s.close();
+    all.delete(id);
+  });
+}
+
+export function useThread(client: WsClient, threadId: string): ThreadState & { older: () => Promise<void> } {
+  const [store, setStore] = useState(() => warmThread(client, threadId));
+  useEffect(() => {
+    // It may have been put away between drawing and now.
+    const kept = warmThread(client, threadId);
+    setStore(kept);
+    kept.uses += 1;
+    return () => {
+      kept.uses -= 1;
+      coolThreads(client);
+    };
+  }, [client, threadId]);
+  const state = useSyncExternalStore(store.onChange, store.getState);
+  const older = useCallback(async () => {
+    const cursor = store.getState().data?.cursor;
+    if (cursor) store.addOlder(cursor, await client.request("thread.history", { threadId, cursor }));
+  }, [client, threadId, store]);
+  return { ...state, older };
+}
+
+export function useConnection(client: WsClient): ConnectionStatus {
+  return useSyncExternalStore(
+    useCallback((listener) => client.onStatus(listener), [client]),
+    () => client.status,
+  );
+}
+
+const MOVED = "z7:moved"; // the browser only tells about Back and Forward itself
+const onMove = (listener: () => void) => {
+  window.addEventListener("popstate", listener);
+  window.addEventListener(MOVED, listener);
+  return () => {
+    window.removeEventListener("popstate", listener);
+    window.removeEventListener(MOVED, listener);
+  };
+};
+/** Go to another page of the app without loading it again. `replace`: Back does not return here. */
+export function goTo(href: string, { replace = false } = {}): void {
+  if (href === location.pathname + location.search) return;
+  history[replace ? "replaceState" : "pushState"](null, "", href);
+  window.dispatchEvent(new Event(MOVED));
+}
+export function useRoute(): Route {
+  const path = useSyncExternalStore(onMove, () => location.pathname);
+  return useMemo(() => readRoute(path), [path]);
+}
+
+/** What follows the "?" in the address. */
+export const useQuery = (): string => useSyncExternalStore(onMove, () => location.search);
+
+/** `again` = for something that can be done more than once. */
+export function useAction(options?: { again: boolean }): ActionState & { run: Action["run"] } {
+  const [action] = useState(() => new Action(options));
+  const state = useSyncExternalStore(action.onChange, action.getState);
+  return { ...state, run: (work) => action.run(work) };
+}
+
+/** One click, one id: a second click or a try after a lost connection is the same one. */
+export function useOnce() {
+  const action = useAction({ again: true });
+  const id = useRef<string | null>(null);
+  const fresh = useCallback(() => {
+    id.current = null;
+  }, []);
+  return {
+    busy: action.phase !== "ready",
+    error: action.error,
+    run: (work: (commandId: string) => Promise<unknown>) =>
+      void action.run(async () => {
+        id.current ??= crypto.randomUUID();
+        await work(id.current);
+        id.current = null;
+      }),
+    /** What is sent is something else now. */
+    fresh,
+  };
+}
+
+/** What is around a chat: the last answer shows at once while a new one is asked for. Never for what is filled in or confirmed from it. */
+const AGAIN: ReadonlySet<MethodName> = new Set<MethodName>(["agents.list", "artifacts.list", "auto.get", "automations.needs", "checklist.counts", "checklist.get", "clone.get", "comments.list", "helpers.list", "limits.get", "providers.list", "pull.get", "pull.list", "pull.one", "repos.list", "thread.has", "thread.money", "thread.usage", "ticket.chats", "ticket.of"]);
+const answers = new Map<string, unknown>();
+
+/**
+ * An answer from the server that is kept fresh: asked again when one of `about` changes, after a lost
+ * connection and when the user comes back to the page. The old answer stays while a new one is on its way.
+ * `params` null = nothing to ask yet.
+ */
+export function useAnswer<M extends MethodName>(client: WsClient, method: M, params: MethodParams<M> | null, about: readonly ChangedWhat[]): { data: MethodResult<M> | null; error: string | null; refresh: () => void } {
+  const key = JSON.stringify([method, params, about]);
+  const [state, setState] = useState<{ data: MethodResult<M> | null; error: string | null }>(() => ({ data: AGAIN.has(method) ? ((answers.get(key) as MethodResult<M> | undefined) ?? null) : null, error: null }));
+  const latest = useRef(0);
+  const connected = useConnection(client) === "open";
+  const refresh = useCallback(() => {
+    const [m, p] = JSON.parse(key) as [M, MethodParams<M> | null];
+    if (p === null) return;
+    const mine = ++latest.current;
+    client.request(m, p).then(
+      (data) => {
+        if (mine !== latest.current) return;
+        if (AGAIN.has(m)) {
+          answers.delete(key);
+          answers.set(key, data);
+          if (answers.size > 150) answers.delete(answers.keys().next().value!);
+        }
+        setState({ data, error: null });
+      },
+      (err: unknown) => mine === latest.current && setState((s) => ({ data: s.data, error: plainError(err) })),
+    );
+  }, [client, key]);
+  useEffect(() => {
+    if (!connected) return;
+    refresh();
+    const topics = (JSON.parse(key) as [M, unknown, ChangedWhat[]])[2];
+    const off = client.onChanged((what) => what !== null && topics.includes(what) && refresh());
+    window.addEventListener("focus", refresh);
+    return () => {
+      latest.current += 1;
+      off();
+      window.removeEventListener("focus", refresh);
+    };
+  }, [client, key, connected, refresh]);
+  return { ...state, refresh };
+}
+
+export type Answers<R> = Readonly<Record<string, { data: R | null; error: string | null } | undefined>>;
+/** `useAnswer` for several chats at once: the repos one chat works in. An old answer stays while a new one is on its way. */
+export function useAnswers<M extends "code.review" | "changes.get" | "comments.list">(client: WsClient, method: M, threadIds: readonly string[], about: readonly ChangedWhat[]): { of: Answers<MethodResult<M>>; refresh: (threadId?: string) => void } {
+  const ids = threadIds.join(" ");
+  const topics = about.join(" ");
+  const [of, setOf] = useState<Answers<MethodResult<M>>>({});
+  const latest = useRef(new Map<string, number>());
+  const connected = useConnection(client) === "open";
+  const refresh = useCallback((only?: string) => {
+    for (const threadId of only === undefined ? ids.split(" ").filter(Boolean) : [only]) {
+      const mine = (latest.current.get(threadId) ?? 0) + 1;
+      latest.current.set(threadId, mine);
+      const put = (next: (was: { data: MethodResult<M> | null; error: string | null }) => { data: MethodResult<M> | null; error: string | null }) => mine === latest.current.get(threadId) && setOf((s) => ({ ...s, [threadId]: next(s[threadId] ?? { data: null, error: null }) }));
+      client.request(method, { threadId } as MethodParams<M>).then(
+        (data) => put(() => ({ data, error: null })),
+        (err: unknown) => put(({ data }) => ({ data, error: plainError(err) })),
+      );
+    }
+  }, [client, method, ids]);
+  useEffect(() => {
+    if (!connected) return;
+    const all = () => refresh();
+    all();
+    const off = client.onChanged((what) => what !== null && topics.split(" ").includes(what) && all());
+    window.addEventListener("focus", all);
+    const asked = latest.current;
+    return () => {
+      for (const [id, n] of asked) asked.set(id, n + 1);
+      off();
+      window.removeEventListener("focus", all);
+    };
+  }, [client, connected, refresh, topics]);
+  return { of, refresh };
+}
+
+/** How wide something is, as it changes. The last width counts while it is not on the screen. */
+export function useWidth(el: HTMLElement | null): number {
+  const [width, setWidth] = useState(() => innerWidth);
+  useEffect(() => {
+    if (!el) return;
+    const watcher = new ResizeObserver(() => el.clientWidth > 0 && setWidth(el.clientWidth));
+    watcher.observe(el);
+    return () => watcher.disconnect();
+  }, [el]);
+  return width;
+}
+
+/** The time, moving on twice a minute for "2 min ago", or every `ms`. */
+export function useNow(ms = 30_000): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(timer);
+  }, [ms]);
+  return now;
+}
+
+/** What the server says about the repo's own Claude settings. Looks again when the user comes back: the files may have changed. */
+export function useRepoSettings(client: WsClient, project: Project | undefined): { view: RepoSettingsView | null; error: string | null; refresh: () => void; show: (view: RepoSettingsView) => void } {
+  const [state, setState] = useState<{ view: RepoSettingsView | null; error: string | null }>({ view: null, error: null });
+  const latest = useRef(0);
+  const projectId = project?.id;
+  const connected = useConnection(client) === "open";
+  const show = useCallback((view: RepoSettingsView) => {
+    latest.current += 1;
+    setState({ view, error: null });
+  }, []);
+  const refresh = useCallback(() => {
+    if (projectId === undefined || !connected) return;
+    const mine = ++latest.current;
+    client.request("project.settings", { projectId }).then(
+      (view) => mine === latest.current && setState({ view, error: null }),
+      (err: unknown) => mine === latest.current && setState({ view: null, error: plainError(err) }),
+    );
+  }, [client, projectId, connected]);
+  useEffect(() => {
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      latest.current += 1; // an answer that is still on its way is about another repo
+      window.removeEventListener("focus", refresh);
+    };
+  }, [refresh, project?.updatedAt]);
+  return { ...state, refresh, show };
+}

@@ -1,0 +1,467 @@
+import { existsSync, realpathSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { readNotHere } from "../../shared/notHere.ts";
+import { Artifacts } from "./artifacts/artifacts.ts";
+import { longTextsOf } from "./chats/attachments.ts";
+import { CHECKLIST_TEXT, OWN_LIST_TEXT } from "./checklist/checklist.ts";
+import type { ChatStore } from "./chats/store.ts";
+import type { Thread } from "./chats/types.ts";
+import type { RepoName } from "../../shared/work.ts";
+import { Google } from "./google/google.ts";
+import { Guard } from "./guardrails/guard.ts";
+import { registerGuardMethods } from "./guardrails/methods.ts";
+import { Decisions } from "./inbox/decisions.ts";
+import { registerDecisionMethods } from "./inbox/methods.ts";
+import { Jira } from "./jira/jira.ts";
+import { registerJiraMethods } from "./jira/methods.ts";
+import { ticketFolderOf, Tickets } from "./jira/tickets.ts";
+import { Jobs, type AskClaude } from "./jobs/jobs.ts";
+import { RepoNotes } from "./automations/notes.ts";
+import { COMMITS, NOTE_AT_COMMIT } from "./automations/tool.ts";
+import { Changes } from "./lib/changes.ts";
+import { PROGRAMS_LINE } from "./later/programTools.ts";
+import { APP_LINE, APP_LOOK_LINE } from "./doing/names.ts";
+import { LATER_LINE } from "./later/tool.ts";
+import { AppError } from "./lib/errors.ts";
+import { MemorySecrets, type Secrets } from "./lib/keychain.ts";
+import { recentNotices } from "./notices/notices.ts";
+import type { Notice } from "./notices/types.ts";
+import { registerRuleMethods } from "./rules/methods.ts";
+import { givenOf, pageTitle } from "./rules/given.ts";
+import { type OnGitHub, RulesCopy } from "./rules/copy.ts";
+import { RepoDocs } from "./rules/docs.ts";
+import { NewestRules } from "./rules/newest.ts";
+import { innerText } from "./git/inner.ts";
+import { RuleNotes, type RulesGiven } from "./rules/notes.ts";
+import { RepoUpdates } from "./rules/update.ts";
+import { connectedText, GET_REPO_LINE, lookItUpText, OFFER_REPO_LINE, reposText } from "./rules/mapTool.ts";
+import { mapView, type MapView } from "./rules/mapView.ts";
+import { RepoMap } from "./rules/repoMap.ts";
+import { Rules } from "./rules/rules.ts";
+import { RuleWriter } from "./rules/writer.ts";
+import { touchesOf, type ChangedFile } from "./rules/touches.ts";
+import type { Given, Touch } from "./rules/types.ts";
+import { registerSettingsMethods } from "./settings/methods.ts";
+import { SettingsStore } from "./settings/store.ts";
+import type { SessionOptions, SessionSkills, ToolCall, ToolVerdict } from "./providers/types.ts";
+import { Agents } from "./skills/agents.ts";
+import { agentForSession } from "./skills/forClaude.ts";
+import { AgentDrafts } from "./skills/draft.ts";
+import { calledAs, SkillFiles } from "./skills/skillFiles.ts";
+import { fields, projectOf, registerAgentMethods, textOf } from "./skills/methods.ts";
+import { type Checkout, OtherRepos } from "./skills/otherRepos.ts";
+import { Places } from "./skills/places.ts";
+import { soloAgent, soloSkills } from "./skills/solo.ts";
+import { providerOf, PROVIDERS } from "../../shared/providers.ts";
+import { OTHER_PROGRAMS } from "./providers/others/programs.ts";
+import { LEAD, PLAIN_CHAT, TEAM_CHAT, withHelper } from "./skills/builtin.ts";
+import { readText } from "./skills/files.ts";
+import { WITHOUT_REPO } from "../../shared/withoutRepo.ts";
+import type { AgentSnapshot } from "./skills/types.ts";
+import { Slack } from "./slack/slack.ts";
+import { registerPluginMethods } from "./plugins/methods.ts";
+import { Plugins } from "./plugins/plugins.ts";
+import { registerToolServerMethods } from "./tools/servers/methods.ts";
+import { mayUseRepoSettings } from "./tools/repoSettings.ts";
+import { ToolServers } from "./tools/servers/servers.ts";
+import type { SessionTool } from "./tools/servers/types.ts";
+import { closedFor, INSTALLS_PYTHON, PACKAGES_LINE, PACKAGES_TEXT } from "./workspace/packages.ts";
+import { addedText, WORK_IN_TEXT } from "./workspace/repoWork.ts";
+import { registerTerminalMethods } from "./terminal/methods.ts";
+import { TerminalSetup } from "./terminal/setup.ts";
+import type { MethodRegistry } from "./ws/methods.ts";
+
+export interface TeamDeps {
+  db: DatabaseSync;
+  store: ChatStore;
+  dataDir: string;
+  /** Where tokens are kept. Left out = only in memory, for tests. */
+  secrets?: Secrets;
+  /** Left out = no questions to Claude, so a test never starts the real one. */
+  ask?: AskClaude;
+  /** Other addresses than those of Slack and Google. */
+  slackBase?: string | undefined;
+  googleBase?: string | undefined;
+}
+
+/** Settings, agents, rules, guardrails and the inbox: everything the chats use but don't own. */
+export interface Team {
+  changes: Changes;
+  settings: SettingsStore;
+  decisions: Decisions;
+  agents: Agents;
+  guard: Guard;
+  rules: Rules;
+  jira: Jira;
+  /** Which ticket a chat is about, and the boards. */
+  tickets: Tickets;
+  /** Both only to read what the user picks for a message. No agent gets them. */
+  slack: Slack;
+  google: Google;
+  /** The user's own tool servers. */
+  tools: ToolServers;
+  /** Plugins and skills the user added. */
+  plugins: Plugins;
+  /** What Claude does for a page outside of any chat. */
+  jobs: Jobs;
+  agentDrafts: AgentDrafts;
+  ruleWriter: RuleWriter;
+  /** First pages about a repo in the rules repo. */
+  docs: RepoDocs;
+  /** Are its pages still true, and bringing them up to date. */
+  updates: RepoUpdates;
+  /** What the skills repo has for Claude Code outside of the app. */
+  terminal: TerminalSetup;
+  /** Changes the rules repo in a copy of its own. */
+  rulesCopy: RulesCopy;
+  /** What agents wrote down for the next one, until it is merged. */
+  notes: RepoNotes;
+  /** The repo and branch a chat works on. Null = not on GitHub, or no branch yet. */
+  placeOf(threadId: string): Promise<{ repo: RepoName; branch: string } | null>;
+  /** How many automations are on, as counted on their page: drafting replies has its own switch. */
+  automationsOn(): number;
+  /** Once, when GitHub is there. */
+  connect(github: OnGitHub): void;
+  /** What agents made to look at. */
+  artifacts: Artifacts;
+  skillFiles: SkillFiles;
+  repoMap: RepoMap;
+  /** The page about how the repos hang together. */
+  mapView: () => MapView;
+  /** Where the code of a repo of the rules repo is on this computer. */
+  folderOf: (repo: string) => string | null;
+  /** Repos on this computer that are not in the list. */
+  beside: () => Checkout[];
+  notices(): Notice[];
+  /** What the agent, the rules and the settings add to this chat's next message. */
+  skillsFor(thread: Thread): SessionSkills;
+  /** What this chat was given, by name: rules, pages, skills, helpers and connected repos. */
+  given(threadId: string): Given;
+  /** The same for a chat that doesn't exist yet. `agent` null = the team, as in `skillsFor`. */
+  givenFor(projectId: string, agent: string | null): Given;
+  /** "Ledger of web-shop" when a file an agent opens is one of the rules or pages. */
+  pageTitle(projectId: string | null, path: string): string | null;
+  /** What of a change other repos use too. `patch` = its diff, as Git writes it. */
+  touches(projectId: string, files: readonly ChangedFile[]): Touch[];
+  /** The rules, pages and skills that were handed to an agent with a call, by name. `stopped` = before it could change the file. */
+  rulesGiven(callId: string): RulesGiven | null;
+  /** Claude has a chat no longer in full view. */
+  shortened(threadId: string): void;
+  /** Before every tool call of every chat. */
+  check(opts: SessionOptions, call: ToolCall): ToolVerdict | Promise<ToolVerdict>;
+  /** Call once at start-up, before anything runs. */
+  recover(): void;
+  /** Colleagues' changes of the team rules repo. */
+  newest: NewestRules;
+  /** Ends what Claude does outside of the chats. */
+  close(): void;
+}
+
+const NO_CLAUDE: AskClaude = async () => {
+  throw new AppError("internal", "Claude is not available here.");
+};
+
+/** `index.md` of the skills repo. Empty = it has none that can be read. */
+function startPage(root: string): string {
+  try {
+    return readText(join(root, "index.md")) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+
+/** The user's own tools: each may be several, with this in front. */
+const toolLine = (t: SessionTool) => `mcp__${t.name}__…, a tool of the user${t.about ? `: ${t.about}` : ""}`;
+
+/** For a chat that has no copy of its own. */
+const OWN_FOLDER_TEXT = `# You work in the user's own folder
+There is no separate copy: what you change is what the user has open in their editor. Look at \`git status\` and the branch before your first change.
+- On the main branch make a branch here first (\`git switch -c <short-name>\`). On another one go on there; ask if the job is clearly about something else.
+- What is not committed is the user's: don't commit, stash, undo or format it, and ask before you change the same lines. Commit only files you changed, by name.
+- No worktree and no second clone.`;
+
+export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), ask = NO_CLAUDE, slackBase, googleBase }: TeamDeps): Team {
+  const changes = new Changes();
+  const settings = new SettingsStore(db, changes, dataDir);
+  const decisions = new Decisions(db, changes);
+  const places = new Places({ store, settings, dataDir });
+  const agents = new Agents(places, changes);
+  const rules = new Rules(places, changes);
+  
+  const guard = new Guard({ db, store, settings, changes, dataDir });
+  const jira = new Jira(db, secrets, changes);
+  const tickets = new Tickets(db, jira, changes, dataDir);
+  const slack = new Slack(db, secrets, changes, slackBase);
+  const google = new Google(db, secrets, changes, googleBase);
+  const tools = new ToolServers(db, secrets, settings, changes);
+  const repoMap = new RepoMap(places);
+  const plugins = new Plugins({ db, tools, changes, dataDir });
+  const skillFiles = new SkillFiles(places, repoMap, plugins);
+  const notes = new RuleNotes(rules, skillFiles, store);
+  const jobs = new Jobs(db, changes, guard.limits, ask);
+  const agentDrafts = new AgentDrafts({ agents, places, jobs });
+  const ruleWriter = new RuleWriter({ rules, agents, places, jobs });
+  let online: OnGitHub | undefined;
+  const github = () => {
+    if (!online) throw new AppError("conflict", "GitHub is not connected. Sign in under Settings.");
+    return online;
+  };
+  const rulesCopy = new RulesCopy({ places, dataDir, github });
+  const newest = new NewestRules({ copy: rulesCopy, changes, folder: () => settings.get().teamRepo, access: () => github().access });
+  const repoNotes = new RepoNotes({ db, changes, copy: rulesCopy, root: () => places.all(null).find((p) => p.place === "team")?.root ?? null });
+  const docs = new RepoDocs({ places, jobs, copy: rulesCopy, nameAt: (folder) => github().nameAt(folder) });
+  ruleWriter.lastPulls = async (projectId) => {
+    const { pulls, access, nameAt } = github();
+    const name = await nameAt(places.repo(projectId));
+    if (!name) throw new AppError("conflict", "This repo is not on GitHub, so it has no pull requests.");
+    const mine = access.accountsFor(name).map((a) => a.toLowerCase());
+    return Promise.all((await pulls.lastMerged(name)).map(async (pull) => ({ pull, comments: (await pulls.comments({ ...name, number: pull.number })).filter((c) => c.text !== "" && !mine.includes(c.author.toLowerCase())) })));
+  };
+  const artifacts = new Artifacts({ db, chats: store, changes });
+  const skillCopies = join(dataDir, "skill-copies");
+  agents.skillsIn = (projectId) => skillFiles.used(projectId).map((s) => s.name);
+  guard.agentsOf = (projectId) =>
+    agents
+      .list(projectId)
+      .agents.filter((a) => a.used && a.place !== "builtin")
+      .flatMap((row) => {
+        const a = agents.get(projectId, row);
+        return a.never.length + a.ask.length === 0 ? [] : [{ ...a, href: `/skills/agents/${encodeURIComponent(projectId ?? "all")}/${row.place}/${encodeURIComponent(row.name)}` }];
+      });
+  guard.testAs = (projectId, name) => {
+    const as = (s: AgentSnapshot) => agentForSession(s, { copies: join(dataDir, "agent-copies"), rules: "", toolsOf: (agent) => (projectId === null ? [] : tools.forChat(projectId, agent).map((t) => t.name)) }).agent!;
+    const lead = as(agentOf(projectId, null));
+    return name === LEAD ? { agent: lead, helper: null } : lead.helpers.some((h) => h.name === name) ? { agent: lead, helper: name } : { agent: as(agents.snapshot(projectId, name)), helper: null };
+  };
+  /** Without skills a chat still works; it must not fail on them. */
+  const pluginFor = (projectId: string | null, byItself: boolean) => {
+    try {
+      return skillFiles.plugin(projectId, skillCopies, byItself);
+    } catch (err) {
+      console.error("the skills could not be copied for Claude", err);
+      return null;
+    }
+  };
+  const otherRepos = new OtherRepos({ agents, rules, skillFiles, roots: () => store.listProjects().map((p) => p.rootPath), workingFolder: () => settings.get().workingFolder, teamRepo: () => settings.get().teamRepo, githubOf: (repo) => repoMap.whole().repos.find((r) => r.name.toLowerCase() === repo.toLowerCase())?.github ?? null });
+  /**
+   * The main agent answers where nobody else was picked. It is made anew each time, also in chats that began with an
+   * older one: its team is what the rules repo says now, with the agents of the connected repos.
+   */
+  const agentOf = (projectId: string | null, picked: unknown): AgentSnapshot => {
+    const saved = picked as AgentSnapshot | null;
+    if (saved !== null && saved.name !== LEAD) return withHelper(saved);
+    const lead = agents.snapshot(projectId, LEAD);
+    return withHelper({ ...lead, helpers: [...lead.helpers, ...otherRepos.helpers(repoMap.of(projectId).neighbours)] });
+  };
+  /** What a chat without a repo knows of all of them. Null = there is no skills repo, so it is only a chat. */
+  const allRepos = () => {
+    const root = places.all(null).find((p) => p.place === "team")?.root;
+    if (root === undefined) return null;
+    const { workingFolder } = settings.get();
+    const { repos, broken } = repoMap.whole();
+    const code = repos.flatMap((r) => otherRepos.folderOf(r.name) ?? (workingFolder === null || r.github === null ? [] : join(workingFolder, r.github.split("/").at(-1)!)));
+    return { root, repos, broken, code, start: startPage(root) };
+  };
+  const given = (projectId: string, snapshot: AgentSnapshot): Given => {
+    const all = places.all(projectId);
+    return givenOf({ projectId, list: rules.list(projectId), told: rules.told(projectId), skills: skillFiles.list(projectId), agents: agents.list(projectId), snapshot, map: repoMap.of(projectId), away: readNotHere(projectId) !== null, unknown: all.some((p) => p.place === "team") && !all.some((p) => p.place === "teamRepo") });
+  };
+  const updates = new RepoUpdates({ jobs, copy: rulesCopy, map: repoMap, notes: repoNotes, folderOf: (repo) => otherRepos.folderOf(repo) });
+  agents.draftOf = (id) => agentDrafts.jobResult(id);
+  return {
+    jobs,
+    agentDrafts,
+    ruleWriter,
+    docs,
+    updates,
+    terminal: new TerminalSetup({ dataDir, root: () => places.all(null).find((p) => p.place === "team")?.root ?? null }),
+    rulesCopy,
+    newest,
+    notes: repoNotes,
+    placeOf: async (threadId) => {
+      const thread = store.getThread(threadId);
+      const root = thread && store.getProject(thread.projectId)?.rootPath;
+      if (!thread?.branch || !root) return null;
+      const repo = await github().nameAt(root);
+      return repo ? { repo, branch: thread.branch } : null;
+    },
+    automationsOn: () => (db.prepare("SELECT COUNT(*) AS n FROM automations WHERE enabled = 1 AND id <> 'mention'").get() as { n: number }).n,
+    connect: (g) => {
+      online = g;
+    },
+    artifacts,
+    skillFiles,
+    repoMap,
+    mapView: () => mapView({ map: repoMap, teamRepo: settings.get().teamRepo, agents, skillFiles, folderOf: (repo) => otherRepos.folderOf(repo), projects: store.listProjects() }),
+    folderOf: (repo) => otherRepos.folderOf(repo),
+    beside: () => otherRepos.beside(),
+    given: (threadId) => {
+      const thread = store.getThread(threadId);
+      if (!thread) throw new AppError("not_found", "This chat is not there any more.");
+      if (thread.projectId === WITHOUT_REPO) {
+        const list = rules.list(null);
+        const team = allRepos();
+        const known = givenOf({ projectId: "all", list: { ...list, rules: list.rules.filter((r) => r.when === "always") }, told: rules.told(null), skills: team ? skillFiles.list(null) : { skills: [], broken: [] }, agents: agents.list(null), snapshot: withHelper(PLAIN_CHAT), map: { facts: null, neighbours: (team?.repos ?? []).map((r) => ({ ...r, through: [], gives: [], takes: [], same: [] })), broken: team?.broken ?? [] }, away: false, unknown: false });
+        if (team && team.repos.length > 0) known.items.push({ kind: "page", title: "Start page of the skills repo", about: "All repos, and how they fit together", when: "Known from the start", href: null, warning: null });
+        return known;
+      }
+      return given(thread.projectId, agentOf(thread.projectId, thread.agentSnapshot));
+    },
+    givenFor: (projectId, agent) => given(projectId, agentOf(projectId, agent === null || agent === LEAD ? null : agents.snapshot(projectId, agent))),
+    touches: (projectId, files) => touchesOf(repoMap.of(projectId).neighbours, files),
+    pageTitle: (projectId, path) => pageTitle(places, projectId, path),
+    notices: () => recentNotices(db),
+    jira,
+    tickets,
+    slack,
+    google,
+    tools,
+    plugins,
+    changes,
+    settings,
+    decisions,
+    agents,
+    guard,
+    rules,
+    skillsFor: (thread) => {
+      notes.newMessage(thread.id, thread.claudeSessionId);
+      const projectId = store.getProject(thread.projectId) ? thread.projectId : null;
+      const noRepo = thread.projectId === WITHOUT_REPO;
+      const team = noRepo ? allRepos() : null;
+      const known = team !== null && team.repos.length > 0;
+      // Without code only the rules that always hold make sense.
+      const project = store.getProject(thread.projectId);
+      // The first message has just made it.
+      const folder = noRepo ? null : (store.getThread(thread.id)?.worktreePath ?? project?.rootPath ?? null);
+      const byItself = project !== null && folder !== null && mayUseRepoSettings(project, folder);
+      const told = rules.forAgents(projectId, noRepo, { byItself, base: folder });
+      const plugin = pluginFor(projectId, byItself);
+      const usable = plugin === null && !byItself ? [] : skillFiles.used(projectId);
+      // Files of a plugin that its skills name.
+      const pluginFolders = plugins.sources().map((p) => p.root);
+      const snapshot = noRepo ? withHelper(known ? TEAM_CHAT : PLAIN_CHAT) : agentOf(projectId, thread.agentSnapshot);
+      const toolsOf = (agent: string) => tools.forChat(thread.projectId, agent);
+      // The process holds the tools of the chat's agent and of its helpers; each only gets to use its own.
+      const all = [...new Map([snapshot, ...snapshot.helpers].flatMap((a) => toolsOf(a.name)).map((s) => [s.id, s])).values()];
+      // Only where there are pages to put them in, and only for an agent that commits.
+      const takesNotes = thread.interactionMode !== "plan" && snapshot.uses.includes("commands") && places.all(projectId).some((p) => p.place === "teamRepo");
+      const { neighbours } = repoMap.of(projectId);
+      // Parts and helpers too, except in chats an automation began: nobody is watching there.
+      const watched = (store.startedBy(thread.partOf ?? thread.id) ?? "user") === "user";
+      const gives = snapshot.uses.includes("change") && thread.interactionMode !== "plan" && (thread.partOf === null || watched);
+      const partsOf = store.partsOf(thread.id).flatMap((id) => store.getThread(id) ?? []).filter((t) => t.archivedAt === null).map((t) => `${store.getProject(t.projectId)?.title ?? "a repo"}${t.branch === null ? "" : ` (branch ${t.branch})`}`);
+      const fetches = noRepo || snapshot.uses.includes("read");
+      const { workingFolder } = settings.get();
+      const added = [longTextsOf(dataDir, thread.id), ticketFolderOf(dataDir, thread.id)].filter((f) => existsSync(f));
+      // Where a repo that is not here goes when Claude gets it during the answer.
+      const comes = !fetches || workingFolder === null ? [] : neighbours.filter((n) => n.github !== null && otherRepos.folderOf(n.name) === null).map((n) => join(workingFolder, n.github!.split("/").at(-1)!)).filter((f) => !existsSync(f));
+      // A copy works with the Python packages of the user's own folder and must not change them.
+      const own = thread.workspaceKind === "new" ? (store.getProject(thread.projectId)?.rootPath ?? null) : null;
+      const theirs = own === null ? [] : closedFor(own);
+      const program = providerOf(thread.model);
+      if (program !== "claude") {
+        // It has no tool that lists skills, and does not load `.claude` for us: it reads the copies.
+        const copies = byItself ? pluginFor(projectId, false) : plugin;
+        const solo = soloAgent(snapshot, PROVIDERS[program], [OWN_LIST_TEXT, told.text, soloSkills(copies, usable), folder === null ? "" : innerText(folder), theirs.length > 0 ? PACKAGES_LINE : "", thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "", tickets.textFor(thread.id)]);
+        const held = guard.closed(thread, solo.agent, [], OTHER_PROGRAMS.find((p) => p.id === program)?.asks === true);
+        const folders = [...(copies === null ? [] : [copies]), ...pluginFolders, ...told.readFolders, ...(team ? [team.root, ...team.code] : []), ...theirs.flatMap((c) => (c.how === "run" ? [] : [c.path])), ...added];
+        return { ...solo, plugin: null, readFolders: [...new Set(folders.flatMap((f) => (existsSync(f) ? [f, realpathSync(f)] : [f])))], ownSettings: false, tools: [], jira: false, openSkill: copies === null ? {} : Object.fromEntries(usable.map((s) => [s.name, `read ${join(copies, "skills", s.name, "SKILL.md")}`])), closed: { ...held, rules: [...held.rules, ...theirs] }, ...(noRepo ? { noRepo } : {}) };
+      }
+      const agent = agentForSession(snapshot, {
+        copies: join(dataDir, "agent-copies"),
+        rules: [told.text, theirs.length > 0 ? PACKAGES_LINE : "", folder === null ? "" : innerText(folder)].filter(Boolean).join("\n\n"),
+        connected: known ? reposText(team.root) : neighbours.length > 0 ? connectedText(neighbours) : "",
+        ticket: tickets.textFor(thread.id),
+        changing: thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "",
+        ...(gives ? { gives: { text: WORK_IN_TEXT, helpers: watched } } : {}),
+        lead: [CHECKLIST_TEXT, known ? lookItUpText(team.root, team.start, fetches) : "", gives ? addedText(partsOf) : ""].filter(Boolean).join("\n\n"),
+        readTools: fetches ? [GET_REPO_LINE] : [],
+        leadTools: [...((store.startedBy(thread.id) ?? "user") === "user" ? [APP_LINE, LATER_LINE, ...(!noRepo && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [PROGRAMS_LINE] : [])] : [APP_LOOK_LINE]), ...(noRepo ? [OFFER_REPO_LINE] : [])],
+        notes: takesNotes,
+        toolLines: (name) => toolsOf(name).map(toolLine),
+        toolsOf: (name) => toolsOf(name).map((s) => s.name),
+        skills: usable,
+        byItself,
+      });
+      const held = guard.closed(thread, agent.agent, tools.list().servers.flatMap((s) => (s.kind === "program" && all.some((t) => t.id === s.id) ? [s.command, ...s.args] : [])));
+      const closed = { ...held, rules: [...held.rules, ...theirs] };
+      return {
+        ...agent,
+        ...(known ? { agent: { ...agent.agent!, repos: team.code } } : {}),
+        plugin,
+        ...(settings.get().shortenAt === null ? {} : { shortenAt: settings.get().shortenAt! }),
+        // Also where they really are: Claude Code follows links before it looks if it may read something.
+        readFolders: [...new Set([...agent.readFolders, ...pluginFolders, ...told.readFolders, ...(team ? [team.root, ...team.code] : []), ...comes, ...theirs.flatMap((c) => (c.how === "run" ? [] : [c.path])), ...added].flatMap((f) => (existsSync(f) ? [f, realpathSync(f)] : [f])))],
+        openSkill: Object.fromEntries(usable.map((s) => [s.name, `open the skill ${calledAs(s, byItself)} with the Skill tool`])),
+        ownSettings: settings.get().ownClaudeSettings,
+        tools: all,
+        jira: jira.connected(),
+        ...(closed.rules.length === 0 ? {} : { closed }),
+        notes: takesNotes,
+        worksIn: gives,
+        map: true,
+        fetches,
+        ...(noRepo ? { noRepo } : {}),
+      };
+    },
+    rulesGiven: (callId) => notes.handed(callId),
+    shortened: (threadId) => notes.forget(threadId),
+    check: (opts, call) => {
+      const verdict = guard.forProvider(opts.threadId, call, opts.skills?.agent ?? null);
+      if (verdict.decision === "block" || providerOf(opts.model.model) !== "claude" || (opts.interactionMode === "plan" && call.helper !== "reviewer")) return verdict;
+      const given = notes.before(opts.threadId, call, opts.skills?.agent ?? null);
+      if (given !== null && "decision" in given) return given;
+      // Said with the command that needs it, not to everybody from the start.
+      const packages = call.tool === "Bash" && INSTALLS_PYTHON.test(String(call.input.command ?? "")) && opts.skills?.instructions.includes(PACKAGES_LINE) ? PACKAGES_TEXT : null;
+      const pages = opts.skills?.notes && call.tool === "Bash" && COMMITS.test(String(call.input.command ?? "")) && !repoNotes.hasFrom(opts.threadId) && notes.first(opts.threadId, call, "commit") ? NOTE_AT_COMMIT : null;
+      const note = [given?.note, packages, pages].filter(Boolean).join("\n\n");
+      return note === "" ? verdict : { ...verdict, note };
+    },
+    recover: () => {
+      // No chat runs yet, and each makes its own again.
+      rmSync(skillCopies, { recursive: true, force: true });
+      rulesCopy.sweep();
+      decisions.recover();
+      artifacts.recover();
+      jobs.recover();
+    },
+    close: () => {
+      newest.stop();
+      plugins.close();
+      jobs.close();
+    },
+  };
+}
+
+export function registerTeamMethods(registry: MethodRegistry, team: Team): void {
+  registerSettingsMethods(registry, team.settings);
+  registerDecisionMethods(registry, team.decisions, team.automationsOn);
+  registerAgentMethods(registry, team.agents, team.agentDrafts);
+  registry.register("skills.list", (params) => team.skillFiles.list(projectOf(fields(params).projectId)));
+  registry.register("given.get", (params) => team.given(textOf(fields(params).threadId)));
+  registry.register("given.preview", (params) => {
+    const { projectId, agent } = fields(params);
+    return team.givenFor(textOf(projectId), agent === null ? null : textOf(agent));
+  });
+  registry.register("jobs.stop", (params) => {
+    team.jobs.stop(textOf(fields(params).id));
+    return {};
+  });
+  registry.register("jobs.forget", (params) => {
+    team.jobs.forget(textOf(fields(params).id));
+    return {};
+  });
+  registerGuardMethods(registry, team.guard);
+  registry.register("rules.newest", () => team.newest.view());
+  registry.register("rules.getNewest", () => team.newest.get());
+  registerRuleMethods(registry, team.rules, team.ruleWriter, team.docs, team.mapView, team.updates);
+  registerTerminalMethods(registry, team.terminal, team.changes);
+  registerJiraMethods(registry, team.jira);
+  registerToolServerMethods(registry, team.tools);
+  registerPluginMethods(registry, team.plugins);
+  registry.register("notices.list", () => ({ notices: team.notices() }));
+  // An agent in a chat can run commands; what the user decides must come from the page.
+  registry.onlyPage("decision.answer", "settings.update", "guardrails.save", "guardrails.remove", "agents.save", "rules.save", "tools.save", "tools.turn", "jira.connect", "automations.turn", "automations.save", "automations.run", "repos.update", "repos.sendUpdate", "chat.connect", "chat.disconnect");
+}

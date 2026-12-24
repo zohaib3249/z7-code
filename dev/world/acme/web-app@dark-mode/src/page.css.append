@@ -1,0 +1,11 @@
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #11151b;
+    --card: #1a2029;
+    --ink: #e8ecf1;
+    --quiet: #9ba7b5;
+    --line: #2c3542;
+    --main: #6ea0ff;
+  }
+  button.loud { color: #11151b; }
+}

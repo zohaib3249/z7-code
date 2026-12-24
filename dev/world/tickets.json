@@ -1,0 +1,9 @@
+{
+  "tickets": [
+    { "key": "APP-140", "summary": "Download the weekly report as CSV", "status": "In Progress", "labels": ["frontend"], "dueIn": 1, "text": "Customers want the report in Excel. web-app: a button beside the date. Names with commas and quotes have to stay whole." },
+    { "key": "APP-141", "summary": "Reports are slow for customers with many orders", "labels": ["backend", "bug"], "dueIn": 4, "text": "api-server asks the database once for each order. A customer with 50,000 orders waits 30 seconds." },
+    { "key": "APP-142", "summary": "At most 500 points a day", "labels": ["rewards"], "assignee": { "accountId": "priya-1", "displayName": "Priya S", "accountType": "atlassian" }, "text": "demo-rewards: some users earn thousands of points a day." },
+    { "key": "APP-139", "summary": "Dark mode for reports", "status": "Done", "labels": ["frontend"], "text": "Follow the setting of the computer." }
+  ],
+  "said": [{ "key": "APP-140", "text": "can the file also have the sum as its last line?", "mention": true }]
+}

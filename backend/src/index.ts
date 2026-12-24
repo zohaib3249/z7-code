@@ -60,6 +60,7 @@ import { RunManager } from "./runs/RunManager.ts";
 import { startServer } from "./server.ts";
 import { findRules } from "./settings/findRules.ts";
 import { createTeam } from "./team.ts";
+import { onlyLooks, Programs, realMac } from "./computer/programs.ts";
 import { dbFile } from "./lib/oldName.ts";
 import { OtherCode } from "./workspace/otherCode.ts";
 import { pythonFirst } from "./workspace/pythons.ts";
@@ -181,7 +182,7 @@ try {
   } });
   const devices = new Devices({ db, changes: team.changes, dataDir: config.dataDir, port: config.devicesPort, helper: config.helperPath ?? HELPER });
   const frame = await startFrameServer();
-  const server = await startServer({ db, bus, store, stream, runs, contexts, otherLimits: new OtherLimits((id, account) => others.usage(id, account), team.changes), team, work, automations, auto, checklist, helpers, stops, computer, laters, running, databases, devices, doing, frame }, { port: config.port, dataDir: config.dataDir, pageDir: config.pageDir });
+  const server = await startServer({ db, bus, store, stream, runs, contexts, otherLimits: new OtherLimits((id, account) => others.usage(id, account), team.changes), team, work, automations, auto, checklist, helpers, stops, computer, ...(process.platform === "darwin" ? { programs: new Programs(config.computerFile === undefined ? realMac : onlyLooks) } : {}), laters, running, databases, devices, doing, frame }, { port: config.port, dataDir: config.dataDir, pageDir: config.pageDir });
   // Only now: when the port was free, no other Z7 Code is working on these chats.
   team.recover();
   work.snapshots.sweep();

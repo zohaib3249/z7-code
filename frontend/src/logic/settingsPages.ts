@@ -15,7 +15,7 @@ export const SETTINGS_PAGES = [
   { id: "databases", title: "Databases", icon: "database", about: "The connections of the page Databases.", find: "postgres mysql sqlite sql server kubernetes" },
   { id: "team", title: "Skills repo", icon: "book", about: "Your team’s rules, skills and agents.", find: "rules skills agents terminal hooks merge" },
   { id: "folders", title: "Folders and copies", icon: "folder", about: "Where repos and the agents’ copies are kept.", find: "working folder worktree disk clean" },
-  { id: "computer", title: "This computer", icon: "laptop", about: "Sleep, battery, internet, disk and memory.", find: "awake battery network display" },
+  { id: "computer", title: "This computer", icon: "laptop", about: "What runs on it, sleep, battery, internet, disk and memory.", find: "awake battery network display" },
   { id: "devices", title: "Phone and other devices", icon: "phone", about: "Use Z7 Code from your phone or another computer, over your own private network.", find: "mobile iphone android tablet remote tailscale qr code pair link connect" },
 ] as const satisfies readonly { id: string; title: string; icon: IconName; about: string; find: string }[];
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]["id"];

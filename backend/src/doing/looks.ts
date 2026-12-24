@@ -73,6 +73,9 @@ export const LOOKS: readonly Look[] = [
   }),
   look("artifacts", "Artifacts", "artifacts.list", "The artifacts that were made", { "all?": "true = of all chats, not only this one" }, async (given, ctx) => (await ctx.read("artifacts.list", { threadId: given.all === true ? null : ctx.threadId, deleted: false })).artifacts.slice(0, 100).map((a) => ({ id: a.id, title: a.title, kind: a.kind, version: a.version, chat: a.chat }))),
   settingsLook,
+  look("running_programs", "This computer", "mac.running", "Apps and background services that run on this computer, with memory, processor and ports", {}, async (_, ctx) =>
+    (await ctx.read("mac.running", {})).programs.slice(0, 80).map((p) => ({ id: p.id, name: p.name, kind: p.kind, megabytes: Math.round(p.memory / 1e6), processor_percent: p.cpu, ...(p.ports.length > 0 ? { ports: p.ports } : {}), ...(p.locked ? { can_not_be_ended: p.locked } : {}) }))),
+  look("apps_to_open", "This computer", "mac.apps", "The apps that are on this computer", {}, async (_, ctx) => (await ctx.read("mac.apps", {})).map((a) => a.name)),
   look("limits", "Limits", "limits.get", "How much of Claude's limits is used, when they start anew, and what stops the work", {}, async (_, ctx) => {
     const l = await ctx.read("limits.get", { threadId: ctx.threadId });
     return { limits: l.windows.map((w) => ({ name: w.name, percent_used: w.percent, percent_left: w.percent === null ? null : Math.max(0, 100 - w.percent), starts_anew: w.resetsAt, as_of: w.at })), problem: l.problem, stopped_because: l.stops.map((s) => s.text), agents_at_work: l.working };

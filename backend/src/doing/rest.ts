@@ -243,6 +243,46 @@ const removeRepo: Do = {
   },
 };
 
+const endProgram: Do = {
+  kind: "ask",
+  name: "end_program",
+  group: "This computer",
+  methods: ["mac.end"],
+  about: "Quit an app or a background service on this computer",
+  takes: { program: "Its name or id, from `running_programs`", "force?": "true = end it at once, when quitting did not work" },
+  prepare: async (given, ctx) => {
+    const p = theOne((await ctx.read("mac.running", {})).programs, str(given, "program"), "program", (r) => [r.name, r.id]);
+    if (p.locked !== null) throw wrong(p.locked);
+    const force = yes(given, "force");
+    return {
+      words: `${force ? "Force quit" : p.service ? "Stop" : "Quit"} ${p.name}`,
+      yes: force ? "Force quit" : p.service ? "Stop" : "Quit",
+      facts: p.ports.length > 0 ? [fact("Listens on", `port ${p.ports.join(", ")}`)] : [],
+      careful: [...(force ? ["What is not saved in it is lost."] : []), ...(p.kind === "background" ? ["What uses it stops working."] : [])],
+      with: { id: p.id, force },
+    };
+  },
+  run: async (step, ctx) => {
+    const { said, gone } = await ctx.call("mac.end", { id: step.with.id as string, force: step.with.force === true });
+    if (!gone) throw new Stopped(said);
+    return { said };
+  },
+};
+
+const openApp: Do = {
+  kind: "ask",
+  name: "open_app",
+  group: "This computer",
+  methods: ["mac.open"],
+  about: "Open an app on this computer",
+  takes: { app: "Its name, from `apps_to_open`" },
+  prepare: async (given, ctx) => {
+    const app = theOne(await ctx.read("mac.apps", {}), str(given, "app"), "app", (a) => [a.name, a.path]);
+    return { words: `Open ${app.name}`, yes: "Open", facts: [], with: { path: app.path } };
+  },
+  run: async (step, ctx) => ({ said: (await ctx.call("mac.open", { path: step.with.path as string })).said }),
+};
+
 const deleteArtifact: Do = {
   kind: "ask",
   name: "delete_artifact",
@@ -637,6 +677,8 @@ export const REST: readonly Do[] = [
   deleteArtifact,
   ...automations,
   ...tickets,
+  endProgram,
+  openApp,
   addPlugin,
   turnOf("turn_plugin", "Turn a plugin or skill on or off", "plugins", plugin, "plugins.turn", "/settings/plugins"),
   removeOf("remove_plugin", "Remove a plugin or skill", "plugins", plugin, "plugins.remove"),

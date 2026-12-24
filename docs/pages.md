@@ -448,8 +448,15 @@ Claude Code settings, pull requests only, Jira. Where all agents stop, minutes p
   - Leftovers: copies without a chat, and entries in git whose folder is gone. Worktrees the user made elsewhere are never listed or touched.
 - Jira: site address, email and API token typed by the user, tried before saving, token in the Keychain. Disconnect
   removes it. Edge: wrong token, site unreachable, token ended later.
-- **This computer** (asked for by the user on 23 Dec; `backend/src/computer/`). It only reads the Mac; nothing of the Mac is changed.
-  Agents may look; only the page sets. A line on every page only while something here holds agents or the disk is nearly full.
+- **This computer** (asked for by the user on 23 Dec; `backend/src/computer/`). By itself it only reads the Mac and changes nothing.
+  Agents may look; only the page sets.
+  - **Running now and Controls** (asked for by the user on 24 Dec; `programs.ts`), also from the phone: apps with their helpers as one, and
+    background services, with memory, processor and ports; those of macOS and of other users are left out. Quit asks the app like Cmd+Q, so it
+    can ask whether to save; a service is stopped in `launchctl`, or it would come back; Force quit ends it at once. Z7 Code and the app it
+    runs in can't be ended. A row belongs to one process and its start time, so a number used again is never hit. Of a command line only the
+    name of the script is shown: the rest can be secret. Open an app, volume, display off, sleep. No restart: after it nobody is signed in,
+    so the phone could not come back. In a chat Claude can look, and end or open something with a card.
+  A line on every page only while something here holds agents or the disk is nearly full.
   - Keep awake: while agents work (the start), always, never; the display too (off). At most one `caffeinate`, bound to the app's
     process, so none is left when the app dies. It ends a minute after the last work. Work = chats, their programs, questions to
     Claude, and what is planned within 30 minutes. Waiting for the user is no work. Not on a battery below the mark.

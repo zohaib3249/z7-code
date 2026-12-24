@@ -40,6 +40,7 @@ export const NOT_HERE: Record<string, readonly MethodName[]> = {
   ],
   "brings what others wrote or said into the chat: the user picks it": ["contexts.attach", "contexts.sum", "contexts.rename", "contexts.remove", "google.read", "meeting.read", "slack.read", "slack.search", "pull.attach"],
   "needs a look or a pick on the page": [
+    "mac.volume", "mac.rest",
     "preview.command", "preview.python", "preview.start", "preview.step", "preview.stop", "project.open", "project.moved", "sessions.bring", "sessions.copy", "sessions.open", "sessions.stop", "thread.fork", "thread.model",
     "artifacts.pin", "artifacts.goBack", "artifacts.bringBack", "code.rejectBack", "tools.test", "jobs.stop", "jobs.forget", "automations.written", "pull.written",
   ],

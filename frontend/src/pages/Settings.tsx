@@ -18,6 +18,7 @@ import { CopiesDialog, CopiesRows } from "../ui/settings/Copies.tsx";
 import { DevicesSection } from "../ui/settings/Devices.tsx";
 import { DatabasesSection } from "../ui/settings/Databases.tsx";
 import { FolderDialog } from "../ui/settings/FolderDialog.tsx";
+import { ProgramsSection } from "../ui/settings/Programs.tsx";
 import { GOOGLE_STATE, GoogleDialog } from "../ui/settings/GoogleDialog.tsx";
 import { JIRA_STATE, JiraDialog } from "../ui/settings/JiraDialog.tsx";
 import { ProvidersSection } from "../ui/settings/Providers.tsx";
@@ -154,7 +155,12 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
           <CopiesRows client={client} days={settings.copiesDays} onShow={() => open("copies")} />
         </Section>
       )}
-      {page === "computer" && <ComputerSection client={client} settings={settings} onCopies={() => open("copies")} />}
+      {page === "computer" && (
+        <>
+          <ComputerSection client={client} settings={settings} onCopies={() => open("copies")} />
+          <ProgramsSection client={client} />
+        </>
+      )}
 
       {dialog === "working-folder" && <FolderDialog title="Working folder" label="Working folder" hint="Repos you open from now on are cloned here. The ones you have stay where they are." value={tilde(settings.workingFolder ?? here.data?.suggestedFolder ?? "")} onClose={close} onSave={(path) => folder({ workingFolder: path })} />}
       {dialog === "copies-folder" && <FolderDialog title="Agents’ copies" label="Folder for the agents’ copies" hint="New branches get their folder here. The ones that exist stay where they are." value={tilde(settings.copiesFolder)} onClose={close} onSave={(path) => folder({ copiesFolder: path })} />}

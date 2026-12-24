@@ -31,7 +31,43 @@ export interface ComputerView {
   line: { text: string; /** "Go on anyway" on this line. */ past: "memory" | null; /** All agents are stopped by it, so chats and Limits say it too. */ holds: boolean } | null;
 }
 
+/** An app or a background service that runs now. */
+export interface ProgramRow {
+  id: string;
+  name: string;
+  /** app = it stands in the Dock. */
+  kind: "app" | "background";
+  /** Bytes, with its helpers. */
+  memory: number;
+  /** Percent of the whole processor. */
+  cpu: number;
+  /** Ports it listens on. */
+  ports: number[];
+  /** When it started. */
+  since: string;
+  /** Why it can't be ended here. Null = it can. */
+  locked: string | null;
+  /** macOS keeps it running, so it is stopped there. */
+  service: boolean;
+}
+export interface ProgramsView {
+  programs: ProgramRow[];
+  /** Null = what the Mac plays through has its own control. */
+  volume: { level: number; muted: boolean } | null;
+}
+export interface AppRow {
+  path: string;
+  name: string;
+}
+
 export interface ComputerMethods {
+  "mac.running": { params: Record<string, never>; result: ProgramsView };
+  /** `force` = at once, without letting it save. */
+  "mac.end": { params: { id: string; force: boolean }; result: { said: string; gone: boolean } };
+  "mac.apps": { params: Record<string, never>; result: AppRow[] };
+  "mac.open": { params: { path: string }; result: { said: string } };
+  "mac.volume": { params: { level: number; muted: boolean }; result: Record<string, never> };
+  "mac.rest": { params: { what: "display" | "sleep" }; result: Record<string, never> };
   "computer.get": { params: Record<string, never>; result: ComputerView };
   /** New agents start although memory is short, until it was better once. */
   "computer.startAnyway": { params: Record<string, never>; result: Record<string, never> };

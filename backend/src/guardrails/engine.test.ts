@@ -12,7 +12,7 @@ const context = (rules = DEFAULTS, patch: Partial<GuardContext> = {}): GuardCont
   broken: false,
   agent: null,
   mainBranches: [],
-  own: { folder: "/h/.z7-code", open: ["/h/.z7-code/worktrees"] },
+  own: { folder: "/h/.z7-code", copies: "/h/.z7-code/worktrees", open: [] },
   ...patch,
 });
 const run = (command: string, ctx = context()) => decide({ tool: "Bash", input: { command }, cwd: "/repo", helper: null }, ctx);
@@ -84,7 +84,7 @@ test("database, packages, websites: asks", () => {
   all("allow", ["psql -c 'select 1'", "pnpm test", "grep -rn migrate src", "git log -- db/migrate", "cat migrations/1.sql", "pnpm --version", "curl http://localhost:3000/x", "curl https://api.github.com/x", "curl -o out.json https://github.com/x", "git commit -m 'add install page'", "pip list", "uv run x"]);
   const web = (url: string) => decide({ tool: "WebFetch", input: { url }, cwd: "/repo", helper: null }, context()).decision;
   const tool = (name: string) => decide({ tool: name, input: { text: "drop table users; create a page" }, cwd: "/repo", helper: null }, context()).decision;
-  assert.deepEqual([tool("mcp__postgres__query"), tool("mcp__Artifacts__create"), tool("mcp__user__work_in"), tool("mcp__artifacts__create")], ["ask", "allow", "allow", "ask"]);
+  assert.deepEqual([tool("mcp__postgres__query"), tool("mcp__Artifacts__create"), tool("mcp__user__add_folder"), tool("mcp__artifacts__create")], ["ask", "allow", "allow", "ask"]);
   assert.deepEqual([web("https://github.com/a"), web("https://docs.github.com"), web("https://evilgithub.com"), web("not an address"), web("")], ["allow", "allow", "ask", "ask", "ask"]);
 });
 

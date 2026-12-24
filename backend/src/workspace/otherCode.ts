@@ -10,7 +10,7 @@ import type { RepoMap } from "../rules/repoMap.ts";
 import { OwnToolError } from "../tools/ownServer.ts";
 import { PLAN } from "../tools/planTool.ts";
 import { LOOKS, type Elsewhere } from "./elsewhere.ts";
-import { names, WORK_IN } from "./repoWork.ts";
+import { ADD_FOLDER } from "./folders.ts";
 
 const CHANGES_FILES = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 /** A command of only these has not looked into anything. */
@@ -57,7 +57,7 @@ export class OtherCode {
     const verdict = await checked();
     if (verdict.decision === "block") return verdict;
     const starts = (call.tool === "Agent" || call.tool === "Task") && typeof call.input.subagent_type === "string" ? agent?.helpers.find((h) => h.name === call.input.subagent_type) : undefined;
-    const goesOn = call.helper === null && (call.tool === PLAN || call.tool === WORK_IN || CHANGES_FILES.has(call.tool) || starts?.uses.includes("change") === true);
+    const goesOn = call.helper === null && (call.tool === PLAN || call.tool === ADD_FOLDER || CHANGES_FILES.has(call.tool) || starts?.uses.includes("change") === true);
     const open = goesOn ? this.takeOpen(threadId, new Set([...this.of(this.opened, threadId), ...this.of(this.started, threadId)])) : [];
     if (open.length > 0) return { decision: "block", reason: `Blocked: not yet. ${this.list(open)}\nLook there first: start their helpers together, or read the lines yourself. If you leave one out, say so in your answer, for each by name: not checked, and why. Then do this again; it is not stopped a second time.` };
     this.saw(threadId, call);
@@ -150,9 +150,9 @@ export class OtherCode {
 
   private saw(threadId: string, call: ToolCall): void {
     const { store, map, folderOf, elsewhere } = this.deps;
-    if (call.tool === WORK_IN || call.tool === GET_REPO) {
-      // The part there reads it; fetching alone is no look.
-      if (call.tool === WORK_IN) this.of(this.opened, threadId).add(this.nameOf(String(call.input.repo ?? "")));
+    if (call.tool === ADD_FOLDER || call.tool === GET_REPO) {
+      // It works there next; fetching alone is no look.
+      if (call.tool === ADD_FOLDER) this.of(this.opened, threadId).add(this.nameOf(String(call.input.folder ?? "")));
       return;
     }
     const line = typeof call.input.command === "string" ? readCommandLine(call.input.command) : null;
@@ -225,6 +225,12 @@ export class OtherCode {
     if (!set) all.set(threadId, (set = new Set()));
     return set;
   }
+}
+
+/** As a word of its own. */
+function names(text: string, name: string): boolean {
+  const plain = name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^\\w-])${plain}(?![\\w-])`).test(text.toLowerCase());
 }
 
 /** Without what is meant for the agent. */

@@ -71,7 +71,6 @@ export interface ServerDeps {
   otherLimits?: OtherLimits;
   computer?: Computer;
   running?: Running;
-  stopParts?: (threadId: string) => Promise<void>;
   databases?: Databases;
   /** What Claude asks the app to do for the user. */
   doing?: Doing;
@@ -116,7 +115,7 @@ export function startServer(deps: ServerDeps, opts: ServerOptions): Promise<Runn
   registerArtifactRoutes(app, deps.team.artifacts);
   const methods = new MethodRegistry();
   registerDebugMethods(methods);
-  registerRunMethods(methods, deps.runs, deps.work, deps.team.tickets, deps.stopParts, deps.laters);
+  registerRunMethods(methods, deps.runs, deps.work, deps.team.tickets, deps.laters);
   registerChatMethods(methods, deps.store);
   if (deps.contexts) registerThreadContext(methods, deps.contexts);
   registerTeamMethods(methods, deps.team);

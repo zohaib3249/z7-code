@@ -33,6 +33,8 @@ export interface ClaudeSessionDeps {
   managedMcp: boolean;
   /** Before every tool call. */
   check?: ToolCheck;
+  /** Folders of the app a chat may get while its process runs: open from the start, the check says which are its own. */
+  open?: readonly string[];
   helperBack?: HelperBack;
   /** Left out = Claude can wake nobody. */
   helperOf?: HelperOf;
@@ -140,7 +142,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
       ...(deps.resumeAt === undefined ? {} : { resumeAt: deps.resumeAt }),
       spawn: (o) => {
         const { closed } = opts.skills ?? {};
-        this.process = spawnClaude(o, closed && { ...closed, roots: [opts.cwd, ...closed.roots] });
+        this.process = spawnClaude(o, closed && { ...closed, roots: [opts.cwd, ...closed.roots] }, deps.open);
         if (this.process.pid !== undefined) deps.onSpawn?.(this.process.pid);
         return this.process.child;
       },

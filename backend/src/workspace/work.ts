@@ -32,6 +32,7 @@ import { ChatNotes } from "./chatNotes.ts";
 import { Chats } from "./chats.ts";
 import { Editing } from "./editing.ts";
 import { Elsewhere } from "./elsewhere.ts";
+import { Folders } from "./folders.ts";
 import { Copies } from "./copies.ts";
 import { ChatFiles } from "./files.ts";
 import { Packages, sharedText } from "./packages.ts";
@@ -101,6 +102,8 @@ export interface Work {
   apiModels: ApiConnections | null;
   /** Starting chats works once `connect` was called. */
   chats: Chats;
+  /** What a chat works in besides its own folder. */
+  folders: Folders;
   /** What was said to Claude in the terminal, and going on with it. */
   sessions: Sessions;
   agreed: Agreements;
@@ -184,6 +187,7 @@ export function createWork({ db, store, team, dataDir, ghPath, claudePath, trash
     if (!runs) throw new Error("connect() comes first");
     return runs;
   };
+  const folders = new Folders({ store, chats, elsewhere, branches, settings, repoMap: team.repoMap, dataDir, rulesOf: (projectId, base) => team.rules.forAgents(projectId, false, { byItself: false, base }).text, runs: connected });
   const sessions = new Sessions({ db, store, branches, clones, attachments, team, env, runs: connected, nameAt: (folder) => repos.nameAt(folder) });
   const agreed = new Agreements({ store, chats, runs: connected });
   const plans = new PlanBook({ store, chats, decisions: team.decisions, changes, snapshots, runs: connected });
@@ -215,6 +219,7 @@ export function createWork({ db, store, team, dataDir, ghPath, claudePath, trash
     accounts: accounts ?? null,
     apiModels: apiModels ?? null,
     chats,
+    folders,
     sessions,
     agreed,
     chatNotes,

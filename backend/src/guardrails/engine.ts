@@ -30,8 +30,8 @@ export interface GuardContext {
   jiraHost?: string | null;
   /** Branches besides main and master that are never pushed to, like a main branch with another name. */
   mainBranches: readonly string[];
-  /** The app's own data; `open` = the parts of it agents work in. */
-  own: { folder: string; open: readonly string[] };
+  /** The app's own data; `open` = the chat's folders. In `copies` lie those of all chats. */
+  own: { folder: string; copies: string; open: readonly string[] };
 }
 
 export const active = (rule: Rule, rest: Pick<Guardrail, "id" | "level" | "scope" | "where">): Active => ({ ...rest, title: rule.title, note: rule.note, rule: rule.text, matches: rule.matches, ...(rule.closes ? { closes: rule.closes } : {}) });
@@ -45,6 +45,7 @@ export const BUILT_IN_GUARDRAILS: readonly Guardrail[] = [
   { ...BUILT_IN, id: "agents", level: "ask", title: "Change what an agent may do", note: "The files behind the Agents page" },
 ];
 
+const OTHERS_FOLDER = "Blocked: this folder is not on the list of this chat, so nothing is changed in it. If the work needs it, put it there with add_folder first; if you are a helper that can't, say so in your answer.";
 const OWN_FILES = "Blocked: only the user changes the guardrails, permissions and data of Z7 Code. Tell them what you would change.";
 const GUARD_FILES = /\/\.code\/guardrails\.json$|\/\.claude\/settings[^/]*\.json$|\/\.mcp\.json$/i;
 const AGENT_FILES = /\/\.code\/agents(\/|$)|\/\.claude\/agents(\/|$)/i;
@@ -65,6 +66,9 @@ export function decide(call: ToolCall, ctx: GuardContext): GuardVerdict {
   if (refusal) return verdict("block", builtIn(/passwords or keys/.test(refusal) ? "secrets" : /\.claude settings/.test(refusal) ? "own" : "main"), refusal);
   const paths = pathsOf(action);
   if (paths.some((p) => p.changes && (GUARD_FILES.test(p.path) || isOwnData(p.path, ctx.own)))) return verdict("block", builtIn("own"), OWN_FILES);
+
+  // The lock around a chat is made before its list grows, so it leaves the folders of other chats to this check.
+  if (paths.some((p) => p.changes && inside(p.path, ctx.own.copies) && ctx.own.open.length > 0 && !ctx.own.open.some((f) => inside(p.path, f)))) return verdict("block", builtIn("own"), OTHERS_FOLDER);
 
   if (tool === ASK_USER) return verdict("ask", null, "A helper has a question for you.");
   const notAllowed = agentRefusal(ctx.agent, call);
@@ -92,10 +96,8 @@ export function decide(call: ToolCall, ctx: GuardContext): GuardVerdict {
 
 const place = (g: Pick<Guardrail, "scope" | "where">) => (g.scope === "global" ? "a guardrail for every repo" : g.scope === "repo" ? `a guardrail of ${g.where}` : `a guardrail of the agent ${g.where}`);
 
-function isOwnData(path: string, { folder, open }: GuardContext["own"]): boolean {
-  const inside = (f: string) => path === f || path.startsWith(f + sep);
-  return inside(folder) && !open.some(inside);
-}
+const inside = (path: string, folder: string) => path === folder || path.startsWith(folder + sep);
+const isOwnData = (path: string, { folder, copies, open }: GuardContext["own"]): boolean => inside(path, folder) && ![copies, ...open].some((f) => inside(path, f));
 
 /** "Test an action": a command, or words like `open https://…`, `read .env`, `change src/a.ts`. */
 export function actionFromText(text: string): { tool: string; input: Record<string, unknown> } {

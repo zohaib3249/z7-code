@@ -357,6 +357,8 @@ function doing(tool: string, text: string | null): string {
       return "Writes to another agent";
     case "mcp__user__ask_main":
       return "Asks the main agent something";
+    case "mcp__user__add_folder":
+      return "Adds a folder to this chat";
     case "mcp__user__work_in":
       return "Gives another repo its part";
     case "mcp__user__connections":

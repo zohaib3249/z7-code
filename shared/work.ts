@@ -668,8 +668,8 @@ export interface WorkMethods {
   "changes.touches": { params: { threadId: string; version: string }; result: { touches: Touch[] } };
   /** Take back what one answer changed, or (`back`) put it there again. `overlap`: what to do where the files changed since then; `ask` changes nothing if there is any. */
   "changes.undo": { params: { threadId: string; runId: string; back: boolean; overlap: "ask" | "keep" | "undo" }; result: UndoResult };
-  /** The ones not sent yet. */
-  "comments.list": { params: { threadId: string }; result: { comments: LineComment[] } };
+  /** The ones not sent yet. `beside` = on the folders of the chat's list, with full paths; they go with its next message too. */
+  "comments.list": { params: { threadId: string }; result: { comments: LineComment[]; beside: LineComment[] } };
   /** The same `id` again changes it. */
   "comments.save": { params: { threadId: string; comment: LineComment }; result: Record<string, never> };
   "comments.remove": { params: { threadId: string; id: string }; result: Record<string, never> };
@@ -723,11 +723,11 @@ export interface WorkMethods {
   /** A new chat with its first message. */
   "chat.start": { params: ChatStart & { projectId: string }; result: { threadId: string } };
   /**
-   * The chat works in this repo from the next message on; also takes `notHere(repo)`. One that has a repo gets it as
-   * another one, with an agent of its own there: `threadId` is then that one's chat.
+   * The chat works in this repo from the next message on; also takes `notHere(repo)`. One that has a repo gets it
+   * on its list, or this `folder` as it is: `threadId` is then what stands for it.
    */
-  "chat.connect": { params: { threadId: string; projectId: string; from: ChatFrom }; result: { threadId: string } };
-  /** Refused with the reason once something was changed there. */
+  "chat.connect": { params: { threadId: string } & ({ projectId: string; from: ChatFrom } | { folder: string }); result: { threadId: string } };
+  /** What is on the list goes off it, and its files stay. The chat's own repo: refused with the reason once something was changed there. */
   "chat.disconnect": { params: { threadId: string }; result: Record<string, never> };
   /** Null = deleting the chat takes nothing with it that is not somewhere else. */
   "thread.leftover": { params: { threadId: string }; result: CopyLeftover | null };

@@ -11,7 +11,7 @@ import { AppError } from "../lib/errors.ts";
 import { waitsForAnswer } from "../runs/asks.ts";
 import type { RunManager } from "../runs/RunManager.ts";
 import type { Chats } from "./chats.ts";
-import { WORK_IN } from "./repoWork.ts";
+import { ADD_FOLDER } from "./folders.ts";
 
 /** What is kept of a version, on an item of the chat. */
 interface Kept extends Plan {
@@ -156,7 +156,7 @@ export class PlanBook {
       const moved = item.payload.base === null ? null : this.sorted(item.payload, await this.deps.snapshots.changedSince(folder, item.payload.base));
       const since = !moved || moved.files.length === 0 ? "" : `\n\nThese files changed since it was written, so read them before you change them: ${moved.files.slice(0, 40).map((f) => JSON.stringify(f)).join(", ")}.`;
       const elsewhere = [...new Set(item.payload.steps.flatMap((s) => s.repo || []))];
-      return `The user read this plan and started it. Carry it out, step by step, and keep your list of steps up to date with it. Each step goes to the agent it names, a small one too: that is what the user read.${elsewhere.length === 0 ? "" : ` What is to be done in ${elsewhere.join(" and ")} goes to ${WORK_IN}, once for each repo with all its steps written out in full, because the agent there does not see this plan; no helper and not you yourself change anything in that repo's folder.`} Helpers don't see the plan: tell the one that builds a step to read it with chat_notes ("step 2"), the one that tests to read "tests", and the reviewer to read "plan". If something turns out different from the plan, say so.\n\n<plan>\n${planText(item.payload)}\n</plan>${since}`;
+      return `The user read this plan and started it. Carry it out, step by step, and keep your list of steps up to date with it. Each step goes to the agent it names, a small one too: that is what the user read.${elsewhere.length === 0 ? "" : ` What is to be done in ${elsewhere.join(" and ")} is done there: put the repo on the list with ${ADD_FOLDER}, and give the path it answers with to whoever does the step.`} Helpers don't see the plan: tell the one that builds a step to read it with chat_notes ("step 2"), the one that tests to read "tests", and the reviewer to read "plan". If something turns out different from the plan, say so.\n\n<plan>\n${planText(item.payload)}\n</plan>${since}`;
     }
     const last = this.items(run.threadId).at(-1);
     if (!last?.payload.untold) return null;

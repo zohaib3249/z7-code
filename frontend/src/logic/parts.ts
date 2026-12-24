@@ -1,10 +1,11 @@
 import type { ChangeList, CloneView, PartLine, Thread } from "../../../shared/protocol.ts";
+import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import { pullState, STATE, type PullTone } from "../../../shared/states.ts";
 import type { PullView } from "../../../shared/team.ts";
 import { inTheWay, isIn, isUnsent, talks, worksOf } from "./pull.ts";
 import { chatMark, type Tone } from "./sidebar.ts";
 
-/** A repo, or another branch of one, that a chat works on. The first is its own. */
+/** A repo, another branch of one, or any other folder that a chat works in. The first is its own. */
 export interface Place {
   threadId: string;
   repo: string;
@@ -13,7 +14,9 @@ export interface Place {
   part: PartLine | null;
 }
 
-/** All a chat works on. One without a repo has only its parts. */
+/** Not only a folder: it has changes and pull requests. */
+export const hasGit = ({ part }: Place): boolean => part?.projectId !== WITHOUT_REPO;
+/** All a chat works in. One without a repo has only its parts. */
 export const placesOf = (own: { threadId: string; repo: string; branch: string | null } | null, parts: readonly PartLine[]): Place[] => [...(own ? [{ ...own, part: null }] : []), ...parts.map((part) => ({ threadId: part.threadId, repo: part.repo, branch: part.branch, part }))];
 export const placeText = ({ repo, branch }: Pick<Place, "repo" | "branch">) => (branch === null ? repo : `${repo} / ${branch}`);
 
@@ -34,9 +37,9 @@ export const asksUser = (t: Pick<Thread, "runState" | "badge">) => t.runState ==
 
 /** How the folder of one of them stands, for Changes. `coming` = nothing to do but wait, `failed` = it can be tried again. */
 export type FolderState = { kind: "ready" | "empty" | "coming" | "failed" | "gone"; words: string | null; percent?: number | null };
-export function folderState(part: Pick<PartLine, "runState" | "worktreeState" | "problem"> | null, list: Pick<ChangeList, "state"> | null, clone: Pick<CloneView, "state" | "percent" | "problem"> | null): FolderState {
+export function folderState(part: Pick<PartLine, "agent" | "runState" | "worktreeState" | "problem"> | null, list: Pick<ChangeList, "state"> | null, clone: Pick<CloneView, "state" | "percent" | "problem"> | null): FolderState {
   const line = part?.runState === "queued" ? "It waits in line and starts as soon as there is room." : null;
-  if (clone?.state === "waiting" && part && !worksNow(part)) return { kind: "empty", words: "Not on this computer yet. Write to its agent, and it is fetched from GitHub first." };
+  if (clone?.state === "waiting" && part?.agent && !worksNow(part)) return { kind: "empty", words: "Not on this computer yet. Write to its agent, and it is fetched from GitHub first." };
   if (clone && clone.state !== "failed") return clone.state === "waiting" && line ? { kind: "coming", words: line } : { kind: "coming", words: clone.percent === null ? "Getting it from GitHub…" : `Getting it from GitHub, ${clone.percent}%`, percent: clone.percent };
   if (clone || part?.worktreeState === "failed") return { kind: "failed", words: clone?.problem?.message ?? part?.problem ?? "Its folder could not be made." };
   if (list?.state === "ready") return { kind: "ready", words: null };
@@ -45,7 +48,7 @@ export function folderState(part: Pick<PartLine, "runState" | "worktreeState" | 
   if (part?.worktreeState === "creating") return { kind: "coming", words: "Making a separate copy of the repo…" };
   if (line) return { kind: "coming", words: line };
   if (part && worksNow(part)) return { kind: "coming", words: "Its agent is starting…" };
-  return list ? { kind: "empty", words: "It has no folder yet. That is made with the first message there." } : { kind: "coming", words: "Loading…" };
+  return list ? { kind: "empty", words: part?.agent === false ? "Its folder is not there now. It is made again with your next message." : "It has no folder yet. That is made with the first message there." } : { kind: "coming", words: "Loading…" };
 }
 
 /** The mark of a chat in the left bar, its parts included: what needs the user first, then what works, then what failed. */

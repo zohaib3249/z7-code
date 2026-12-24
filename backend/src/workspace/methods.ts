@@ -110,7 +110,7 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
     const projectId = store.getThread(threadId)?.projectId;
     // What was wrong with the clone was wrong for every chat that waits for it.
     const all = projectId !== undefined && work.clones.coming(projectId) ? store.listThreads({ projectId }).map((t) => t.id) : [threadId];
-    await Promise.all(all.map((id) => runs.tryAgain(id)));
+    await Promise.all(all.map((id) => (store.agentOf(id) === id ? runs.tryAgain(id) : work.chats.folderReady(id))));
     return {};
   });
   registry.register("thread.rename", (params) => {
@@ -133,8 +133,17 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
     store.setThreadSettled(text(threadId), settled);
     return {};
   });
+  /** Off the list of its chat. Its files stay; one from before keeps its talk too. */
+  const off = async (threadId: string) => {
+    const chat = store.getThread(threadId);
+    await Promise.all([work.terminals.closeOf(threadId), work.previews.closeOf(chat)]);
+    if (store.agentOf(threadId) === threadId) return runs.archive(threadId, true);
+    work.comments.removeOf(threadId);
+    await work.chats.takeOff(threadId);
+  };
   const remove = async (threadId: string) => {
     const chat = store.getThread(threadId);
+    for (const id of store.partsOf(threadId)) if (store.agentOf(id) !== id) await off(id);
     const { worktreePath: path = null, projectId } = chat ?? {};
     await runs.remove(threadId);
     await Promise.all([work.terminals.closeOf(threadId), work.previews.closeOf(chat)]);
@@ -153,7 +162,8 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
   };
   registry.register("thread.delete", (params) => remove(text(fields(params).threadId)));
   registry.register("chat.connect", (params) => {
-    const { threadId, projectId, from } = fields(params);
+    const { threadId, projectId, from, folder } = fields(params);
+    if (folder !== undefined) return work.folders.take(text(threadId), text(folder));
     return work.chats.connect(text(threadId), away(text(projectId)) ?? text(projectId), chatFrom(from));
   });
   registry.register("chat.disconnect", async (params) => {
@@ -162,7 +172,7 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
         const list = await work.snapshots.list(id);
         return list.state === "ready" ? list.files.length : 0;
       },
-      gone: remove,
+      off,
     });
     return {};
   });
@@ -323,7 +333,7 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
     const folder = store.getThread(id)?.worktreePath;
     return folder ? runs.alone(folder, undo) : undo();
   });
-  registry.register("comments.list", (params) => ({ comments: work.comments.list(text(fields(params).threadId)) }));
+  registry.register("comments.list", (params) => ({ comments: work.comments.list(text(fields(params).threadId)), beside: work.comments.beside(text(fields(params).threadId)) }));
   registry.register("comments.save", (params) => {
     const threadId = text(fields(params).threadId);
     if (!store.getThread(threadId)) throw threadNotFound();

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { rulesHome } from "../test/rulesRepo.ts";
 import { agentRefusal } from "../skills/forClaude.ts";
 import { connectionsTool, CONNECTIONS, GET_REPO, getRepoTool, OFFER_REPO } from "./mapTool.ts";
-import { WORK_IN } from "../workspace/repoWork.ts";
+import { ADD_FOLDER } from "../workspace/folders.ts";
 import { mergeOrder, type RepoMapView } from "./repoMap.ts";
 
 test("who uses a stream or table: every repo that has it, with where its code and pages are", async (t) => {
@@ -44,8 +44,8 @@ test("whoever reads may get a repo, and may ask about connections", async (t) =>
   const blind = { ...skills.agent!, helpers: skills.agent!.helpers.map((h) => (h.name === "planner" ? { ...h, uses: ["web" as const] } : h)) };
   assert.match(agentRefusal(blind, { tool: GET_REPO, input: {}, helper: "planner" })!, /may not/, "one that may not read gets nothing");
   assert.ok(agentRefusal(skills.agent!, { tool: OFFER_REPO, input: {}, helper: "planner" }), "nothing else came with it");
-  assert.equal(agentRefusal(skills.agent!, { tool: WORK_IN, input: {}, helper: "planner" }), null, "every agent of a chat may have work done elsewhere");
-  assert.ok(agentRefusal({ ...skills.agent!, givesWork: false }, { tool: WORK_IN, input: {}, helper: "planner" }), "not in a chat an automation began");
+  assert.equal(agentRefusal(skills.agent!, { tool: ADD_FOLDER, input: {}, helper: "planner" }), null, "every agent of a chat may have work done elsewhere");
+  assert.ok(agentRefusal({ ...skills.agent!, addsFolders: false }, { tool: ADD_FOLDER, input: {}, helper: "planner" }), "not in a chat an automation began");
   team.settings.update({ teamRepo: null });
   assert.equal(team.skillsFor(start(null)).map, true, "without a rules repo it still knows where the repos are");
 });

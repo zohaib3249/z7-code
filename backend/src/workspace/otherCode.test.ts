@@ -12,7 +12,7 @@ import { realClaude } from "../test/realClaude.ts";
 import { fakeGitHub, runGit } from "../test/fakeGitHub.ts";
 import { PLAN } from "../tools/planTool.ts";
 import { OtherCode } from "./otherCode.ts";
-import { WORK_IN } from "./repoWork.ts";
+import { ADD_FOLDER } from "./folders.ts";
 
 const yml = (name: string, files = "") => `name: ${name}\ngithub: acme/${name}\nsummary: The ${name}.\nconnections:\n  - id: kinesis:orders-{env}\n    direction: both\n    what: Orders.\n${files}`;
 
@@ -122,8 +122,8 @@ test("started helpers, reading there and a part there count as looked at; listin
 
   await s.uses("orders");
   await s.call("Grep", { pattern: "a", path: join(s.working, "api/src") }, "api-guide");
-  await s.call(WORK_IN, { repo: "till", task: "x" });
-  await s.call(WORK_IN, { repo: "till", task: "x" });
+  await s.call(ADD_FOLDER, { folder: "till" });
+  await s.call(ADD_FOLDER, { folder: "till" });
   assert.equal(s.code.ending(s.thread.id, "Done."), null);
 });
 

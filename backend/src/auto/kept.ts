@@ -44,15 +44,6 @@ export class Kept {
   allowed(threadId: string): void {
     this.put(threadId, "ok");
   }
-  /** The chat it works for says that it may be sent after all: only when the user wrote there since, and then they are asked. */
-  mayAsk(threadId: string): boolean {
-    const from = this.from(threadId);
-    const row = this.above(threadId);
-    if (row?.state !== "no") return true;
-    if (from === null || this.wrote(from, row.since).length === 0) return false;
-    this.put(threadId, "ask");
-    return true;
-  }
 
   private put(threadId: string, state: Row["state"]): void {
     this.db.prepare("INSERT INTO kept_here (thread_id, state, since) VALUES (?, ?, ?) ON CONFLICT (thread_id) DO UPDATE SET state = excluded.state, since = excluded.since").run(threadId, state, new Date().toISOString());
@@ -66,7 +57,7 @@ export class Kept {
     return this.row(threadId) ?? (from === null ? null : this.above(from));
   }
   private from(threadId: string): string | null {
-    return (this.db.prepare("SELECT from_thread AS id FROM repo_work WHERE to_thread = ? ORDER BY rowid LIMIT 1").get(threadId) as { id: string } | undefined)?.id ?? null;
+    return (this.db.prepare("SELECT part_of AS id FROM threads WHERE id = ?").get(threadId) as { id: string | null } | undefined)?.id ?? null;
   }
   /** Written by the user, not by a button. */
   private wrote(threadId: string, since = ""): string[] {

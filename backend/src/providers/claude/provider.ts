@@ -13,6 +13,8 @@ export interface ClaudeProviderOptions {
   executable?: string;
   /** Before every tool call. Left out = only the built-in guardrails. */
   check?: ToolCheck;
+  /** See `ClaudeSessionDeps`. */
+  open?: () => readonly string[];
   helperBack?: HelperBack;
   helperOf?: HelperOf;
   reminder?: Reminder;
@@ -45,7 +47,7 @@ export class ClaudeProvider implements Provider {
   }
 
   async openSession(opts: SessionOptions, signal?: AbortSignal): Promise<ProviderSession> {
-    const { env = process.env, executable, check, helperBack, helperOf, reminder, ending, usage, reached, tools, toolsTimeoutMs } = this.options;
+    const { env = process.env, executable, check, open: mayGet, helperBack, helperOf, reminder, ending, usage, reached, tools, toolsTimeoutMs } = this.options;
     const resumeAt = opts.resumeAt !== undefined ? opts.resumeAt : opts.resume || opts.copyOf ? await findResumePoint(opts.copyOf ?? opts.nativeSessionId, env) : undefined;
     const account = this.accountOf(opts);
     const key = this.sessionKey(opts);
@@ -57,6 +59,7 @@ export class ClaudeProvider implements Provider {
         env: claudeAs(claudeEnv(env, opts.threadId), this.options.accounts?.vars(account)),
         managedMcp: existsSync(MANAGED_MCP_FILE),
         ...(check === undefined ? {} : { check }),
+        ...(mayGet === undefined ? {} : { open: mayGet() }),
         ...(helperBack === undefined ? {} : { helperBack }),
         ...(helperOf === undefined ? {} : { helperOf }),
         ...(reminder === undefined ? {} : { reminder }),

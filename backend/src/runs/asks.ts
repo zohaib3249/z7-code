@@ -72,7 +72,7 @@ export class Asks {
       if (verdict.decision === "allow" && this.onlyReads(threadId, e)) return null;
       if (verdict.decision === "ask" || e.blockedPath !== null) {
         if (this.isAllowed(threadId, mine)) return null;
-      } else if (verdict.decision === "allow" && thread?.runtimeMode === "auto-accept-edits" && staysInside(e)) return null;
+      } else if (verdict.decision === "allow" && thread?.runtimeMode === "auto-accept-edits" && staysInside(e, this.own(threadId, e.cwd))) return null;
       // The check before every call only lets through what reads.
       else if (verdict.decision === "allow" && thread?.interactionMode === "plan" && readOnly(e.tool, e.input) === null) return null;
       else if (this.isAllowed(threadId, mine)) return null;
@@ -159,15 +159,22 @@ export class Asks {
    * that, also in a chat that only looks. In a chat without a repo that is every read it asks about.
    */
   private placed(threadId: string, asked: AskEvent): AskEvent {
-    const e = asCommand(asked, this.store.getThread(threadId)?.worktreePath ?? asked.cwd);
+    const given = asCommand(asked, this.store.getThread(threadId)?.worktreePath ?? asked.cwd);
+    const own = this.own(threadId, given.cwd);
+    const e = given.blockedPath !== null && within(given.blockedPath, own) ? { ...given, blockedPath: null } : given;
     if (e.blockedPath !== null || !["Read", "Grep", "Glob"].includes(e.tool)) return e;
     const thread = this.store.getThread(threadId);
     const { file_path: file, path, pattern } = e.input;
     const at = typeof file === "string" ? file : resolve(e.cwd, typeof path === "string" ? path : "", e.tool === "Glob" && typeof pattern === "string" ? pattern : "");
     const full = resolve(e.cwd, at);
-    const own = [thread?.worktreePath ?? e.cwd].map((f) => realPath(f));
-    if (thread?.projectId !== WITHOUT_REPO && own.some((f) => realPath(full) === f || realPath(full).startsWith(f + sep))) return e;
+    if (thread?.projectId !== WITHOUT_REPO && within(full, own)) return e;
     return { ...e, blockedPath: typeof file === "string" ? dirname(full) : typeof path === "string" ? resolve(e.cwd, path) : full };
+  }
+
+  /** The chat's folder and those on its list, where it works without asking. */
+  private own(threadId: string, cwd: string): string[] {
+    const all = this.store.foldersOf(threadId);
+    return all.length === 0 ? [cwd] : all;
   }
 
   /** It reads in the user's repos and their copies, and does nothing else. */
@@ -184,8 +191,8 @@ export class Asks {
     const pattern = tool === "Glob" && typeof input.pattern === "string" ? input.pattern : null;
     if (pattern?.includes("..")) return false;
     if (pattern !== null) paths.push({ path: resolve(cwd, typeof input.path === "string" ? input.path : "", pattern), changes: false });
-    const own = realPath(cwd);
-    const fine = (path: string) => this.readable(threadId, path) || realPath(path) === own || realPath(path).startsWith(own + sep);
+    const own = [cwd, ...this.own(threadId, cwd)];
+    const fine = (path: string) => this.readable(threadId, path) || within(path, own);
     return paths.length > 0 && paths.every((p) => fine(p.path)) && (blockedPath === null || fine(blockedPath));
   }
 
@@ -209,9 +216,11 @@ export function titleOf({ words, limit }: Pick<AskAbout, "words" | "limit">): st
   return what[verb] ?? `${words[0]!.toUpperCase()}${words.slice(1)}?`;
 }
 
-/** Nothing it names and may change is outside the chat's folder. */
-function staysInside({ tool, input, cwd }: AskEvent): boolean {
+const within = (path: string, folders: readonly string[]) => folders.map(realPath).some((f) => realPath(path) === f || realPath(path).startsWith(f + sep));
+
+/** Nothing it names and may change is outside the chat's folders. */
+function staysInside({ tool, input, cwd }: AskEvent, folders: readonly string[]): boolean {
   const line = typeof input.command === "string" ? readCommandLine(input.command) : null;
-  const fine = [cwd, tmpdir(), "/tmp", "/private/tmp", "/dev/null"];
+  const fine = [cwd, ...folders, ...folders.map(realPath), tmpdir(), "/tmp", "/private/tmp", "/dev/null"];
   return pathsOf({ tool, input, cwd, line }).every(({ path, changes }) => !changes || fine.some((f) => path === f || path.startsWith(f.endsWith(sep) ? f : f + sep)));
 }

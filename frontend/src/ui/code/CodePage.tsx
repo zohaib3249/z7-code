@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { ThreadData } from "../../rpc/threadStore.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { diffText, readDiff, type ChatView, type CodeList } from "../../logic/route.ts";
@@ -6,6 +6,7 @@ import { Desk, type Channel } from "../../logic/desk.ts";
 import { browserDrafts, type Draft } from "../../logic/drafts.ts";
 import { editorLook, setEditorLook, USUAL } from "../../logic/editorLook.ts";
 import { mention } from "../../logic/mention.ts";
+import { hasGit, type Place, placeText } from "../../logic/parts.ts";
 import { FileTree } from "../../logic/tree.ts";
 import { useWho } from "../../logic/who.ts";
 import { Blank, Button, ErrorText, Exact, Menu } from "../bits.tsx";
@@ -47,8 +48,38 @@ const channelOf = (threadId: string): Channel => {
   };
 };
 
+export interface FoldersHere {
+  places: readonly Place[];
+  /** The open one. */
+  at: string;
+  pick: (threadId: string) => void;
+}
+/** The names of all folders one below the other, and what is in the open one under its name. */
+export function InFolders({ folders, children }: { folders: FoldersHere | null; children: ReactNode }) {
+  if (!folders) return children;
+  const cut = folders.places.findIndex((p) => p.threadId === folders.at) + 1;
+  const names = (some: readonly Place[]) =>
+    some.map((p) => {
+      const isOpen = p.threadId === folders.at;
+      return (
+        <button key={p.threadId} type="button" aria-expanded={isOpen} onClick={() => isOpen || folders.pick(p.threadId)} title={placeText(p)} className="flex min-h-8 w-full shrink-0 items-center gap-1.5 border-b border-line px-2 text-left text-sm hover:bg-hover pointer-coarse:min-h-10">
+          <Icon name={isOpen ? "down" : "right"} size={12} className="shrink-0 text-quiet" />
+          <span className="max-w-[70%] shrink-0 truncate font-medium">{p.repo}</span>
+          <span className="min-w-0 truncate font-mono text-xs text-quiet">{hasGit(p) ? p.branch : "no git"}</span>
+        </button>
+      );
+    });
+  return (
+    <>
+      {names(folders.places.slice(0, cut))}
+      <div className="flex min-h-0 flex-1 flex-col border-b border-line">{children}</div>
+      {names(folders.places.slice(cut))}
+    </>
+  );
+}
+
 /** The whole page as an editor on the chat's copy. Stays in place while the chat is looked at. */
-export function CodePage({ client, data, place, visible, show, addToChat }: { client: WsClient; data: ThreadData; place: ChatView; visible: boolean; show: (patch: Partial<ChatView>) => void; addToChat: (words: string) => void }) {
+export function CodePage({ client, data, place, visible, show, folders, addToChat }: { client: WsClient; data: ThreadData; place: ChatView; visible: boolean; show: (patch: Partial<ChatView>) => void; /** All the chat works in, each with its files. Null = only its own. */ folders: FoldersHere | null; addToChat: (words: string) => void }) {
   const who = useWho();
   const { thread } = data;
   const threadId = thread.id;
@@ -258,12 +289,14 @@ export function CodePage({ client, data, place, visible, show, addToChat }: { cl
 
   // What is different takes git a moment. The list of files, an open file and the terminal don't wait for it.
   const unknown = changes.data ? null : <Blank title={changes.error ? "The changes could not be loaded" : "Loading…"}>{changes.error && <ErrorText>{changes.error}</ErrorText>}</Blank>;
-  if (unknown && thread.worktreePath === null) return unknown;
+  if (unknown && thread.worktreePath === null) return <InFolders folders={folders}>{unknown}</InFolders>;
   if (changes.data && changes.data.state !== "ready" && changes.data.state !== "plain")
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <NoFolder state={changes.data.state} />
-        <Leftovers desk={desk} />
+        <InFolders folders={folders}>
+          <NoFolder state={changes.data.state} />
+          <Leftovers desk={desk} />
+        </InFolders>
       </div>
     );
   const shown = canSplit ? groups.map((g, i) => [g, i] as const) : [[groups[focus]!, focus] as const];
@@ -291,6 +324,7 @@ export function CodePage({ client, data, place, visible, show, addToChat }: { cl
           </nav>
         )}
         <div data-list style={wide ? { width: listWidth } : undefined} className={`${isOpen ? "flex" : "hidden"} min-h-0 flex-col ${wide ? "shrink-0" : "min-w-0 flex-1"}`}>
+          <InFolders folders={folders}>
           <div className={`${place.list === "files" ? "flex" : "hidden"} min-h-0 flex-1 flex-col`}>
             <Tree
               client={client}
@@ -321,6 +355,7 @@ export function CodePage({ client, data, place, visible, show, addToChat }: { cl
           {place.list === "changes" && changes.data && changes.data.state !== "plain" && (
             <Commits client={client} threadId={threadId} desk={desk} branch={changes.data} shown={diff} locked={locked} state={git} historyOf={historyOf} setHistoryOf={setHistoryOf} show={(d) => show({ diff: diffText(d) })} toPull={() => show({ page: "agent", tab: "pull", view: wide ? "both" : "side" })} say={say} />
           )}
+          </InFolders>
         </div>
         {wide && isOpen && <Divider label="Width of the list" size={listWidth} onSize={setListWidth} grows="right" />}
         {diff !== null && (

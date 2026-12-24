@@ -1,7 +1,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { notHere } from "../../../shared/notHere.ts";
 import type { ChatFrom } from "../../../shared/work.ts";
@@ -73,7 +73,7 @@ test("a chat without a repo gets one: the same chat and conversation go on in it
   assert.deepEqual(readdirSync(join(s.dir, "data/plain-chats")), []);
 });
 
-test("another repo gets an agent of its own there, also one that is only on GitHub; the same place is not taken twice", async (t) => {
+test("another repo goes on the list of the chat, also one that is only on GitHub; the same place is not taken twice", async (t) => {
   const s = await setup(t);
   s.first.complete("ok");
   await s.done();
@@ -88,23 +88,33 @@ test("another repo gets an agent of its own there, also one that is only on GitH
   assert.deepEqual([part.partOf, part.branch, part.runState], [s.threadId, "send-total", "idle"]);
   assert.deepEqual(s.parts().map((p) => [p.repo, p.branch, p.given]), [["api", "send-total", []]]);
   assert.deepEqual(await s.connect(part.projectId, { branch: "send-total" }), got, "twice is once");
-  assert.match(s.team.skillsFor(s.thread()).instructions, /The user added these to this chat: api \(branch send-total\)/);
+  assert.match(s.team.skillsFor(s.thread()).instructions, /On the list now[^]*api \(branch send-total\): /);
   assert.match(String(await s.connect(s.web.project.id, { new: "x" }, got.threadId)), /part of another chat/);
 
+  // What is written beside it goes to the chat's own agent, once the repo is here.
   await s.say("Send it", got.threadId);
   const there = await s.provider.answering("Send it");
-  assert.ok(existsSync(join(there.opts.cwd, "README.md")), "it came from GitHub first");
-  assert.match(String(await s.ask("chat.disconnect", { threadId: got.threadId })), /Claude is working in api/);
+  assert.deepEqual([there.opts.threadId, there.opts.cwd], [s.threadId, s.web.path]);
+  const folder = s.store.getThread(got.threadId)!.worktreePath!;
+  assert.ok(existsSync(join(folder, "README.md")), "it came from GitHub first");
   there.complete("ok");
-  await s.done(got.threadId);
-  assert.match(String(await s.ask("chat.disconnect", { threadId: s.threadId })), /Disconnect them first, web last/);
+  await s.done();
+  assert.match(String(await s.ask("chat.disconnect", { threadId: s.threadId })), /Take them off first, web last/);
   assert.deepEqual(await s.ask("chat.disconnect", { threadId: got.threadId }), {});
-  assert.deepEqual([s.store.getThread(got.threadId), s.parts()], [null, []]);
+  assert.deepEqual([s.store.getThread(got.threadId)?.deletedAt ?? null, s.parts(), existsSync(folder)], [null, [], true]);
+
+  // Any folder, as it is. With the chat it goes off the list, and stays.
+  mkdirSync(join(s.dir, "notes"));
+  const notes = (await s.ask("chat.connect", { threadId: s.threadId, folder: join(s.dir, "notes") })) as { threadId: string };
+  assert.deepEqual(s.parts().map((p) => [p.repo, p.projectId]), [["notes", WITHOUT_REPO]]);
+  await s.ask("thread.delete", { threadId: s.threadId });
+  assert.deepEqual([s.store.getThread(notes.threadId), existsSync(join(s.dir, "notes"))], [null, true]);
 });
 
 test("Claude can only offer to connect a repo", async (t) => {
   const s = await setup(t);
   assert.match(s.first.opts.skills!.instructions, /mcp__user__offer_repo/);
+  assert.equal(s.first.opts.skills!.worksIn, false, "it changes nothing, so it has no list");
   assert.match(String(await offerRepoTool((repo) => s.work.elsewhere.find(repo)).run({ repo: "web", why: "show the total" })), /sees a button to connect web/);
   assert.equal(s.thread().projectId, WITHOUT_REPO);
 });

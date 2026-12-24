@@ -1,7 +1,7 @@
 import type { AutoStop } from "../../../shared/auto.ts";
 import { AGENT_OF } from "../../../shared/modes.ts";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { notHere } from "../../../shared/notHere.ts";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import type { ChatFrom, ChatMode, ChatStart, RepoName, TakenBack } from "../../../shared/work.ts";
@@ -39,8 +39,6 @@ export interface NewChat extends ChatStart {
   /** Left out = made from the message. */
   title?: string;
   source?: RunSource;
-  /** The chat it does a part for. */
-  partOf?: string;
 }
 
 export const isBusy = ({ runState }: Pick<Thread, "runState">) => runState === "running" || runState === "waiting" || runState === "queued";
@@ -91,7 +89,7 @@ export class Chats {
       const name = PROVIDERS[to];
       mayWork(model, thread.mode);
       if (thread.partOf !== null) throw new AppError("conflict", `This chat does a part for another chat, and only Claude can do that. Start a new chat to work with ${name}.`);
-      if (store.partsOf(threadId).some((id) => store.getThread(id)?.archivedAt === null)) throw new AppError("conflict", `Other repos are connected to this chat, and only Claude gives them work by itself. Disconnect them first, or start a new chat with ${name}.`);
+      if (store.partsOf(threadId).length > 0) throw new AppError("conflict", `This chat has other repos or folders, and only Claude works in more than one. Take them off first, or start a new chat with ${name}.`);
       if (this.goesOn(threadId)) throw new AppError("conflict", `Claude is working through steps in this chat. Let it finish or stop it first, then pick ${name}.`);
     }
     await offered.check(model, effort);
@@ -99,9 +97,8 @@ export class Chats {
   }
 
   /**
-   * The chat works in this repo from the next message on: Claude goes on with what it knows, in the folder there. One
-   * that has a repo gets it as another one, with an agent of its own; the chat of that one comes back. Another program
-   * can't give work to that agent, so there the user writes to it.
+   * A chat without a repo works in this one from the next message on: Claude goes on with what it knows, in the folder
+   * there. One that has a repo gets it on its list; the thread that stands for it there comes back.
    */
   connect(threadId: string, to: string | RepoName, from: ChatFrom): Promise<{ threadId: string }> {
     const { store, branches, clones, team } = this.deps;
@@ -109,67 +106,104 @@ export class Chats {
       const thread = store.getThread(threadId);
       if (!thread) throw threadNotFound();
       if (thread.archivedAt !== null) throw new AppError("conflict", "This chat is archived. Bring it back first, then connect a repo.");
-      if (thread.partOf !== null) throw new AppError("conflict", "This is a part of another chat. Connect the repo in the main chat.");
+      if (thread.partOf !== null) throw new AppError("conflict", "This is a part of another chat. Add the repo in the main chat.");
       const plain = thread.projectId === WITHOUT_REPO;
       if (plain && isBusy(thread)) throw new AppError("conflict", `${whoAnswers(thread.model)} is answering. Connect the repo when the answer is done.`);
       const put = async (projectId: string): Promise<{ id: string; there: Thread }> => {
         const project = store.getProject(projectId);
         if (!project) throw new AppError("not_found", "This repo is no longer in the list. Reload the page to see the current list.");
         if (!plain && projectId === thread.projectId && ("here" in from ? thread.workspaceKind === "existing" : "branch" in from && from.branch === thread.branch)) throw new AppError("conflict", "This chat works there already. Pick another branch.");
-        const known = store.partsOf(threadId).flatMap((id) => store.getThread(id) ?? []).find((t) => t.projectId === projectId && t.archivedAt === null && ("here" in from ? t.workspaceKind === "existing" : "branch" in from && t.branch === from.branch));
+        const known = store.partsOf(threadId).flatMap((id) => store.getThread(id) ?? []).find((t) => t.projectId === projectId && ("here" in from ? t.workspaceKind === "existing" : "branch" in from && t.branch === from.branch));
         if (known) return { id: known.id, there: known };
         const coming = clones.coming(projectId);
         const agent = team.agents.snapshot(coming ? notHere(coming) : projectId, AGENT_OF.auto);
         const place = await branches.reserve(projectId, from);
         const way = { ...MODES.auto, mode: "auto" as const, agentType: AGENT_OF.auto, agentSnapshot: agent, ...(isUsual(thread) ? { model: agent?.model ?? project.defaultModel ?? thread.model, effort: null } : { model: thread.model, effort: thread.effort }), projectId, workspaceKind: place.kind, branch: place.branch, worktreePath: place.path, baseRef: place.base };
-        const there = plain ? store.moveThread(threadId, way) : store.createThread({ ...way, title: `${thread.title} (${project.title})`.slice(0, 200), partOf: threadId });
+        const there = plain ? store.moveThread(threadId, way) : store.createThread({ ...way, title: project.title, partOf: threadId });
         return { id: there.id, there };
       };
       const { id, there } = await (typeof to === "string" ? put(to) : clones.use(to, put));
-      // Its files and the terminal are there at once. A repo that comes from GitHub takes longer: that is the first step of the next message.
-      if (!clones.coming(there.projectId) && there.worktreeState !== "ready") {
-        try {
-          await branches.prepare(there, thread.title, AbortSignal.timeout(5 * 60_000));
-        } catch (err) {
-          console.error("the folder of a connected repo is made with the next message", err);
-        }
+      const coming = clones.coming(there.projectId) !== null;
+      if (there.worktreeState !== "ready" && !(plain && coming)) {
+        const made = this.folderReady(id).catch((err: unknown) => console.error("the folder of a repo is tried again with the next message", err));
+        // One that comes from GitHub takes longer; the page shows how far it is.
+        if (!coming) await made;
       }
-      team.changes.tell("helpers");
-      team.changes.tell("files");
+      this.told();
       return { threadId: id };
     });
   }
+  /** A folder that is there already goes on the list as it is. Null project = it has no git. */
+  async addPlace(lead: Thread, projectId: string | null, path: string): Promise<string> {
+    const { id } = this.deps.store.createThread({ ...MODES.auto, mode: "auto", model: lead.model, projectId: projectId ?? WITHOUT_REPO, title: basename(path), workspaceKind: "existing", worktreePath: path, partOf: lead.id });
+    this.deps.store.setWorkspace(id, { worktreeState: "ready" });
+    await this.deps.branches.follow(id);
+    this.told();
+    return id;
+  }
+  /** Makes the folder of one on the list, if it is not there. */
+  async folderReady(id: string): Promise<string> {
+    const { store, branches } = this.deps;
+    const there = store.getThread(id);
+    if (!there) throw threadNotFound();
+    const lead = there.partOf === null ? there : (store.getThread(there.partOf) ?? there);
+    try {
+      return there.projectId === WITHOUT_REPO ? there.worktreePath! : (await branches.prepare(there, lead.title, AbortSignal.timeout(15 * 60_000))).path;
+    } finally {
+      this.told();
+    }
+  }
+  /** It could not be made after all. */
+  async takeOff(id: string): Promise<void> {
+    const { store, branches, clones } = this.deps;
+    const there = store.getThread(id);
+    if (!there || there.partOf === null) return;
+    store.deleteThread(id);
+    if (there.workspaceKind === "new" && there.worktreePath !== null) await branches.release(there.worktreePath, null);
+    await clones.tidy(there.projectId);
+    this.told();
+  }
+  private told(): void {
+    this.deps.team.changes.tell("helpers");
+    this.deps.team.changes.tell("files");
+  }
 
-  /** `gone` = deletes the chat of another repo. Refused once something was changed there: it would be out of sight. */
-  disconnect(threadId: string, look: { changed: (threadId: string) => Promise<number>; gone: (threadId: string) => Promise<unknown> }): Promise<void> {
-    const { store, branches, clones, team } = this.deps;
+  /** Takes one off the list with `off`; its files stay. The chat's own repo is let go only when nothing was changed there: it would be out of sight. */
+  disconnect(threadId: string, look: { changed: (threadId: string) => Promise<number>; off: (threadId: string) => Promise<unknown> }): Promise<void> {
+    const { store, branches, clones } = this.deps;
     return this.lock.run(`connect:${threadId}`, async () => {
       const thread = store.getThread(threadId);
       if (!thread) throw threadNotFound();
       const { projectId, worktreePath: path } = thread;
-      if (projectId === WITHOUT_REPO) return;
+      if (projectId === WITHOUT_REPO && thread.partOf === null) return;
       const name = store.getProject(projectId)?.title ?? "the repo";
       if (isBusy(thread)) throw new AppError("conflict", `${whoAnswers(thread.model)} is working in ${name}. Wait until it is done, or press Stop.`);
-      if (thread.partOf === null && store.partsOf(threadId).some((id) => store.getThread(id) !== null)) throw new AppError("conflict", `Other repos are connected to this chat. Disconnect them first, ${name} last.`);
+      if (thread.partOf !== null) {
+        await look.off(threadId);
+        return this.told();
+      }
+      if (store.partsOf(threadId).length > 0) throw new AppError("conflict", `This chat has other repos or folders. Take them off first, ${name} last.`);
       // What is in the user's own folder is theirs and stays there.
       const files = thread.workspaceKind === "existing" ? 0 : await look.changed(threadId);
       const left = await branches.leftover(path, threadId);
       if (files > 0 || (left !== null && left.files + left.commits > 0)) throw new AppError("conflict", `${files > 0 ? (files === 1 ? "1 file was" : `${files} files were`) : "Something was"} changed in ${name}, so it stays connected. See Changes. To drop the work, delete the chat.`);
-      if (thread.partOf !== null) await look.gone(threadId);
-      else {
-        store.moveThread(threadId, { projectId: WITHOUT_REPO, workspaceKind: "existing", branch: null, worktreePath: null, baseRef: null, ...PLAIN, mode: null, agentType: null, agentSnapshot: null, model: thread.model, effort: thread.effort });
-        if (path !== null) await branches.release(path, left);
-        await clones.tidy(projectId);
-      }
-      team.changes.tell("helpers");
-      team.changes.tell("files");
+      store.moveThread(threadId, { projectId: WITHOUT_REPO, workspaceKind: "existing", branch: null, worktreePath: null, baseRef: null, ...PLAIN, mode: null, agentType: null, agentSnapshot: null, model: thread.model, effort: thread.effort });
+      if (path !== null) await branches.release(path, left);
+      await clones.tidy(projectId);
+      this.told();
     });
   }
 
   /** Where the chat works, made if it is not there yet. Without a repo that is an empty folder of its own. */
   async folderFor(thread: Thread, text: string, signal: AbortSignal): Promise<{ path: string; notes: string[] }> {
     const [made, said] = await Promise.all([this.madeFor(thread, text, signal), this.deps.team.tickets.ready(thread.id, signal)]);
-    return { path: made.path, notes: [...made.notes, ...said] };
+    return { path: made.path, notes: [...made.notes, ...said, ...(await this.listReady(thread.id))] };
+  }
+  /** One that was put away while nobody used it, or could not be made before. */
+  private async listReady(threadId: string): Promise<string[]> {
+    const { store } = this.deps;
+    const gone = store.partsOf(threadId).flatMap((id) => store.getThread(id) ?? []).filter((t) => t.projectId !== WITHOUT_REPO && (t.worktreePath === null || !existsSync(t.worktreePath)));
+    return (await Promise.all(gone.map((t) => this.folderReady(t.id).then(() => [], (err: unknown) => [`${t.title} is not there now. ${err instanceof AppError ? err.message : "Its folder could not be made."}`])))).flat();
   }
   private async madeFor(thread: Thread, text: string, signal: AbortSignal): Promise<{ path: string; notes: string[] }> {
     if (thread.projectId !== WITHOUT_REPO) return this.deps.branches.prepare(thread, text, signal);
@@ -288,7 +322,6 @@ export class Chats {
         branch: place.branch,
         worktreePath: place.path,
         baseRef: place.base,
-        partOf: c.partOf ?? null,
       });
       try {
         if (ticket) team.tickets.keep(thread.id, ticket);

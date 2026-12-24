@@ -61,6 +61,8 @@ export function toolTitle(tool: string, input: Record<string, unknown>, folder: 
         return about("Look in other chats of this repo for", "find") ?? about("Look again at", "read") ?? "Look up what was decided, planned and added in this chat";
       case "mcp__user__get_repo":
         return about("Get the code of", "repo");
+      case "mcp__user__add_folder":
+        return about("Add a folder to this chat:", "folder");
       case "mcp__user__work_in":
         return about("Give work to an agent in", "repo");
       case "mcp__user__start_program":

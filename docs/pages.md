@@ -80,14 +80,13 @@ setting or link kept with Code or UI is Auto), agent picker, branch list, attach
   and looks on the web and in Jira, changes no files itself and runs no commands; of the rules only those for every repo that always hold.
   With a skills repo it also knows the skills for every repo, the start page, `connections` over all repos, and reads the skills repo and
   the code of its repos without asking (a repo that is not here is fetched when its code is needed). It says from which date the pages
-  are. What has to change in a repo is done by an agent there (`work_in`, section 5), and shows here under Changes and Pull requests; to
-  work in a repo together with the user it offers a button that connects it. Anything else on the computer it reads only after the user's yes.
+  are. When something has to change in a repo it offers a button that connects the chat to it. Anything else on the computer it reads only after the user's yes.
   Beside it, as beside every chat, is what it has: Agents, Checklist, Resources, Decisions, Artifacts. The tabs that need a repo come with the repo.
 - **Connect a repo** (asked for by the user on 23 Dec), at any time: in the head, in Resources, or on Claude's button. Pick the repo
   (also one that is only on GitHub), then the branch as for a new chat. From the next message the same chat works there, in Auto with
-  the Team; address, messages, ticket, resources, artifacts and what Claude knows stay (`chats.connect`). "Add another repo" in a chat
-  that has one gives the new one an agent of its own in this chat. Not while Claude answers. "Disconnect" works as long as no file
-  was changed there; the chat's own repo goes last.
+  the Team; address, messages, ticket, resources, artifacts and what Claude knows stay (`chats.connect`). Not while Claude answers.
+  "Disconnect" works as long as no file was changed there. In a chat that has a repo, "Add another repo or folder" puts one more on its
+  list (section 5), at any time.
 - Where: in the user's own folder (the start; nothing is copied, chats there take turns), or on a branch in a separate copy.
 - Branch: new from the main branch (named from the message), join one already open here, one on GitHub, or a typed name.
   Each branch has one separate copy (a git worktree under `~/.z7-code/worktrees`); chats on one branch share it.
@@ -217,26 +216,27 @@ chat / No, Stop.
   two tries the user is asked.
 - **What is settled is looked up, not carried along** (asked for by the user on 23 Dec; `workspace/chatNotes.ts`): every agent and helper,
   in every mode and without asking, has `chat_notes`. It lists the decisions, the plan, the added files and the ticket of its chat, and
-  reads one of them as a whole. A part in another repo and the chat that leads it see each other's decisions and plan. With a search
+  reads one of them as a whole. A part from before in another repo and the chat that leads it see each other's decisions and plan. With a search
   word it finds decisions of other chats in the same repo, at most 20, marked as maybe outdated; never those of another repo or a deleted chat.
   One line with how many decisions there are and how the plan stands is given to a helper when it starts, and to Claude when Claude Code
   shortened a long chat, also in the middle of an answer. Without decisions and plan nothing is said. The start text never changes for it.
-- **More than one repo or branch in one chat** (asked for by the user on 23 Dec; `workspace/elsewhere.ts`, `workspace/repoWork.ts`):
+- **More than one repo or folder in one chat** (asked for by the user on 23 Dec, made simple on 24 Dec; `workspace/folders.ts`): a chat has
+  one plain list of folders, and its agents work in all of them with their normal tools.
   - Look: `connections` names every repo of the list, the working folder and GitHub, its folders, branches and the chats there.
     Every repo of the user is read without asking, also what isn't committed there: those of the list and of the working folder, and
     those on GitHub that they may push to, which are fetched; for a few files only those. Asked once: repos of others, and closed ones.
     Secret files and the guardrails of that repo hold there too.
-  - Change: any agent of the chat (main, helpers, those in other repos, also in a chat without a repo) gives the work to an agent in that
-    repo or on that branch (`work_in`): own copy, own branch, own tests. Nobody is asked for the user's own repos; the chat says in a line what
-    started where. 5 at once, the next ones wait in line. Refused: the main branch, somebody else's fork, a chat that only looks (Brainstorm,
-    Detail). Without the right to push it is asked first, only prepared here, and that is said. Two never work in one copy at a time.
-  - All stand side by side under the main chat, also what an agent of another repo asked for; every result goes to the main agent. From repo to
-    repo work is passed on twice at most, and 20 times in all until the user writes again, so two that ask each other come to an end.
-  - Chats that an automation began are stricter: only their main agent gives work away, and it asks unless the repo is connected or named.
-  - It stays one chat. The head names every repo with its branch ("+2" when narrow), so does the main agent in the graph and list.
-    Each opens in the panel to read, answer and write to (`agent`); its questions show in the main chat and are answered once; its
-    cost counts in the chat's total; Stop asks whether to stop only the main agent or all. Changes and Pull requests show all
-    repos together; Code lets the user pick the repo (`part`). At the end the main agent says per repo what changed, tests, pull request.
+  - Add: any agent of the chat, main or helper, with `add_folder`; the user with "Add another repo or folder". By name: a repo of the list,
+    the working folder or GitHub, on a new branch or one that is there; it gets a folder of its own, or the one that branch has. By path: any
+    folder of this computer, taken as it is, also without git. Who adds it gets the path and the rules there, and works there itself.
+  - No question for the user's own repos. Any other folder is asked once. Never: the home folder, the app's own, folders with keys, the
+    main branch, somebody else's fork, or from Brainstorm and Detail. Without the right to push it is asked first and only prepared here.
+  - Chats that an automation began are stricter: only their main agent adds, and it asks unless the repo is connected.
+  - The head names every one with its branch ("+2" when narrow). Code lists all, the open one with its files; Changes has a part for each
+    repo; Pull requests a row for each. One without git is only in Code. Comments on lines go with the next message of the chat.
+  - Two chats never work in one folder at a time. "Undo" covers the chat's own folder only.
+  - Taking one off (Resources) deletes no files. On Auto each repo with commits in a folder of its own gets its own pull request.
+  - Chats from before that gave work to an agent in another repo still show it, with its talk, under Agents.
 - A message to one agent goes to it with its next step (`backend/src/runs/helpers.ts`): first "Sent", then "Read". If it is done
   before that, the main agent gets it as a message; if the user stopped the whole chat, it waits there. The main agent is told
   what the user wrote to it. "Stop this agent" works at its next step too. Only the page can do both, and neither allows
@@ -335,7 +335,7 @@ code where the exact words matter), Test cases (set up, do, must come out, file;
 Risks and Still open if there are any. Kept as `plan` in the data; people read "Detail".
 Comment on any part; Edit plan (every part); versions; Start coding (goes on in Auto with the plan). Older versions stay readable. No file can change.
 - A plan names places by repo and path, never by a folder of this computer, and says nothing about branches or copies: those are the app's. At the
-  start a step in another repo goes to an agent there (`work_in`), in a copy and on a branch of its own; the user's folder stays as it is.
+  start the repo of such a step goes on the chat's list (`add_folder`), on a branch of its own; the user's folder stays as it is.
 - A plan with something missing is sent back to Claude with what is missing, before the user sees it (`planGaps` in `shared/plan.ts`).
   The user's own version may leave out what it likes. Plans from before these parts open and start as they are.
 - Agents read only the part they need (`chat_notes`: context, before, after, changes, tests, step 2); the tester gets the test cases.

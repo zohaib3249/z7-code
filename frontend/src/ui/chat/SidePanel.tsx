@@ -1,7 +1,7 @@
 import { Fragment, useState, type ReactNode } from "react";
 import type { MethodResult } from "../../../../shared/protocol.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
-import { type Place, placeText, tooEarly, wholePull } from "../../logic/parts.ts";
+import { hasGit, type Place, placeText, tooEarly, wholePull } from "../../logic/parts.ts";
 import { toPart, type ChatView, type SideTab } from "../../logic/route.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
@@ -50,8 +50,9 @@ export interface Side {
 }
 
 /** Beside the chat: what came out of it, and what it was given. */
-export function SidePanel({ client, data, connected, place, side: { tabs, more, tab, add, close }, full, setFull, auto, show, draft, draftOf, agents, places, pulls, connect, toChat }: { client: WsClient; data: ThreadData; connected: boolean; place: ChatView; side: Side; /** It fills the window. */ full: boolean; setFull: (full: boolean) => void; draftOf: (about: string) => ChatDraft; agents: { data: MethodResult<"helpers.list"> | null; error: string | null }; /** All repos it works in, its own first. */ places: readonly Place[]; pulls: Pulls; /** Null = no repo can be added here. */ connect: (() => void) | null; /** Null = it does not work by itself. */ auto: AutoView | null; show: (patch: Partial<ChatView>) => void; /** The next message of this chat. */ draft: ChatDraft; /** The chat comes into view where only one of both fits. */ toChat: () => void }) {
+export function SidePanel({ client, data, connected, place, side: { tabs, more, tab, add, close }, full, setFull, auto, show, draft, draftOf, agents, places: all, pulls, connect, toChat }: { client: WsClient; data: ThreadData; connected: boolean; place: ChatView; side: Side; /** It fills the window. */ full: boolean; setFull: (full: boolean) => void; draftOf: (about: string) => ChatDraft; agents: { data: MethodResult<"helpers.list"> | null; error: string | null }; /** All it works in, its own first. */ places: readonly Place[]; pulls: Pulls; /** Null = no repo can be added here. */ connect: (() => void) | null; /** Null = it does not work by itself. */ auto: AutoView | null; show: (patch: Partial<ChatView>) => void; /** The next message of this chat. */ draft: ChatDraft; /** The chat comes into view where only one of both fits. */ toChat: () => void }) {
   const { thread } = data;
+  const places = all.filter(hasGit);
   /** More than its own, so what belongs to a repo says which one. */
   const many = places.some((p) => p.part !== null);
   const at = places.find((p) => p.threadId === place.part) ?? places[0];
@@ -132,14 +133,14 @@ export function SidePanel({ client, data, connected, place, side: { tabs, more, 
             </Which>
             {at.part ? (
               <OfPart key={there} client={client} threadId={there}>
-                {(data) => <PullPanel client={client} data={data} connected={connected} toChat={() => showIn(there, show)({ tab: "agents", agent: null })} early={tooEarly(at, places, pulls.views)} pr={place.pr} show={show} draft={draftOf(`chat:${there}`)} />}
+                {(data) => <PullPanel client={client} data={data} connected={connected} toChat={at.part?.agent ? () => showIn(there, show)({ tab: "agents", agent: null }) : toChat} early={tooEarly(at, places, pulls.views)} pr={place.pr} show={show} draft={at.part?.agent ? draftOf(`chat:${there}`) : draft} />}
               </OfPart>
             ) : (
               <PullPanel client={client} data={data} connected={connected} toChat={toChat} early={tooEarly(at, places, pulls.views)} pr={place.pr} show={show} draft={draft} />
             )}
           </>
         )
-      ) : tab === "artifacts" ? <ArtifactsPanel client={client} data={data} connected={connected} place={place} show={show} toChat={toChat} /> : <ResourcesPanel client={client} data={data} draft={draft} places={places} connect={connect} />}
+      ) : tab === "artifacts" ? <ArtifactsPanel client={client} data={data} connected={connected} place={place} show={show} toChat={toChat} /> : <ResourcesPanel client={client} data={data} draft={draft} places={all} connect={connect} />}
     </>
   );
 }

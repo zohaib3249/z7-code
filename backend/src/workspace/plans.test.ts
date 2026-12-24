@@ -195,8 +195,8 @@ test("a step in another repo is given away there; the start of a plan for one re
     await s.call("plans.start", { threadId: s.threadId, itemId: (await s.call("plans.get", { threadId: s.threadId })).versions[0]!.itemId });
     await until(() => s.provider.sessions.at(-1)?.current?.text.includes("<plan>") === true, "the start");
     const { text } = s.provider.sessions.at(-1)!.current!;
-    if (repo === "") assert.doesNotMatch(text, /work_in/);
-    else assert.match(text, /in shop-api goes to mcp__user__work_in[^]*\(coder, in shop-api\)/);
+    if (repo === "") assert.doesNotMatch(text, /add_folder/);
+    else assert.match(text, /in shop-api is done there[^]*mcp__user__add_folder[^]*\(coder, in shop-api\)/);
   }
 });
 

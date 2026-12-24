@@ -873,12 +873,17 @@ export class ChatStore {
     return row?.source ?? null;
   }
 
-  /** Chats in other repos that do a part of its work, see `workspace/repoWork.ts`. */
+  /** The list of folders of a chat, besides its own (`workspace/folders.ts`). Each is a thread; in older chats some have an agent of their own. */
   partsOf(threadId: string): string[] {
-    const given = this.db.prepare("SELECT to_thread AS id FROM repo_work WHERE from_thread = ? GROUP BY to_thread ORDER BY MIN(rowid)").all(threadId) as { id: string }[];
-    // Also those the user connected and nobody gave work to yet.
-    const all = this.db.prepare("SELECT id FROM threads WHERE part_of = ? AND deleted_at IS NULL ORDER BY created_at").all(threadId) as { id: string }[];
-    return [...new Set([...given, ...all].map((r) => r.id))];
+    return (this.db.prepare("SELECT id FROM threads WHERE part_of = ? AND deleted_at IS NULL AND archived_at IS NULL ORDER BY created_at, rowid").all(threadId) as { id: string }[]).map((r) => r.id);
+  }
+  /** Whose agent works there: a folder on a list has none of its own. */
+  agentOf(threadId: string): string {
+    return (this.startedBy(threadId) === null && this.getThread(threadId)?.partOf) || threadId;
+  }
+  /** Where its agents work: its own folder first, then those on its list. */
+  foldersOf(threadId: string): string[] {
+    return [threadId, ...this.partsOf(threadId)].flatMap((id) => this.getThread(id)?.worktreePath ?? []);
   }
 
   latestOfType(threadId: string, type: Item["type"]): Item | null {

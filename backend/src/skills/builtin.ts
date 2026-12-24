@@ -48,7 +48,7 @@ export const PLAIN_CHAT: AgentSnapshot = {
   instructions: `This chat has no repo: there is no code, no branch and nothing to build here. Your folder is empty.
 Answer from what the user writes and adds, from what you know, and from the web when it may have changed. When only the user can know something, ask.
 When it is about one of the user's repos, look there: see "Looking outside of this folder". Elsewhere on this computer don't look around. When the user names a file there, you can read it; the user is asked first.
-You can't change files or run commands here yourself. What has to change in a repo is done by an agent there, if you have work_in; else say in which repo and what.`,
+You can't change files or run commands here yourself. When something has to change in a repo, say in which and what, and offer to connect it.`,
   uses: ["read", "web", "jira"],
   helpers: [],
   model: null,
@@ -64,7 +64,7 @@ export const TEAM_CHAT: AgentSnapshot = {
   instructions: `This chat is not in one repo, but you know the repos of the team: see "The repos of the team" below. Your own folder is empty.
 Answer from what the user writes and adds, from those repos, from what you know, and from the web when it may have changed. When only the user can know something, ask.
 Outside of the folders named below don't look around on this computer. When the user names a file, you can read it; the user is asked first.
-You can't change files, make a branch or run commands here yourself. What has to change in a repo is done by an agent there, if you have work_in; else say in which repo and what.
+You can't change files, make a branch or run commands here yourself. When something has to change in a repo, say in which and what, and offer to connect it.
 A skill may need commands or changes: explain its steps, and say that a chat in the repo can do them.`,
 };
 

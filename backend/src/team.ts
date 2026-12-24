@@ -35,7 +35,7 @@ import { NewestRules } from "./rules/newest.ts";
 import { innerText } from "./git/inner.ts";
 import { RuleNotes, type RulesGiven } from "./rules/notes.ts";
 import { RepoUpdates } from "./rules/update.ts";
-import { connectedText, GET_REPO_LINE, lookItUpText, offerRepoLine, reposText } from "./rules/mapTool.ts";
+import { connectedText, GET_REPO_LINE, lookItUpText, OFFER_REPO_LINE, reposText } from "./rules/mapTool.ts";
 import { mapView, type MapView } from "./rules/mapView.ts";
 import { RepoMap } from "./rules/repoMap.ts";
 import { Rules } from "./rules/rules.ts";
@@ -67,7 +67,7 @@ import { mayUseRepoSettings } from "./tools/repoSettings.ts";
 import { ToolServers } from "./tools/servers/servers.ts";
 import type { SessionTool } from "./tools/servers/types.ts";
 import { closedFor, INSTALLS_PYTHON, PACKAGES_LINE, PACKAGES_TEXT } from "./workspace/packages.ts";
-import { addedText, WORK_IN_TEXT } from "./workspace/repoWork.ts";
+import { foldersText } from "./workspace/folders.ts";
 import { registerTerminalMethods } from "./terminal/methods.ts";
 import { TerminalSetup } from "./terminal/setup.ts";
 import type { MethodRegistry } from "./ws/methods.ts";
@@ -348,11 +348,10 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       // Only where there are pages to put them in, and only for an agent that commits.
       const takesNotes = thread.interactionMode !== "plan" && snapshot.uses.includes("commands") && places.all(projectId).some((p) => p.place === "teamRepo");
       const { neighbours } = repoMap.of(projectId);
-      // Parts and helpers too, except in chats an automation began: nobody is watching there.
-      const watched = (store.startedBy(thread.partOf ?? thread.id) ?? "user") === "user";
-      // A chat without a repo changes nothing itself, so there it is the only way.
-      const gives = noRepo ? watched : snapshot.uses.includes("change") && thread.interactionMode !== "plan" && (thread.partOf === null || watched);
-      const partsOf = store.partsOf(thread.id).flatMap((id) => store.getThread(id) ?? []).filter((t) => t.archivedAt === null).map((t) => `${store.getProject(t.projectId)?.title ?? "a repo"}${t.branch === null ? "" : ` (branch ${t.branch})`}`);
+      // Its helpers too, except in chats an automation began: nobody is watching there.
+      const watched = (store.startedBy(thread.id) ?? "user") === "user";
+      const gives = !noRepo && snapshot.uses.includes("change") && thread.interactionMode !== "plan" && thread.partOf === null;
+      const list = store.partsOf(thread.id).flatMap((id) => store.getThread(id) ?? []).map((t) => `${store.getProject(t.projectId)?.title ?? t.title}${t.branch === null ? "" : ` (branch ${t.branch})`}: ${t.worktreePath ?? "its folder is not there yet"}${t.workspaceKind === "existing" && t.projectId !== WITHOUT_REPO ? ", the user's own folder" : ""}`);
       const fetches = noRepo || snapshot.uses.includes("read");
       const { workingFolder } = settings.get();
       const added = [longTextsOf(dataDir, thread.id), ticketFolderOf(dataDir, thread.id)].filter((f) => existsSync(f));
@@ -376,10 +375,10 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         connected: known ? reposText(team.root) : neighbours.length > 0 ? connectedText(neighbours) : "",
         ticket: tickets.textFor(thread.id),
         changing: thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "",
-        ...(gives ? { gives: { text: WORK_IN_TEXT, helpers: watched } } : {}),
-        lead: [CHECKLIST_TEXT, known ? lookItUpText(team.root, team.start, fetches) : "", gives ? addedText(partsOf) : ""].filter(Boolean).join("\n\n"),
+        ...(gives ? { gives: { text: foldersText(list), helpers: watched } } : {}),
+        lead: [CHECKLIST_TEXT, known ? lookItUpText(team.root, team.start, fetches) : ""].filter(Boolean).join("\n\n"),
         readTools: fetches ? [GET_REPO_LINE] : [],
-        leadTools: [...((store.startedBy(thread.id) ?? "user") === "user" ? [APP_LINE, LATER_LINE, ...(!noRepo && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [PROGRAMS_LINE] : [])] : [APP_LOOK_LINE]), ...(noRepo ? [offerRepoLine(gives)] : [])],
+        leadTools: [...((store.startedBy(thread.id) ?? "user") === "user" ? [APP_LINE, LATER_LINE, ...(!noRepo && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [PROGRAMS_LINE] : [])] : [APP_LOOK_LINE]), ...(noRepo ? [OFFER_REPO_LINE] : [])],
         notes: takesNotes,
         toolLines: (name) => toolsOf(name).map(toolLine),
         toolsOf: (name) => toolsOf(name).map((s) => s.name),

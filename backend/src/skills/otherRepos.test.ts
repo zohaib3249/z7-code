@@ -97,7 +97,7 @@ test("what an agent owes the other repos reaches the user's own coder, tester an
   const prompts = () => Object.fromEntries(team.skillsFor(thread).agent!.helpers.map((h) => [h.name, h.prompt]));
   const now = prompts();
   for (const name of ["coder", "tester", "reviewer"]) assert.match(now[name]!, new RegExp(`OUR-OWN-${name}[^]*What you owe the other repos[^]*connections with \`uses\``), name);
-  assert.match(now.coder!, /keep it working for them[^]*never edit another repo/);
+  assert.match(now.coder!, /keep it working for them[^]*edit another repo only in a folder on this chat's list/);
   assert.match(now.planner!, /OUR-OWN-planner[^]*Name every repo that uses it/);
   assert.doesNotMatch(now[NAME]!, /What you owe/);
 
@@ -106,9 +106,9 @@ test("what an agent owes the other repos reaches the user's own coder, tester an
   assert.match(instructions, /mcp__user__connections[^\n]*`uses`/);
   assert.doesNotMatch(instructions, /What you owe/, "the main agent has its own steps");
   // What only it can do is not told to helpers.
-  assert.match(instructions, /work_in/);
+  assert.match(instructions, /add_folder/);
   for (const name of ["coder", "planner", NAME]) assert.doesNotMatch(now[name]!, /offer_repo|start_program/, name);
-  for (const name of ["coder", "planner"]) assert.match(now[name]!, /# Work in other repos[^]*work_in/, name);
+  for (const name of ["coder", "planner"]) assert.match(now[name]!, /# Folders of this chat[^]*add_folder/, name);
 
   // The ticket goes to all, with its folder open for them.
   team.tickets.keep(thread.id, { key: "APP-1", title: "TICKET-TITLE", status: "To Do", type: null, assignee: null, phase: "todo", labels: [], url: "", updatedAt: "", assignedToMe: true, due: null, text: "TICKET-TEXT", reporter: null });

@@ -156,19 +156,26 @@ async function build() {
   return true;
 }
 
-/** "both repos": a change here, and one in api-server that has to go in first; "three repos": one in billing too. False = Stop was pressed. */
+/** "both repos": a change here and one in api-server, by the same agent; "three repos": one in billing too. False = Stop was pressed. */
 async function severalRepos(three) {
   const id = randomUUID().slice(0, 8);
   await say(["The total comes from `api-server`, so both change. "], 0);
-  use(`${id}w`, "Write", { file_path: `${process.cwd()}/src/total.ts`, content: "export const total = (o) => o.total;\n" });
-  mkdirSync("src", { recursive: true });
-  writeFileSync("src/total.ts", "export const total = (o) => o.total;\n");
-  used(`${id}w`, "written");
-  const input = { repo: "api-server", task: "Add an export of the order total.", merge: "first", why: "web-app reads the new total" };
-  for (const [i, one] of [input, ...(three ? [{ repo: "billing", task: "Add an export of the invoice total." }] : [])].entries()) {
-    if (!(await asked(`${id}p${i}`, "mcp__user__work_in", one))) return false;
-    await say([(await own("user", "work_in", one)).text]);
+  const change = (n, folder) => {
+    const [file_path, content] = [`${folder}/src/total.ts`, "export const total = (o) => o.total;\n"];
+    use(`${id}w${n}`, "Write", { file_path, content });
+    mkdirSync(`${folder}/src`, { recursive: true });
+    writeFileSync(file_path, content);
+    used(`${id}w${n}`, "written");
+  };
+  change(0, process.cwd());
+  for (const folder of ["api-server", ...(three ? ["billing"] : [])]) {
+    if (!(await asked(`${id}${folder}`, "mcp__user__add_folder", { folder }))) return false;
+    const { text } = await own("user", "add_folder", { folder });
+    const at = /^\/.+$/m.exec(text)?.[0];
+    if (!at) await say([text]);
+    else change(folder, at);
   }
+  await say(["All of it is changed. Nothing is committed yet."]);
   return true;
 }
 
@@ -241,7 +248,7 @@ async function manyAgents(text) {
   const many = Number(/(\d+) agents/.exec(text)?.[1] ?? 0);
   if (many > 0) while (n < many && !interrupted) await Promise.all(Array.from({ length: Math.min(many - n, 1 + (n % 4)) }, () => one(300)));
   else {
-    if (/api-server/.test(text)) await own("user", "work_in", { repo: "api-server", task: "Start agents: send the rows of the report as CSV too." });
+    if (/api-server/.test(text)) await own("user", "add_folder", { folder: "api-server" });
     await one(1500);
     await Promise.all([one(1500, null, [[4000, [[25_000, []]]], [30_000, []]]), one(2500), one(1500, null, [[3000, []]])]);
     await one(20_000);
@@ -501,8 +508,7 @@ async function answer(msg) {
       interrupted = false;
       return result({ subtype: "error_during_execution", is_error: true, errors: ["Request was aborted."] });
     }
-  } else if (text.startsWith("The part in ")) await say(["Both sides fit together.\n\n- **web-app**: the total comes from the API now. Not tested, no pull request yet.\n- **api-server**: sends the total. Tests pass, no pull request yet."]);
-  else if (/\b(both|three) repos\b/i.test(text)) {
+  } else if (/\b(both|three) repos\b/i.test(text)) {
     if (!(await severalRepos(/three repos/i.test(text)))) {
       interrupted = false;
       return result({ subtype: "error_during_execution", is_error: true, errors: ["Request was aborted."] });

@@ -14,7 +14,6 @@ import { answersInWords } from "../tools/questions.ts";
 import type { AskAnswer, Asks } from "./asks.ts";
 import { titleFrom } from "../chats/title.ts";
 import { hasMessageBefore } from "../chats/flagged.ts";
-import { MOST_PARTS } from "../workspace/repoWork.ts";
 import { executeRun, RunHandle, type ExecutorDeps } from "./runExecutor.ts";
 import { RunStore } from "./runStore.ts";
 import { SessionPool } from "./sessionPool.ts";
@@ -322,7 +321,7 @@ export class RunManager {
 
   /** `work` gets the folder for itself; no chat changes it meanwhile. */
   async alone<T>(folder: string, work: () => Promise<T>): Promise<T> {
-    if (this.held.has(folder) || [...this.active.keys()].some((id) => this.folderOf(id) === folder)) throw new AppError("busy", "A chat is changing these files right now. Wait until it is done, or press Stop.");
+    if (this.held.has(folder) || this.isTaken(folder)) throw new AppError("busy", "A chat is changing these files right now. Wait until it is done, or press Stop.");
     this.held.add(folder);
     try {
       return await work();
@@ -421,9 +420,11 @@ export class RunManager {
   }
 
   /** Store a message and start answering it, or queue it behind the current answer. Returns before the answer. */
-  dispatch(input: DispatchInput): Promise<DispatchResult> {
+  dispatch(given: DispatchInput): Promise<DispatchResult> {
     const { store } = this.deps;
-    const { threadId } = input;
+    const threadId = store.agentOf(given.threadId);
+    const at = threadId === given.threadId ? null : store.getThread(given.threadId)!;
+    const input = at === null ? given : { ...given, threadId, text: `This is about ${at.title}, in ${at.worktreePath}, a folder on this chat's list. Paths begin there.\n\n${given.text}` };
     return this.lock.run(threadId, () => {
       if (this.stopping.signal.aborted) throw new AppError("busy", "Z7 Code is closing. Start it again, then send your message.");
       if (!this.runs.hasReceipt(input.commandId) && store.getThread(threadId)?.archivedAt) {
@@ -524,16 +525,13 @@ export class RunManager {
     if (this.elsewhere.has(threadId) || this.deps.limits?.hold(threadId)) return false;
     const most = this.deps.atOnce?.() ?? Infinity;
     if (this.active.size >= most + MAX_WAITING || [...this.active.values()].filter((a) => !a.handle.waits).length >= most) return false;
-    // One chat with many repos leaves room for the others.
-    const lead = this.deps.store.getThread(threadId)?.partOf ?? null;
-    if (lead !== null && [...this.active].filter(([id, a]) => !a.handle.waits && this.deps.store.getThread(id)?.partOf === lead).length >= MOST_PARTS) return false;
     // Asked anew each time: a new chat only gets its folder while its first message is being answered.
-    const folder = this.folderOf(threadId);
-    return folder === null || (!this.held.has(folder) && ![...this.active.keys()].some((id) => this.folderOf(id) === folder));
+    return !this.deps.store.foldersOf(threadId).some((folder) => this.held.has(folder) || this.isTaken(folder, threadId));
   }
 
-  private folderOf(threadId: string): string | null {
-    return this.deps.store.getThread(threadId)?.worktreePath ?? null;
+  /** Another chat is working in this folder. */
+  isTaken(folder: string, but: string | null = null): boolean {
+    return [...this.active.keys()].some((id) => id !== but && this.deps.store.foldersOf(id).includes(folder));
   }
 
   /** What the chat's program says about how much it has in view. Null = none runs, or it doesn't say. */

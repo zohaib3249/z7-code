@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { PartLine, Thread } from "../../../shared/protocol.ts";
+import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import type { Pull, PullTalk, PullView } from "../../../shared/team.ts";
-import { firstChats, fitting, folderState, inMergeOrder, newComments, orderText, partAgent, placesOf, pullRow, readAgent, tooEarly, wholeMark, wholePull } from "./parts.ts";
+import { firstChats, fitting, folderState, hasGit, inMergeOrder, newComments, orderText, partAgent, placesOf, pullRow, readAgent, tooEarly, wholeMark, wholePull } from "./parts.ts";
 import { repoText, reposOf, worksOf } from "./pull.ts";
 
-const part = (threadId: string, repo: string, more: Partial<PartLine> = {}): PartLine => ({ threadId, repo, problem: null, projectId: "p", worktreeState: "ready", branch: "orders-total", title: "Add the total", runState: "idle", badge: null, order: null, given: [], helpers: [], ...more });
+const part = (threadId: string, repo: string, more: Partial<PartLine> = {}): PartLine => ({ threadId, agent: true, repo, problem: null, projectId: "p", worktreeState: "ready", branch: "orders-total", title: "Add the total", runState: "idle", badge: null, order: null, given: [], helpers: [], ...more });
 const pull = (more: Partial<Pull> = {}): Pull => ({ number: 7, title: "Total", state: "open", draft: false, mayMerge: true, mergeable: "yes", styles: ["squash"], checks: "ok", checkList: [], review: "approved", base: "main", ...more }) as Pull;
 const view = (p: Pull | null, more: Partial<PullView> = {}): PullView => ({ not: null, branch: "b", base: "main", here: null, pull: p, comments: [], earlier: null, problem: null, inner: [], ...more }) as PullView;
 const comment = (id: string, more: Partial<PullTalk> = {}): PullTalk => ({ id, replyTo: null, kind: "line", at: id, mine: false, reply: null, work: null, ...more }) as PullTalk;
@@ -82,6 +83,9 @@ test("the folder of a repo: on its way, waiting in line, failed with the reason,
   assert.equal(folderState(p({ worktreeState: "none" }), none, null).kind, "empty");
   assert.equal(folderState(p({}), { state: "missing" }, null).kind, "gone");
   assert.deepEqual(folderState(p({ runState: "running" }), { state: "ready" }, null), { kind: "ready", words: null });
+  assert.match(folderState(p({ agent: false, worktreeState: "removed" }), none, null).words!, /deleted|made again/);
+  assert.equal(folderState(p({ agent: false }), none, { state: "waiting", percent: null, problem: null }).kind, "coming", "one on the list is fetched at once");
+  assert.deepEqual(placesOf(own, [p({}), p({ projectId: WITHOUT_REPO })]).map(hasGit), [true, true, false]);
   assert.equal(folderState(null, null, null).words, "Loading…");
   assert.equal(folderState(null, none, null).kind, "empty");
 });

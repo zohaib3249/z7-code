@@ -141,7 +141,7 @@ test("three in a chat, eight in all", async (t) => {
 
 test("where a program can't start", async (t) => {
   const h = await home(t);
-  await assert.rejects(h.begin("ls", { folder: "../.." }), /only be started in the folder of this chat/);
+  await assert.rejects(h.begin("ls", { folder: "../.." }), /only be started in the folders of this chat/);
   await assert.rejects(h.begin("ls", { folder: "nope" }), /no folder “nope”/);
   h.team.guard.save(null, null, "never", "run shutdown", true);
   await assert.rejects(h.begin("cd . && shutdown now"), /A guardrail stops this/);

@@ -43,12 +43,13 @@ export interface ClaudeProcess extends Omit<AgentProcess, "child"> {
 
 /**
  * Start Claude Code as the leader of its own group; when it exits, its group and the children remembered are killed too.
- * It and all it starts are closed off from the app, always. In the app's folder it may write only in the chat's copy.
+ * It and all it starts are closed off from the app, always. In the app's folder it may write only in the chat's copy and in
+ * `open`.
  */
-export function spawnClaude(o: SpawnOptions, closed?: Closed): ClaudeProcess {
+export function spawnClaude(o: SpawnOptions, closed?: Closed, open: readonly string[] = []): ClaudeProcess {
   const problem = lockProblem("Claude");
   if (problem !== null) throw new AppError("conflict", problem);
-  const { child, ...rest } = start(locked(o.command, o.args, { env: o.env, cwd: o.cwd, open: o.cwd === undefined ? [] : [o.cwd], closed }), o);
+  const { child, ...rest } = start(locked(o.command, o.args, { env: o.env, cwd: o.cwd, open: [...(o.cwd === undefined ? [] : [o.cwd]), ...open], closed }), o);
   return { child: child as unknown as SpawnedProcess, ...rest };
 }
 

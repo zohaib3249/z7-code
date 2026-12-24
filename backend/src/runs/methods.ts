@@ -10,7 +10,7 @@ const BAD_SEND_MESSAGE = "The message could not be sent. Reload the page and sen
 const BAD_REQUEST_MESSAGE = "That did not work. Reload the page and try again.";
 
 /** What the app can ask about runs. */
-export function registerRunMethods(registry: MethodRegistry, runs: RunManager, { attachments, asks, comments, plans }: Pick<Work, "attachments" | "asks" | "comments" | "plans">, tickets?: Pick<Tickets, "fromMessage">, stopParts?: (threadId: string) => Promise<void>, laters?: Pick<Laters, "loop">): void {
+export function registerRunMethods(registry: MethodRegistry, runs: RunManager, { attachments, asks, comments, plans }: Pick<Work, "attachments" | "asks" | "comments" | "plans">, tickets?: Pick<Tickets, "fromMessage">, laters?: Pick<Laters, "loop">): void {
   registry.register("thread.send", async (params) => {
     const { commandId, threadId, text, attachments: files = [], comments: notes = [], picked = {} } = (params ?? {}) as Record<string, unknown>;
     // An empty text is the user's mistake and gets its own message from the store; the rest is the app's.
@@ -41,10 +41,9 @@ export function registerRunMethods(registry: MethodRegistry, runs: RunManager, {
     return sent;
   });
   registry.register("thread.stop", async (params) => {
-    const { threadId, parts } = (params ?? {}) as Record<string, unknown>;
+    const { threadId } = (params ?? {}) as Record<string, unknown>;
     if (typeof threadId !== "string") throw new AppError("bad_request", BAD_REQUEST_MESSAGE);
     await runs.stop(threadId);
-    if (parts === true) await stopParts?.(threadId);
     return {};
   });
   const ids = (params: unknown, ...names: string[]): string[] =>

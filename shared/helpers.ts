@@ -30,16 +30,18 @@ export interface HelperLine {
   /** Files it changed, from the top of the repo. */
   files: string[];
 }
-/** Work in another repo or on another branch that belongs to this chat: a chat of its own there. */
+/** Another folder the agents of this chat work in. */
 export interface PartLine extends Pick<Thread, "runState" | "badge" | "branch" | "projectId" | "worktreeState"> {
   threadId: string;
+  /** From before: it has an agent of its own there, with a talk of its own. */
+  agent: boolean;
   /** Why its folder could not be made. */
   problem: string | null;
   repo: string;
   title: string;
   /** Which side is merged first, and why. Null = nobody said, and it is not written down. */
   order: { first: "part" | "main"; why: string } | null;
-  /** Each time it got something to do. */
+  /** Each time that agent got something to do. */
   given: { askId: string; at: string }[];
   /** Those the agent there started. */
   helpers: HelperLine[];

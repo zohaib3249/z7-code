@@ -237,7 +237,7 @@ export class Running {
   /** The folder of a chat is taken away. */
   async leaveFolder(path: string): Promise<void> {
     const { store } = this.deps;
-    await Promise.all(this.rows("state = 'running'").filter((r) => store.getThread(r.thread_id)?.worktreePath === path).map((r) => this.end(r.thread_id, r.id)));
+    await Promise.all(this.rows("state = 'running'").filter((r) => isIn(realPath(resolve(store.getThread(r.thread_id)?.worktreePath ?? path, r.folder)), path)).map((r) => this.end(r.thread_id, r.id)));
   }
 
   tick(): void {
@@ -252,10 +252,11 @@ export class Running {
     if (thread.archivedAt !== null) throw new AppError("conflict", "This chat is archived. Bring it back from the archive first.");
     if (thread.projectId === WITHOUT_REPO) throw new AppError("conflict", "This chat has no repo, so there is no folder to start a program in.");
     if (thread.interactionMode === "plan") throw new AppError("conflict", "This chat only looks and changes nothing, so no program is started. Switch it to Auto first.");
-    const root = thread.worktreePath;
-    if (root === null || !existsSync(root)) throw new AppError("conflict", "The folder of this chat is not ready. Send a message first, then start the program.");
-    const cwd = realPath(resolve(root, folder));
-    if (cwd !== realPath(root) && !cwd.startsWith(realPath(root) + sep)) throw new AppError("bad_request", "A program can only be started in the folder of this chat.");
+    const own = thread.worktreePath;
+    if (own === null || !existsSync(own)) throw new AppError("conflict", "The folder of this chat is not ready. Send a message first, then start the program.");
+    const cwd = realPath(resolve(own, folder));
+    const root = this.deps.store.foldersOf(threadId).find((f) => isIn(cwd, f));
+    if (root === undefined) throw new AppError("bad_request", "A program can only be started in the folders of this chat.");
     if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new AppError("bad_request", `There is no folder “${folder}” in this chat. Check the name.`);
     return { thread, root, cwd };
   }
@@ -279,7 +280,7 @@ export class Running {
     const [program, args] = locked("/bin/bash", ["-c", o.command], { env, cwd, open: [root], closed: { roots: [root, ...(project ? [project.rootPath] : [])], rules } });
     const now = this.now();
     const until = o.minutes === null ? null : new Date(now.getTime() + o.minutes * 60_000).toISOString();
-    db.prepare("INSERT INTO chat_programs (id, thread_id, by, name, command, folder, state, started_at, until_at, wake_json, closed_json) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?)").run(o.id, o.threadId, o.by, o.name, o.command, relative(realPath(root), cwd), now.toISOString(), until, o.wake && JSON.stringify(o.wake), JSON.stringify(rules));
+    db.prepare("INSERT INTO chat_programs (id, thread_id, by, name, command, folder, state, started_at, until_at, wake_json, closed_json) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?)").run(o.id, o.threadId, o.by, o.name, o.command, root === this.deps.store.getThread(o.threadId)?.worktreePath ? relative(realPath(root), cwd) : cwd, now.toISOString(), until, o.wake && JSON.stringify(o.wake), JSON.stringify(rules));
     let waits = o.wake?.text?.toLowerCase() ?? null;
     let near = "";
     const p = programs.start({
@@ -411,6 +412,7 @@ export class Running {
   }
 }
 
+const isIn = (path: string, folder: string) => path === realPath(folder) || path.startsWith(realPath(folder) + sep);
 const wakeOf = (r: Row): Wake | null => (r.wake_json === null ? null : (JSON.parse(r.wake_json) as Wake));
 
 export const START_PROGRAM = "mcp__user__start_program";

@@ -9,7 +9,7 @@ import { isActive, timeline } from "../../logic/timeline.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
 import { OfChat } from "../artifacts/Card.tsx";
-import { Button, Dialog, ErrorText, Link, Menu } from "../bits.tsx";
+import { ErrorText, Link, Menu } from "../bits.tsx";
 import { goTo, useAction, useThread } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { PART, TONE } from "./AgentGraph.tsx";
@@ -104,13 +104,13 @@ export function PartAsks({ client, parts, connected, open }: { client: WsClient;
   ));
 }
 
-/** The other repos in the head of the chat: by name as many as fit, the rest behind "+2". */
+/** What else it works in, in the head of the chat: by name as many as fit, the rest behind "+2". */
 export function PartsInHead({ places, fits, open }: { places: readonly Place[]; fits: number; open: (threadId: string) => void }) {
   const rest = places.slice(fits);
   return (
     <>
       {places.slice(0, fits).map((p) => (
-        <button key={p.threadId} type="button" onClick={() => open(p.threadId)} title={`This chat works here too. Open its agent in ${p.repo}`} className="group flex min-w-0 items-center gap-1.5">
+        <button key={p.threadId} type="button" onClick={() => open(p.threadId)} title={p.part?.agent ? `Open the agent in ${p.repo}` : `This chat works in ${p.repo} too. Look at it`} className="group flex min-w-0 items-center gap-1.5">
           <span className="text-quiet">+</span>
           <span className="shrink-0 font-medium group-hover:underline">{p.repo}</span>
           {p.branch !== null && (
@@ -127,36 +127,5 @@ export function PartsInHead({ places, fits, open }: { places: readonly Place[]; 
         </Menu>
       )}
     </>
-  );
-}
-
-/** Stop, while other repos work too: which of it. */
-export function StopParts({ client, threadId, repos, main, onClose }: { client: WsClient; threadId: string; repos: string; /** The main agent works too. */ main: boolean; onClose: () => void }) {
-  const stop = useAction();
-  const go = (parts: boolean) =>
-    void stop.run(async () => {
-      await client.request("thread.stop", { threadId, parts });
-      onClose();
-    });
-  return (
-    <Dialog title={main ? `Stop ${repos} too?` : `Stop the work in ${repos}?`} onClose={onClose}>
-      <div className="flex flex-col gap-4 p-4">
-        <p>What is done so far stays. You can go on with a new message at any time.</p>
-        <ErrorText>{stop.error}</ErrorText>
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button look="quiet" onClick={onClose}>
-            Go back
-          </Button>
-          {main && (
-            <Button disabled={stop.phase !== "ready"} onClick={() => go(false)}>
-              Only the main agent
-            </Button>
-          )}
-          <Button look="main" disabled={stop.phase !== "ready"} onClick={() => go(true)}>
-            {main ? "Stop all" : "Stop"}
-          </Button>
-        </div>
-      </div>
-    </Dialog>
   );
 }

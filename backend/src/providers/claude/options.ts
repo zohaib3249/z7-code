@@ -1,6 +1,6 @@
 import { CHAT_TOOLS } from "../../tools/chatTools.ts";
 import { CHAT_NOTES } from "../../workspace/chatNotes.ts";
-import { WORK_IN } from "../../workspace/repoWork.ts";
+import { ADD_FOLDER } from "../../workspace/folders.ts";
 import type { AgentDefinition, CanUseTool, HookCallback, Options } from "@anthropic-ai/claude-agent-sdk";
 import { ARTIFACTS_SERVER, IS_ARTIFACT_TOOL } from "../../artifacts/tool.ts";
 import { NOTES_SERVER } from "../../automations/tool.ts";
@@ -121,7 +121,7 @@ const claudesOwn = (ours: readonly Pick<SessionHelper, "name">[]) => CLAUDES_OWN
 function helperDefinition({ description, prompt, model, uses, tools, starts = [] }: SessionHelper, { skills }: SessionOptions): AgentDefinition {
   // A helper only gets what is named here, also from tool servers.
   const servers = [USER_SERVER, ARTIFACTS_SERVER, ...(skills?.notes && uses.includes("change") && uses.includes("commands") ? [NOTES_SERVER] : []), ...(uses.includes("jira") ? ["jira"] : []), ...tools].flatMap((t) => [`mcp__${t}`, `mcp__${t}__*`]);
-  return { description, prompt: [prompt, USER_MAY_WRITE].filter(Boolean).join("\n\n"), tools: [...toolsFor(uses, starts.length > 0), ...servers], disallowedTools: [...(starts.length > 0 ? [] : ["Agent", "Task"]), "Workflow", "SendMessage", ...CHAT_TOOLS, ...(skills?.agent?.givesWork ? [] : [WORK_IN]), ...DISALLOWED_TOOLS], ...(model === null ? {} : { model }) };
+  return { description, prompt: [prompt, USER_MAY_WRITE].filter(Boolean).join("\n\n"), tools: [...toolsFor(uses, starts.length > 0), ...servers], disallowedTools: [...(starts.length > 0 ? [] : ["Agent", "Task"]), "Workflow", "SendMessage", ...CHAT_TOOLS, ...(skills?.agent?.addsFolders ? [] : [ADD_FOLDER]), ...DISALLOWED_TOOLS], ...(model === null ? {} : { model }) };
 }
 
 export const builtInCheck: ToolCheck = (_, { tool, input, cwd }) => {

@@ -4,7 +4,7 @@ import { whenText } from "../../logic/context.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
-import { type Place, placeText } from "../../logic/parts.ts";
+import { hasGit, type Place, placeText } from "../../logic/parts.ts";
 import { Blank, Button, ErrorText, IconButton, Menu } from "../bits.tsx";
 import { useAction, useAnswer } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
@@ -14,7 +14,7 @@ import { ContextDialog } from "./ContextDialog.tsx";
 import { openWords, Reader } from "./ContextFile.tsx";
 
 /** Everything this chat was given from outside, in one list. */
-export function ResourcesPanel({ client, data: { thread, runs }, draft, places, connect }: { client: WsClient; data: ThreadData; draft: ChatDraft; /** The repos it works in. */ places: readonly Place[]; connect: (() => void) | null }) {
+export function ResourcesPanel({ client, data: { thread, runs }, draft, places, connect }: { client: WsClient; data: ThreadData; draft: ChatDraft; /** What it works in. */ places: readonly Place[]; connect: (() => void) | null }) {
   const added = useAnswer(client, "thread.added", { threadId: thread.id }, []);
   const ticket = useChatTicket(client, thread.id);
   const next = useSyncExternalStore(draft.onChange, draft.getState);
@@ -35,7 +35,7 @@ export function ResourcesPanel({ client, data: { thread, runs }, draft, places, 
         </Button>
       )}
       {ticket.button}
-      {connect && <Button onClick={connect}>{places.length === 0 ? "Connect a repo" : "Add another repo"}</Button>}
+      {connect && <Button onClick={connect}>{places.length === 0 ? "Connect a repo" : "Add another repo or folder"}</Button>}
     </>
   );
   const problem = <ErrorText>{added.error ?? ticket.error ?? full}</ErrorText>;
@@ -101,13 +101,13 @@ function Repo({ client, place, may }: { client: WsClient; place: Place; may: boo
   const off = useAction({ again: true });
   return (
     <li className="flex items-center gap-3 py-2.5">
-      <Icon name="branch" size={16} className="shrink-0 text-quiet" />
+      <Icon name={hasGit(place) ? "branch" : "folder"} size={16} className="shrink-0 text-quiet" />
       <div className="min-w-0 flex-1">
         <p className="[overflow-wrap:anywhere]">{placeText(place)}</p>
-        <p className="text-sm text-quiet">{place.part ? "Repo, with an agent of its own" : "Repo"}</p>
+        <p className="text-sm text-quiet">{!hasGit(place) ? "Folder without git" : place.part?.agent ? "Repo, with an agent of its own" : "Repo"}</p>
         <ErrorText>{off.error}</ErrorText>
       </div>
-      {may && <Menu label={`More for ${place.repo}`} items={[{ text: off.phase === "ready" ? "Disconnect from this chat" : "Disconnecting…", onPick: () => void off.run(() => client.request("chat.disconnect", { threadId: place.threadId })) }]} />}
+      {may && <Menu label={`More for ${place.repo}`} items={[{ text: off.phase !== "ready" ? "Taking it off…" : place.part ? "Take it off this chat, its files stay" : "Disconnect from this chat", onPick: () => void off.run(() => client.request("chat.disconnect", { threadId: place.threadId })) }]} />}
     </li>
   );
 }

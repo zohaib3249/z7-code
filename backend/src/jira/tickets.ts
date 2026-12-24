@@ -190,8 +190,8 @@ ${t === null ? quoted(`${row.ticket} ${row.title}`) : this.folder(threadId).text
     const rows = this.db
       .prepare(
         `SELECT c.ticket, t.id, t.title, t.updated_at, p.title AS repo FROM threads t JOIN projects p ON p.id = t.project_id
-           JOIN ticket_chats c ON c.thread_id = COALESCE((SELECT thread_id FROM ticket_chats WHERE thread_id = t.id), (SELECT from_thread FROM repo_work WHERE to_thread = t.id ORDER BY rowid DESC LIMIT 1))
-         WHERE t.deleted_at IS NULL AND c.ticket IN (SELECT value FROM json_each(?)) ORDER BY t.updated_at DESC`,
+           JOIN ticket_chats c ON c.thread_id = t.id
+         WHERE t.deleted_at IS NULL AND t.part_of IS NULL AND c.ticket IN (SELECT value FROM json_each(?)) ORDER BY t.updated_at DESC`,
       )
       .all(JSON.stringify(keys)) as { ticket: string; id: string; title: string; updated_at: string; repo: string }[];
     for (const r of rows) out.set(r.ticket, [...(out.get(r.ticket) ?? []), { threadId: r.id, title: r.title, repo: r.repo, updatedAt: r.updated_at }]);
@@ -200,7 +200,7 @@ ${t === null ? quoted(`${row.ticket} ${row.title}`) : this.folder(threadId).text
 
   /** The number of the ticket by chat. */
   chats(): Record<string, string> {
-    const rows = this.db.prepare("SELECT t.id, COALESCE((SELECT ticket FROM ticket_chats WHERE thread_id = t.id), (SELECT c.ticket FROM repo_work w JOIN ticket_chats c ON c.thread_id = w.from_thread WHERE w.to_thread = t.id ORDER BY w.rowid DESC LIMIT 1)) AS ticket FROM threads t WHERE t.deleted_at IS NULL").all() as { id: string; ticket: string | null }[];
+    const rows = this.db.prepare("SELECT t.id, COALESCE((SELECT ticket FROM ticket_chats WHERE thread_id = t.id), (SELECT ticket FROM ticket_chats WHERE thread_id = t.part_of)) AS ticket FROM threads t WHERE t.deleted_at IS NULL").all() as { id: string; ticket: string | null }[];
     return Object.fromEntries(rows.flatMap((r) => (r.ticket === null ? [] : [[r.id, r.ticket]])));
   }
 
@@ -321,7 +321,7 @@ ${t === null ? quoted(`${row.ticket} ${row.title}`) : this.folder(threadId).text
     return (this.db.prepare("SELECT * FROM ticket_chats WHERE thread_id = ?").get(threadId) as unknown as Row | undefined) ?? null;
   }
   private ofParent(threadId: string): Row | null {
-    return (this.db.prepare("SELECT c.* FROM repo_work w JOIN ticket_chats c ON c.thread_id = w.from_thread WHERE w.to_thread = ? ORDER BY w.rowid DESC LIMIT 1").get(threadId) as unknown as Row | undefined) ?? null;
+    return (this.db.prepare("SELECT c.* FROM threads t JOIN ticket_chats c ON c.thread_id = t.part_of WHERE t.id = ?").get(threadId) as unknown as Row | undefined) ?? null;
   }
 
   private async readAgain(key: string): Promise<void> {

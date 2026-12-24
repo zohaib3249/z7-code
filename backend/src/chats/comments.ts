@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { LineComment } from "../../../shared/work.ts";
 import { pageOf, readPicked } from "../../../shared/pageComment.ts";
@@ -24,6 +25,11 @@ export class LineComments {
     return (this.db.prepare("SELECT * FROM line_comments WHERE thread_id = ? AND run_id IS NULL ORDER BY path, line, created_at").all(threadId) as Row[]).map(commentOf);
   }
 
+  /** Those on the folders of its list, for the chat's own agent: with full paths. */
+  beside(threadId: string): LineComment[] {
+    return (this.db.prepare("SELECT c.*, t.worktree_path AS folder FROM line_comments c JOIN threads t ON t.id = c.thread_id WHERE t.part_of = ? AND t.deleted_at IS NULL AND c.run_id IS NULL AND NOT EXISTS (SELECT 1 FROM runs WHERE thread_id = t.id) ORDER BY t.rowid, c.path, c.line, c.created_at").all(threadId) as (Row & { folder: string })[]).map((r) => ({ ...commentOf(r), path: join(r.folder, r.path) }));
+  }
+
   save(threadId: string, c: LineComment): void {
     if (c.text.trim() === "") throw new AppError("bad_request", "Write your comment first, or remove it.");
     if (c.text.length > MAX_TEXT) throw new AppError("bad_request", "This comment is too long. Put it in the message instead.");
@@ -38,13 +44,16 @@ export class LineComments {
 
   /** Twice is fine. */
   remove(threadId: string, id: string): void {
-    this.db.prepare("DELETE FROM line_comments WHERE thread_id = ? AND id = ? AND run_id IS NULL").run(threadId, id);
+    this.db.prepare("DELETE FROM line_comments WHERE thread_id IN (SELECT id FROM threads WHERE id = ?1 OR part_of = ?1) AND id = ?2 AND run_id IS NULL").run(threadId, id);
     this.changes.tell("comments");
   }
 
   /** For a message. One that is gone was sent from another tab, or removed. */
   take(threadId: string, ids: readonly string[]): LineComment[] {
+    const beside = this.beside(threadId);
     return [...new Set(ids)].map((id) => {
+      const there = beside.find((c) => c.id === id);
+      if (there) return there;
       const row = this.row(id);
       if (!row || row.thread_id !== threadId) throw new AppError("conflict", "One of the comments was removed meanwhile. Look at them again, then send.");
       return commentOf(row);

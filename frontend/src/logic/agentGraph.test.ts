@@ -46,7 +46,7 @@ test("60 agents, some deep, at every width: nothing lies on something else and i
 });
 
 test("a connected repo has its own agents under it, each time it got something to do", () => {
-  const part: PartLine = { problem: null, projectId: "p2", worktreeState: "ready", threadId: "t2", branch: "total", order: null, repo: "api", title: "API part", runState: "running", badge: null, given: [{ askId: "m", at: at(3) }, { askId: "m2", at: at(500) }], helpers: [agent("x", 10, 20, null, "o"), agent("y", 510, null, null, "o")] };
+  const part: PartLine = { agent: true, problem: null, projectId: "p2", worktreeState: "ready", threadId: "t2", branch: "total", order: null, repo: "api", title: "API part", runState: "running", badge: null, given: [{ askId: "m", at: at(3) }, { askId: "m2", at: at(500) }], helpers: [agent("x", 10, 20, null, "o"), agent("y", 510, null, null, "o")] };
   const [first, second] = treesOf({ asks: [ask("m"), ask("m2", 490)], helpers: [agent("a", 1, 9)], parts: [part] });
   const kids = (n: typeof first) => n!.kids[0]!.kids.map((k) => [k.is, k.works, k.kids.map((x) => x.id)]);
   assert.deepEqual(kids(first), [["agent", false, []], ["repo", false, ["x"]]]);
@@ -64,7 +64,7 @@ test("arrow keys go to the nearest one that way", () => {
 });
 
 test("a repo the user added by hand stands with the newest message", () => {
-  const part: PartLine = { problem: null, projectId: "p2", worktreeState: "ready", threadId: "t2", branch: "total", order: null, repo: "api", title: "API part", runState: "idle", badge: null, given: [], helpers: [] };
+  const part: PartLine = { agent: true, problem: null, projectId: "p2", worktreeState: "ready", threadId: "t2", branch: "total", order: null, repo: "api", title: "API part", runState: "idle", badge: null, given: [], helpers: [] };
   const [first, second] = treesOf({ asks: [ask("m"), ask("m2", 490)], helpers: [], parts: [part] });
   assert.equal(first!.kids[0]!.kids.length, 0);
   assert.deepEqual(second!.kids[0]!.kids.map((k) => k.is === "repo" && k.part.repo), ["api"]);

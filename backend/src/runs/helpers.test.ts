@@ -108,15 +108,7 @@ test("only the page talks to them or stops them, and only to those of the chat",
   assert.equal(h.list()[1]!.state, "done");
 });
 
-test("work given to a connected repo is listed with its chat", async (t) => {
-  const h = await home(t);
-  const there = await h.work.chats.start({ commandId: `s${++n}`, projectId: h.project.id, mode: "auto", agent: null, from: { new: null }, text: "The other side", attachments: [] });
-  const give = (id: string) => h.db.prepare("INSERT INTO repo_work (id, from_thread, to_thread, repo, run_id) VALUES (?, ?, ?, 'api', 'r')").run(id, h.threadId, there.threadId);
-  for (const id of ["w1", "w2"]) give(id);
-  assert.deepEqual(h.helpers.overview(h.threadId).parts.map((p) => [p.threadId, p.repo]), [[there.threadId, "api"]]);
-});
-
-test("who started whom: at any depth, for which message, and with those in the connected repo", async (t) => {
+test("who started whom: at any depth, for which message, and with those of a part from before", async (t) => {
   const h = await home(t);
   h.start("one");
   h.emit({ type: "tool.started", toolUseId: "two", name: "Agent", input: { subagent_type: "Explore", description: "Deeper", prompt: "" }, parent: "one" });
@@ -131,9 +123,10 @@ test("who started whom: at any depth, for which message, and with those in the c
   const there = await h.work.chats.start({ commandId: `s${++n}`, projectId: h.project.id, mode: "auto", agent: null, from: { new: null }, text: "The other side", attachments: [] });
   const run = h.db.prepare("SELECT id FROM runs WHERE thread_id = ?").get(there.threadId) as { id: string };
   h.db.prepare("INSERT INTO repo_work (id, from_thread, to_thread, repo, run_id) VALUES ('w', ?, ?, 'api', ?)").run(h.threadId, there.threadId, run.id);
+  h.db.prepare("UPDATE threads SET part_of = ? WHERE id = ?").run(h.threadId, there.threadId);
   h.store.upsertItem({ id: "far", threadId: there.threadId, runId: run.id, type: "subagent", status: "running", text: "", payload: { name: "coder", title: "Coder", task: "There", prompt: "", result: null, lastAction: null, actions: 0, dollars: null } });
   const [part] = h.helpers.overview(h.threadId).parts;
-  assert.deepEqual([part!.given.map((g) => g.askId), part!.helpers.map((x) => x.task)], [[asks[0]!.id], ["There"]]);
+  assert.deepEqual([part!.agent, part!.repo, part!.given.map((g) => g.askId), part!.helpers.map((x) => x.task)], [true, "api", [asks[0]!.id], ["There"]]);
 });
 
 test("one that a helper started: it gets its own words, its questions are its own, and it stops with the one above", async (t) => {

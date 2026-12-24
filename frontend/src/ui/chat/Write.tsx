@@ -38,7 +38,8 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
   const s = useSyncExternalStore(draft.onChange, draft.getState);
   const plain = thread.projectId === WITHOUT_REPO;
   const agents = useAnswer(client, "agents.list", { projectId: plain ? null : repoId }, ["agents", "settings"]);
-  const comments = useAnswer(client, "comments.list", { threadId: thread.id }, ["comments"]).data?.comments ?? [];
+  const written = useAnswer(client, "comments.list", { threadId: thread.id }, ["comments"]).data;
+  const comments = written ? [...written.comments, ...written.beside] : [];
   const providers = useProviders(client);
   const program = programOf(providers, thread.model);
   const way = useAction({ again: true });

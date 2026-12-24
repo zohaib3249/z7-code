@@ -308,13 +308,13 @@ export function Review({ client, threadId, repos: given, many, locked, open, toB
     const its = commits.filter((c) => c.id === r.id);
     const mine = its.filter((c) => ready.includes(c));
     const sends = its.reduce((n, c) => n + c.unsent, 0);
-    const to = r.place.part === null ? null : () => many!.toAgent(r.id);
+    const to = r.place.part?.agent ? () => many!.toAgent(r.id) : null;
     return [
       ...(!locked && r.review && r.review.open.length > 0 ? [{ text: "Reject all here…", onPick: () => all("reject", r.id), tone: "bad" as const }] : []),
       ...(!locked && r.review && r.review.accepted.length > 0 ? [{ text: "Take back what is accepted here", onPick: () => decide("takeBack", [{ repo: r.id, files: r.review!.accepted }]) }] : []),
       ...(!off && mine.length > 0 && ready.length > mine.length ? [{ text: "Commit only here", onPick: () => desk.commitAll(mine, () => undefined) }] : []),
       ...(!off && sends > 0 ? [{ text: sends === 1 ? "Push 1 commit" : `Push ${sends} commits`, onPick: () => desk.push(its.filter((c) => c.unsent > 0)) }] : []),
-      ...(!off && r.review && r.review.open.length + r.review.accepted.length > 0 ? [{ text: r.review.accepted.length > 0 ? "Let its agent commit what is accepted" : "Let its agent commit all", onPick: () => void work(async () => {
+      ...(!off && r.review && r.review.open.length + r.review.accepted.length > 0 ? [{ text: r.review.accepted.length > 0 ? "Let the agent commit what is accepted" : "Let the agent commit all", onPick: () => void work(async () => {
         await client.request("pull.fix", { threadId: r.id, task: r.review!.accepted.length > 0 ? "accepted" : "commit", commandId: crypto.randomUUID() });
         to ? to() : toChat();
       }) }] : []),
@@ -357,9 +357,9 @@ export function Review({ client, threadId, repos: given, many, locked, open, toB
             {count > FIND_FROM && <TextField aria-label="Find a file" type="search" placeholder="Find a file" value={find} onChange={(e) => setFind(e.target.value)} className="my-1 min-h-7! w-full text-sm pointer-coarse:min-h-10!" />}
             {many
               ? repos.map((r) => (
-                  <RepoPart key={r.id} client={client} repo={r} connected={connected} isOpen={!folded.has(r.id)} onOpen={() => fold(r.id)} toAgent={r.place.part === null ? null : () => many.toAgent(r.id)} about={doneOf(r)} accept={!locked && r.review && r.review.open.length > 0 ? { label: `Accept all in ${r.name}`, run: () => all("accept", r.id), off } : null} items={itemsOf(r)} again={() => refresh(r.id)}>
+                  <RepoPart key={r.id} client={client} repo={r} connected={connected} isOpen={!folded.has(r.id)} onOpen={() => fold(r.id)} toAgent={r.place.part?.agent ? () => many.toAgent(r.id) : null} about={doneOf(r)} accept={!locked && r.review && r.review.open.length > 0 ? { label: `Accept all in ${r.name}`, run: () => all("accept", r.id), off } : null} items={itemsOf(r)} again={() => refresh(r.id)}>
                     {notices(r.id)}
-                    {waiting(r, r.place.part === null ? undefined : `the agent in ${r.name}`)}
+                    {waiting(r, r.place.part?.agent ? `the agent in ${r.name}` : undefined)}
                     {r.review && r.review.open.length + r.review.accepted.length + r.review.more === 0 ? <p className="px-1.5 pb-1 text-sm text-quiet">{(r.review.unsent ?? 0) > 0 && r.review.chatBranch !== null ? "Everything is committed, and not on GitHub yet." : "Everything is committed."}</p> : filesOf(r)}
                     {!locked && commits.filter((c) => c.id === r.id).map((c) => <CommitWords key={c.path} desk={desk} at={c} off={off} enter={commitAll} />)}
                   </RepoPart>
@@ -369,7 +369,7 @@ export function Review({ client, threadId, repos: given, many, locked, open, toB
             {many?.connect && (
               <Button look="quiet" className="mt-1 px-1.5!" onClick={many.connect}>
                 <Icon name="plus" size={13} />
-                Add another repo
+                Add another repo or folder
               </Button>
             )}
           </nav>

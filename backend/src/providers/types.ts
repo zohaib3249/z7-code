@@ -53,8 +53,8 @@ export interface SessionAgent {
   never: string[];
   ask: string[];
   helpers: SessionHelper[];
-  /** Its helpers may give work to other repos too. */
-  givesWork?: boolean;
+  /** Its helpers may put folders on the chat's list too. */
+  addsFolders?: boolean;
   /** Repos it may look in from a chat that has none: their guardrails count there. */
   repos?: string[];
 }

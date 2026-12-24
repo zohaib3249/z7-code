@@ -113,8 +113,7 @@ export interface Methods extends AccountMethods, ApiModelMethods, AutoMethods, C
   /** Send a message to a chat. It is answered now or waits behind the current answer; the reply comes over the chat's subscription. */
   "thread.send": { params: { commandId: string; threadId: string; text: string; /** Ids. */ attachments?: string[]; /** Ids of comments on lines, sent along. */ comments?: string[]; /** What is picked in the card of Claude's question; the text then is the answer in own words. */ picked?: Record<string, string[]> }; result: DispatchResult | { /** Claude had asked something, and this was the answer. */ kind: "answered" } };
   /** Stop the answer. Messages that wait behind it stay, until the user sends or removes them. */
-  /** `parts` = also the work this chat gave to agents in other repos. */
-  "thread.stop": { params: { threadId: string; parts?: boolean }; result: Record<string, never> };
+  "thread.stop": { params: { threadId: string }; result: Record<string, never> };
   /** A message that waits (a `queued` run). Fails when Claude has it already. */
   "waiting.change": { params: { threadId: string; runId: string; text: string }; result: Record<string, never> };
   "waiting.remove": { params: { threadId: string; runId: string }; result: Record<string, never> };

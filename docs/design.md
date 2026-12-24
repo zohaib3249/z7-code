@@ -58,13 +58,16 @@ terminal below a chat, which is the user's.
 | Closed | Why |
 |---|---|
 | the ports of the backend, the page (Vite) and paired devices, to call and to listen on | pressing; standing in for the page |
-| writing in the app's folder, except in the chat's own copy; moving a folder above it | the database |
+| writing in the app's folder, except in the copies of repos; moving a folder above it | the database |
 | reading `z7.db`, `sign-ins.key` and the folder `tailscale` in the app's folder | the chats of all repos; the key of the saved sign-ins; the key of this app in the private network |
 | running `tailscale` and the app's own helper for it (`remote/`) | they can open ports of this computer to others |
 | what "never" says for everybody in the chat: change or open a path, run a program | a script hides what it does from the check of the command line |
 | the app's code, start-up files of shells, `LaunchAgents`, programs the app starts by name (`gh`, `node`, …), also to install or sign in to another one | they would run later without the lock |
 | signals and debuggers, except to what the same lock started | taking over the app or its Node |
 | `launchctl`, `open`, `osascript`, `cron`, `at`, `sudo`, the user's open tmux, SSH to this computer | starting something outside |
+
+The copies are open to every chat, because one can get more folders while its process runs (`add_folder`). The check of each call lets it
+change only those on its own list; what a script does in another chat's copy is not seen.
 
 The rest is open: internet, other local ports, all other files, the Keychain, Docker. A start costs about 10 ms, each git call too.
 

@@ -22,7 +22,7 @@ export function dutyText({ name, uses }: { name: string; uses: readonly string[]
       : name === "tester" || name === "reviewer"
         ? "Does the change touch something shared? Check that side too: a break there counts like one here."
         : uses.includes("change")
-          ? "Before you change something shared, know who uses it, keep it working for them, and never edit another repo."
+          ? "Before you change something shared, know who uses it, keep it working for them, and edit another repo only in a folder on this chat's list."
           : "";
   return duty && `# What you owe the other repos\n${duty} Ask ${CONNECTIONS} with \`uses\`; its answer says what to do.`;
 }
@@ -30,7 +30,7 @@ export function dutyText({ name, uses }: { name: string; uses: readonly string[]
 /** The end of an answer that names several repos: that is when it is needed. */
 const OWED = `What this means:
 - Keep a change working for the others, for example send the new field beside the old one. A reader that takes both goes before the writer. If that can't be done, stop before the change and say what breaks where: the user decides that, once. What they decided already counts.
-- Never edit the folder of another repo. A change there goes through work_in, if you have it, without asking first.
+- Never edit the user's folder of another repo. For a change there call add_folder, if you have it, without asking first, and work in the folder it gives you.
 - ${SAYS}
 If you are the main agent:
 - Before anything is planned or changed, start together, in one message, a helper for this repo (the one made for it, else the planner) and the helper of each repo named above. Ask each: where is it written or read (file and line), what breaks there with this change, what has to stay the same. What they find, and what the user decided, goes into the task of the planner and of the coder.
@@ -41,13 +41,12 @@ When nothing shared was changed or planned, leave this list and the ticket out: 
 export const GET_REPO_LINE = `${GET_REPO}: the code of another repo is needed and not on this computer.`;
 
 export const OFFER_REPO = "mcp__user__offer_repo";
-/** `gives` = it can have the change made there by itself, so the button is only for a user who wants to be there. */
-export const offerRepoLine = (gives: boolean) => (gives ? `${OFFER_REPO}: the user wants this chat itself to go on in a repo, to work on it together with you. For a change they only want done, use work_in.` : `${OFFER_REPO}: something has to change in a repo. This chat has none, so only the user can connect it, with the button this shows.`);
+export const OFFER_REPO_LINE = `${OFFER_REPO}: something has to change in a repo. This chat has none, so only the user can connect it, with the button this shows.`;
 /** Puts a button in the chat. Connecting is up to the user. */
 export function offerRepoTool(find: (repo: string) => Found): OwnTool {
   return {
     name: "offer_repo",
-    about: "Offer the user to connect this chat to a repo, so that you work in it yourself, together with them. If you have work_in, a change they only want done goes there instead, without this. Say first what has to change. Then this shows a button; nothing is connected until the user presses it, and only they can do that. After the call end your answer; don't say it is connected. Afterwards you go on here with everything you know.",
+    about: "Offer the user to connect this chat to a repo, so that you work in it yourself, together with them. Say first what has to change. Then this shows a button; nothing is connected until the user presses it, and only they can do that. After the call end your answer; don't say it is connected. Afterwards you go on here with everything you know.",
     takes: { repo: "The name of the repo, or owner/name", why: "What has to change there, in a few plain words" },
     run: async ({ repo }) => {
       const found = find(repo!);

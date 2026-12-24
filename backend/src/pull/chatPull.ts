@@ -465,11 +465,11 @@ export class ChatPull {
 
   private async tell(threadId: string, commandId: string, words: string[]): Promise<void> {
     const { store, runs, work, team } = this.deps;
-    const thread = this.thread(threadId);
+    const thread = this.thread(store.agentOf(threadId));
     // These ways of working change no files.
-    if (looksOnly(thread.mode)) work.chats.set(threadId, "auto", thread.agentType);
+    if (looksOnly(thread.mode)) work.chats.set(thread.id, "auto", thread.agentType);
     await runs.dispatch({ commandId, threadId, text: words.join("\n\n") });
-    store.setBadge(threadId, "fixing");
+    store.setBadge(thread.id, "fixing");
     team.changes.tell("pulls");
   }
 

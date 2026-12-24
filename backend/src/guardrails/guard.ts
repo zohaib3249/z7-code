@@ -50,7 +50,7 @@ export class Guard {
   testAs: (projectId: string | null, agent: string) => { agent: SessionAgent; helper: string | null } = () => {
     throw new AppError("not_found", "This agent is not there any more. Pick another one.");
   };
-  /** What the user is asked about besides the guardrails: work in another repo, and getting one. Null = nothing to ask. */
+  /** What the user is asked about besides the guardrails: some folders for the chat's list, and getting a repo. Null = nothing to ask. */
   asksFirst: (threadId: string, call: ToolCall) => { words: string; reason: string } | null = () => null;
   /** Main folders of the repos a file belongs to, wherever it is. */
   rootsOf: (path: string) => string[] = () => [];
@@ -68,7 +68,7 @@ export class Guard {
   check(threadId: string, call: ToolCall, agent: SessionAgent | null, { again = false } = {}): GuardVerdict {
     const thread = this.deps.store.getThread(threadId);
     const root = thread ? (this.deps.store.getProject(thread.projectId)?.rootPath ?? null) : null;
-    const verdict = this.decide(call, agent, [...new Set([root, thread?.worktreePath ?? null].filter((r) => r !== null))]);
+    const verdict = this.decide(call, agent, [...new Set([root, thread?.worktreePath ?? null].filter((r) => r !== null))], this.deps.store.foldersOf(threadId));
     if (verdict.decision === "block") {
       if (!again) this.stopped(threadId, thread?.projectId ?? null, call.helper ? (agent?.helpers.find((h) => h.name === call.helper)?.title ?? titleOf(call.helper)) : (agent?.title ?? whoAnswers(thread?.model ?? "")), verdict);
       return verdict;
@@ -182,7 +182,7 @@ export class Guard {
     return rows.map((r) => ({ id: Number(r.id), at: String(r.at), agent: String(r.agent), words: String(r.words), guardrail: String(r.guardrail), repo: r.repo === null ? null : String(r.repo), chat: r.chat === null ? null : { id: String(r.thread_id), title: String(r.chat) }, times: Number(r.times) }));
   }
 
-  private decide(call: ToolCall, given: SessionAgent | null, roots: readonly string[]): GuardVerdict {
+  private decide(call: ToolCall, given: SessionAgent | null, roots: readonly string[], folders: readonly string[] = []): GuardVerdict {
     const { agent, above } = asStarted(given, call);
     const { db, dataDir, settings } = this.deps;
     const helper = agent?.helpers.find((h) => h.name === call.helper);
@@ -201,7 +201,7 @@ export class Guard {
       roots: all,
       jiraHost: jira ? (URL.parse(jira.site)?.hostname ?? null) : null,
       mainBranches: all.flatMap(mainBranch),
-      own: { folder: dataDir, open: [settings.get().copiesFolder] },
+      own: { folder: dataDir, copies: settings.get().copiesFolder, open: folders },
     });
   }
 

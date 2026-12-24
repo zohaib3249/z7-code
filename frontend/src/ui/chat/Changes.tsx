@@ -104,14 +104,14 @@ export function Changes({ client, thread, places, at, open, locked, toChat, toAg
             {inRepos(count, known.filter((l) => l.files.length > 0).length)}, committed or not
           </p>
           {repos.map((r) => (
-            <BranchOf key={r.id} client={client} repo={{ ...r, review: null, error: null }} toAgent={r.place.part === null ? null : () => toAgent(r.id)} again={() => lists.refresh(r.id)}>
+            <BranchOf key={r.id} client={client} repo={{ ...r, review: null, error: null }} toAgent={r.place.part?.agent ? () => toAgent(r.id) : null} again={() => lists.refresh(r.id)}>
               {r.list && <Branch client={client} threadId={r.id} list={r.list} error={lists.of[r.id]?.error ?? null} comments={r.comments} notices={notices(r.id)} startOpen={count <= OPEN_FILES} open={(path) => open(r.id, path)} />}
             </BranchOf>
           ))}
           {connect && (
             <Button look="quiet" className="mx-2.5 mt-1 px-1.5!" onClick={connect}>
               <Icon name="plus" size={13} />
-              Add another repo
+              Add another repo or folder
             </Button>
           )}
         </div>

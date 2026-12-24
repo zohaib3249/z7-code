@@ -108,7 +108,7 @@ test("the agent gets the ticket as quoted words, and a chat that got part of the
   await tickets.link(chat.id, "APP-133");
   await tickets.ready(chat.id);
   assert.ok(told.includes("tickets"));
-  db.prepare("INSERT INTO repo_work (id, from_thread, to_thread, repo, run_id) VALUES ('w', ?, ?, 'x', 'r')").run(chat.id, part.id);
+  db.prepare("UPDATE threads SET part_of = ? WHERE id = ?").run(chat.id, part.id);
   for (const id of [chat.id, part.id]) {
     const text = tickets.textFor(id);
     assert.match(text, /works on the Jira ticket APP-133/);
@@ -117,7 +117,7 @@ test("the agent gets the ticket as quoted words, and a chat that got part of the
   }
   assert.deepEqual([tickets.of(chat.id)!.from, tickets.of(part.id)!.from, tickets.of(other.id)], ["chat", "parent", null]);
   assert.deepEqual(tickets.chats(), { [chat.id]: "APP-133", [part.id]: "APP-133" });
-  assert.equal(tickets.chatsOf(["APP-133"]).get("APP-133")!.length, 2);
+  assert.equal(tickets.chatsOf(["APP-133"]).get("APP-133")!.length, 1, "a part is no chat of its own");
   tickets.unlink(chat.id);
   assert.deepEqual(tickets.chats(), {});
 });
@@ -164,7 +164,7 @@ test("the agent gets all comments with who and when, and the files as ones it ca
   fake.attach("APP-133", "screen shot.png", PNG, { mimeType: "image/png" });
   fake.attach("APP-133", "log.txt", Buffer.from("line 1\n"), { mimeType: "text/plain" });
   const [chat, part] = [seedThread(store), seedThread(store)];
-  db.prepare("INSERT INTO repo_work (id, from_thread, to_thread, repo, run_id) VALUES ('w', ?, ?, 'x', 'r')").run(chat.id, part.id);
+  db.prepare("UPDATE threads SET part_of = ? WHERE id = ?").run(chat.id, part.id);
   tickets.keep(chat.id, await tickets.read("APP-133"));
   for (const { id } of [chat, part]) {
     assert.deepEqual(await tickets.ready(id), []);

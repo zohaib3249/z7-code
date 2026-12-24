@@ -21,7 +21,7 @@ import type { PullTask, PullView } from "../pull/types.ts";
 import { readOnly, refusedCommand } from "../runs/readOnly.ts";
 import type { RunManager } from "../runs/RunManager.ts";
 import { OwnToolError, type OwnTool } from "../tools/ownServer.ts";
-import { WORK_IN } from "../workspace/repoWork.ts";
+import { ADD_FOLDER } from "../workspace/folders.ts";
 import { Kept } from "./kept.ts";
 import { besideNote, END, END_HERE, foundChanges, goOnText, NEXT, type Report, reportTool, ROUND_TEXT, WHO } from "./words.ts";
 
@@ -36,6 +36,21 @@ const NO_CHECKS_MS = 2 * 60_000;
 const TOO_LONG_MS = 60 * 60_000;
 /** Closed for longer than this without going on: it doesn't by itself any more. */
 const RESTART_MS = 60_000;
+
+/** `repo` = how it is called in words, "" for the chat's own. `id` = the thread it belongs to, `path` = the folder inside its one; in older ones that is the chat, and `repo`. `at` = its branch on GitHub. */
+interface Sent {
+  repo: string;
+  number: number;
+  id?: string;
+  path?: string;
+  at?: string;
+}
+interface Work {
+  id: string;
+  path: string;
+  rel: string;
+  view: PullView;
+}
 
 interface Data {
   steps: AutoStep[];
@@ -68,8 +83,8 @@ interface Data {
   at: string | null;
   /** The first of `pulls`. */
   pull: number | null;
-  /** One for each repo with work. `repo` = "" for the chat's own, else the folder of one inside it; `at` = its branch on GitHub. Missing in older ones. */
-  pulls?: { repo: string; number: number; at?: string }[];
+  /** One for each repo with work. Missing in older ones. */
+  pulls?: Sent[];
   watch: { /** When the pull request was there. */ from: string; since: string; /** By repo. */ tries: Record<string, number>; /** The message that asked for a fix, the repo, and the commit it was about. */ fix: string | null; repo?: string; about: string | null; commit: boolean } | null;
 }
 interface Round {
@@ -98,8 +113,6 @@ export interface AutoDeps {
   taken?: (repo: RepoName, pull: number) => boolean;
   /** The agent is woken by a program or at a time it planned. `lost` = it no longer is, and why. */
   later?: { waits(threadId: string): string | null; lost(threadId: string, since: string): string | null };
-  /** A round of this chat is over. */
-  onOver?: (threadId: string) => void;
   /** For tests. */
   times?: { settleMs?: number; noChecksMs?: number; tooLongMs?: number };
 }
@@ -178,7 +191,7 @@ export class Auto {
     return ["user", "delegated_result"].includes(this.deps.store.startedBy(threadId) ?? "");
   }
   private origin(threadId: string): string | null {
-    return (this.deps.db.prepare("SELECT from_thread AS id FROM repo_work WHERE to_thread = ? ORDER BY rowid LIMIT 1").get(threadId) as { id: string } | undefined)?.id ?? null;
+    return this.deps.store.getThread(threadId)?.partOf ?? null;
   }
   can(threadId: string): boolean {
     return this.deps.store.getThread(threadId)?.mode === "auto" && this.leads(threadId);
@@ -434,8 +447,22 @@ export class Auto {
   }
 
   private async tree(threadId: string): Promise<string | null> {
-    const folder = this.deps.store.getThread(threadId)?.worktreePath;
-    return folder ? this.deps.snapshots.treeOf(folder).catch(() => null) : null;
+    const all = await Promise.all([this.deps.store.getThread(threadId)!, ...this.listed(threadId)].map((t) => (t.worktreePath === null ? null : this.deps.snapshots.treeOf(t.worktreePath).catch(() => null))));
+    return all[0] == null ? null : all.join(" ");
+  }
+  /** Repos on the chat's list, in a folder of their own: what the app may send. */
+  private listed(threadId: string): Thread[] {
+    const { store } = this.deps;
+    return store.partsOf(threadId).flatMap((id) => store.getThread(id) ?? []).filter((t) => t.workspaceKind === "new" && store.agentOf(t.id) === threadId);
+  }
+  /** The chat's own repo first, then those inside it and on its list. `rel` = how it is called in words. */
+  private async works(threadId: string): Promise<Work[]> {
+    const { store } = this.deps;
+    const own = store.getThread(threadId)!;
+    const at = async (id: string, name: string) => (await this.deps.pull().all(id)).map(({ rel, view }): Work => ({ id, path: rel, rel: [name, rel].filter(Boolean).join("/"), view }));
+    const list = this.listed(threadId);
+    const nameOf = (t: Thread) => ([own, ...list].some((o) => o !== t && o.projectId === t.projectId) ? `${t.title} (${t.branch})` : t.title);
+    return (await Promise.all([at(threadId, ""), ...list.map((t) => at(t.id, nameOf(t)))])).flat();
   }
   private async moved(round: Round): Promise<boolean> {
     const before = round.data.tests?.tree ?? null;
@@ -505,7 +532,7 @@ export class Auto {
       return again(NEXT.again);
     }
     if (this.own(threadId)) return this.overHere(round);
-    const all = await this.deps.pull().all(threadId);
+    const all = await this.works(threadId);
     const own = all[0]!.view;
     const keeps = this.kept.of(threadId);
     // Nothing goes to GitHub, so it doesn't matter if it can't be reached.
@@ -531,12 +558,12 @@ export class Auto {
     }
     const others = works.filter(({ view }) => view.here!.others.count > 0);
     if (others.length > 0 && keeps !== "no") return again(`${others.map(({ rel, view }) => `Somebody else pushed ${plural(view.here!.others.count, "commit")} to this branch${inRepo(rel)}. Bring them in${rel === "" ? "" : " there"} with \`git merge origin/${view.branch}\`, never with a rebase; keep what both wanted.`).join(" ")} Then run the tests, and report "test" and "pull" again.`);
-    const parts = this.parts(threadId);
-    if (parts.length > 0) return again(`The part in ${parts.join(" and ")} is not done yet. End your answer now. Its result comes as a message: check that both sides fit, then report step "pull" again.`);
     if (keeps === "no") return this.keepHere(round, worked);
-    const copy = thread.worktreePath === null ? null : branches.copyAt(thread.worktreePath);
     const before = works.filter(({ view }) => view.here!.own.length > 0);
-    const isTheirs = thread.worktreePath !== null && works.some(({ rel }) => (rel === "" ? copy : copy?.inner?.[rel])?.isNew !== true);
+    const isTheirs = works.some(({ id, path }) => {
+      const copy = branches.copyAt(store.getThread(id)?.worktreePath ?? "");
+      return (path === "" ? copy : copy?.inner?.[path])?.isNew !== true;
+    });
     if (!data.mayOpen && (keeps === "ask" || this.stopOf(threadId) === "pull" || isTheirs || before.length > 0)) {
       const goes = works.map(({ rel, view }) => (view.pull?.state === "open" ? `The new commits${inRepo(rel)} go to pull request ${view.pull.number}, “${view.pull.title}”, by ${view.pull.author}.` : `This goes to GitHub${inRepo(rel)} from the branch ${view.branch}, into ${view.base}.`));
       const old = before.map(({ rel, view }) => `Commits of yours${inRepo(rel)} from before this chat, not on GitHub yet, go along: ${view.here!.own.map((s) => `“${s}”`).join(", ")}.`);
@@ -547,11 +574,11 @@ export class Auto {
     }
     const pulls: NonNullable<Data["pulls"]> = [];
     try {
-      for (const { rel } of works) {
+      for (const { id, path, rel } of works) {
         // What goes along of the user's own was asked above.
-        const made = await this.deps.pull().open(threadId, { title: data.title, text: data.text, draft: false, commandId: `auto:${round.id}:pull:${data.goes}${rel === "" ? "" : `:${rel}`}`, repo: rel, sure: true });
+        const made = await this.deps.pull().open(id, { title: data.title, text: data.text, draft: false, commandId: `auto:${round.id}:pull:${data.goes}${rel === "" ? "" : `:${rel}`}`, repo: path, sure: true });
         if ("own" in made) continue;
-        pulls.push({ repo: rel, number: made.number });
+        pulls.push({ repo: rel, number: made.number, id, path });
         this.line(round, "pull", `${made.existed ? "Sent the work to" : "Opened"} pull request ${made.number}${inRepo(rel)}`);
       }
     } catch (err) {
@@ -700,7 +727,6 @@ export class Auto {
     this.live.delete(round.threadId);
     // Now the left bar may say how the pull request is.
     if (round.data.pull !== null) void this.deps.pull().get(round.threadId).catch((err: unknown) => console.error("could not look at the pull request after the work ended", err));
-    this.deps.onOver?.(round.threadId);
   }
 
   // ---------- what happens in the chat ----------
@@ -745,7 +771,7 @@ export class Auto {
     if (said && "block" in said) return said;
     const round = this.live.get(threadId);
     if (call.tool === "Bash" && typeof call.input.command === "string" && sends(call.input.command) && (round || this.keeps(threadId))) return !round || this.kept.of(threadId) === "no" ? { block: "Blocked: the user wants nothing sent from here, no push and no pull request. Leave the work committed on its branch and say where it is. If they ask for the pull request now, report step \"pull\" with a title and a text: the app asks them once and opens it." } : { block: "Blocked: nothing is pushed, opened or merged by an agent. Commit your work; the app sends it at the step “Pull request”." };
-    if (!round?.data.planned && this.can(threadId) && this.stopOf(threadId) === "plan" && !round?.data.watch && (call.tool === WORK_IN || readOnly(call.tool, call.input) !== null)) return { block: "Blocked: the user wants to read the plan before anything changes. Look around as much as you need, show the plan with the plan tool, and end your answer. They start it with the button under the plan." };
+    if (!round?.data.planned && this.can(threadId) && this.stopOf(threadId) === "plan" && !round?.data.watch && (call.tool === ADD_FOLDER || readOnly(call.tool, call.input) !== null)) return { block: "Blocked: the user wants to read the plan before anything changes. Look around as much as you need, show the plan with the plan tool, and end your answer. They start it with the button under the plan." };
     if (round && call.helper === null && !said) {
       const waits = this.waitingMessage(threadId);
       if (waits !== null && !this.told.has(waits)) {
@@ -828,7 +854,6 @@ export class Auto {
         this.sleep(round, "You said no to the plan. Write what you want instead.");
         return this.save(round);
       }
-      if (this.parts(threadId).length > 0) return;
       if (data.gaveUp) return void this.hold(round, `The tests failed ${TRIES} times. Read what Claude says about it, and write how it should go on.`);
       // It is woken by itself. Once that can't come any more, this looks again within seconds.
       if (this.deps.later?.waits(threadId)) return;
@@ -846,8 +871,11 @@ export class Auto {
     const { settleMs = SETTLE_MS, noChecksMs = NO_CHECKS_MS, tooLongMs = TOO_LONG_MS } = this.deps.times ?? {};
     const pull = this.deps.pull();
     const w = data.watch!;
-    const pulls = data.pulls ?? [{ repo: "", number: data.pull! }];
-    const all = await Promise.all(pulls.map(async (p) => ({ ...p, view: await pull.get(threadId, p.repo) })));
+    const pulls: Sent[] = data.pulls ?? [{ repo: "", number: data.pull! }];
+    const all = await Promise.all(pulls.map(async (p) => {
+        const [id, path] = [p.id ?? threadId, p.path ?? p.repo];
+        return { ...p, id, path, view: await pull.get(id, path) };
+      }));
     // Paused or put away meanwhile.
     if (this.live.get(threadId) !== round || round.state !== "running") return;
     const step = this.step(round, "checks");
@@ -860,10 +888,10 @@ export class Auto {
     const waited = Date.now() - Date.parse(w.since);
     const gone = all.find(({ view }) => view.pull === null);
     if (gone) return waited > noChecksMs ? this.over(round, "stopped", `Pull request ${gone.number}${inRepo(gone.repo)} is not there any more, so nothing is watched.`) : undefined;
-    const there = all.map(({ repo, view }) => ({ repo, here: view.here, p: view.pull! }));
+    const there = all.map(({ repo, id, path, view }) => ({ repo, id, path, here: view.here, p: view.pull! }));
     const say = (some: typeof there) => `${capital(numbers(some.map((o) => o.p)))} ${some.length === 1 ? "is" : "are"}`;
     if (all.some(({ at, view }) => at !== keyOf(view.pull!, view.pull!.branch))) {
-      data.pulls = there.map(({ repo, p }) => ({ repo, number: p.number, at: keyOf(p, p.branch) }));
+      data.pulls = there.map(({ repo, id, path, p }) => ({ repo, id, path, number: p.number, at: keyOf(p, p.branch) }));
       this.save(round);
     }
     const open = there.filter(({ p }) => p.state !== "merged");
@@ -877,7 +905,7 @@ export class Auto {
     }
     const bad = open.filter(({ p }) => p.mergeable === "conflict" || p.checks === "failed");
     // GitHub may still show what was before the last fix.
-    const { repo, p } = (w.fix !== null ? open.find((o) => o.repo === (w.repo ?? "")) : (bad.find((o) => o.p.headSha !== w.about) ?? bad[0])) ?? open[0]!;
+    const { repo, id, path, p } = (w.fix !== null ? open.find((o) => o.repo === (w.repo ?? "")) : (bad.find((o) => o.p.headSha !== w.about) ?? bad[0])) ?? open[0]!;
     if (kept === "ask" && (w.fix !== null || bad.length > 0)) {
       data.wished = true;
       return void this.hold(round, `${w.fix === null ? `Pull request ${p.number} needs a fix` : `There may be a fix for pull request ${p.number}`}, and you wrote something about not sending. Go on = Claude fixes it and the app sends the fix.`);
@@ -889,14 +917,14 @@ export class Auto {
         if (dirty && !w.commit) {
           w.commit = true;
           this.save(round);
-          return await pull.fix(threadId, "commit", `${w.fix}:commit`, dirty.repo);
+          return await pull.fix(dirty.id, "commit", `${w.fix}:commit`, dirty.path);
         }
         const fixed = open.filter(({ here }) => (here?.toPush.length ?? 0) > 0);
         if (fixed.length === 0) {
           Object.assign(w, { fix: null, about: null });
           return void this.hold(round, "Claude changed nothing about what failed on GitHub. Its last answer says why.");
         }
-        for (const f of fixed) await pull.push(threadId, f.repo);
+        for (const f of fixed) await pull.push(f.id, f.path);
         Object.assign(w, { fix: null, commit: false, since: now() });
         this.line(round, "checks", `Sent the fix to ${numbers(fixed.map((f) => f.p))}`);
         return words("Runs again after the fix");
@@ -915,7 +943,7 @@ export class Auto {
         this.line(round, "checks", `${what}. It is being fixed, try ${tries + 1} of ${TRIES}`, true);
         words(conflict ? "Conflict, being solved" : `Fixing ${failed}`.slice(0, 60));
         this.save(round);
-        return await pull.fix(threadId, task, w.fix!, repo);
+        return await pull.fix(id, task, w.fix!, path);
       }
       const without = open.filter((o) => o.p.checks === null);
       if (without.length > 0 && waited < noChecksMs) return words("Waits for the first check");
@@ -928,7 +956,7 @@ export class Auto {
       words(without.length < open.length ? "All passed" : open.length === 1 ? "No checks in this repo" : "No checks in these repos");
       const about = without.length === 0 ? ", all checks passed." : open.length === 1 ? ". This repo has no checks on GitHub." : `. There are no checks on GitHub for ${numbers(without.map((o) => o.p))}${without.length < open.length ? ", all others passed" : ""}.`;
       // A fix may have reached into one that had no work before.
-      const more = (await pull.all(threadId)).filter(({ view }) => view.not === null && view.pull === null && (view.here?.commits ?? 0) > 0);
+      const more = (await this.works(threadId)).filter(({ view }) => view.not === null && view.pull === null && (view.here?.commits ?? 0) > 0);
       this.over(round, "done", `Done. ${say(open)} ready${about}${more.length === 0 ? "" : ` The new commits${inRepos(more)} are in no pull request yet. Open one beside this chat.`}`);
     } catch (err) {
       if (!(err instanceof AppError)) throw err;
@@ -962,11 +990,9 @@ export class Auto {
     let waitsUntil: string | null = null;
     const planReady = round.state === "running" && !data.planned && this.plan(threadId) === "open" && !this.isBusy(threadId);
     if (round.state === "running") {
-      const parts = this.parts(threadId);
       const asks = ask ? ask.title : last?.status === "waiting" || this.deps.runs().asking(threadId) ? "Claude asked you something in the chat." : planReady ? "The plan is ready. Read it and start it, or write in the chat what should be different." : null;
       if (asks) [state, why] = ["asking", asks];
       else if (last?.errorClass === "usage_limit" && !this.isBusy(threadId)) [waitsUntil, why] = [last.usageLimitResetAt, last.errorText ?? why];
-      else if (parts.length > 0 && !this.isBusy(threadId)) why = `Waits for the part in ${parts.join(" and ")}.`;
       else if (!this.isBusy(threadId)) why = this.deps.later?.waits(threadId) ?? why;
     }
     return { id: round.id, state, why, waitsUntil, steps: data.steps.map((s) => (s.state === "now" && state === "asking" ? { ...s, state: "asks" } : s)), helpers: this.helpersOf(round), pull: data.pull, ask, planReady };
@@ -1020,10 +1046,6 @@ export class Auto {
   }
   private openPlan(threadId: string): "open" | null {
     return this.plan(threadId) === "open" ? "open" : null;
-  }
-  /** Repos whose part of this work is not told yet. */
-  private parts(threadId: string): string[] {
-    return (this.deps.db.prepare("SELECT DISTINCT repo FROM repo_work WHERE from_thread = ? AND told_at IS NULL ORDER BY rowid").all(threadId) as { repo: string }[]).map((r) => r.repo);
   }
 }
 

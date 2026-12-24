@@ -479,12 +479,12 @@ export class HelperDesk {
       const there = store.getThread(id);
       if (!there || there.deletedAt !== null) return [];
       const mine = given.filter((g) => g.id === id);
-      const repo = mine[0]?.repo ?? store.getProject(there.projectId)?.title ?? "Another repo";
+      const repo = mine[0]?.repo ?? store.getProject(there.projectId)?.title ?? there.title;
       const times = mine.flatMap(({ at }) => (at === null ? [] : [{ at, askId: (asks.findLast((a) => a.startedAt <= at) ?? asks[0])?.id ?? "" }]));
       const said = mine.findLast((g) => g.first !== null);
       const order: PartLine["order"] = said ? { first: said.first === "first" ? "part" : "main", why: said.why ?? "" } : there.projectId === projectId ? null : (this.deps.orderOf?.(projectId, repo) ?? null);
       const problem = there.worktreeState === "failed" ? ((db.prepare("SELECT error_text AS text FROM runs WHERE thread_id = ? AND status = 'failed' ORDER BY ordinal DESC LIMIT 1").get(id) as { text: string | null } | undefined)?.text ?? null) : null;
-      return [{ threadId: id, repo, projectId: there.projectId, worktreeState: there.worktreeState, problem, branch: there.branch, order, title: there.title, runState: there.runState, badge: there.badge, given: times, helpers: this.started(id) }];
+      return [{ threadId: id, agent: store.agentOf(id) === id, repo, projectId: there.projectId, worktreeState: there.worktreeState, problem, branch: there.branch, order, title: there.title, runState: there.runState, badge: there.badge, given: times, helpers: this.started(id) }];
     });
     const helpers = this.started(threadId);
     const used = new Set([...helpers.map((h) => h.askId), ...parts.flatMap((p) => p.given.map((g) => g.askId))]);

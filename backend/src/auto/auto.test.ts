@@ -481,15 +481,31 @@ test("not on GitHub: the work ends with what to do about it", async (t) => {
   assert.match(h.round().why!, /The work is done on the branch export-csv\. .+/);
 });
 
-test("a part in another repo is not done: no pull request before it is", async (t) => {
+test("a repo on the chat's list goes along: its tests count too, it gets a pull request of its own, and that one is watched", async (t) => {
   const h = await home(t);
+  h.clone(h.onHub("acme", "web-api", { "README.md": "api\n" }), "web-api");
+  h.change((w) => w.accounts![0]!.repos!.push({ owner: "acme", name: "web-api" }));
+  await h.work.github.refresh();
   const a = await h.agent();
+  await h.work.folders.tool(h.threadId).run({ folder: "web-api" });
+  const there = h.store.getThread(h.store.partsOf(h.threadId)[0]!)!.worktreePath!;
   await h.doWork(a);
-  h.db.exec("PRAGMA foreign_keys = OFF");
-  const cols = (h.db.prepare("PRAGMA table_info(repo_work)").all() as { name: string; notnull: number; pk: number }[]).filter((c) => (c.notnull || c.pk) && !["from_thread", "repo"].includes(c.name)).map((c) => c.name);
-  h.db.prepare(`INSERT INTO repo_work (from_thread, repo, ${cols.join(", ")}) VALUES (?, ?, ${cols.map(() => "?").join(", ")})`).run(h.threadId, "acme/api", ...cols.map((c) => `x-${c}`));
-  assert.match(String(await h.open(a)), /part in acme\/api is not done yet/);
-  assert.equal(h.pulls().length, 0);
+  writeFileSync(join(there, "send.ts"), "1\n");
+  assert.match(String(await h.open(a)), /[Tt]est/, "changed after the tests");
+  h.run(a, "Bash", { command: `${TESTS} again` });
+  await h.report("test", "passed", { command: `${TESTS} again` });
+  await h.report("review", "clean");
+  assert.match(String(await h.open(a)), /1 file in web-api is changed but in no commit/);
+  runGit(there, "add", "-A");
+  runGit(there, "commit", "-q", "-m", "Send it");
+  assert.match(String(await h.open(a)), /are open and the app watches their checks/);
+  assert.deepEqual(h.pulls().map((p) => (p as unknown as { name: string }).name).sort(), ["web-api", "web-shop"]);
+  a.complete("Done.");
+  await h.ended();
+  for (const p of h.pulls()) h.edit((p as { number: number }).number, { checks: check("ok") });
+  await h.github({});
+  assert.equal(h.round().state, "done");
+  assert.match(h.lines().at(-1)!, /are ready, all checks passed/);
 });
 
 test("a comment on its pull request is left alone by the automation while Auto works, and taken when that is over", async (t) => {

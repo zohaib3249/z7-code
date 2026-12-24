@@ -20,6 +20,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
@@ -32,9 +33,13 @@ public class PicturesTest {
     private static final String HOST = "z7-code.example.ts.net";
 
     private Activity open(int layout, int theme) {
-        Activity a = Robolectric.buildActivity(Activity.class).get();
+        ActivityController<Activity> made = Robolectric.buildActivity(Activity.class);
+        Activity a = made.get();
         a.setTheme(theme);
+        made.create();
         a.setContentView(layout);
+        // Really on the screen: only then what waits runs, and what turns is drawn.
+        made.start().resume().visible();
         return a;
     }
 

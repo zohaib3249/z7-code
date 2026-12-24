@@ -126,7 +126,7 @@ test("link, code and yes let a device in; it can do what the page can, but nothi
 test("without a secret there is only the page for the code", async () => {
   await on();
   const page = await ask("/chat/1");
-  assert.match(page.text, /Connect to Z7 Code/);
+  assert.match(page.text, /Type the code/);
   assert.match(String(page.headers["content-security-policy"]), /default-src 'none'.*frame-ancestors 'none'/);
   assert.equal((await ask("/api/health")).status, 401);
   assert.equal((await ask("/api/health", { headers: { cookie: "__Host-z7=a.b" } })).status, 401);
@@ -299,7 +299,7 @@ test("an agent behind the lock gets to neither the port, the key nor the helper"
   const direct = ["-sS", "-m", "3", `http://127.0.0.1:${door}/`];
   assert.match(await run("/usr/bin/curl", direct), /Couldn't connect|Could not connect|Failed to connect/);
   assert.equal((await promisify(execFile)("/usr/bin/curl", direct)).stdout, "", "without the lock it answers, with nothing");
-  assert.match(await run("/usr/bin/curl", ["-sS", "-m", "3", "-H", `Host: ${HOST}`, `http://127.0.0.1:${outside}/`]), /Connect to Z7 Code/, "from the network: only the page for the code");
+  assert.match(await run("/usr/bin/curl", ["-sS", "-m", "3", "-H", `Host: ${HOST}`, `http://127.0.0.1:${outside}/`]), /Type the code/, "from the network: only the page for the code");
   const key = join(home.dir, "tailscale/tailscaled.state");
   assert.equal(readFileSync(key, "utf8"), "the key");
   assert.match(await run("/bin/cat", [key]), /not permitted/);

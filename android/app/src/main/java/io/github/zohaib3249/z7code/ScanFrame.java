@@ -29,8 +29,14 @@ public final class ScanFrame extends ViewfinderView {
     @Override
     public void onDraw(Canvas canvas) {
         refreshSizes();
-        if (framingRect == null) return;
-        square.set(framingRect);
+        if (framingRect != null) {
+            square.set(framingRect);
+        } else {
+            // The camera is still starting: the square is there already.
+            float side = Math.min(260 * dp, Math.min(getWidth(), getHeight()) * 0.8f);
+            square.set(0, 0, side, side);
+            square.offset((getWidth() - side) / 2, (getHeight() - side) / 2);
+        }
         float round = 20 * dp;
         path.rewind();
         path.setFillType(Path.FillType.EVEN_ODD);

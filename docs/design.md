@@ -167,7 +167,7 @@ page in the app → proxy on 127.0.0.1 of the phone (`remote/phone`) → the use
 - **No Tailscale app needed.** `remote/phone` is `tsnet` as a program without cgo, so no Android NDK. Android keeps the list of its networks
   from such programs (golang/go#40569). Tailscale's `feature/androidbin` asks for the way out instead, and `androiddns` finds names. It
   sees one network at a time, and the app tells it when that changes. The program lies in the APK as `libz7phone.so`, as Android only
-  starts what came with the app. If it fails on a phone: More, "Use the Tailscale app instead".
+  starts what came with the app. If it fails on a phone: the three dots, "Use the Tailscale app instead".
 - **It leads to one place:** port 443 of the one computer, only if that belongs to the same Tailscale user. HTTPS goes from the page to the
   computer, so the proxy reads nothing. Other apps on the phone can find the proxy, as they can use the network of the Tailscale app: they
   get the page for the code. The page has no way around the proxy.

@@ -37,9 +37,9 @@
     <string name="unsafe_title">The connection is not secure</string>
     <string name="unsafe_text">The computer that answered could not prove that it is yours, so nothing was opened. Check the date and time of this phone, then try again.</string>
     <string name="network_title">Tailscale can’t be reached</string>
-    <string name="network_text">Check the internet connection of this phone, then try again. If it stays like this, press More and use the Tailscale app instead.</string>
+    <string name="network_text">Check the internet connection of this phone, then try again. If it stays like this, press the three dots at the top and choose “Use the Tailscale app instead”.</string>
     <string name="old_title">Android has to be updated first</string>
-    <string name="old_text">Update “Android System WebView” and Chrome in the Play Store, then open Z7 Code again. Or press More and use the Tailscale app instead.</string>
+    <string name="old_text">Update “Android System WebView” and Chrome in the Play Store, then open Z7 Code again. Or press the three dots at the top and choose “Use the Tailscale app instead”.</string>
     <string name="again">Try again</string>
 
     <string name="step_network">Private network</string>

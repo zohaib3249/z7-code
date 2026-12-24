@@ -1,4 +1,4 @@
-# The Mac app. On a tag like v0.1.0 it goes to the release; started by hand it is kept with the run for a week.
+# The Mac app as a disk image. On a tag like v0.1.0 it goes to the release; started by hand it is kept with the run for a week.
 # Not on every push: a Mac at GitHub costs ten times the minutes in a private repo.
 name: Mac app
 on:

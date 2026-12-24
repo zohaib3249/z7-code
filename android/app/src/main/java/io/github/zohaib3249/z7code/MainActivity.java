@@ -18,6 +18,7 @@ import android.net.http.SslError;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -32,17 +33,13 @@ import android.webkit.WebSettings;
 import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
 import android.widget.FrameLayout;
-import android.widget.TextView;
+import android.widget.PopupMenu;
 import android.widget.Toast;
 import androidx.webkit.ProxyConfig;
 import androidx.webkit.ProxyController;
 import androidx.webkit.WebViewFeature;
-import com.journeyapps.barcodescanner.CaptureActivity;
 import java.io.ByteArrayInputStream;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * The page of the user's computer, and the few screens until it is there: sign in, scan, no answer. What the page may
@@ -58,7 +55,8 @@ public final class MainActivity extends Activity {
     private Helper helper;
     private ConnectivityManager networks;
     private WebView web;
-    private View words;
+    private Words words;
+    private final Handler main = new Handler(Looper.getMainLooper());
     /** The computer this phone is connected to; also read by the page's own threads. */
     private volatile String host;
     /** The page to open next, when not the first one of the computer. */
@@ -69,6 +67,11 @@ public final class MainActivity extends Activity {
     private static int through;
     private static int wanted;
     private boolean opened;
+    /** The computer answered, and its page loads. */
+    private boolean arrived;
+    /** The page is on the screen. */
+    private boolean there;
+    private final Runnable late = this::showPage;
     private Failure failure;
     private ValueCallback<Uri[]> files;
 
@@ -94,7 +97,7 @@ public final class MainActivity extends Activity {
         helper = Helper.of(this);
         networks = getSystemService(ConnectivityManager.class);
         setContentView(R.layout.main);
-        words = findViewById(R.id.words);
+        words = new Words(findViewById(R.id.root));
         findViewById(R.id.more).setOnClickListener((v) -> more());
         makePage();
         String at = before == null ? null : before.getString("at");
@@ -103,7 +106,7 @@ public final class MainActivity extends Activity {
         if (inside()) helper.start(host);
         if (before == null) fromOutside(getIntent());
         show();
-        networks.registerDefaultNetworkCallback(network, new Handler(Looper.getMainLooper()));
+        networks.registerDefaultNetworkCallback(network, main);
     }
 
     @Override
@@ -137,6 +140,7 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         networks.unregisterNetworkCallback(network);
         helper.listen(() -> {});
+        main.removeCallbacks(late);
         ((ViewGroup) web.getParent()).removeView(web);
         web.destroy();
         super.onDestroy();
@@ -144,7 +148,7 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (words.getVisibility() != View.VISIBLE && web.canGoBack()) web.goBack();
+        if (!words.isShown() && web.canGoBack()) web.goBack();
         else super.onBackPressed();
     }
 
@@ -158,72 +162,78 @@ public final class MainActivity extends Activity {
     private void show() {
         if (isDestroyed()) return;
         if (failure == Failure.OLD) {
-            say(R.string.old_title, R.string.old_text, R.string.again, this::again);
+            say(Words.Screen.OLD, this::again);
             return;
         }
         if (inside()) {
             switch (helper.is) {
                 case SIGN_IN:
-                    say(R.string.sign_in_title, R.string.sign_in_text, R.string.sign_in_button, () -> outside(helper.url));
+                    say(Words.Screen.SIGN_IN, () -> outside(helper.url));
                     return;
                 case APPROVE:
-                    say(R.string.approve_title, R.string.approve_text, R.string.approve_button, () -> outside(DEVICES));
+                    say(Words.Screen.APPROVE, () -> outside(DEVICES));
                     return;
                 case READY:
                     break;
                 case PROBLEM:
                     // The page says itself that it lost the computer, and goes on when it is back.
-                    if (!opened) say(R.string.network_title, R.string.network_text, R.string.again, this::again);
+                    if (!there) say(Words.Screen.NETWORK, this::again);
                     return;
                 default:
-                    if (!opened) say(R.string.starting_title, R.string.starting_text, 0, null);
+                    if (!there) say(Words.Screen.STARTING, this::again);
                     return;
             }
         }
         if (host == null) {
-            say(R.string.scan_title, R.string.scan_text, R.string.scan_button, this::scan);
+            say(Words.Screen.SCAN, this::scan);
         } else if (failure == Failure.UNSAFE) {
-            say(R.string.unsafe_title, R.string.unsafe_text, R.string.again, this::again);
+            say(Words.Screen.UNSAFE, this::again);
         } else if (failure == Failure.SILENT) {
-            say(R.string.silent_title, inside() ? R.string.silent_text_account : R.string.silent_text, R.string.again, this::again);
+            say(Words.Screen.SILENT, this::again);
         } else {
             open();
         }
     }
 
-    private void say(int title, int text, int button, Runnable work) {
-        ((TextView) findViewById(R.id.title)).setText(title);
-        ((TextView) findViewById(R.id.text)).setText(text);
-        Button main = findViewById(R.id.main);
-        main.setVisibility(work == null ? View.GONE : View.VISIBLE);
-        if (work != null) {
-            main.setText(button);
-            main.setOnClickListener((v) -> work.run());
-        }
-        words.setVisibility(View.VISIBLE);
+    private void say(Words.Screen screen, Runnable work) {
+        words.say(screen, host, !inside(), work);
         web.setVisibility(View.INVISIBLE);
     }
 
+    /** The page loads below the words: hidden, Android would not draw it. */
+    private void sayLoading() {
+        words.say(arrived ? Words.Screen.OPENING : Words.Screen.REACHING, host, !inside(), this::again);
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        web.setVisibility(View.VISIBLE);
+    }
+
+    private void showPage() {
+        there = true;
+        main.removeCallbacks(late);
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        web.setVisibility(View.VISIBLE);
+        words.hide();
+    }
+
     private void more() {
-        List<Integer> names = new ArrayList<>();
-        List<Runnable> work = new ArrayList<>();
-        if (!inside() || helper.is == Helper.Is.READY) {
-            names.add(R.string.more_scan);
-            work.add(this::scan);
-        }
+        PopupMenu menu = new PopupMenu(this, findViewById(R.id.more), Gravity.END);
+        if (!inside() || helper.is == Helper.Is.READY) item(menu, R.string.more_scan, this::scan);
         if (inside()) {
-            names.add(R.string.more_account);
-            work.add(() -> {
+            item(menu, R.string.more_account, () -> {
                 fresh();
                 helper.leave(true);
                 show();
             });
         }
-        names.add(inside() ? R.string.more_app : R.string.more_inside);
-        work.add(inside() ? this::useApp : this::useInside);
-        CharSequence[] texts = new CharSequence[names.size()];
-        for (int i = 0; i < texts.length; i++) texts[i] = getText(names.get(i));
-        new AlertDialog.Builder(this).setTitle(R.string.more).setItems(texts, (d, i) -> work.get(i).run()).setNegativeButton(R.string.cancel, null).show();
+        item(menu, inside() ? R.string.more_app : R.string.more_inside, inside() ? this::useApp : this::useInside);
+        menu.show();
+    }
+
+    private static void item(PopupMenu menu, int name, Runnable work) {
+        menu.getMenu().add(name).setOnMenuItemClickListener((i) -> {
+            work.run();
+            return true;
+        });
     }
 
     private void useApp() {
@@ -253,10 +263,19 @@ public final class MainActivity extends Activity {
     /** The page is loaded anew the next time. */
     private void fresh() {
         failure = null;
+        unload();
+    }
+
+    private void unload() {
         opened = false;
+        arrived = false;
+        there = false;
+        main.removeCallbacks(late);
     }
 
     private void again() {
+        if (loading != null) next = loading;
+        words.anew();
         fresh();
         if (inside()) helper.start(host);
         show();
@@ -271,7 +290,7 @@ public final class MainActivity extends Activity {
 
     private void scan() {
         startActivityForResult(
-            new Intent(this, CaptureActivity.class)
+            new Intent(this, ScanActivity.class)
                 .setAction("com.google.zxing.client.android.SCAN")
                 .putExtra("SCAN_FORMATS", "QR_CODE")
                 .putExtra("SCAN_ORIENTATION_LOCKED", false)
@@ -321,6 +340,7 @@ public final class MainActivity extends Activity {
             show();
             return;
         }
+        if (!there) sayLoading();
         int port = inside() ? helper.port : 0;
         if (port == through) {
             load();
@@ -338,8 +358,7 @@ public final class MainActivity extends Activity {
     }
 
     private void load() {
-        web.setVisibility(View.VISIBLE);
-        words.setVisibility(View.GONE);
+        if (there) showPage();
         if (opened) return;
         opened = true;
         loading = next != null ? next : "https://" + host + "/";
@@ -350,7 +369,7 @@ public final class MainActivity extends Activity {
     private void failed(Failure how) {
         // Said twice for one page: first why, then that it did not load.
         if (failure != Failure.UNSAFE) failure = how;
-        opened = false;
+        unload();
         if (loading != null) next = loading;
         show();
     }
@@ -416,7 +435,20 @@ public final class MainActivity extends Activity {
 
         @Override
         public void onPageCommitVisible(WebView view, String address) {
-            if (failure == null) loading = null;
+            if (failure != null || !opened) return;
+            loading = null;
+            if (there || arrived) return;
+            arrived = true;
+            sayLoading();
+            // Something on the page may take for ever; what is there is better than waiting.
+            main.postDelayed(late, 8_000);
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String address) {
+            if (!opened || there || failure != null || !Rules.isOf(address, host)) return;
+            loading = null;
+            showPage();
         }
 
         /** Pictures and the like from elsewhere are not loaded either. */

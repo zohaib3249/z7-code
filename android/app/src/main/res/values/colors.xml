@@ -1,10 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- As on the page for the code, backend/src/link/pairPage.ts -->
+<!-- As on the page for the code, backend/src/link/pairPage.ts, and close to the page itself -->
 <resources>
-    <color name="page">#FAFAFB</color>
-    <color name="ink">#1B1B20</color>
+    <color name="page">#FBFBFE</color>
+    <color name="card">#FFFFFF</color>
+    <color name="line">#E6E6EF</color>
+    <color name="edge">#C9C9D6</color>
+    <color name="ink">#17171F</color>
     <color name="quiet">#62626D</color>
-    <color name="main">#4B4BD6</color>
+    <color name="main">#4F49C9</color>
     <color name="on_main">#FFFFFF</color>
+    <color name="accent">#4F49C9</color>
+    <color name="calm">#EDECFB</color>
+    <color name="good">#047857</color>
+    <color name="ask">#A34A05</color>
+    <color name="ask_soft">#FDF0E2</color>
     <bool name="light">true</bool>
 </resources>

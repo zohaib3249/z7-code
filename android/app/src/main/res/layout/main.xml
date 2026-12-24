@@ -6,60 +6,151 @@
     android:background="@color/page"
     android:fitsSystemWindows="true">
 
-    <ScrollView
+    <!-- Lies over the page until that is there. -->
+    <LinearLayout
         android:id="@+id/words"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@color/page"
-        android:fillViewport="true">
+        android:clickable="true"
+        android:orientation="vertical">
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:padding="24dp">
+            android:layout_height="56dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="20dp"
+            android:paddingEnd="8dp">
+
+            <ImageView
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:background="@drawable/logo"
+                android:importantForAccessibility="no"
+                android:scaleType="centerCrop"
+                android:src="@drawable/ic_mark" />
 
             <TextView
-                android:id="@+id/title"
-                android:layout_width="match_parent"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:accessibilityHeading="true"
-                android:accessibilityLiveRegion="polite"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif-medium"
+                android:text="@string/app_name"
                 android:textColor="@color/ink"
-                android:textSize="20sp" />
+                android:textSize="17sp" />
 
-            <TextView
-                android:id="@+id/text"
+            <ImageButton
+                android:id="@+id/more"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:contentDescription="@string/more"
+                android:minWidth="48dp"
+                android:src="@drawable/ic_more" />
+        </LinearLayout>
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fillViewport="true">
+
+            <LinearLayout
+                android:id="@+id/middle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:lineSpacingMultiplier="1.2"
-                android:textColor="@color/quiet"
-                android:textSize="16sp" />
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingHorizontal="24dp"
+                android:paddingVertical="16dp">
+
+                <ImageView
+                    android:id="@+id/picture"
+                    android:layout_width="76dp"
+                    android:layout_height="76dp"
+                    android:importantForAccessibility="no"
+                    android:padding="20dp" />
+
+                <TextView
+                    android:id="@+id/title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:accessibilityHeading="true"
+                    android:accessibilityLiveRegion="polite"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:textColor="@color/ink"
+                    android:textSize="23sp" />
+
+                <TextView
+                    android:id="@+id/text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:lineSpacingMultiplier="1.2"
+                    android:textColor="@color/quiet"
+                    android:textSize="15sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="28dp"
+                    android:background="@drawable/card"
+                    android:orientation="vertical"
+                    android:paddingVertical="4dp">
+
+                    <include
+                        android:id="@+id/step_network"
+                        layout="@layout/step" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="54dp"
+                        android:background="@color/line" />
+
+                    <include
+                        android:id="@+id/step_computer"
+                        layout="@layout/step" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="54dp"
+                        android:background="@color/line" />
+
+                    <include
+                        android:id="@+id/step_open"
+                        layout="@layout/step" />
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- Always as high as with the button, so nothing jumps when it comes. -->
+        <FrameLayout
+            android:id="@+id/bottom"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="84dp"
+            android:paddingHorizontal="24dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="24dp">
 
             <Button
                 android:id="@+id/main"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="24dp"
                 android:background="@drawable/button"
-                android:minHeight="48dp"
+                android:fontFamily="sans-serif-medium"
+                android:minHeight="52dp"
+                android:stateListAnimator="@null"
                 android:textAllCaps="false"
                 android:textColor="@color/on_main"
                 android:textSize="16sp" />
-
-            <Button
-                android:id="@+id/more"
-                style="?android:attr/borderlessButtonStyle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:minHeight="48dp"
-                android:text="@string/more"
-                android:textAllCaps="false"
-                android:textColor="@color/ink"
-                android:textSize="16sp" />
-        </LinearLayout>
-    </ScrollView>
+        </FrameLayout>
+    </LinearLayout>
 </FrameLayout>

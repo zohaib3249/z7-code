@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="page">#101014</color>
-    <color name="ink">#ECECF1</color>
-    <color name="quiet">#A0A0AB</color>
-    <color name="main">#6A6AF0</color>
+    <color name="page">#0B0B13</color>
+    <color name="card">#13131D</color>
+    <color name="line">#262633</color>
+    <color name="edge">#444456</color>
+    <color name="ink">#F1F1F6</color>
+    <color name="quiet">#A3A3B2</color>
+    <color name="main">#5D57DB</color>
+    <color name="accent">#A9A6F5</color>
+    <color name="calm">#201F3A</color>
+    <color name="good">#34D399</color>
+    <color name="ask">#FBBF24</color>
+    <color name="ask_soft">#33270F</color>
     <bool name="light">false</bool>
 </resources>

@@ -5,6 +5,8 @@ A small shell around the page of the computer. What it does and what keeps it sa
 | File | What |
 |---|---|
 | `MainActivity.java` | the page, and the few screens until it is there |
+| `Words.java` | how these screens look; `PicturesTest.java` draws each one, and GitHub keeps the pictures with the run |
+| `ScanActivity.java`, `ScanFrame.java` | the camera for the QR code |
 | `Helper.java` | starts the part for the private network, `remote/phone` |
 | `Rules.java` | which addresses are opened, and where; tested in `RulesTest.java` |
 

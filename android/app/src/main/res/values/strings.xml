@@ -3,10 +3,15 @@
     <string name="app_name">Z7 Code</string>
 
     <string name="starting_title">Connecting…</string>
+    <string name="reaching_title">Connecting to your computer</string>
+    <string name="opening_title">Opening Z7 Code</string>
+    <string name="opening_text">Your computer answered.</string>
+    <string name="slow_network">This takes longer than usual. Check that this phone has internet.</string>
+    <string name="slow_computer">This takes longer than usual. Check that your computer is awake and Z7 Code is open on it.</string>
     <string name="starting_text">This takes a few seconds.</string>
 
     <string name="sign_in_title">Sign in to Tailscale</string>
-    <string name="sign_in_text">Tailscale is a private network between your own devices. Use the same account as on your computer. You need no other app for it.\n\nWhen you have signed in, come back here.</string>
+    <string name="sign_in_text">It is a private network between your own devices. Use the same account as on your computer, then come back here.</string>
     <string name="sign_in_button">Sign in</string>
 
     <string name="approve_title">Your network has to let this phone in</string>
@@ -14,7 +19,7 @@
     <string name="approve_button">Open the admin console</string>
 
     <string name="scan_title">Connect to your computer</string>
-    <string name="scan_text">On the computer open Z7 Code, then Settings, Phone and other devices. Press Connect a device and scan the QR code shown there.</string>
+    <string name="scan_text">On the computer, open Z7 Code, then Settings, Phone and other devices. Press “Connect a device” and scan the QR code that appears.</string>
     <string name="scan_button">Scan the QR code</string>
     <string name="scan_prompt">Point the camera at the QR code under Connect on your computer</string>
     <string name="scan_wrong">This is not the QR code for connecting. On the computer it stands under Connect, in Settings, Phone and other devices.</string>
@@ -36,6 +41,26 @@
     <string name="old_title">Android has to be updated first</string>
     <string name="old_text">Update “Android System WebView” and Chrome in the Play Store, then open Z7 Code again. Or press More and use the Tailscale app instead.</string>
     <string name="again">Try again</string>
+
+    <string name="step_network">Private network</string>
+    <string name="step_network_done">Connected</string>
+    <string name="step_network_app">Through the Tailscale app</string>
+    <string name="step_network_sign_in">Sign in with the account of your computer</string>
+    <string name="step_network_approve">Waits until this phone is approved</string>
+    <string name="step_network_bad">Not connected</string>
+    <string name="step_network_later">Not connected yet</string>
+    <string name="step_computer">Your computer</string>
+    <string name="step_computer_none">Scan its QR code</string>
+    <string name="step_open">Open Z7 Code</string>
+    <string name="step_open_about">Your chats, here on the phone</string>
+    <string name="step_open_old">Needs a newer Android System WebView</string>
+    <!-- Read aloud: name, how far, more about it. -->
+    <string name="step_read">%1$s, %2$s. %3$s</string>
+    <string name="is_done">done</string>
+    <string name="is_busy">in progress</string>
+    <string name="is_now">your turn</string>
+    <string name="is_bad">problem</string>
+    <string name="is_later">later</string>
 
     <string name="more">More</string>
     <string name="more_scan">Scan a new QR code</string>

@@ -61,11 +61,10 @@
             </intent-filter>
         </activity>
 
-        <!-- Of the scanner; it would only turn to landscape. -->
         <activity
-            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:name=".ScanActivity"
             android:exported="false"
             android:screenOrientation="fullUser"
-            tools:replace="android:screenOrientation" />
+            android:theme="@style/Z7.Scan" />
     </application>
 </manifest>

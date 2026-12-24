@@ -123,7 +123,7 @@ export function Brand() {
   return (
     <span className="inline-flex items-center gap-2 text-base font-medium">
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4">
-        <path d="M2.5 14V2.5l11 11V2" />
+        <path d="M2.2 3.2H13L3 12.8h10.8" />
       </svg>
       Z7 Code
     </span>

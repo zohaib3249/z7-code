@@ -21,7 +21,10 @@ pnpm start
 `pnpm start` builds the pages first (a few seconds), so they open fast. While you change the app itself use `pnpm dev`: slower to open,
 but every change shows at once.
 
-Open http://127.0.0.1:5310. The first page asks which GitHub accounts to show, where to put repos (the working folder) and,
+**All in one, in the background:** `./run.sh` gets the packages, builds and starts everything on one port, http://127.0.0.1:4310. `./run.sh stop`
+stops it, `./run.sh log` shows what it says. Another port goes into a file `run.local`: `Z7_PORT=5400`.
+
+With `pnpm start` open http://127.0.0.1:5310. The first page asks which GitHub accounts to show, where to put repos (the working folder) and,
 if you have one, for your team's skills repo.
 
 **As a Mac app:** `pnpm app:build` makes `desktop/dist/Z7 Code.app`, with a window of its own and the same chats. See

@@ -4,3 +4,6 @@ dist
 .env.*
 *.db
 data/
+
+# Own port and folder for run.sh
+run.local

@@ -77,10 +77,11 @@ Accounts from `gh`, working folder, skills repo (optional), Claude signed in or 
 Message box, five modes (Auto, Brainstorm, Detail, Investigate, Debug; changed by the user on 23 Dec, Plan, Code and UI are gone; a chat,
 setting or link kept with Code or UI is Auto), agent picker, branch list, attachments, "Pushes as …", "N rules apply".
 - Without a repo ("No repo, just chat"; the start page when there is no repo): one plain chat, no mode, agent or branch. It reads, asks
-  and looks on the web and in Jira, changes no files and runs no commands; of the rules only those for every repo that always hold.
+  and looks on the web and in Jira, changes no files itself and runs no commands; of the rules only those for every repo that always hold.
   With a skills repo it also knows the skills for every repo, the start page, `connections` over all repos, and reads the skills repo and
   the code of its repos without asking (a repo that is not here is fetched when its code is needed). It says from which date the pages
-  are, and offers a button to connect the repo when something has to change. Anything else on the computer it reads only after the user's yes.
+  are. What has to change in a repo is done by an agent there (`work_in`, section 5), and shows here under Changes and Pull requests; to
+  work in a repo together with the user it offers a button that connects it. Anything else on the computer it reads only after the user's yes.
   Beside it, as beside every chat, is what it has: Agents, Checklist, Resources, Decisions, Artifacts. The tabs that need a repo come with the repo.
 - **Connect a repo** (asked for by the user on 23 Dec), at any time: in the head, in Resources, or on Claude's button. Pick the repo
   (also one that is only on GitHub), then the branch as for a new chat. From the next message the same chat works there, in Auto with
@@ -166,12 +167,18 @@ chat / No, Stop.
   deleted, renamed, binary, huge and thousands of files; no changes; changes made by hand; two chats changing the same copy (warn, one runs at a time).
   - Not committed is read one file at a time from a short list: "To review" and "Accepted" (folded, "Take back"). Accepted = in git's index,
     so every git program and the page Code see the same (`git/review.ts`). A partly accepted file stands in both.
-  - Accept and Reject for all, a file, a block or marked lines (click a line number, Shift for more); every line has its own sign for a comment. Keys:
+  - Accept and Reject for all, a file, a block or marked lines (click a line number, Shift for more; with a finger the first number, then the last); every line has its own sign for a comment. Keys:
     J/K file, ]/[ block, A/R, with Shift the whole file, C comment, U undo. Accept all leaves out files that may hold passwords and names how many.
   - Reject asks only for all. Undo puts back exactly that, for the last 20 and until the app is closed. What changed after it was shown is
     refused and shown again, for Accept, Reject, Undo and Commit. An agent at work stops none of them; only the archive does.
   - Below: message, "Write it" (Claude reads only what is accepted, never what is in secret files), Commit for what is accepted, Push, and
     "Let Claude commit" in the chat (`pull/chatPull.ts`): with something accepted exactly that, otherwise all.
+  - With more than one repo in the chat (24 Dec, asked for by the user) all stand below each other, each with its branch, what its agent does,
+    how far it is, Accept and a menu; above them "7 files in 3 repos". Accept all, Reject all and its Undo count for all of them. A
+    message for each repo, one button that commits all, one that pushes all; what fails in one repo says so there and stops no other. A repo
+    whose folder is fetched, waits in line, failed or is gone says it, with "Try again". "Add another repo" is below them. "Whole branch"
+    has all repos too. A chat with one repo looks as before (`ui/chat/Review.tsx`, `ReviewRepo.tsx`, `ReviewCommit.tsx`, `ReviewFile.tsx`).
+  - On a touch screen the buttons are at least 40 px high; those that show with the mouse are always there.
 - "Always in this chat" remembers exactly that kind of action, shows it, can be taken back, and never beats a guardrail.
 - Several chats on one branch as tabs; "+" adds one.
 - **Agents** (tab on the right, in every chat, also without a repo; asked for by the user on 23 Dec): who started whom, as a
@@ -216,15 +223,20 @@ chat / No, Stop.
   shortened a long chat, also in the middle of an answer. Without decisions and plan nothing is said. The start text never changes for it.
 - **More than one repo or branch in one chat** (asked for by the user on 23 Dec; `workspace/elsewhere.ts`, `workspace/repoWork.ts`):
   - Look: `connections` names every repo of the list, the working folder and GitHub, its folders, branches and the chats there.
-    The app's copies and the listed repos are read without asking, also what isn't committed there. A repo that is not here and
-    not connected asks once; for a few files only those are fetched. Secret files and the guardrails of that repo hold there too.
-  - Change: the main agent gives the work to an agent in that repo or on that branch (`work_in`): own copy, own branch, own tests.
-    It asks the user first unless they named the repo. At most 3 at once, and none of them gives work away. Refused: the main branch,
-    somebody else's fork. Without the right to push it is only prepared here, and that is said.
+    Every repo of the user is read without asking, also what isn't committed there: those of the list and of the working folder, and
+    those on GitHub that they may push to, which are fetched; for a few files only those. Asked once: repos of others, and closed ones.
+    Secret files and the guardrails of that repo hold there too.
+  - Change: any agent of the chat (main, helpers, those in other repos, also in a chat without a repo) gives the work to an agent in that
+    repo or on that branch (`work_in`): own copy, own branch, own tests. Nobody is asked for the user's own repos; the chat says in a line what
+    started where. 5 at once, the next ones wait in line. Refused: the main branch, somebody else's fork, a chat that only looks (Brainstorm,
+    Detail). Without the right to push it is asked first, only prepared here, and that is said. Two never work in one copy at a time.
+  - All stand side by side under the main chat, also what an agent of another repo asked for; every result goes to the main agent. From repo to
+    repo work is passed on twice at most, and 20 times in all until the user writes again, so two that ask each other come to an end.
+  - Chats that an automation began are stricter: only their main agent gives work away, and it asks unless the repo is connected or named.
   - It stays one chat. The head names every repo with its branch ("+2" when narrow), so does the main agent in the graph and list.
     Each opens in the panel to read, answer and write to (`agent`); its questions show in the main chat and are answered once; its
-    cost counts in the chat's total; Stop asks whether to stop only the main agent or all. Code and Changes let the
-    user pick the repo (`part`). At the end the main agent says per repo what changed, tests, pull request.
+    cost counts in the chat's total; Stop asks whether to stop only the main agent or all. Changes and Pull requests show all
+    repos together; Code lets the user pick the repo (`part`). At the end the main agent says per repo what changed, tests, pull request.
 - A message to one agent goes to it with its next step (`backend/src/runs/helpers.ts`): first "Sent", then "Read". If it is done
   before that, the main agent gets it as a message; if the user stopped the whole chat, it waits there. The main agent is told
   what the user wrote to it. "Stop this agent" works at its next step too. Only the page can do both, and neither allows

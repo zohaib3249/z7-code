@@ -54,6 +54,11 @@ export function DevicesSection({ client }: { client: WsClient }) {
       </Section>
       {v.on && <GetApp />}
       {v.state === "ready" && <Connect client={client} v={v} />}
+      {v.on && v.state !== "ready" && (
+        <Section title="2. Connect">
+          <Row title="The QR code for connecting comes here" about={<>One thing is still open, at the top of this page: <b className="font-medium text-ink">{wayText(v).title}</b></>} />
+        </Section>
+      )}
       {v.devices.length > 0 && (
         <Section title="Your devices" about="One that is not used for 60 days is removed by itself.">
           {v.devices.map((d) => <Device key={d.id} client={client} d={d} />)}

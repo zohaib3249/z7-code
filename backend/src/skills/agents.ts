@@ -346,7 +346,9 @@ function homeOf({ place, root }: Place): readonly string[] {
   return FOLDERS[place].find((parts) => isFolder(join(root, ...parts))) ?? FOLDERS[place][0]!;
 }
 
-const copyOf = ({ name, title, folder, description, instructions, uses, model, context, never, ask, skills, stopForOk, alone }: Agent): Omit<HelperSnapshot, "helpers"> & { helpers: [] } => ({ name, title, folder, description, instructions, uses, model, context, never, ask, skills, stopForOk, ...(alone ? { alone } : {}), helpers: [] });
+/** One that takes the place of a built-in agent says how the team works; what the built-in one knows about that kind of work comes along, below its own pages. */
+const withKnowHow = (name: string, own: ContextFile[]): ContextFile[] => [...own, ...(BUILTIN_AGENTS.find((a) => a.name === name)?.context ?? []).filter((c) => !own.some((o) => o.name.toLowerCase() === c.name.toLowerCase()))];
+const copyOf = ({ name, title, folder, description, instructions, uses, model, context, never, ask, skills, stopForOk, alone }: Agent): Omit<HelperSnapshot, "helpers"> & { helpers: [] } => ({ name, title, folder, description, instructions, uses, model, context: withKnowHow(name, context), never, ask, skills, stopForOk, ...(alone ? { alone } : {}), helpers: [] });
 
 function agentText(before: string, name: string, f: AgentFields): string {
   const always = f.context.filter((c) => c.always).map((c) => `context/${c.name}`);

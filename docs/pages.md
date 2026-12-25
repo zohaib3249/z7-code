@@ -491,8 +491,9 @@ Claude Code settings, pull requests only, Jira. Where all agents stop, minutes p
   bad values; two tabs editing.
 
 ### 12. Agents (`Agents`)
-List, open, edit, save, make one from a sentence, try in a chat. Built in: Team, Planner, Coder, Tester, Reviewer,
-UI designer, Rule writer. Global ones from the team rules repo, repo ones from `<repo>/.code/agents`.
+List, open, edit, save, make one from a sentence, try in a chat. Built in: Team, Planner, Coder, Debugger, Tester,
+Reviewer, UI designer, Rule writer. Planner, Coder, Debugger and UI designer have pages about their work
+(`backend/src/skills/know/<agent>`), which they open when they get there; an agent with the same name in the skills repo gets them too. Global ones from the team rules repo, repo ones from `<repo>/.code/agents`.
 - Read the layout that exists in the team rules repo (`docs/format.md` there: `global/skills/agents`,
   `repos/<repo>/agents`, `repos/<repo>/skills`) next to the design's layout. The agents of the open repo show in the picker.
 - Under the agents: the skills agents get in this repo and where each comes from. Of the shared ones (`global/skills`) a repo gets exactly
@@ -501,7 +502,7 @@ UI designer, Rule writer. Global ones from the team rules repo, repo ones from `
   in what a chat was given; with an unreadable one the repo gets all shared skills until it is fixed.
 - What an agent may use is enforced by the app, not only written in its text.
 - A helper can start helpers of this chat for a part of its own work, and those start nobody. Whom: `helpers` in its file; when it says
-  nothing, a coder gets tester, reviewer and the repo's own, a planner the repo's own, and all of them the general Helper. A helper of
+  nothing, a coder gets tester, reviewer and the repo's own, a planner and a debugger the repo's own, and all of them the general Helper. A helper of
   another repo starts nobody. At most 4 for each and 12 in one answer. One that a helper started changes no files, may no more than
   the one above it, and the guardrails of both count (`asStarted`, `helperStarts`); it may run plain test commands without a question
   when the one above it may change files. Who started whom comes from Claude Code (`providers/claude/lineage.ts`); if that is not

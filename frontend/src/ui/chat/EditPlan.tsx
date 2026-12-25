@@ -133,7 +133,7 @@ export function EditPlan({ client, data: { thread }, connected, newest, from, dr
               rows={draft.steps}
               most={PLAN_LIMITS.steps}
               onChange={(steps) => change({ steps })}
-              empty={{ title: "", repo: "", who: "", follows: "", details: "", files: [] }}
+              empty={{ title: "", repo: "", who: "", follows: "", context: "", details: "", done: "", files: [] }}
               row={(s, set) => (
                 <>
                   <input aria-label="Step" value={s.title} maxLength={PLAN_LIMITS.line} placeholder="What this step does" onChange={(e) => set({ title: e.target.value })} className={`${AREA} font-medium`} />
@@ -142,6 +142,7 @@ export function EditPlan({ client, data: { thread }, connected, newest, from, dr
                     <input aria-label="Other repo" value={s.repo} maxLength={PLAN_LIMITS.line} placeholder="Repo, if it is another one" onChange={(e) => set({ repo: e.target.value })} className={`${AREA} min-w-40 flex-1`} />
                     <input aria-label="Skill or rule it follows" value={s.follows} maxLength={PLAN_LIMITS.line} placeholder="Skill or rule it follows" onChange={(e) => set({ follows: e.target.value })} className={`${AREA} min-w-40 flex-1`} />
                   </div>
+                  <Area name="What to know first" value={s.context ?? ""} onChange={(context) => set({ context })} />
                   <Area name="What else to do or watch out for" value={s.details} onChange={(details) => set({ details })} />
                   <div className="border-l border-line pl-4">
                     <Rows
@@ -159,6 +160,7 @@ export function EditPlan({ client, data: { thread }, connected, newest, from, dr
                       )}
                     />
                   </div>
+                  <Area name="It is done when" value={s.done ?? ""} onChange={(done) => set({ done })} />
                 </>
               )}
             />

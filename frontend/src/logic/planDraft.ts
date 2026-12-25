@@ -12,7 +12,7 @@ export interface PlanDraft {
   repos: Row<PlanRepo>[];
   before: string;
   after: string;
-  steps: Row<{ title: string; repo: string; who: string; follows: string; details: string; files: Row<{ path: string; changes: string }>[] }>[];
+  steps: Row<{ title: string; repo: string; who: string; follows: string; context: string; details: string; done: string; files: Row<{ path: string; changes: string }>[] }>[];
   tests: Row<PlanTest>[];
   command: string;
   risks: string;
@@ -32,7 +32,7 @@ export const draftOf = (p: Plan & Pick<PlanVersion, "itemId">): PlanDraft => ({
   repos: p.repos.map((r) => ({ ...r, id: id() })),
   before: joined(p.before.map(moveText)),
   after: joined(p.after.map(moveText)),
-  steps: p.steps.map(({ title, repo, who, follows, details, files }) => ({ id: id(), title, repo, who, follows, details, files: files.map((f) => ({ id: id(), path: fileText(f), changes: changesText(f.changes) })) })),
+  steps: p.steps.map(({ title, repo, who, follows, context, details, done, files }) => ({ id: id(), title, repo, who, follows, context, details, done, files: files.map((f) => ({ id: id(), path: fileText(f), changes: changesText(f.changes) })) })),
   tests: p.tests.map((t) => ({ ...t, id: id() })),
   command: p.command,
   risks: joined(p.risks),
@@ -47,12 +47,15 @@ export const planOfDraft = (d: PlanDraft): Plan => ({
   repos: d.repos.filter((r) => r.repo.trim() !== "").map(({ id: _, ...r }) => r),
   before: split(d.before).map(readMove),
   after: split(d.after).map(readMove),
-  steps: d.steps.map(({ title, repo, who, follows, details, files }) => ({
+  steps: d.steps.map(({ title, repo, who, follows, context, details, done, files }) => ({
     title,
     repo: repo.trim(),
     who,
     follows,
+    // `?? ""`: one that was begun before steps had these.
+    context: context ?? "",
     details,
+    done: done ?? "",
     files: files.flatMap((f) => {
       const file = readFileText(f.path);
       return file === null ? [] : [{ ...file, changes: readChanges(f.changes) }];

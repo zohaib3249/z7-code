@@ -27,7 +27,9 @@ export const csvPlan = (more: boolean) => ({
       who: "coder",
       repo: "",
       follows: "",
+      context: "Do it like money() in src/reports/format.ts:4: a plain function beside the page, without React. `Row` is { customer, date, total } from src/api.ts:9. The totals are cents. What the page shows now stays as it is.",
       details: "",
+      done: "`npm test -- csv` passes with the three new cases.",
       files: [{ path: "src/reports/csv.ts", how: "new", changes: [{ part: "toCsv(rows)", what: "Gives one line for each row, with customer, date and total. A cell with a comma, a quote or a line break is put in quotes", code: 'export const toCsv = (rows: Row[]): string =>\n  [HEAD, ...rows.map((r) => [r.customer, r.date, money(r.total)])]\n    .map((cells) => cells.map(quoted).join(","))\n    .join("\\r\\n");' }] }],
     },
     {
@@ -35,14 +37,16 @@ export const csvPlan = (more: boolean) => ({
       who: "coder",
       repo: "",
       follows: "coding-rules",
+      context: "Step 1 made `toCsv(rows: Row[]): string`. The refresh button in src/page.ts:31 is the example for look and place. The list below must not move when the button appears.",
       details: "",
+      done: "A click saves report-<today>.csv, and it opens with three columns. While the rows load the button can't be pressed.",
       files: [
         { path: "src/reports/ReportPage.tsx", how: "changed", changes: [{ part: "ReportPage", what: "Returned only the list. Now a button “Download CSV” stands above it, disabled while loading is true or rows is empty", code: "" }, { part: "save(rows)", what: "New: hands the text of toCsv to the browser as a file with today's date in its name", code: "" }] },
         { path: "src/page.css", how: "changed", changes: [{ part: ".report-head", what: "New: puts the button on the right of the title, below it on a phone", code: "" }] },
       ],
     },
-    ...(more ? [{ title: "Say when it is saved", who: "coder", repo: "", follows: "", details: "", files: [{ path: "src/reports/ReportPage.tsx", how: "changed", changes: [{ part: "save(rows)", what: "After the click a short line “Saved” stands under the button for five seconds", code: "" }] }] }] : []),
-    { title: "Test it", who: "tester", repo: "", follows: "", details: "", files: [{ path: "src/reports/csv.test.ts", how: "new", changes: [{ part: "toCsv", what: "Holds the first three test cases below", code: "" }] }] },
+    ...(more ? [{ title: "Say when it is saved", who: "coder", repo: "", follows: "", context: "`save(rows)` from step 2 is where the file is handed over.", details: "", done: "“Saved” shows after a click and is gone after five seconds.", files: [{ path: "src/reports/ReportPage.tsx", how: "changed", changes: [{ part: "save(rows)", what: "After the click a short line “Saved” stands under the button for five seconds", code: "" }] }] }] : []),
+    { title: "Test it", who: "tester", repo: "", follows: "", context: "Written like src/reports/format.test.ts:1.", details: "", done: "`npm test` passes, the tests from before too.", files: [{ path: "src/reports/csv.test.ts", how: "new", changes: [{ part: "toCsv", what: "Holds the first three test cases below", code: "" }] }] },
   ],
   tests: [
     { title: "Two rows become three lines", kind: "new", setup: "Rows for Blue Door Bakery (129.50) and Nordic Tools (480.00)", action: "toCsv(rows)", expect: "The head and two lines, in the same order as on the page", file: "src/reports/csv.test.ts" },
@@ -63,7 +67,7 @@ export const SMALL_PLAN = {
   repos: [],
   before: [{ text: "The button shows “Export”", at: "index.html:14" }],
   after: [{ text: "The button shows “Download”", at: "index.html:14" }],
-  steps: [{ title: "Change the word", who: "coder", repo: "", follows: "", details: "", files: [{ path: "index.html", how: "changed", changes: [{ part: "button.loud", what: "The text “Export” becomes “Download”", code: "" }] }] }],
+  steps: [{ title: "Change the word", who: "coder", repo: "", follows: "", context: "The word stands only here; the id of the button is used in app.js:8 and stays.", details: "", done: "The page shows “Download”.", files: [{ path: "index.html", how: "changed", changes: [{ part: "button.loud", what: "The text “Export” becomes “Download”", code: "" }] }] }],
   tests: [{ title: "It still saves the file", kind: "stays", setup: "The page with the sample rows", action: "Press the button", expect: "The same file as before", file: "" }],
   command: "",
 };

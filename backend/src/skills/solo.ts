@@ -1,24 +1,24 @@
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { MODE_NAMES } from "../../../shared/modes.ts";
 import { PROVIDERS } from "../../../shared/providers.ts";
 import type { ChatMode } from "../../../shared/work.ts";
 import type { SessionAgent } from "../providers/types.ts";
 import { LEAD } from "./builtin.ts";
+import { pageLine } from "./know.ts";
 import type { AgentSnapshot } from "./types.ts";
 
 // In a chat with another program than Claude one agent does everything: it has no helpers and none of the app's tools,
 // so nothing here may name them.
 
 const TEAM_OF_ONE = `You do the whole piece of work yourself. It went well when the user gets what they asked for and every claim in your answer was seen by you.
-1. Look at the code before you change it: follow the flow from where it starts to where it ends, and find who else uses what you change.
+1. Look at the code before you change it: follow the flow from where it starts to where it ends, and find who else uses what you change. Is something wrong? List where its data comes from, and check each hop from there to the result until you find the first that is not right.
 2. Make the smallest change that does all of what was asked. Use what the repo has already. Change nothing beside it.
 3. Run the tests that belong to it, and read your own change once more as a stranger would.
 Ask when something only the user knows changes the result: put the question at the end of your answer, with the choices and the one you would take.
 End with what changed, what was checked and how, and what is still open. A test that nobody ran is not passed.`;
 
 /** The chat's agent for a program that works alone. `who` = that program: an agent called "Claude" is Claude itself, so here it is the program. */
-export function soloAgent(snapshot: AgentSnapshot, who: string, parts: readonly string[]): { agent: SessionAgent; instructions: string } {
+export function soloAgent(snapshot: AgentSnapshot, who: string, parts: readonly string[], /** Where its pages were copied to. */ pages: string | null = null): { agent: SessionAgent; instructions: string } {
   const team = snapshot.name === LEAD;
   const itself = snapshot.title === PROVIDERS.claude;
   const uses = (team ? ["read", "change", "commands", "web"] : snapshot.uses.filter((u) => u !== "jira")) as AgentSnapshot["uses"];
@@ -29,7 +29,7 @@ export function soloAgent(snapshot: AgentSnapshot, who: string, parts: readonly 
     instructions: [
       team ? TEAM_OF_ONE : `${itself ? "" : `You are "${snapshot.title}": ${snapshot.description}\n\n`}${snapshot.instructions}`,
       ...files,
-      others.length > 0 && /^[~/]/.test(snapshot.folder) ? `Read these when you need them. They are in ${join(snapshot.folder.replace(/^~/, homedir()), "context")}: ${others.map((c) => c.name).join(", ")}` : "",
+      others.length > 0 && pages !== null ? `Pages about your work. Open each when you get to it, not all at the start. They are in ${join(pages, "context")}:\n${others.map((c) => `- ${pageLine(c)}`).join("\n")}` : "",
       (snapshot.stopForOk ?? null) === null ? "" : `Stop and get the user's OK: ${snapshot.stopForOk}. Ask at the end of your answer and wait. No answer is not an OK.`,
       uses.includes("change") ? "" : "You may not change files in this chat, also not with a command. If something has to change, say what and where.",
       ...parts,

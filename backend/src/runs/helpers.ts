@@ -34,7 +34,7 @@ export const AGENTS_TOOL = `mcp__${USER_SERVER}__agents`;
 const NO_ANSWER = `The main agent has not answered in ${ANSWER_MS / 60_000} minutes. Go on without it: do what doesn't depend on it, or take what you would take. Say in your answer which of the two. If its answer still comes while you work, you get it beside a step.`;
 const ANSWERED = "The main agent answered. Its message stands beside this result; go on with it.";
 /** What needs the result of what: a start waits while one of another kind works. All others go beside any. */
-const PART: Readonly<Record<string, number>> = { planner: 1, coder: 2, "ui-designer": 2, tester: 3, reviewer: 3 };
+const PART: Readonly<Record<string, number>> = { planner: 1, debugger: 1, coder: 2, "ui-designer": 2, tester: 3, reviewer: 3 };
 const DECIDE = "Decide it yourself, and say in your answer what you took and why.";
 /** What a chat's own agent goes on with after a message, without a new one of the user. */
 const GOES_ON: ReadonlySet<RunSource> = new Set(["restart_continue", "limit_resume", "idle_compact", "delegated_result", "auto"]);

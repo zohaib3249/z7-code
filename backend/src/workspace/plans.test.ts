@@ -205,10 +205,10 @@ test("a plan with a part missing goes back to Claude with what is missing, all a
   for (const plan of [good, csvPlan(true), SMALL_PLAN]) assert.match(String(await PLAN_TOOL.run(plan as never)), /The user sees the plan/);
   const said = async (patch: object) => PLAN_TOOL.run({ ...good, ...patch } as never).then(() => "shown", (err: Error) => err.message);
   assert.match(await said({ summary: "", before: [], tests: [], after: [] }), /summary:[^]*before: files change[^]*after:[^]*tests: there is no test case/);
-  const change = (what: string, how = "changed") => ({ steps: [{ title: "Do it", who: "coder", files: [{ path: "a.ts", how, changes: [{ part: "", what }] }] }] });
+  const change = (what: string, how = "changed") => ({ steps: [{ title: "Do it", who: "coder", context: "Like b.ts:3", done: "npm test passes", files: [{ path: "a.ts", how, changes: [{ part: "", what }] }] }] });
   for (const what of ["", "Update the code", "Adjust as needed", "Changes"]) assert.match(await said(change(what)), /changes: say for a\.ts which function/, what);
   assert.equal(await said(change("Update the code to skip empty rows")), "shown");
-  assert.match(await said({ steps: [{ title: "Do it", files: [] }] }), /who does step 1[^]*step 1 names no file/);
+  assert.match(await said({ steps: [{ title: "Do it", files: [] }] }), /who does step 1[^]*give step 1 its context[^]*for step 1 how one sees that it is done[^]*step 1 names no file/);
   assert.match(await said({ before: [{ text: "It adds the numbers" }] }), /before: give file and line/);
   assert.match(await said({ after: good.before }), /same as before/);
   assert.match(await said({ tests: [{ ...good.tests[0], expect: "" }] }), /what must come out for “Two rows[^]*of the kind stays/);
@@ -226,6 +226,7 @@ test("what the user writes by hand comes out as it went in, and each agent can r
   for (const m of [...plan.before, ...plan.after].filter((m) => m.at === null || /:\d/.test(m.at))) assert.deepEqual(readMove(moveText(m)), m);
   assert.deepEqual(readMove("Sums them (in cents)"), { text: "Sums them (in cents)", at: null });
   assert.match(planPart(plan, "tests"), /A comma in a name \(edge case; src\/reports\/csv\.test\.ts\)[^]*Must come out:[^]*Run:\nnpm test$/);
+  assert.match(planPart(plan, "changes"), /1\. Turn rows into CSV[^]*Context: Do it like money[^]*csv\.ts, new[^]*Done when: `npm test/);
   assert.match(planPart(plan, "context"), /api-server: Sends the rows[^]*Still works/);
   const keys = planLines(plan).map((l) => l.key);
   assert.equal(new Set(keys).size, keys.length);

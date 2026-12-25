@@ -36,8 +36,12 @@ export interface PlanStep {
   /** Which agent does it, and the rule or skill it follows. */
   who: string;
   follows: string;
+  /** What whoever builds it has to know: they see only this step. */
+  context: string;
   /** What belongs to no single file. */
   details: string;
+  /** How one sees that it is done. */
+  done: string;
   files: PlanFile[];
 }
 export interface PlanFile {
@@ -85,7 +89,7 @@ export const TEST_KINDS: Record<PlanTest["kind"], string> = { new: "New behaviou
 
 /** A plan from before it had all these parts, as one of today. Nothing else that is kept with it comes along. */
 export function planOnly(p: Partial<Omit<Plan, "steps">> & { steps?: (Pick<PlanStep, "title"> & Partial<Omit<PlanStep, "files">> & { files?: (Pick<PlanFile, "path" | "how"> & Partial<PlanFile>)[] })[]; risk?: string | null }): Plan {
-  const steps = (p.steps ?? []).map((s) => ({ title: s.title, repo: s.repo ?? "", who: s.who ?? "", follows: s.follows ?? "", details: s.details ?? "", files: (s.files ?? []).map((f) => ({ path: f.path, how: f.how, changes: f.changes ?? [] })) }));
+  const steps = (p.steps ?? []).map((s) => ({ title: s.title, repo: s.repo ?? "", who: s.who ?? "", follows: s.follows ?? "", context: s.context ?? "", details: s.details ?? "", done: s.done ?? "", files: (s.files ?? []).map((f) => ({ path: f.path, how: f.how, changes: f.changes ?? [] })) }));
   return { title: p.title ?? "", summary: p.summary ?? "", where: p.where ?? "", decided: p.decided ?? [], repos: p.repos ?? [], before: p.before ?? [], after: p.after ?? [], steps, tests: p.tests ?? [], command: p.command ?? "", risks: p.risks ?? (p.risk ? [p.risk] : []), open: p.open ?? [] };
 }
 
@@ -148,8 +152,10 @@ export function planLines(p: Plan): PlanLine[] {
     ...p.steps.flatMap((s, i) => [
       ...one(`step.${i}`, s.title),
       ...one(`who.${i}`, whoText(s)),
+      ...one(`context.${i}`, s.context),
       ...one(`details.${i}`, s.details),
       ...s.files.flatMap((f, j) => [...one(`file.${i}.${j}`, fileText(f)), ...f.changes.flatMap((c, k) => [...one(`change.${i}.${j}.${k}`, c.part === "" ? c.what : `${c.part}: ${c.what}`), ...one(`code.${i}.${j}.${k}`, c.code)])]),
+      ...one(`done.${i}`, s.done),
     ]),
     ...all("test", p.tests, (t) => t.title),
     ...one("command", p.command),
@@ -177,7 +183,7 @@ const numbered = (rows: readonly string[]) => rows.map((r, i) => `${i + 1}. ${mo
 
 export function stepText(s: PlanStep, n: number): string {
   const files = s.files.map((f) => [`- ${fileText(f)}`, ...f.changes.map((c) => `  - ${c.part === "" ? "" : `${c.part}: `}${moved(c.what, "    ")}${c.code === "" ? "" : `\n    \`\`\`\n    ${moved(c.code, "    ")}\n    \`\`\``}`)].join("\n"));
-  return `${n}. ${moved([`${s.title}${whoText(s) === "" ? "" : ` (${whoText(s)})`}`, ...(s.details === "" ? [] : [s.details]), ...files].join("\n"), "   ")}`;
+  return `${n}. ${moved([`${s.title}${whoText(s) === "" ? "" : ` (${whoText(s)})`}`, ...(s.context === "" ? [] : [`Context: ${s.context}`]), ...(s.details === "" ? [] : [s.details]), ...files, ...(s.done === "" ? [] : [`Done when: ${s.done}`])].join("\n"), "   ")}`;
 }
 /** For Claude. Empty = the plan says nothing about it. */
 export function planPart(p: Plan, part: PlanPart): string {
@@ -231,9 +237,9 @@ export function readPlan(given: unknown, root: string | null = null): { plan: Pl
       if (known) known.changes.push(...changes);
       else files.push({ path, how: oneOf(file.how, ["new", "deleted"], "changed" as PlanFile["how"]), changes });
     }
-    const step = { title: line(s.title), repo: line(s.repo), who: line(s.who), follows: line(s.follows), details: text(s.details), files };
+    const step = { title: line(s.title), repo: line(s.repo), who: line(s.who), follows: line(s.follows), context: text(s.context), details: text(s.details), done: text(s.done), files };
     // Claude may leave an empty one at the end.
-    if (step.title === "" && step.details === "" && files.length === 0) continue;
+    if (step.title === "" && step.context + step.details + step.done === "" && files.length === 0) continue;
     if (step.title === "") return { problem: "step" };
     steps.push(step);
   }
@@ -259,7 +265,7 @@ export function readPlan(given: unknown, root: string | null = null): { plan: Pl
   const files = steps.flatMap((s) => s.files);
   const tooLong =
     [title, ...steps.flatMap((s) => [s.title, s.repo, s.who, s.follows]), ...files.map((f) => f.path), ...plan.repos.map((r) => r.repo)].some((l) => l.length > PLAN_LIMITS.line) ||
-    [plan.summary, plan.where, ...plan.decided, ...plan.risks, ...plan.open, plan.command, ...steps.map((s) => s.details), ...files.flatMap((f) => f.changes.flatMap((c) => [c.part, c.what, c.code])), ...plan.tests.flatMap((t) => [t.title, t.setup, t.action, t.expect]), ...[...plan.before, ...plan.after].map((m) => m.text), ...plan.repos.flatMap((r) => [r.uses, r.why])].some((l) => l.length > PLAN_LIMITS.text);
+    [plan.summary, plan.where, ...plan.decided, ...plan.risks, ...plan.open, plan.command, ...steps.flatMap((s) => [s.context, s.details, s.done]), ...files.flatMap((f) => f.changes.flatMap((c) => [c.part, c.what, c.code])), ...plan.tests.flatMap((t) => [t.title, t.setup, t.action, t.expect]), ...[...plan.before, ...plan.after].map((m) => m.text), ...plan.repos.flatMap((r) => [r.uses, r.why])].some((l) => l.length > PLAN_LIMITS.text);
   const tooMany = steps.length > PLAN_LIMITS.steps || steps.some((s) => s.files.length > PLAN_LIMITS.files) || files.some((f) => f.changes.length > PLAN_LIMITS.rows) || [plan.decided, plan.repos, plan.before, plan.after, plan.tests, plan.risks, plan.open].some((r) => r.length > PLAN_LIMITS.rows);
   return tooLong || tooMany ? { problem: "long" } : { plan };
 }
@@ -276,9 +282,11 @@ export function planGaps(p: Plan): string[] {
   const vague = files.filter((f) => f.changes.length === 0 || f.changes.some((c) => c.what === "" || isEmptyTalk(c)));
   const thin = p.tests.filter((t) => t.setup === "" || t.action === "" || t.expect === "");
   const lonely = p.steps.flatMap((s, i) => (s.who === "" ? [String(i + 1)] : []));
+  const without = (what: (s: PlanStep) => string) => p.steps.flatMap((s, i) => (what(s) === "" ? [String(i + 1)] : []));
+  const [bare, endless] = [without((s) => s.context), without((s) => s.done)];
   const idle = p.steps.flatMap((s, i) => (s.files.length === 0 && s.details === "" ? [String(i + 1)] : []));
   // Not in what changes in a file: there it can be meant.
-  const spoken = [p.summary, p.where, ...p.decided, ...p.repos.flatMap((r) => [r.uses, r.why]), ...[...p.before, ...p.after].map(moveText), ...p.steps.map((s) => s.details), ...p.tests.map((t) => t.file), p.command, ...p.risks, ...p.open];
+  const spoken = [p.summary, p.where, ...p.decided, ...p.repos.flatMap((r) => [r.uses, r.why]), ...[...p.before, ...p.after].map(moveText), ...p.steps.flatMap((s) => [s.context, s.details, s.done]), ...p.tests.map((t) => t.file), p.command, ...p.risks, ...p.open];
   const folders = [...new Set(spoken.flatMap((t) => t.match(/(?:\/Users|\/home)\/[^\s"'`),;]+/g) ?? []))];
   const said = (moves: readonly PlanMove[]) => moves.map((m) => m.text).join("\n");
   return [
@@ -289,6 +297,8 @@ export function planGaps(p: Plan): string[] {
     ...(p.before.length > 0 && touches && !p.before.some((m) => m.at !== null && /:\d+/.test(m.at)) ? ["before: give file and line for the steps, like src/report.ts:42, so the user can look."] : []),
     ...(p.after.length === 0 ? ["after: say step by step how it works once this is done."] : p.before.length > 0 && said(p.before) === said(p.after) ? ["after: this says the same as before. Show what is different."] : []),
     ...(lonely.length > 0 ? [`steps: say who does step ${names(lonely)}.`] : []),
+    ...(bare.length > 0 ? [`steps: give step ${names(bare)} its context: the place in the repo it follows, what it uses from earlier steps, what must stay as it is. Whoever builds it sees only that step.`] : []),
+    ...(endless.length > 0 ? [`steps: say for step ${names(endless)} how one sees that it is done: a command and what comes out, or what is seen.`] : []),
     ...(idle.length > 0 ? [`steps: step ${names(idle)} names no file and nothing else to do. Say what happens there.`] : []),
     ...(vague.length > 0 ? [`changes: say for ${names(vague.map((f) => f.path))} which function or part changes, from what to what.`] : []),
     ...(p.tests.length === 0 ? ["tests: there is no test case. Give at least one: what is set up, what is done, what must come out."] : []),

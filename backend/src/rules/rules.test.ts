@@ -161,7 +161,7 @@ test("agents get each rule when the page says so", (t) => {
   assert.equal(at("API-TEXT"), -1);
   assert.match(skills.instructions, /before you change such files:\n- .*rules\/ui\.md: UI files/);
   assert.match(skills.instructions, /## Pages in .*\.code\/docs\n.*read them whole:\n- api\.md: API/);
-  assert.deepEqual(skills.readFolders, [join(dir, "shop/.code")]);
+  assert.deepEqual(skills.readFolders.filter((f) => !f.includes("/agent-copies/")), [join(dir, "shop/.code")]);
 
   const change = (file: string, helperId?: string) => {
     const opts = { threadId: thread.id, skills, model: { model: "opus" } } as unknown as Parameters<typeof team.check>[0];

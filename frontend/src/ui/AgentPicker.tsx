@@ -10,7 +10,7 @@ const LEAD = "lead";
 const shown = (a: AgentRow, who: string) => (a.name === LEAD && worksAlone(who) ? { title: who, about: "Does the whole work by itself" } : a.name === LEAD && a.place === "builtin" ? { title: a.title, about: "Starts the agents and skills the task needs, also of connected repos" } : { title: a.title, about: a.description });
 
 /** Who to talk to. All others are started by the team when a task needs them; they are on the Agents page. */
-const MAIN = [LEAD, "planner", "coder", "reviewer"];
+const MAIN = [LEAD, "planner", "coder", "debugger", "ui-designer", "reviewer"];
 
 /** The agents to pick from: the team first, a few for one step, and the ones the user made on this computer. */
 export const pickable = (list: AgentList | null): AgentRow[] => {

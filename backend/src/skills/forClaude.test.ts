@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempHome } from "../test/tempHome.ts";
-import { asStarted, agentForSession, agentRefusal } from "./forClaude.ts";
+import { asStarted, agentForSession, agentRefusal, placeText } from "./forClaude.ts";
+import { BUILTIN_AGENTS } from "./builtin.ts";
 import type { SessionAgent, SessionHelper, ToolCall } from "../providers/types.ts";
 import type { AgentSnapshot, HelperSnapshot } from "./types.ts";
 
@@ -127,4 +128,35 @@ test("what the rules ask holds for the user's own agents too: the coder says wha
   assert.match(reviewer!, /OWN-WORDS[^]*A broken rule is a finding[^]*the name of the rule file/);
   assert.match(planner!, /OWN-WORDS[^]*Name for each step the rule file and the skill/);
   assert.doesNotMatch(guide!, /What the rules ask of you/);
+});
+
+test("each page an agent is told to open is there, and each that is there is named", (t) => {
+  const home = tempHome();
+  t.after(home.cleanup);
+  for (const a of BUILTIN_AGENTS) {
+    const named = [...new Set(a.instructions.match(/[\w-]+\.md/g) ?? [])].sort();
+    assert.deepEqual(named, a.context.map((c) => c.name), a.name);
+    if (named.length === 0) continue;
+    const s = agentForSession({ ...a, folder: "", helpers: [] }, { copies: home.dir, rules: "" });
+    for (const c of a.context) {
+      assert.match(c.text, /^# [A-Z][^\n]+: .{10,}/, `${a.name}/${c.name} says when to open it`);
+      assert.ok(s.instructions.includes(`- ${c.name}: `) && !s.instructions.includes(c.text.slice(80, 200)), "only its name and when");
+      assert.equal(readFileSync(join(s.readFolders[0]!, "context", c.name), "utf8"), c.text);
+    }
+  }
+});
+
+test("everybody is told whose folder it is and how to get at other code, by what they may do", (t) => {
+  const home = tempHome();
+  t.after(home.cleanup);
+  const coder: HelperSnapshot = { ...helper, name: "coder", uses: ["read", "change", "commands"] };
+  const told = (gives?: { text: string; helpers: boolean }) => agentForSession({ ...snapshot, uses: ["read", "change"], helpers: [helper, coder] }, { copies: home.dir, rules: "", place: "copy", ...(gives ? { gives } : {}) });
+  const s = told({ text: "FOLDERS", helpers: false });
+  assert.match(s.instructions, /own copy of the repo[^]*connections[^]*add_folder[^]*Blocked/);
+  const of = (name: string, from = s) => from.agent!.helpers.find((h) => h.name === name)!.prompt;
+  assert.doesNotMatch(of("tester"), /add_folder|To change another/);
+  assert.match(of("coder"), /Say in your answer what and where/, "helpers may not add folders here");
+  assert.match(of("coder", told({ text: "FOLDERS", helpers: true })), /add_folder/);
+  assert.match(told().instructions, /Say in your answer what and where/, "a chat that only looks");
+  assert.doesNotMatch(placeText("own", ["read"], false), /own copy|OK/);
 });

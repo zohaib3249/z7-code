@@ -99,7 +99,7 @@ test("every built-in agent, and a chat where nobody was picked, can call the rep
   const { team, start, project, put } = setup(t);
   put("team/repos/demo-rewards/agents/fixer/agent.md", "---\nname: fixer\ndescription: Repairs points.\ntools: [Read, Edit]\n---\nFix.\n");
   const uses = (agent: string | null) => team.skillsFor(start(agent)).agent!.helpers.find((h) => h.name === "fixer")?.uses;
-  for (const agent of [null, "lead", "planner", "coder", "tester", "reviewer", "ui-designer"]) {
+  for (const agent of [null, "lead", "planner", "coder", "debugger", "tester", "reviewer", "ui-designer"]) {
     const { agent: a, instructions } = team.skillsFor(start(agent));
     assert.ok(a!.helpers.some((h) => h.name === "points-investigator"), String(agent));
     assert.match(instructions, /Made for this repo: [^.]*points-investigator[\s\S]*start it before you open code yourself/);

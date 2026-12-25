@@ -21,7 +21,7 @@ const refused = (code: string, words: RegExp) => (e: unknown) => e instanceof Ap
 test("without a team repo or files only the built-in agents are there", (t) => {
   const { agents, project } = setup(t);
   const { agents: list, broken, note } = agents.list(project.id);
-  assert.deepEqual(list.map((a) => a.title), ["Team", "Planner", "Coder", "Tester", "Reviewer", "UI designer", "Rule writer"]);
+  assert.deepEqual(list.map((a) => a.title), ["Team", "Planner", "Coder", "Debugger", "Tester", "Reviewer", "UI designer", "Rule writer"]);
   assert.ok(list.every((a) => a.used));
   assert.deepEqual(list.filter((a) => !a.pick).map((a) => a.name), ["rule-writer"]);
   assert.deepEqual([broken, note], [[], null]);
@@ -195,7 +195,7 @@ test("a chat keeps the agent and helpers it started with; helpers have no helper
   assert.equal(snap.context[0]!.text, "Totals round down.\n");
   assert.deepEqual(snap.helpers.map((h) => [h.name, h.helpers]), [["coder", []], ["tester", []]]);
   assert.throws(() => agents.snapshot(project.id, "reports"), refused("not_found", /not there any more/));
-  assert.deepEqual(agents.snapshot(project.id, "lead")!.helpers.map((h) => h.name), ["planner", "coder", "tester", "reviewer", "ui-designer"]);
+  assert.deepEqual(agents.snapshot(project.id, "lead")!.helpers.map((h) => h.name), ["planner", "coder", "debugger", "tester", "reviewer", "ui-designer"]);
 });
 
 test("remove takes only the agent's own files, and not a changed one", (t) => {
@@ -215,7 +215,7 @@ test("the team repo is set but gone: said, and the rest works", (t) => {
   useTeam();
   rmSync(join(dir, "team"), { recursive: true });
   const { agents: list, note } = agents.list(project.id);
-  assert.equal(list.length, 7);
+  assert.equal(list.length, 8);
   assert.match(note!, /not at .* any more/);
 });
 
@@ -264,4 +264,16 @@ test("whom a helper may start: by its file, else as the built-in one, and only w
   assert.deepEqual(of("lead").coder, ["reviewer", "helper"]);
   put("team/global/skills/agents/coder/agent.md", file("helpers: none\n"));
   assert.deepEqual([of("lead").coder, of("coder")], [[], {}], "none stays none");
+});
+
+test("the team's own coder keeps its words and gets what the built-in one knows; a page of the same name stays theirs", (t) => {
+  const { agents, project, put, useTeam } = setup(t);
+  useTeam();
+  put("team/global/skills/agents/coder/agent.md", "---\nname: coder\ndescription: Ours.\ntools: [Read, Edit]\n---\n\nOur way.\n");
+  put("team/global/skills/agents/coder/context/traps.md", "Our traps");
+  const coder = agents.snapshot(project.id, "lead")!.helpers.find((h) => h.name === "coder")!;
+  assert.equal(coder.instructions.trim(), "Our way.");
+  assert.deepEqual(coder.context.map((c) => c.name), ["traps.md", "fit-in.md", "prove.md"]);
+  assert.equal(coder.context[0]!.text, "Our traps");
+  assert.deepEqual(agents.get(project.id, { place: "team", name: "coder" }).context.map((c) => c.name), ["traps.md"], "the file itself stays as it is");
 });

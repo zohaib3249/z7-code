@@ -2,7 +2,7 @@
 
 Work on your repos with a team of Claude agents, in a page on your own computer. You write what you want. A **lead agent** reads
 which repos belong together and what your team's rules say, then starts the agents and skills the job needs: one that plans,
-one that writes code, one that tests, one that reviews. You decide where it stops for you.
+one that writes code, one that finds the cause of a mistake, one that designs pages, one that tests, one that reviews. You decide where it stops for you.
 
 ## You need
 

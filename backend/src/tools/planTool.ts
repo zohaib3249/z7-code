@@ -39,18 +39,20 @@ export const PLAN_TOOL: OwnTool = {
         description: "Code changes, in the order they are done. Only what changes something: running the tests and the review come after every change by themselves and are no steps. Changes in another repo are steps of their own, with repo",
         items: {
           type: "object",
-          required: ["title", "who", "files"],
+          required: ["title", "who", "context", "files", "done"],
           properties: {
             title: text("What this step does, in a few words"),
             repo: text("Only for a change in another repo: its name. Its files are named from its own top folder. The app gives it a copy and a branch there, so the step says nothing about either"),
             who: text("The agent that does it, like coder or tester"),
             follows: text("The skill or rule it follows, by name. Leave it out when there is none"),
+            context: text("What whoever builds this step has to know, because they see only this step: the place in the repo to do it like, with file and line; names, signatures and shapes from earlier steps that it uses, word for word; what must stay as it is; the trap you saw. A line or two for a small step"),
             details: text("Only what belongs to no single file: a command to run, an order to keep, something a person has to do. Nothing about folders, branches or git: that is the app's"),
             files: list("The files it touches, tests too", ["path", "how", "changes"], {
               path: text("From the top folder of the repo"),
               how: { type: "string", enum: ["new", "changed", "deleted"] },
               changes: list("What changes in it, one entry for each function or part. New: what it holds. Deleted: what takes its place", ["part", "what"], { part: text("The function, class, key or place, like rowsToCsv"), what: text("From what to what, in a sentence or two"), code: text("A short piece of the new code, only where the exact words matter") }),
             }),
+            done: text("How one sees that this step is done: a command and what comes out, or what is seen on the page. Not: it works"),
           },
         },
       },

@@ -14,11 +14,23 @@ import { ADD_FOLDER } from "../workspace/folders.ts";
 import { CHAT_TOOLS } from "../tools/chatTools.ts";
 import { HELPER, LEAD } from "./builtin.ts";
 import { versionOf, writeText } from "./files.ts";
+import { pageLine } from "./know.ts";
 import { calledAs, type Skill } from "./skillFiles.ts";
 import type { AgentSnapshot, AgentUse, HelperSnapshot } from "./types.ts";
 
 /** A context file that is always in view and longer than this is only named, or it would crowd out the work. */
 const MAX_ALWAYS = 40_000;
+
+/** Its context files, copied to a folder it may read. Null = it has none. */
+export function copyPages(agent: Pick<HelperSnapshot, "name" | "context">, copies: string): string | null {
+  if (agent.context.length === 0) return null;
+  const folder = join(copies, `${agent.name}-${versionOf(...agent.context.flatMap((c) => [c.name, c.text]))}`);
+  if (!existsSync(join(folder, "context"))) {
+    mkdirSync(join(folder, "context"), { recursive: true });
+    for (const c of agent.context) writeText(join(folder, "context", c.name), c.text);
+  }
+  return folder;
+}
 
 /**
  * What an agent is told, and the folder with its context files. The files are copied, so a chat keeps the ones it
@@ -28,17 +40,12 @@ function promptOf(agent: Omit<HelperSnapshot, "helpers">, copies: string, uses: 
   const parts = [`You are "${agent.title}": ${agent.description}`, agent.instructions];
   const home = /^[~/]/.test(agent.folder) ? agent.folder.replace(/^~/, homedir()) : null;
   if (home !== null && /\.\.\//.test(agent.instructions + agent.context.map((c) => c.text).join())) parts.push(`Paths above that start with ../ begin at ${home}; in its context files they begin at ${join(home, "context")}.`);
-  let folder: string | null = null;
-  if (agent.context.length > 0) {
-    folder = join(copies, `${agent.name}-${versionOf(...agent.context.flatMap((c) => [c.name, c.text]))}`);
-    if (!existsSync(join(folder, "context"))) {
-      mkdirSync(join(folder, "context"), { recursive: true });
-      for (const c of agent.context) writeText(join(folder, "context", c.name), c.text);
-    }
+  const folder = copyPages(agent, copies);
+  if (folder !== null) {
     const shown = agent.context.filter((c) => c.always && c.text.length <= MAX_ALWAYS);
     for (const c of shown) parts.push(`<context name="context/${c.name}">\n${c.text.trimEnd()}\n</context>`);
     const others = agent.context.filter((c) => !shown.includes(c));
-    if (others.length > 0) parts.push(`Read these when you need them. They are in ${join(folder, "context")}:\n${others.map((c) => `- ${c.name}${c.always ? " (read it before you start)" : ""}`).join("\n")}`);
+    if (others.length > 0) parts.push(`Pages about your work. Open each when you get to it, not all at the start. Where one differs from what stands above, from a rule or from how this repo does it, those go first. They are in ${join(folder, "context")}:\n${others.map((c) => `- ${pageLine(c)}${c.always ? " (read it before you start)" : ""}`).join("\n")}`);
   }
   // `?? null`: chats from before agents had this.
   const stop = agent.stopForOk ?? null;
@@ -57,6 +64,8 @@ export interface SessionParts {
   connected?: string;
   /** Everybody in the chat gets it, also the agents of other repos. */
   ticket?: string;
+  /** Where the chat works. Null = in no repo. */
+  place?: Place | null;
   /** Only for those who change files. */
   changing?: string;
   /** How work goes to other repos. Only the chat's own agent hears it, unless its `helpers` may do that too. */
@@ -104,6 +113,22 @@ function beforeYouStart(who: Pick<HelperSnapshot, "name" | "skills">, { skills, 
   return `# Before you start\n${steps.map((s) => `- ${s}`).join("\n")}`;
 }
 
+/** `copy` = a worktree the app made for this chat; `own` = the folder the user works in. */
+export type Place = "copy" | "own";
+/** For every agent of a chat in a repo: which folders are whose, how it gets at other code, and what a guardrail means. */
+export function placeText(place: Place, uses: readonly AgentUse[], /** It has add_folder. */ adds: boolean): string {
+  const [reads, changes, commands] = (["read", "change", "commands"] as const).map((u) => uses.includes(u));
+  const lines = [
+    place === "copy" ? "Your folder is this chat's own copy of the repo (a git worktree) on a branch of its own; the app made both. What you change here does not show in the user's folder or in other chats." : "",
+    reads ? `To look at another branch, repo or copy: ${CONNECTIONS} with its name says where its folders are and what is not committed there. Its code is not here? ${GET_REPO}. You may read every repo of the user without asking. Only read there: those folders are somebody's open work.` : "",
+    changes ? (adds ? `To change another repo or branch: ${ADD_FOLDER} first; it makes the copy and the branch, and the user sees them beside this chat. Never \`git worktree add\` or \`git clone\` by hand, that work would be hidden from them.` : "Something has to change in another repo or branch? Say in your answer what and where; you don't do it yourself.") : "",
+    reads ? "Outside of repos don't look around on this computer. A file the user names you may open. Throwaway files go in a temporary folder, never in a repo." : "",
+    "Guardrails check each step before it happens. \"Blocked\" is an answer: don't try the same with another command, a script, another folder or through a helper. Go on with what doesn't need it, and say what was not done and why. Files with passwords and keys stay closed; take the name of a setting, never ask for its value.",
+    commands ? "Some steps wait for the user's OK. Make such a command one step that can be read at a glance: no long chains, nothing risky behind something harmless. A no counts: don't come back with the same in other words." : "",
+  ].filter(Boolean);
+  return `# Where you work and what is open to you\n${lines.map((l) => `- ${l}`).join("\n")}`;
+}
+
 /** Tools that Claude sees only by name until it looks them up. Only those the agent may call: it would look for the others in vain. */
 const toLookUp = (lines: readonly string[]) => (lines.length === 0 ? "" : `# Tools to look up\nBefore the first call get one with ToolSearch ("select:" and its name). It then says how it is used.\n${lines.map((l) => `- ${l}`).join("\n")}`);
 
@@ -113,12 +138,12 @@ export const MOST_IN_ANSWER = 12;
 const startsText = (starts: readonly string[] = []) => (starts.length === 0 ? "" : `You may start ${starts.join(", ")} with the Agent tool, at most ${MOST_STARTS}. Only for a separate part that can run beside another, or for a check of your finished work; otherwise do it yourself. They know only what you write: goal, what is known, where to look, the rules that fit, what you want back. They change no files and start nobody. Say in your answer what they checked.`);
 
 /** The chat's agent as the provider needs it, and what it may read outside the repo. The parts that change most often stand last, so what is before them stays in the provider's memory. */
-export function agentForSession(snapshot: AgentSnapshot, { copies, rules, connected = "", ticket = "", changing = "", gives, lead = "", leadTools = [], readTools = [], notes = false, toolLines = () => [], toolsOf = () => [], skills = [], byItself = false }: SessionParts): Pick<SessionSkills, "agent" | "instructions" | "readFolders"> {
+export function agentForSession(snapshot: AgentSnapshot, { copies, rules, connected = "", ticket = "", place = null, changing = "", gives, lead = "", leadTools = [], readTools = [], notes = false, toolLines = () => [], toolsOf = () => [], skills = [], byItself = false }: SessionParts): Pick<SessionSkills, "agent" | "instructions" | "readFolders"> {
   const told = (who: HelperSnapshot | AgentSnapshot, helpers: readonly HelperSnapshot[], isHelper: boolean) => {
     const changes = who.uses.includes("change");
     const lines = [...(isHelper ? [] : leadTools), ...(who.uses.includes("read") ? readTools : []), ...(notes && changes && who.uses.includes("commands") ? [NOTES_LINE] : []), ARTIFACTS_LINE, ...toolLines(who.name)];
     const plain = rules === "" && skills.length + helpers.length === 0;
-    return [rules, plain ? "" : beforeYouStart(who, { byItself, skills, helpers, pages: rules.includes(PAGES) }), rules === "" ? "" : rulesDuty(who), connected, connected === "" || who.name === LEAD ? "" : dutyText(who), toLookUp(lines), changes ? changing : "", gives && (!isHelper || gives.helpers) ? gives.text : "", isHelper ? "" : lead, ticket].filter(Boolean).join("\n\n");
+    return [rules, plain ? "" : beforeYouStart(who, { byItself, skills, helpers, pages: rules.includes(PAGES) }), rules === "" ? "" : rulesDuty(who), connected, connected === "" || who.name === LEAD ? "" : dutyText(who), toLookUp(lines), place === null ? "" : placeText(place, who.uses, gives !== undefined && (!isHelper || gives.helpers)), changes ? changing : "", gives && (!isHelper || gives.helpers) ? gives.text : "", isHelper ? "" : lead, ticket].filter(Boolean).join("\n\n");
   };
   const own = promptOf(snapshot, copies, snapshot.uses, false);
   const folders = [own.folder];

@@ -46,7 +46,7 @@ import { registerSettingsMethods } from "./settings/methods.ts";
 import { SettingsStore } from "./settings/store.ts";
 import type { SessionOptions, SessionSkills, ToolCall, ToolVerdict } from "./providers/types.ts";
 import { Agents } from "./skills/agents.ts";
-import { agentForSession } from "./skills/forClaude.ts";
+import { agentForSession, copyPages } from "./skills/forClaude.ts";
 import { AgentDrafts } from "./skills/draft.ts";
 import { calledAs, SkillFiles } from "./skills/skillFiles.ts";
 import { fields, projectOf, registerAgentMethods, textOf } from "./skills/methods.ts";
@@ -364,9 +364,10 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       if (program !== "claude") {
         // It has no tool that lists skills, and does not load `.claude` for us: it reads the copies.
         const copies = byItself ? pluginFor(projectId, false) : plugin;
-        const solo = soloAgent(snapshot, PROVIDERS[program], [OWN_LIST_TEXT, told.text, soloSkills(copies, usable), folder === null ? "" : innerText(folder), theirs.length > 0 ? PACKAGES_LINE : "", thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "", tickets.textFor(thread.id)]);
+        const pages = copyPages(snapshot, join(dataDir, "agent-copies"));
+        const solo = soloAgent(snapshot, PROVIDERS[program], [OWN_LIST_TEXT, told.text, soloSkills(copies, usable), folder === null ? "" : innerText(folder), theirs.length > 0 ? PACKAGES_LINE : "", thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "", tickets.textFor(thread.id)], pages);
         const held = guard.closed(thread, solo.agent, [], OTHER_PROGRAMS.find((p) => p.id === program)?.asks === true);
-        const folders = [...(copies === null ? [] : [copies]), ...pluginFolders, ...told.readFolders, ...(team ? [team.root, ...team.code] : []), ...theirs.flatMap((c) => (c.how === "run" ? [] : [c.path])), ...added];
+        const folders = [...(copies === null ? [] : [copies]), ...(pages === null ? [] : [pages]), ...pluginFolders, ...told.readFolders, ...(team ? [team.root, ...team.code] : []), ...theirs.flatMap((c) => (c.how === "run" ? [] : [c.path])), ...added];
         return { ...solo, plugin: null, readFolders: [...new Set(folders.flatMap((f) => (existsSync(f) ? [f, realpathSync(f)] : [f])))], ownSettings: false, tools: [], jira: false, openSkill: copies === null ? {} : Object.fromEntries(usable.map((s) => [s.name, `read ${join(copies, "skills", s.name, "SKILL.md")}`])), closed: { ...held, rules: [...held.rules, ...theirs] }, ...(noRepo ? { noRepo } : {}) };
       }
       const agent = agentForSession(snapshot, {
@@ -374,6 +375,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         rules: [told.text, theirs.length > 0 ? PACKAGES_LINE : "", folder === null ? "" : innerText(folder)].filter(Boolean).join("\n\n"),
         connected: known ? reposText(team.root) : neighbours.length > 0 ? connectedText(neighbours) : "",
         ticket: tickets.textFor(thread.id),
+        place: noRepo ? null : thread.workspaceKind === "existing" ? "own" : "copy",
         changing: thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "",
         ...(gives ? { gives: { text: foldersText(list), helpers: watched } } : {}),
         lead: [CHECKLIST_TEXT, known ? lookItUpText(team.root, team.start, fetches) : ""].filter(Boolean).join("\n\n"),

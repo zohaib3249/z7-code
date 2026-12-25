@@ -28,7 +28,7 @@ test("a plan goes through the form and back without a change; what was kept from
     repos: [{ repo: "web", uses: "GET /report", state: "works", why: "the answer stays" }],
     before: [{ text: "The page asks for rows", at: "src/report.ts:12" }],
     after: [{ text: "The page asks for rows (all of them)", at: null }, { text: "It is saved", at: "src/csv.ts" }],
-    steps: [{ title: "Write it", repo: "web", who: "coder", follows: "add-export", details: "First this", files: [{ path: "src/csv.ts", how: "new", changes: [{ part: "toCsv(rows: Row[])", what: "makes the text: one line each", code: "if (a) {\n    b();\n}" }, { part: "", what: "takes out the old import", code: "" }] }] }],
+    steps: [{ title: "Write it", repo: "web", who: "coder", follows: "add-export", context: "Like toJson in src/json.ts:3", details: "First this", done: "npm test passes", files: [{ path: "src/csv.ts", how: "new", changes: [{ part: "toCsv(rows: Row[])", what: "makes the text: one line each", code: "if (a) {\n    b();\n}" }, { part: "", what: "takes out the old import", code: "" }] }] }],
     tests: [{ title: "Quotes", kind: "edge", setup: "A name with ;", action: "toCsv", expect: "\"a;b\"", file: "src/csv.test.ts" }],
     command: "npm test",
     risks: ["Big files"],

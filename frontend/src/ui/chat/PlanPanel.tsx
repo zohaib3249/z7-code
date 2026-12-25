@@ -210,6 +210,7 @@ function Lines({ client, data: { thread }, plan, isNewest, open }: Props & { pla
                   {row(`step.${i}`, "font-medium", undefined, "h4")}
                   {row(`who.${i}`, "text-sm text-quiet")}
                 </div>
+                {s.context && <Named name="What to know first">{row(`context.${i}`)}</Named>}
                 {row(`details.${i}`)}
                 {s.files.map((f, j) => (
                   <div key={f.path} className="flex flex-col gap-1.5">
@@ -230,6 +231,7 @@ function Lines({ client, data: { thread }, plan, isNewest, open }: Props & { pla
                     ))}
                   </div>
                 ))}
+                {s.done && <Named name="Done when">{row(`done.${i}`)}</Named>}
               </div>
             </li>
           ))}

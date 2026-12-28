@@ -104,7 +104,7 @@ test("without a repo the team answers with those of it that look things up; it c
   const skills = opts.skills!;
   assert.doesNotMatch(skills.instructions, /repos of the team|git status|outside of this copy/);
   assert.deepEqual([skills.plugin, skills.agent!.uses, skills.map, skills.fetches, skills.worksIn], [null, ["read", "web", "jira"], true, true, false]);
-  assert.match(skills.instructions, /^# Agent: Team\nYou are "Team"[^]*\n# Mode: Auto\n[^]*# Tools \(MCP\)[^]*# Agents you can start[^]*# Rules[^]*# Where you work: no repo/, "who, the mode, what it can call on, then the rest");
+  assert.match(skills.instructions, /^# Agent: Team\nYou are "Team"[^]*\n# Mode: Auto\n[^]*# Tools \(MCP\)[^]*# Helpers \(sub-agents\) you can start[^]*# Rules[^]*# Where you work: no repo/, "who, the mode, what it can call on, then the rest");
   assert.doesNotMatch(skills.instructions, /\n- (code|ui): /, "ways that change something need a repo");
   assert.deepEqual(skills.agent!.helpers.map((h) => [h.name, h.uses]), [["planner", ["read", "jira"]], ["debugger", ["read", "web"]], ["reviewer", ["read"]], ["helper", ["read", "web", "jira"]]]);
   assert.deepEqual(s.team.given(threadId).items.filter((i) => i.kind !== "rule").map((i) => i.title), ["Planner", "Debugger", "Reviewer", "Helper"]);

@@ -22,7 +22,7 @@ test("the agent is told who it is, its always files, and where the others are; t
   assert.deepEqual(agentForSession(snapshot, { copies: home.dir, rules: "Rules of this repo" }), s, "the same again: no new process");
   assert.ok(existsSync(s.readFolders[0]!));
   const text = agentForSession({ ...snapshot, helpers: [helper] }, { copies: home.dir, rules: "" }).instructions;
-  assert.match(text, /# Agents you can start\nThe Agent tool lists them[\s\S]*It knows only what you write/, "also in a repo without rules");
+  assert.match(text, /# Helpers \(sub-agents\) you can start\nA helper and a sub-agent are the same[^\n]*The tool lists them[\s\S]*It knows only what you write/, "also in a repo without rules");
 });
 
 test("what an agent may use holds at every call, for it and for its helpers", (t) => {

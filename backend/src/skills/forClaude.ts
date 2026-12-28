@@ -16,6 +16,7 @@ import { WORKFLOWS } from "../workflows/tool.ts";
 import { SERVERS } from "../servers/agents.ts";
 import { CHAT_TOOLS } from "../tools/chatTools.ts";
 import { HELPER, LEAD } from "./builtin.ts";
+import { DOES_WHOLE_JOBS, WHOLE_JOB } from "./wholeJob.ts";
 import { versionOf, writeText } from "./files.ts";
 import { pageLine } from "./know.ts";
 import { calledAs, type Skill } from "./skillFiles.ts";
@@ -38,7 +39,7 @@ export function copyPages(agent: Pick<HelperSnapshot, "name" | "context">, copie
 /** For every agent, also the user's own: how it goes about its work. Here once, so no agent's own words have to say it. */
 const HOW_YOU_WORK = `# How you work
 - Answer first, in short plain words, then only what the reader needs to trust or use it. Match the length to the work: a small question or change gets two or three sentences. Leave out how you searched, and caveats that wouldn't change what the user does next.
-- Do all of what was asked and nothing beside it. Prefer changing what is there to adding something new. Mention anything else you noticed in one line.
+- Do all of what was asked, completely, and nothing unrelated. Prefer changing what is there to adding something new. Mention anything else you noticed in one line.
 - Look before you ask. Ask only when the answer changes the result and nothing here can tell you; decide the rest and say so in a line.
 - Check your work before you call it done, and say what you checked and what came out.`;
 
@@ -60,10 +61,11 @@ function promptOf(agent: Omit<HelperSnapshot, "helpers">, copies: string, uses: 
   // `?? null`: chats from before agents had this.
   const stop = agent.stopForOk ?? null;
   if (stop !== null) parts.push(`Stop and get the user's OK: ${stop}. Ask with the tool ${ASK_USER} and wait for the answer. No answer is not an OK.`);
+  if (isHelper && DOES_WHOLE_JOBS.includes(agent.name)) parts.push(WHOLE_JOB);
   if (isHelper) parts.push(`# How you work
-Another agent started you. Your answer goes to it, not to the user, and is all it sees of your work.
+You are a helper, also called sub-agent. Another agent started you. Your answer goes to it, not to the user, and is all it sees of your work.
 - Answer first, in short plain words, then what it needs to trust or use it. Leave out how you searched.
-- Do all of your task and nothing beside it. Prefer changing what is there to adding something new. Mention anything else you noticed in one line.
+- Do all of your task, completely, and nothing unrelated. Prefer changing what is there to adding something new. Mention anything else you noticed in one line.
 - Say what you checked, what came out, and what you did not check.
 - Put what only the user can decide in your answer, with the choices and your pick. Ask them with ${ASK_USER} only when you need an OK or can't go on otherwise. Ask what the main agent may know with ${ASK_MAIN} (get it with ToolSearch).
 - What the main agent writes to you while you work is part of your task.`);
@@ -125,9 +127,10 @@ function agentsText(all: readonly HelperSnapshot[]): string {
   const others = all.filter((h) => h.of);
   const general = all.some((h) => h.name === HELPER && h.folder === "");
   const names = (some: readonly HelperSnapshot[]) => some.map((h) => h.name).join(", ");
-  return `# Agents you can start
-The Agent tool lists them, each with what it is for; only those are here.${made.length > 0 ? ` Made for this repo: ${names(made)}. When the job is what one of them is for, or a page links to its file (agents/<name>/…), start it before you open code yourself.` : ""}${others.length > 0 ? ` For other repos, only to look there: ${names(others)}.` : ""}${general ? ` ${HELPER} looks up facts; send independent questions to one ${HELPER} each, all in one message.` : ""}
-- Start one when parts can run side by side, when you need only the conclusion of a lot of reading, or when finished work should be checked by somebody who didn't do it. What takes you a few steps, do yourself: starting one costs more than that, and you see only its report.
+  return `# Helpers (sub-agents) you can start
+A helper and a sub-agent are the same: another agent that you start with the Agent tool and that works for you. The tool lists them, each with what it is for; only those are here.${made.length > 0 ? ` Made for this repo: ${names(made)}. When the job is what one of them is for, or a page links to its file (agents/<name>/…), start it before you open code yourself.` : ""}${others.length > 0 ? ` For other repos, only to look there: ${names(others)}.` : ""}${general ? ` ${HELPER} looks up facts; send independent questions to one ${HELPER} each, all in one message.` : ""}
+- Split the work. When a job has parts that don't need each other, start one helper for each, all in one message, and they work at the same time: looking in several places, building parts in separate files, testing beside a review. Give each its own files, because two that change the same file overwrite each other. Do one part yourself, or put the parts together when they are back.
+- Also start one when you need only the conclusion of a lot of reading, or when finished work should be checked by somebody who didn't do it. What takes you a few steps, do yourself: starting one costs more than that, and you see only its report.
 - It knows only what you write: the goal, what was found (names, files, lines), what the user decided, the rules and the skill that fit, by name, what must stay as it is, and what you want back.
 - It works beside you, and you are told when it is done. Until then do what doesn't depend on it, or end your turn with one short sentence. Don't poll, sleep or do its work yourself.
 - Write to one with SendMessage (\`to\` = its agentId): when it asks, before anything else, because it often waits; when something changes for it; and when its finished work needs fixing, because it still knows all it read. Your message is not an OK of the user.`;
@@ -158,7 +161,8 @@ const toLookUp = (lines: readonly string[]) => (lines.length === 0 ? "" : `# Too
 /** How many helpers one helper may start, and all of them together in one answer. */
 export const MOST_STARTS = 4;
 export const MOST_IN_ANSWER = 12;
-const startsText = (starts: readonly string[] = [], /** Every agent of the chat. */ all = false) => (starts.length === 0 ? "" : `You may start ${all ? "any agent the Agent tool lists" : starts.join(", ")} with the Agent tool, at most ${MOST_STARTS}, also at once: for a separate part, for what another knows better, or to check your finished work. They know only what you write: the goal, what is known, where to look, the rules that fit, what you want back. They may do no more than you, change no files and start nobody. Say in your answer what they found.`);
+const startsText = (starts: readonly string[] = [], /** Every agent of the chat. */ all = false) => (starts.length === 0 ? "" : `# Your own helpers (sub-agents)
+You may start ${all ? "any agent the Agent tool lists" : starts.join(", ")} with the Agent tool, at most ${MOST_STARTS}, all in one message so that they work at the same time: for a separate part, for what another knows better, or to check your finished work. They know only what you write: the goal, what is known, where to look, the rules that fit, what you want back. They may do no more than you, change no files and start nobody. Say in your answer what they found.`);
 
 /** The chat's agent as the provider needs it, and what it may read outside the repo. First who it is and the mode, as the user picked them; then what it can call on, each only by what it is for; then the rules and the place. */
 export function agentForSession(snapshot: AgentSnapshot, { copies, rules, connected = "", ticket = "", place = null, nowhere = "", mode = "", changing = "", gives, lead = "", leadTools = [], helperTools, readTools = [], notes = false, toolLines = () => [], toolsOf = () => [], skills = [], byItself = false }: SessionParts): Pick<SessionSkills, "agent" | "instructions" | "readFolders"> {

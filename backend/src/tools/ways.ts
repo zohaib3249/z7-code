@@ -1,4 +1,5 @@
 import { UI_TEXT } from "../preview/look.ts";
+import { WHOLE_JOB } from "../skills/wholeJob.ts";
 import { USER_SERVER } from "./askUser.ts";
 
 /** Something is settled that was not asked with a card. */
@@ -48,7 +49,9 @@ Work the change out in full and write it down, so that the user can correct it b
    - Match the length to the change: a one-line change gets a line or two for each part. What you don't know goes under "open".
 4. If the tool sends it back, something is missing. Look it up in the code.
 5. When the user asks for a change or comments, show the whole plan again. If a comment is wrong, say why instead.
-6. Once it is shown, say in one or two sentences what it changes and what the user should look at, and stop. They start it.`;
+6. Once it is shown, say in one or two sentences what it changes and what the user should look at, and stop. They start it.
+
+${WHOLE_JOB}`;
 
 const INVESTIGATE = `# How something is found out
 The user wants to know something. Find it out and change nothing. They should be able to act after your first sentence, check each claim in a minute, and see plainly what you don't know.
@@ -97,9 +100,11 @@ Fixed in \`readCoupon\`, which now turns the text into a number. The new test 'a
 
 const ASK = `Something open changes the result and only the user knows it. Look in the code first, then ask with mcp__user__ask: one question at a time, two to four choices, your pick first, each with what it means for the user. Record what gets settled without a question with ${AGREE}. When nothing is open any more, call this tool again for the next step.`;
 
-const CODE = `Make the change without asking for each step. First find the newest thing of the same kind in the repo and do it that way, reuse what is there, and add nothing the task doesn't need. It is done when it follows the rules and skills of this repo, is tested, and, beyond a few lines, was read by somebody who did not write it.
+const CODE = `Make the change without asking for each step. First find the newest thing of the same kind in the repo and do it that way, and reuse what is there. When it has several parts, split them between helpers (sub-agents) that build at the same time. It is done when it follows the rules and skills of this repo, is tested, and, beyond a few lines, was read by somebody who did not write it.
 If another repo has to change too, add it with add_folder as soon as you know, settle the names and formats both sides use, then change it there.
-If it turns out bigger or riskier than you said, stop and call this tool again with "plan".`;
+If it turns out riskier than you said, stop and call this tool again with "plan".
+
+${WHOLE_JOB}`;
 
 const UI = `Work on the page.\n${UI_TEXT.slice(UI_TEXT.indexOf("\n") + 1)}`;
 

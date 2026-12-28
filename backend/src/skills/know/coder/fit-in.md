@@ -6,7 +6,7 @@ Find these, with a real file for each. Two or three searches each are enough.
 - **Who depends on it.** Every caller of what you change, and what else reads its output: tests, other files by name in a string, templates, settings, other repos.
 - **How it is checked.** The real commands, from the package file, Makefile or the CI file.
 
-How big should it be? Picture the diff of somebody who knows this repo well and is short of time. Yours should be about that size.
+How big should it be? As big as the whole goal needs: nothing missing, and nothing that somebody who knows this repo well would call unneeded.
 
 Leave out, unless the task or a rule of the repo asks for it:
 - a setting, parameter or switch nobody will use now

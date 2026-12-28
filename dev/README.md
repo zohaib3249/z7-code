@@ -47,7 +47,7 @@ and a helper, a long one, and one whose folder is gone.
 ## A real Claude on made-up servers
 
 `node dev/realAgent.ts` lets a real Claude work with a server, a cluster, Docker and a repo's workflows, all of them made up and thrown away
-afterwards, and says what went wrong. One alone: `docker`, `server`, `cluster` or `workflows`; `feature` and `bug` are two small real jobs with a hidden check, to compare before and after a change of the prompts. It uses your own sign-in and some of its limit.
+afterwards, and says what went wrong. One alone: `docker`, `server`, `cluster` or `workflows`; `feature`, `bug` and the larger `big` are real jobs with a hidden check, to compare before and after a change of the prompts. It uses your own sign-in and some of its limit.
 
 ## What the made-up Claude does
 

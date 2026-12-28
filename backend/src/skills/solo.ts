@@ -4,6 +4,7 @@ import type { ChatMode } from "../../../shared/work.ts";
 import type { SessionAgent } from "../providers/types.ts";
 import { LEAD } from "./builtin.ts";
 import { pageLine } from "./know.ts";
+import { DOES_WHOLE_JOBS, WHOLE_JOB } from "./wholeJob.ts";
 import type { AgentSnapshot } from "./types.ts";
 
 // In a chat with another program than Claude one agent does everything: it has no helpers and none of the app's tools,
@@ -11,7 +12,7 @@ import type { AgentSnapshot } from "./types.ts";
 
 const TEAM_OF_ONE = `You do the whole piece of work yourself. It is good when the user has what they asked for, and you saw proof of every claim in your answer.
 1. Look at the code before you change it: follow the flow from start to end and find who else uses what you change. If something is wrong, list where its data comes from and check each hop from there to the result until you find the first that is not right.
-2. Make the smallest change that does all of what was asked. Reuse what the repo has, and change nothing beside it.
+2. Make a change that does all of what was asked, in the simplest way. Reuse what the repo has, and change nothing beside it.
 3. Run the tests that belong to it, and read your own change once more as a stranger would.
 If something only the user knows changes the result, ask at the end of your answer, with the choices and your pick.
 End with what changed, how it was checked, and what is still open. A test that was not run has not passed.`;
@@ -29,6 +30,7 @@ export function soloAgent(snapshot: AgentSnapshot, mode: string, parts: readonly
     instructions: [
       `# Agent: ${snapshot.title}\n${team ? TEAM_OF_ONE : `You are "${snapshot.title}": ${snapshot.description}\n\n${snapshot.instructions}`}`,
       mode,
+      uses.includes("change") && (team || DOES_WHOLE_JOBS.includes(snapshot.name)) ? WHOLE_JOB : "",
       ...files,
       others.length > 0 && pages !== null ? `Pages about your work. Open each when you get to it, not all at the start. They are in ${join(pages, "context")}:\n${others.map((c) => `- ${pageLine(c)}`).join("\n")}` : "",
       (snapshot.stopForOk ?? null) === null ? "" : `Stop and get the user's OK: ${snapshot.stopForOk}. Ask at the end of your answer and wait. No answer is not an OK.`,

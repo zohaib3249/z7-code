@@ -19,7 +19,8 @@ const dir = realpathSync(mkdtempSync(join(tmpdir(), "z7-sizes-")));
 const PARTS: [RegExp, string][] = [
   [/^# Rules|^<rules|^## (Only for|For every|Pages in)|^Read these before/, "rules and pages"],
   [/^# How you work/, "how to answer"],
-  [/^# (Skills|Agents you can start)/, "how to work with skills and helpers"],
+  [/^# Finish the whole job/, "finish the whole job"],
+  [/^# (Skills|Helpers|Your own helpers)/, "how to work with skills and helpers"],
   [/^# What the rules ask/, "duty: rules"],
   [/^# (Connected repos|What you owe)/, "other repos"],
   [/^# Tools \(MCP\)/, "tool hints"],

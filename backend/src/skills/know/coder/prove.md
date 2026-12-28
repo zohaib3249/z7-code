@@ -1,7 +1,7 @@
 # Prove it: before you say it is done
 
 1. **The test first, where behaviour changes.** Write it, run it, and see it fail for the reason you expect. A test that was never red proves nothing. Real values, one behaviour, the result and not which function was called. Stand-ins only for what is outside (network, clock, paid service).
-2. **Then the smallest code that makes it pass.**
+2. **Then the simplest code that makes it pass.**
 3. **Run what is around it**: the test file, the tests of every caller you found, types, linter, and the build when you touched settings or exports. Read the output to the end: number passed, failed, skipped.
 4. **Use it once for real** when it can be done here: call the endpoint on this computer, run the command, open the page. A green test with a wrong setting is still broken.
 5. **Read your diff as a stranger**, line by line:

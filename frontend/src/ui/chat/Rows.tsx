@@ -26,7 +26,7 @@ import { AutoRow } from "../auto/InChat.tsx";
 import { ArtifactCard } from "../artifacts/Card.tsx";
 import { Files } from "../Attached.tsx";
 import { Button, ErrorText, Exact, IconButton } from "../bits.tsx";
-import { useAction, useAnswer } from "../hooks.ts";
+import { Past, useAction, useAnswer } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { SavedDialog } from "../settings/SavedMessages.tsx";
 import { AskCard } from "./AskCard.tsx";
@@ -77,6 +77,8 @@ const PLAN_STATE = { open: null, replaced: null, started: "Started", refused: "Y
 const NOTE = { quiet: "text-quiet", busy: "text-quiet", bad: "text-bad" };
 
 export function Rows({ client, rows, data, connected, clone, takeBack, onOpenChanges, onOpenPull, onOpenPlan, onOpenAgent }: { client: WsClient; rows: readonly TimelineRow[]; data: ThreadData; connected: boolean; /** Set while its repo is not on this computer. */ clone: CloneView | null; takeBack: ReactNode; onOpenChanges: () => void; onOpenPull: () => void; onOpenPlan: (version: number) => void; onOpenAgent: (id: string) => void }) {
+  const past = use(Past);
+  const who = useWho();
   const mayFork = connected && data.thread.partOf === null && !data.runs.some((run) => isActive(run) || run.status === "queued");
   const show = (r: TimelineRow): ReactNode => {
     switch (r.kind) {
@@ -179,7 +181,7 @@ export function Rows({ client, rows, data, connected, clone, takeBack, onOpenCha
         return (
           <div key={r.key} className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm [overflow-wrap:anywhere] ${NOTE[r.tone]}`}>
             {r.tone === "busy" && <span aria-hidden className={`size-2 animate-pulse rounded-full bg-good`} />}
-            <span className="whitespace-pre-wrap">{r.action === "start" && data.thread.worktreeState === "creating" ? "Making a separate copy of the repo…" : r.text}</span>
+            <span className="whitespace-pre-wrap">{r.tone === "busy" && past ? `${who} was working when this was last seen.` : r.action === "start" && data.thread.worktreeState === "creating" ? "Making a separate copy of the repo…" : r.text}</span>
             {r.action === "again" && <TryAgain client={client} threadId={data.thread.id} connected={connected} clone={clone} takeBack={takeBack} />}
             {r.action === "stop-limit" && <GoesOn client={client} threadId={data.thread.id} at={data.runs.find((run) => r.key === `${run.id}:note`)?.usageLimitResetAt ?? null} connected={connected} />}
           </div>
@@ -339,8 +341,10 @@ function stepMark({ item, asked }: Step): { text: string; bad: boolean } | null 
   return item.status === "cancelled" ? { text: STATE.stopped, bad: false } : null;
 }
 const Mark = ({ step }: { step: Step }) => {
+  const past = use(Past);
   const mark = stepMark(step);
-  return mark && <span className={`shrink-0 text-sm ${mark.bad ? "text-bad" : mark.text === STATE.needs ? "text-ask" : ""}`}>{mark.text}</span>;
+  // Nobody knows if it still does.
+  return mark && !(past && mark.text === STATE.working) && <span className={`shrink-0 text-sm ${mark.bad ? "text-bad" : mark.text === STATE.needs ? "text-ask" : ""}`}>{mark.text}</span>;
 };
 
 const titleOf = ({ item }: Step, folder: string | null): string => {
@@ -469,9 +473,10 @@ function Steps({ todos, live }: { todos: TodoListPayload["todos"]; live: boolean
 function Helper({ item, steps }: { item: Item<HelperPayload>; steps: readonly Step[] }) {
   const { title, woken, prompt, result, lastAction, actions, dollars, tokens } = item.payload;
   const running = item.status === "running";
+  const past = use(Past);
   const open = use(OpenAgent);
   const needsYou = steps.some((s) => s.asked === "waiting");
-  const state = needsYou ? STATE.needs : running ? (lastAction ?? STATE.working) : item.status === "failed" ? STATE.failed : item.status === "cancelled" ? STATE.stopped : STATE.finished;
+  const state = needsYou ? STATE.needs : running ? (past ? "Was working" : (lastAction ?? STATE.working)) : item.status === "failed" ? STATE.failed : item.status === "cancelled" ? STATE.stopped : STATE.finished;
   const cost = dollars === null ? null : dollars < 0.01 ? "under $0.01" : `about $${dollars.toFixed(2)}`;
   const by = wentBy(steps);
   const used = tokens?.reduce((n, t) => n + t.input + t.output + t.cacheWritten + t.cacheRead, 0) ?? 0;

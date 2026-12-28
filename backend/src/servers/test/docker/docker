@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // A made-up `docker` for trying things out: it keeps what there is in the file FAKE_DOCKER and never talks to a real one.
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const file = process.env.FAKE_DOCKER ?? "/dev/null";
@@ -45,12 +46,33 @@ const each = (from, work) => args.slice(from).filter((a) => !a.startsWith("-")).
 if (what === "--version") console.log("Docker version 29.1.3");
 else if (what === "version") console.log("29.1.3");
 else if (what === "context") console.log(all.host ?? "unix:///var/run/docker.sock");
-else if (what === "ps") {
-  const rows = all.containers.filter((c) => c.up || has("-a", "-aq"));
+else if (what === "image" && sub === "inspect") all.images.some((i) => `${i.Repository}:${i.Tag}` === last) ? console.log("x") : fail(`No such image: ${last}`);
+else if (what === "pull") {
+  if (last.includes("missing")) fail(`manifest for ${last} not found: manifest unknown`);
+  const [Repository, Tag = "latest"] = last.split(":");
+  all.images.push({ ID: `sha256:${String(all.images.length).padStart(64, "0")}`, Repository, Tag, Size: "100MB", CreatedSince: "2 weeks ago" });
+  save();
+} else if (what === "run") {
+  // Something that answers at each port, as a database would.
+  const image = args[args.indexOf("--") + 1];
+  const after = (name) => args.flatMap((a, i) => (args[i - 1] === name ? [a] : []));
+  const ports = after("-p").map((p) => Number(p.split(":")[1]));
+  const code = `for (const p of ${JSON.stringify(ports)}) require("net").createServer((s) => { s.on("error", () => {}); s.end("hello from ${image}\\n"); }).listen(p, "127.0.0.1")`;
+  const child = image.includes("broken") ? null : spawn(process.execPath, ["-e", code], { detached: true, stdio: "ignore" });
+  child?.unref();
+  const ID = [...Array(64)].map(() => Math.floor(Math.random() * 16).toString(16)).join("");
+  all.containers.push({ ID, Names: after("--name")[0], Image: image, up: child !== null, ago: "1 second", Ports: "", labels: Object.fromEntries(after("--label").map((l) => l.split("="))), boot: "no", pid: child?.pid, args });
+  all.ran = [...(all.ran ?? []), args];
+  save();
+  console.log(ID);
+} else if (what === "ps") {
+  const label = has("--filter") ? args[args.indexOf("--filter") + 1].split("=") : null;
+  const rows = all.containers.filter((c) => (c.up || has("-a", "-aq")) && (label === null || c.labels[label[1]] === label[2]));
   if (has("-q", "-aq")) rows.forEach((c) => console.log(c.ID.slice(0, 12)));
   else rows.map(seen).forEach(render);
 } else if (what === "inspect") each(3, (id) => {
   const c = find(id);
+  if (format.includes("State.Health")) return console.log(`${c.up ? "running" : "exited"} ${c.args?.some((a) => a.startsWith("--health-cmd")) ? "healthy" : ""}`);
   render({ ...c, Id: c.ID, Name: `/${c.Names}`, "Config.Image": c.Image, "State.Status": c.up ? "running" : "exited", "State.ExitCode": c.up ? 0 : (c.code ?? 1), "State.StartedAt": "2026-12-28T08:00:00Z", "HostConfig.RestartPolicy.Name": c.boot, Path: "/run" });
 });
 else if (what === "stats") all.containers.filter((c) => c.up).forEach((c, i) => render({ ...c, CPUPerc: `${(i * 3.4 + 0.2).toFixed(2)}%`, MemUsage: `${i * 80 + 24}.5MiB / 7.75GiB` }));
@@ -66,6 +88,7 @@ else if (what === "rm") {
   each(1, (id) => {
     const c = find(id);
     if (c.up && !has("-f")) fail(`cannot remove container "/${c.Names}": container is running: stop the container before removing or force remove`);
+    if (c.pid) process.kill(c.pid);
     all.containers = all.containers.filter((x) => x !== c);
   });
   save();
@@ -95,5 +118,6 @@ else if (what === "rm") {
   const line = (n) => console.log(`logger=http level=info msg="request done" status=200 n=${n}`);
   for (let i = 1; i <= 12; i++) line(i);
   if (has("--follow")) setInterval(() => line("new"), 2_000);
-} else if (what === "exec") console.log("a shell in the container");
+} else if (what === "exec" && process.stdin.isTTY) spawn("/bin/sh", [], { stdio: "inherit", env: { PS1: "/app # ", PATH: process.env.PATH } }).on("exit", (code) => process.exit(code ?? 0));
+else if (what === "exec") console.log("a shell in the container");
 else fail(`unknown command: docker ${what}`);

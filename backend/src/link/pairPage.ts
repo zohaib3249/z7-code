@@ -18,7 +18,8 @@ addEventListener("hashchange",()=>location.reload());
 (end?$("code"):app.hidden?$("end"):app).focus();
 const open=()=>{history.replaceState(null,"","/");location.reload()};
 // Opened from another app the browser keeps back that this device is known, until this page asks.
-post("/pair/known").then((r)=>{if(r.status===204&&!sessionStorage.tried){sessionStorage.tried="1";location.reload()}}).catch(()=>{});
+// A device that was removed at the computer (401) loses what the app kept here of the chats.
+post("/pair/known").then((r)=>{if(r.status===401){try{localStorage.clear()}catch{}}if(r.status===204&&!sessionStorage.tried){sessionStorage.tried="1";location.reload()}}).catch(()=>{});
 // 1 = type the code, 2 = say yes on the computer, 3 = connected.
 const step=(n)=>{
   document.body.dataset.step=n;

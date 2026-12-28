@@ -1,4 +1,4 @@
-import { type AgentAccess, type Cluster, type ClusterRow, FIELD, type RemoteFile, type Server } from "../../../../shared/servers.ts";
+import { type AgentAccess, type Cluster, type ClusterRow, FIELD, type RemoteFile, type SavedCommand, type Server } from "../../../../shared/servers.ts";
 
 /** What the page shows, read from its address. */
 export type Place = { at: "none" } | { at: "server"; id: string } | { at: "cluster"; context: string } | { at: "docker" } | { at: "new" } | { at: "commands" } | { at: "history" };
@@ -90,6 +90,9 @@ export const fieldsOf = (command: string): string[] => [...new Set([...command.m
 /** What is typed is one word for the shell, whatever is in it. */
 export const shellWord = (text: string): string => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`);
 export const filled = (command: string, values: Readonly<Record<string, string>>): string => command.replace(FIELD, (all, name: string) => (values[name] === undefined ? all : shellWord(values[name])));
+
+/** Those that are saved for everywhere, or for this place. */
+export const offeredAt = (all: readonly SavedCommand[], place: string): SavedCommand[] => all.filter((c) => c.servers === null || c.servers.includes(place));
 
 // ---------- docker ----------
 

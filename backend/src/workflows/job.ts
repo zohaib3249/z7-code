@@ -12,6 +12,7 @@ import { asText, ExprError, filled, filledText, holds, type Scope, truthy, type 
 import type { JobLog } from "./log.ts";
 import { Processes } from "./process.ts";
 import { listOf, type Map as Fields, mapOf, WorkflowError } from "./read.ts";
+import type { Services } from "./services.ts";
 import { find, searchPath } from "./versions.ts";
 import { readYaml } from "../lib/yaml.ts";
 
@@ -41,6 +42,9 @@ export interface JobInput {
   code: Code;
   /** Where upload-artifact puts things. */
   files: string;
+  services: Services;
+  /** Where the user's own databases are. */
+  closedPorts: readonly number[];
   log: JobLog;
   signal: AbortSignal;
   changed(): void;
@@ -111,8 +115,11 @@ export class Job {
       this.prepare();
       for (const from of [this.given.env, given.env]) for (const [k, v] of Object.entries(mapOf(from))) frame.env[k] = filledText(v, this.scope(frame));
       const steps = listOf(given.steps).map(mapOf);
-      row.steps = steps.map((s) => ({ name: nameOf(s), state: "waiting", note: null, startedAt: null, endedAt: null }));
-      for (const [i, s] of steps.entries()) await this.inJob(i, s, frame);
+      const { names } = this.given.services;
+      const first = names === "" ? [] : [`Start ${names}`];
+      row.steps = [...first, ...steps.map((s) => nameOf(s))].map((name) => ({ name, state: "waiting", note: null, startedAt: null, endedAt: null }));
+      if (first.length > 0) await this.beside(frame);
+      for (const [i, s] of steps.entries()) await this.inJob(i + first.length, s, frame);
       for (const post of this.after.reverse()) if (!this.signal.aborted) ((this.step = post.step), await post.run());
     } catch (err) {
       frame.failed = true;
@@ -138,6 +145,24 @@ export class Job {
       symlinkSync(real, join(this.home, path));
     }
     writeFileSync(join(this.temp, "event.json"), JSON.stringify(mapOf(this.given.contexts.github).event ?? {}, null, 2));
+  }
+
+  /** What it wants beside it stands in the first row. */
+  private async beside(frame: Frame): Promise<void> {
+    const row = this.given.row.steps[0]!;
+    Object.assign(row, { state: "running", startedAt: new Date().toISOString() });
+    this.given.changed();
+    try {
+      await this.given.services.begin({ signal: this.signal, line: (kind, text) => (this.line(kind, text), this.given.log.write()) });
+      row.state = this.signal.aborted ? "stopped" : "passed";
+    } catch (err) {
+      frame.failed = true;
+      Object.assign(row, { state: "failed", note: wordsOf(err) });
+      this.line("error", row.note!);
+    }
+    row.endedAt = new Date().toISOString();
+    this.given.log.write();
+    this.given.changed();
   }
 
   /** One of the job's own steps, with its row. */
@@ -220,7 +245,7 @@ export class Job {
         inputs: frame.inputs,
         env: { ...env, ...this.env },
         steps: frame.steps,
-        job: { status: frame.failed ? "failure" : "success" },
+        job: { status: frame.failed ? "failure" : "success", services: this.given.services.context },
         runner: { os: OS, arch: ARCH, temp: this.temp, tool_cache: join(this.temp, "tools"), name: row.name, environment: "self-hosted", debug: "" },
       },
       functions: {
@@ -263,14 +288,14 @@ export class Job {
     const programs = searchPath().filter((d) => d.startsWith(homedir() + sep) && !d.startsWith(join(homedir(), ".")) && d.endsWith("/bin") && dirname(d) !== homedir()).map(dirname);
     // Flutter notes in its own folder what it is doing.
     const cache = programs.map((p) => join(p, "bin/cache")).filter(existsSync);
-    return { writes: [this.given.root, this.given.files, ...kept, ...cache], but: [], reads: [this.code.folder, this.given.standIns, ...LOOKED.map((f) => join(homedir(), f)), ...programs], sample: [this.given.root, this.code.folder] };
+    return { writes: [this.given.root, this.given.files, ...kept, ...cache], but: [], reads: [this.code.folder, this.given.standIns, ...LOOKED.map((f) => join(homedir(), f)), ...programs], sample: [this.given.root, this.code.folder], closedPorts: this.given.closedPorts };
   }
 
   private vars(env: Record<string, string>): NodeJS.ProcessEnv {
     const { contexts, standIns } = this.given;
     const github = mapOf(contexts.github);
     const names = ["event_name", "sha", "ref", "ref_name", "ref_type", "repository", "repository_owner", "actor", "triggering_actor", "workflow", "workflow_ref", "run_id", "run_number", "run_attempt", "job", "server_url", "api_url", "graphql_url", "head_ref", "base_ref"];
-    const own = { ...env, ...this.env };
+    const own = this.given.services.inEnv({ ...env, ...this.env });
     const path = [...this.paths, this.bin, standIns, ...(own.PATH ? own.PATH.split(":") : []), ...searchPath()];
     return {
       LANG: "en_US.UTF-8",
@@ -369,7 +394,7 @@ export class Job {
 
   private async script(s: Fields, frame: Frame, env: Record<string, string>): Promise<StepOut> {
     const scope = this.scope(frame, env);
-    const text = filledText(s.run, scope);
+    const text = this.given.services.inText(filledText(s.run, scope));
     const shell = filledText(s.shell ?? frame.defaults.shell, scope);
     const folder = join(this.workspace, filledText(s["working-directory"] ?? frame.defaults["working-directory"], scope).replace(this.workspace, ""));
     if (/^(pwsh|powershell|cmd)\b/.test(shell) && !(shell === "pwsh" && find("pwsh"))) return { ok: true, notHere: "It is written for Windows." };
@@ -386,7 +411,7 @@ export class Job {
   private async action(s: Fields, frame: Frame, env: Record<string, string>): Promise<StepOut> {
     const scope = this.scope(frame, env);
     const uses = asText(s.uses);
-    const given = Object.fromEntries(Object.entries(mapOf(s.with)).map(([k, v]) => [k.toLowerCase(), filledText(v, scope)]));
+    const given = Object.fromEntries(Object.entries(mapOf(s.with)).map(([k, v]) => [k.toLowerCase(), this.given.services.inText(filledText(v, scope))]));
     if (!uses.startsWith("./")) {
       const name = uses.split("@")[0]!.toLowerCase();
       const own = ACTIONS[name];

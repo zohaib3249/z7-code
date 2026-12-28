@@ -28,6 +28,21 @@ export interface ServerFields {
   key: string | null;
 }
 
+/** Where the name is only an address, its group says what it is. */
+export const serverWords = ({ name, group, host }: Pick<ServerFields, "name" | "group" | "host">): string => (group !== "" && (name === host || /^[\d.:]+$/.test(name)) ? `${group} (${name})` : name);
+const loose = (text: string) => text.toLowerCase().replace(/[\s_-]+/g, "");
+/** Those somebody may mean: by name, else by address, else by group. "blue shop" is also "Blue-Shop". */
+export function serversCalled<S extends { fields: Pick<ServerFields, "name" | "group" | "host"> }>(all: readonly S[], said: string): S[] {
+  const low = said.trim().toLowerCase();
+  if (loose(low) === "") return [];
+  const ways: ((f: S["fields"]) => boolean)[] = [(f) => f.name.toLowerCase() === low, (f) => loose(f.name) === loose(low), (f) => loose(serverWords(f)) === loose(low), (f) => f.host.toLowerCase() === low, (f) => loose(f.group) === loose(low)];
+  for (const is of ways) {
+    const hits = all.filter((s) => is(s.fields));
+    if (hits.length > 0) return hits;
+  }
+  return [];
+}
+
 /** The server showed a fingerprint nobody said yes to. `before` = the one it had until now. */
 export interface HostAsk {
   kind: string;
@@ -96,7 +111,7 @@ export interface SavedCommand {
   name: string;
   /** `{{service}}` is asked for before it runs. */
   command: string;
-  /** Null = for all servers. */
+  /** Ids of servers, `clusterPlace` or `DOCKER_HERE`. Null = everywhere. */
   servers: string[] | null;
 }
 

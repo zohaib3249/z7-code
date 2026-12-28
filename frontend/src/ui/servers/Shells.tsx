@@ -1,13 +1,18 @@
-import { useRef, useState, type RefObject } from "react";
+import { use, useRef, useState, type RefObject } from "react";
+import type { SavedCommand } from "../../../../shared/servers.ts";
 import type { TerminalInfo } from "../../../../shared/work.ts";
 import { plainError } from "../../logic/errors.ts";
 import { pickTerminal } from "../../logic/terminal.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, ErrorText, IconButton } from "../bits.tsx";
-import { Shell, sizeFor } from "../code/Terminals.tsx";
+import { type Hands, Shell, sizeFor } from "../code/Terminals.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { useAnswer, useConnection } from "../hooks.ts";
+import { AskHere } from "./AskAgent.tsx";
 import { SMALL } from "./parts.tsx";
+import { Saved, type Write } from "./Saved.tsx";
+
+const HIDDEN = "z7:servers:saved-hidden";
 
 export interface Shells {
   open: (request: (size: { cols: number; rows: number }) => Promise<{ id: string }>) => Promise<void>;
@@ -46,12 +51,23 @@ export function useShells(client: WsClient, place: string): Shells {
   };
 }
 
-export function ShellPanel({ client, place, shells, onNew, onHide, onSave, none }: { client: WsClient; place: string; shells: Shells; onNew: (() => void) | null; onHide: (() => void) | null; /** Keep what is marked as a command. */ onSave?: (text: string) => void; none: string }) {
+export function ShellPanel({ client, place, shells, onNew, onHide, none }: { client: WsClient; place: string; shells: Shells; onNew: (() => void) | null; onHide: (() => void) | null; none: string }) {
   const connected = useConnection(client) === "open";
   const { all, current } = shells;
   const [asking, setAsking] = useState<TerminalInfo | null>(null);
   const marked = useRef("");
   const [has, setHas] = useState(false);
+  const [saved, setSaved] = useState(() => localStorage.getItem(HIDDEN) === null && innerWidth >= 640);
+  const [keep, setKeep] = useState<Partial<SavedCommand> | null>(null);
+  const showSaved = (on: boolean) => {
+    setSaved(on);
+    if (on) localStorage.removeItem(HIDDEN);
+    else localStorage.setItem(HIDDEN, "1");
+  };
+  const hands = useRef(new Map<string, Hands>());
+  const write = useRef<Write | null>(null);
+  write.current = (text, run) => (current && hands.current.get(current.id)?.write(text, run)) ?? null;
+  const ask = use(AskHere);
   const seen = useRef(new Set<string>());
   if (current) seen.current.add(current.id);
   const close = async (t: TerminalInfo) => {
@@ -59,7 +75,7 @@ export function ShellPanel({ client, place, shells, onNew, onHide, onSave, none 
     shells.refresh();
   };
   return (
-    <section ref={shells.panel} aria-label="Terminal" className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <section ref={shells.panel} aria-label="Terminal" className="@container flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex min-h-9 shrink-0 items-center gap-0.5 border-b border-line px-2">
         <div role="tablist" aria-label="Terminals" className="flex min-w-0 gap-0.5 overflow-x-auto [scrollbar-width:none]">
           {all?.map((t) => (
@@ -74,11 +90,19 @@ export function ShellPanel({ client, place, shells, onNew, onHide, onSave, none 
         </div>
         {onNew && <IconButton icon="plus" label="Open another terminal" disabled={shells.busy || !connected} onClick={onNew} className="size-7!" />}
         <span className="flex-1" />
-        {onSave && has && (
-          <Button look="quiet" className={SMALL} onClick={() => onSave(marked.current.trim())}>
+        {has && (
+          <Button look="quiet" className={SMALL} onClick={() => (showSaved(true), setKeep({ command: marked.current.trim(), servers: null }))}>
             Save as command
           </Button>
         )}
+        {ask && (
+          <Button look="quiet" className={SMALL} title="With what is marked in the terminal, else its last lines" onClick={() => ask(marked.current.trim() || (current && hands.current.get(current.id)?.read(40)) || "")}>
+            Ask an agent
+          </Button>
+        )}
+        <Button look="quiet" className={SMALL} aria-pressed={saved} onClick={() => showSaved(!saved)}>
+          {saved ? "Hide commands" : "Commands"}
+        </Button>
         {onHide && (
           <Button look="quiet" className={SMALL} onClick={onHide}>
             Hide
@@ -90,6 +114,9 @@ export function ShellPanel({ client, place, shells, onNew, onHide, onSave, none 
           <ErrorText>{shells.error}</ErrorText>
         </div>
       )}
+      <div className="flex min-h-0 flex-1 flex-col @2xl:flex-row">
+      {saved && <Saved client={client} place={place.replace(/^server:/, "")} write={write} off={!connected || !current || current.over} keep={keep} onKeep={setKeep} />}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {all?.length === 0 && (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center">
           <p className="text-quiet">{shells.busy ? "Opening it…" : none}</p>
@@ -100,7 +127,9 @@ export function ShellPanel({ client, place, shells, onNew, onHide, onSave, none 
           )}
         </div>
       )}
-      {all?.filter((t) => seen.current.has(t.id)).map((t) => <Shell key={t.id} threadId={place} id={t.id} shown={t === current} gone={shells.refresh} onEnd={shells.refresh} onSelect={(text) => ((marked.current = text), setHas(text.trim() !== ""))} />)}
+      {all?.filter((t) => seen.current.has(t.id)).map((t) => <Shell key={t.id} threadId={place} id={t.id} shown={t === current} gone={shells.refresh} onEnd={shells.refresh} onSelect={(text) => ((marked.current = text), setHas(text.trim() !== ""))} hands={(w) => void (w ? hands.current.set(t.id, w) : hands.current.delete(t.id))} />)}
+      </div>
+      </div>
       {asking && (
         <Confirm title={`Close terminal ${asking.number}?`} yes="Close it" look="main" work={() => close(asking)} onClose={() => setAsking(null)}>
           What still runs in it ends at once.

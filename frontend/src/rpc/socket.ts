@@ -23,6 +23,10 @@ const FIRST_RETRY_MS = 250;
 const MAX_RETRY_MS = 30_000;
 /** Connected this long: the next loss is a new problem and is retried fast again. */
 const STABLE_MS = 30_000;
+/** Shorter breaks (sleep, another network, a restart) are over before anybody has to know. */
+const AWAY_MS = 6_000;
+/** A try that hangs this long is given up when the user comes back: it may be from before the network was there. */
+const HANGS_MS = 2_000;
 
 const DISCONNECTED_MESSAGE = "The connection to Z7 Code was lost before this finished. Check whether it worked, then try again.";
 const OUTDATED_MESSAGE = "This page is from another version of Z7 Code. Reload the page, then try again.";
@@ -69,10 +73,10 @@ type SubFrame = Extract<ServerMsg, { sub: string }>;
 type Topic = SubMsg extends infer T ? (T extends SubMsg ? Omit<T, "t" | "id" | "afterSeq"> : never) : never;
 
 export interface SubHandler {
-  /** Last event this side has; undefined = send everything. */
-  cursor(): Seq | undefined;
+  /** Last event this side has; undefined = send everything. Numbers only count for the start of the server (`boot`) they came from: after another one the database may be an older copy. */
+  cursor(boot: string): Seq | undefined;
   /** A new catch-up begins; frames of the one before will not come any more. */
-  onStart(): void;
+  onStart(boot: string): void;
   onFrame(frame: SubFrame): void;
 }
 
@@ -109,6 +113,10 @@ export class WsClient {
   private nextId = 0;
   private failures = 0;
   private openedAt = 0;
+  private triedAt = 0;
+  private boot = "";
+  private isAway = false;
+  private awayTimer: ReturnType<typeof setTimeout> | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private deadTimer: ReturnType<typeof setTimeout> | undefined;
@@ -119,10 +127,16 @@ export class WsClient {
     this.random = opts.random ?? Math.random;
     this.stopWake = (opts.onWake ?? browserWake)(() => this.wake());
     this.connect();
+    this.countAway();
   }
 
   get status(): ConnectionStatus {
     return this.current;
+  }
+
+  /** Not connected for so long that what is shown can't be called live any more. `onStatus` tells of it too. */
+  get away(): boolean {
+    return this.isAway;
   }
 
   onStatus(listener: () => void): () => void {
@@ -172,6 +186,7 @@ export class WsClient {
     this.stopWake();
     this.disconnect();
     clearTimeout(this.retryTimer);
+    clearTimeout(this.awayTimer);
     this.failPending(() => true, CLOSED_MESSAGE);
     this.allSubs.clear();
     this.listeners.clear();
@@ -181,6 +196,7 @@ export class WsClient {
   private connect(): void {
     clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
+    this.triedAt = Date.now();
     const socket = this.createSocket(this.url);
     this.socket = socket;
     socket.onmessage = (e) => this.onFrame(e.data);
@@ -204,6 +220,7 @@ export class WsClient {
     this.idleTimer = setTimeout(() => this.ping(DEAD_MS), IDLE_MS);
     if (msg.t === "hello") {
       clockIs(msg.twelve === true);
+      this.boot = msg.bootId;
       this.opened();
     }
     else if (msg.t === "res") this.settle(msg);
@@ -226,6 +243,8 @@ export class WsClient {
   private opened(): void {
     const again = this.openedAt !== 0;
     this.openedAt = Date.now();
+    clearTimeout(this.awayTimer);
+    this.isAway = false;
     this.setStatus("open");
     for (const sub of this.allSubs) if (sub.id === null) this.startSub(sub);
     for (const p of this.pending.values()) if (!p.sent) this.sendRequest(p);
@@ -255,7 +274,15 @@ export class WsClient {
     const wait = this.failures === 0 ? FIRST_RETRY_MS * (0.5 + this.random()) : Math.min(MAX_RETRY_MS, 1_000 * 2 ** (this.failures - 1));
     this.failures += 1;
     this.retryTimer = setTimeout(() => this.connect(), wait);
+    if (wasOpen) this.countAway();
     this.setStatus("reconnecting");
+  }
+
+  private countAway(): void {
+    this.awayTimer = setTimeout(() => {
+      this.isAway = true;
+      this.tellStatus();
+    }, AWAY_MS);
   }
 
   /** Let go of the socket; whatever it still says is ignored. */
@@ -272,10 +299,14 @@ export class WsClient {
   }
 
   private wake(): void {
-    if (this.closed) return;
-    if (this.retryTimer !== undefined) this.connect();
+    if (this.closed || this.current === "outdated") return;
     // A connection that died while the computer slept gives no sign of its own.
-    else if (this.current === "open") this.ping(DEAD_AFTER_WAKE_MS);
+    if (this.current === "open") return this.ping(DEAD_AFTER_WAKE_MS);
+    // Somebody is waiting for it now, so the tries after this one are quick again too.
+    this.failures = 0;
+    if (this.retryTimer === undefined && Date.now() - this.triedAt < HANGS_MS) return;
+    this.disconnect();
+    this.connect();
   }
 
   private ping(deadMs: number): void {
@@ -294,8 +325,8 @@ export class WsClient {
     this.endSub(sub);
     sub.id = this.makeId();
     this.subs.set(sub.id, sub);
-    sub.handler.onStart();
-    this.send({ t: "sub", id: sub.id, ...sub.topic, afterSeq: sub.handler.cursor() } as SubMsg);
+    sub.handler.onStart(this.boot);
+    this.send({ t: "sub", id: sub.id, ...sub.topic, afterSeq: sub.handler.cursor(this.boot) } as SubMsg);
   }
 
   private endSub(sub: Sub): void {
@@ -329,6 +360,10 @@ export class WsClient {
   private setStatus(status: ConnectionStatus): void {
     if (this.current === status) return;
     this.current = status;
+    this.tellStatus();
+  }
+
+  private tellStatus(): void {
     for (const listener of [...this.listeners]) listener();
   }
 

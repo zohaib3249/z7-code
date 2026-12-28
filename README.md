@@ -108,9 +108,10 @@ What you are part of in Jira and on GitHub, as one tree. Pick a ticket or pull r
 ### Workflows
 
 Beside a chat the tab **Workflows** runs the repo's GitHub workflows on this computer, with the code of that chat: several at once, with live logs, history, results and the files they
-keep. They are found by themselves. No Docker and nothing to install; jobs that need a container or Windows are left out, and it says so.
+keep. They are found by themselves. Nothing to install for most; a database or the like that a job wants (`services:`) comes from Docker, new and empty each time.
+Jobs that are made for Windows or run inside a container are left out, and it says so.
 They get none of your keys, so nothing is pushed or deployed. Agents can run them too.
-The second tab of Automations has the runs of all branches, and starts one after each commit if you switch that on.
+A switch beside each one starts it after each commit.
 
 ## Servers
 

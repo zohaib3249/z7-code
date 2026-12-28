@@ -2,6 +2,7 @@ import type { Attachment, BranchList, BranchRow, ChatFrom, ChatMode, ChatStart }
 import type { AutoStop } from "../../../shared/auto.ts";
 import { MODE_NAMES, modeNow } from "../../../shared/modes.ts";
 import { branchProblem, typedBranch } from "../../../shared/branchName.ts";
+import { takeOutSecrets } from "../../../shared/secrets.ts";
 import { plainError } from "./errors.ts";
 
 const ABOUT: Record<ChatMode, string> = {
@@ -52,13 +53,25 @@ interface Saved {
   ticket?: string | null;
   stop?: AutoStop;
   files: Attachment[];
-  attempt: { key: string; commandId: string } | null;
+  /** `same` = how many messages like it the chat had before. */
+  attempt: { key: string; commandId: string; same?: number } | null;
+  /** It is also kept for after the app was closed. */
+  lasts?: boolean;
 }
 
 const EMPTY: DraftState = { text: "", mode: null, agent: null, model: null, effort: null, account: null, from: { here: true }, stop: "needed", ticket: null, files: [], adding: [], sending: false, error: null };
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+/** Kept until it is sent, also when the app is closed. */
+export interface LastingStore {
+  getItem(key: string): string | null;
+  /** False = it could not be kept. */
+  setItem(key: string, text: string): boolean;
+  removeItem(key: string): void;
+}
+/** Everybody who opens the app on this device could read it there for a long time. */
+const mayLast = (text: string) => takeOutSecrets(text).count === 0;
 
-/** The first message of a chat that is not there yet. Survives a look at another page and a reload. */
+/** What is written and not sent, for a chat or one that is not there yet. Survives a look at another page, a reload, and with `lasting` closing the app. */
 export class ChatDraft {
   private state: DraftState = EMPTY;
   private attempt: Saved["attempt"] = null;
@@ -67,21 +80,31 @@ export class ChatDraft {
   private readonly storage: Store;
   private readonly upload: Upload;
   private readonly newId: () => string;
+  private readonly lasting: LastingStore | null;
 
   /** `about` = the repo it is for. */
-  constructor(about: string, upload: Upload, storage: Store, newId: () => string = () => crypto.randomUUID()) {
+  constructor(about: string, upload: Upload, storage: Store, newId: () => string = () => crypto.randomUUID(), lasting: LastingStore | null = null) {
     this.key = `new:${about}`;
     this.upload = upload;
     this.storage = storage;
     this.newId = newId;
+    this.lasting = lasting;
+    this.read();
+  }
+
+  private read(): void {
     try {
-      const saved = JSON.parse(storage.getItem(this.key) ?? "null") as Saved | null;
+      const last = this.lasting?.getItem(this.key) ?? null;
+      const saved = JSON.parse(last ?? this.storage.getItem(this.key) ?? "null") as Saved | null;
       if (saved) {
-        const { attempt, ...rest } = saved;
+        const { attempt, lasts, ...found } = saved;
+        // It was sent or emptied in another window meanwhile.
+        const gone = lasts === true && last === null && this.lasting !== null;
+        const rest = gone ? { ...found, text: "", files: [], ticket: null } : found;
         // Kept from when every chat got a copy, and nothing is written yet.
         const old = rest.text === "" && rest.files.length === 0 && sameFrom(rest.from, { new: null });
         this.state = { ...EMPTY, ...rest, mode: modeNow(rest.mode), ...(old ? { from: EMPTY.from } : {}) };
-        this.attempt = attempt;
+        this.attempt = gone ? null : attempt;
       }
     } catch (err) {
       console.error("could not read the saved draft", err);
@@ -94,6 +117,18 @@ export class ChatDraft {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
+
+  /** Another window of the app wrote to the storage: what is written is the same everywhere. */
+  heard(key: string | null): void {
+    if (key !== this.key || this.state.sending || this.state.adding.length > 0) return;
+    this.read();
+    this.tell();
+  }
+
+  /** `same` = how many messages like this one the chat has now. One more than before it was sent: it arrived, only the answer to that got lost with the page. */
+  arrived(same: number): void {
+    if (!this.state.sending && this.attempt?.same !== undefined && same > this.attempt.same) this.clear();
+  }
 
   change(patch: Partial<Pick<DraftState, "text" | "mode" | "agent" | "model" | "effort" | "account" | "from" | "stop" | "ticket">>): void {
     if (!this.state.sending) this.set({ ...patch, error: null });
@@ -140,6 +175,7 @@ export class ChatDraft {
   }
 
   clear(): void {
+    this.attempt = null;
     this.set(EMPTY);
   }
 
@@ -150,12 +186,12 @@ export class ChatDraft {
   }
 
   /** `defaults` fill in what the user did not pick. The same draft sent again is the same message. `along` = ids of what else goes with it. */
-  async send(defaults: { mode: ChatMode; agent: string | null }, start: (chat: ChatStart) => Promise<void>, along: readonly string[] = []): Promise<void> {
+  async send(defaults: { mode: ChatMode; agent: string | null }, start: (chat: ChatStart) => Promise<void>, along: readonly string[] = [], same?: number): Promise<void> {
     if (!this.isReady(along.length > 0)) return;
     const { text, mode, agent, model, effort, account, from, stop, ticket, files } = this.state;
     const chat = { mode: mode ?? defaults.mode, agent: agent ?? defaults.agent, from, text, attachments: files.map((f) => f.id), ...(ticket === null ? {} : { ticket }), ...(model === null ? {} : { model, effort }), ...(account === null ? {} : { account }), ...(stop === "needed" || (mode ?? defaults.mode) !== "auto" ? {} : { stop }) };
     const key = JSON.stringify(along.length === 0 ? chat : [chat, along]);
-    if (this.attempt?.key !== key) this.attempt = { key, commandId: this.newId() };
+    if (this.attempt?.key !== key) this.attempt = { key, commandId: this.newId(), ...(same === undefined ? {} : { same }) };
     this.set({ sending: true, error: null });
     try {
       await start({ commandId: this.attempt.commandId, ...chat });
@@ -170,10 +206,17 @@ export class ChatDraft {
     this.state = { ...this.state, ...patch };
     try {
       const { text, mode, agent, model, effort, account, from, stop, ticket, files } = this.state;
-      this.storage.setItem(this.key, JSON.stringify({ text, mode, agent, model, effort, account, from, stop, ticket, files, attempt: this.attempt } satisfies Saved));
+      const saved: Saved = { text, mode, agent, model, effort, account, from, stop, ticket, files, attempt: this.attempt };
+      const written = text.trim() !== "" || files.length > 0 || ticket !== null;
+      const lasts = written && mayLast(text) && this.lasting?.setItem(this.key, JSON.stringify(saved)) === true;
+      if (!lasts) this.lasting?.removeItem(this.key);
+      this.storage.setItem(this.key, JSON.stringify({ ...saved, lasts } satisfies Saved));
     } catch (err) {
       console.error("could not save the draft", err); // it is still on screen
     }
+    this.tell();
+  }
+  private tell(): void {
     for (const listener of [...this.listeners]) listener();
   }
 }

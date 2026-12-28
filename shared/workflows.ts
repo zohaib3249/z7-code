@@ -20,7 +20,7 @@ export interface Workflow {
   events: string[];
   /** Asked for when it is started by hand. */
   inputs: FlowInput[];
-  jobs: { id: string; name: string; needs: string[]; /** Why it can't run here. */ notHere: string | null }[];
+  jobs: { id: string; name: string; needs: string[]; /** Why it can't run here. */ notHere: string | null; /** Images it gets beside it, like a database. */ wants: string[]; /** It would run with Docker, which is not running or not there. */ docker: "off" | "missing" | null }[];
   /** Keys it reads that are never given here. */
   keys: string[];
   /** The file can't be read. */
@@ -119,6 +119,4 @@ export interface WorkflowMethods {
   "workflows.again": { params: { id: string; commandId: string }; result: { id: string } };
   "workflows.stop": { params: { id: string }; result: Record<string, never> };
   "workflows.auto": { params: { projectId: string; file: string; on: boolean }; result: Record<string, never> };
-  /** Those that failed by themselves and nobody looked at, and what runs. */
-  "workflows.counts": { params: Record<string, never>; result: { failed: number; running: number } };
 }

@@ -4,6 +4,7 @@ import { type Code, readIn } from "./code.ts";
 import { asText, filled, filledText, holds, type Scope, truthy, type Value } from "./expr.ts";
 import { Job, type JobResult, wordsOf } from "./job.ts";
 import type { JobLog } from "./log.ts";
+import { type Containers, noServices, ofTheUser, Services, servicesOf } from "./services.ts";
 import { combinations, comboText, inputsOf, jobsOf, listOf, type Map as Fields, mapOf, notHere, parse, WorkflowError } from "./read.ts";
 
 // One run: which job waits for which, every combination of a matrix, and workflows that use others of the same repo.
@@ -22,6 +23,9 @@ export interface GraphInput {
   /** The rows the page shows. Filled and kept up to date here. */
   rows: FlowJob[];
   signal: AbortSignal;
+  docker: Containers | undefined;
+  /** The id of the run. */
+  run: string;
   /** Waits until there is room for one more job on this computer; gives back how to make room again. */
   room(signal: AbortSignal): Promise<() => void>;
   logOf(row: FlowJob): JobLog;
@@ -143,9 +147,15 @@ async function level(input: GraphInput, flow: Fields, inputs: Value, under: stri
       }
       const no = notHere(job, filled(job["runs-on"], scope));
       if (no !== null) return end("not_here", no, "skipped");
+      const wanted = servicesOf(job, scope);
+      const without = await noServices(wanted, input.docker);
+      if (without !== null) return end("not_here", without.why, "skipped");
       const free = await input.room(at);
       if (at.aborted) return free(), end("stopped", null, "cancelled");
+      const services = new Services(wanted, input.docker, input.run);
       try {
+        await services.plan();
+        const closedPorts = [...new Set([...services.moved.keys(), ...(await ofTheUser())])];
         Object.assign(row, { state: "running", startedAt: new Date().toISOString() });
         input.changed();
         const mine = new Job({
@@ -158,6 +168,8 @@ async function level(input: GraphInput, flow: Fields, inputs: Value, under: stri
           standIns: input.standIns,
           code: input.code,
           files: input.files,
+          services,
+          closedPorts,
           log: input.logOf(row),
           signal: at,
           changed: input.changed,
@@ -171,6 +183,7 @@ async function level(input: GraphInput, flow: Fields, inputs: Value, under: stri
         }
         return end(row.steps.some((s) => s.state === "not_here") ? "partly" : "passed", null, result, outputs);
       } finally {
+        await services.end();
         free();
       }
     } catch (err) {

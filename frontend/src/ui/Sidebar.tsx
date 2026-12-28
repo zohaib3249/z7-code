@@ -12,13 +12,13 @@ import { firstChats, wholeMark } from "../logic/parts.ts";
 import { chatHref, HREF, newChatHref, type Route } from "../logic/route.ts";
 import { findSettings, settingsHref, settingsPageOf } from "../logic/settingsPages.ts";
 import type { Choice } from "../logic/pick.ts";
-import { age, cards, isSettled, listProblem, OPEN_FOLDER, search, shortAge, tree, type Card, type Hits, type PartChat, type RemoteRow, type RepoRow, type Tone } from "../logic/sidebar.ts";
+import { age, cards, isSettled, listProblem, OPEN_FOLDER, search, pastText, shortAge, tree, type Card, type Hits, type PartChat, type RemoteRow, type RepoRow, type Tone } from "../logic/sidebar.ts";
 import type { ShellState } from "../rpc/shellStore.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { Brand, Button, Dialog, ErrorText, IconButton, Link, Menu, TextField, Tile, type MenuItem } from "./bits.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { FolderPicker } from "./FolderPicker.tsx";
-import { goTo, useAction, useAnswer, useNow, warmThread } from "./hooks.ts";
+import { goTo, Past, useAction, useAnswer, useNow, warmThread } from "./hooks.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { ProviderIcon } from "./ProviderIcon.tsx";
 import { useGlide } from "./glide.ts";
@@ -59,7 +59,6 @@ export function Sidebar({ client, shell, route, places, onOpenRepo, onClose }: {
   const counts = useAnswer(client, "team.counts", {}, ["automations"]);
   const stopped = useAnswer(client, "limits.chat", { threadId: null }, ["limits", "settings"]).data?.hold != null;
   const needs = useAnswer(client, "automations.needs", {}, ["decisions", "automations", "jira"]).data;
-  const flowsFailed = useAnswer(client, "workflows.counts", {}, ["workflows"]).data?.failed ?? 0;
   const began = useAnswer(client, "automations.began", {}, ["automations"]).data?.chats;
   const tickets = useAnswer(client, "ticket.chats", {}, ["tickets"]).data?.chats;
   const lists = useAnswer(client, "checklist.counts", {}, ["checklist"]).data?.chats;
@@ -181,7 +180,7 @@ export function Sidebar({ client, shell, route, places, onOpenRepo, onClose }: {
         <div className="-mx-2 flex items-center border-t border-line px-1.5 pt-2">
           <PageLink href={HREF.settings} icon="gear" here={false} name="Settings" note={stopped ? "all agents are stopped, see Limits" : null} mark={stopped ? "!" : null} />
           <PageLink href={HREF.inbox} icon="inbox" here={route.page === "inbox"} name="Inbox" note={needs?.inbox ? needText(needs.inbox) : null} mark={needs?.inbox ?? null} />
-          <PageLink href={HREF.automations} icon="flows" here={route.page === "automations"} name="Automations" note={[needs?.count ? needText(needs.count) : null, flowsFailed > 0 ? `${flowsFailed} workflow ${flowsFailed === 1 ? "run" : "runs"} failed` : null].filter(Boolean).join(", ") || (counts.data?.automations ? `${counts.data.automations} on` : null)} mark={(needs?.count ?? 0) + flowsFailed || null} />
+          <PageLink href={HREF.automations} icon="flows" here={route.page === "automations"} name="Automations" note={needs?.count ? needText(needs.count) : counts.data?.automations ? `${counts.data.automations} on` : null} mark={needs?.count || null} />
           <PageLink href={HREF.databases} icon="database" here={route.page === "databases"} name="Databases" />
           <PageLink href={HREF.servers} icon="server" here={route.page === "servers"} name="Servers" />
         </div>
@@ -510,6 +509,7 @@ const PartsOf = createContext<ReadonlyMap<string, PartChat[]> | undefined>(undef
 /** Three lines: where it is and how it goes; what it is about; its branch and which program answers. */
 function Chat({ card: { chat, repo }, route, onDo }: { card: Card; route: Route; onDo: (d: Doing) => void }) {
   const now = useContext(Now);
+  const past = useContext(Past);
   const by = useContext(Began)?.[chat.id];
   const parts = useContext(PartsOf)?.get(chat.id) ?? [];
   const repos = [...new Set(parts.map((p) => p.repo))];
@@ -537,8 +537,8 @@ function Chat({ card: { chat, repo }, route, onDo }: { card: Card; route: Route;
           <span className="flex shrink-0 items-center gap-1.5 tabular-nums group-focus-within:invisible group-hover:invisible pointer-coarse:pr-16 pointer-coarse:visible!">
             {says ? (
               <span className={`flex items-center gap-1.5 font-medium ${SAID[says.tone]}`}>
-                {says.tone === "busy" && <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-current motion-reduce:animate-none" />}
-                {says.text}
+                {says.tone === "busy" && !past && <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-current motion-reduce:animate-none" />}
+                {past ? pastText(says) : says.text}
               </span>
             ) : (
               shortAge(chat.updatedAt, now)

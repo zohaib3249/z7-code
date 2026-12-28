@@ -216,6 +216,8 @@ async function quit(): Promise<void> {
     if (main && !(await closes(main))) return void (quitting = leaving = false);
   }
   for (const window of BrowserWindow.getAllWindows()) window.destroy();
+  // What the page kept last is not on the disk by itself yet.
+  session.defaultSession.flushStorageData();
   await backend.stop();
   over = true;
   app.exit(0);

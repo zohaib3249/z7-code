@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { use, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { clock } from "../../../../shared/clock.ts";
 import type { HelperLine, MethodResult, Thread } from "../../../../shared/protocol.ts";
 import { type AgentNode, anyWorks, count, layoutTree, nextTo, type NodeSpot, type TreePicture, treesOf } from "../../logic/agentGraph.ts";
@@ -7,7 +7,7 @@ import { HELPER_STATE, mainAgent, taskText, worksAlone, usedText } from "../../l
 import { partAgent } from "../../logic/parts.ts";
 import { chatMark } from "../../logic/sidebar.ts";
 import { useWho } from "../../logic/who.ts";
-import { useNow } from "../hooks.ts";
+import { Past, useMarkText, useNow } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 
 type State = HelperLine["state"];
@@ -49,7 +49,8 @@ export function AgentGraph({ thread, repo, list, onOpen, toChat, tools }: { thre
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [fit, setFit] = useState(mine.fit);
   const [, redraw] = useState(0);
-  const now = useNow(1000);
+  const clockNow = useNow(1000);
+  const now = use(Past) ? null : clockNow;
   const trees = useMemo(() => treesOf(list).reverse(), [list]);
   // One that was open as the newest stays so when the next comes.
   const newest = trees[0]?.id;
@@ -129,7 +130,7 @@ export function AgentGraph({ thread, repo, list, onOpen, toChat, tools }: { thre
 }
 
 interface TreeProps {
-  now: number;
+  now: number | null;
   main: string;
   repo: string | null;
   /** Null: the only message, always open. */
@@ -251,12 +252,15 @@ const Top = ({ name, state, words }: { name: string; state: State | null; words?
     {state && <StateMark state={state} words={words} />}
   </span>
 );
-const StateMark = ({ state, words = HELPER_STATE[state] }: { state: State; words?: string | undefined }) => (
-  <span className={`flex shrink-0 items-center gap-1.5 text-xs ${TONE[state]}`}>
-    <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${DOT[state]}`} />
-    {words}
-  </span>
-);
+const StateMark = ({ state, words = HELPER_STATE[state] }: { state: State; words?: string | undefined }) => {
+  const textOf = useMarkText();
+  return (
+    <span className={`flex shrink-0 items-center gap-1.5 text-xs ${TONE[state]}`}>
+      <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${DOT[state]}`} />
+      {textOf({ text: words, tone: state === "needs" ? "ask" : "quiet" })}
+    </span>
+  );
+};
 
 /** `open` = null: it can't be closed. */
 function Message({ n, open, lines }: { n: AgentNode & { is: "you" }; open: boolean | null; lines: 1 | 2 }) {

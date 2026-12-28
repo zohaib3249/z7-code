@@ -27,7 +27,7 @@ test("what a file is about: how it starts, what it asks, what can't run here, wh
   const a = aboutFile("ci.yml", CI);
   assert.deepEqual([a.name, a.events, a.keys, a.problem], ["CI", ["push", "workflow_dispatch"], ["NPM_TOKEN"], null]);
   assert.deepEqual(a.inputs.map((i) => [i.name, i.kind, i.usual, i.needed]), [["where", "pick", "qa", true], ["dry", "yes_no", "true", false]]);
-  assert.deepEqual(a.jobs.map((j) => [j.id, j.name, j.needs, j.notHere]), [["test", "test", [], null], ["win", "win", ["test"], "It is made for Windows."], ["db", "With a database", [], "It wants postgres in a container beside it."]]);
+  assert.deepEqual(a.jobs.map((j) => [j.id, j.name, j.needs, j.notHere]), [["test", "test", [], null], ["win", "win", ["test"], "It is made for Windows."], ["db", "With a database", [], null]]);
 });
 
 test("numbers and yes and no only without quotes", () => {

@@ -188,6 +188,18 @@ test("the Android app is named as that, and its page leads to the scanner or int
   assert.equal(lead("iPhone Safari", "#ABCDEFGHJK"), null);
 });
 
+test("a device that is not known any more loses what the app kept there; one that is known does not", async () => {
+  const clears = async (status: number) => {
+    let cleared = 0;
+    const script = /<script>([^]*)<\/script>/.exec(PAIR_PAGE)![1]!;
+    const el = Object.assign({ hidden: true }, { focus() {}, addEventListener() {} });
+    new Function("document", "location", "navigator", "fetch", "addEventListener", "localStorage", "sessionStorage", script)({ getElementById: () => el }, { hash: "", hostname: HOST, href: ORIGIN, reload() {} }, { userAgent: "iPhone" }, async () => ({ status }), () => {}, { clear: () => cleared++ }, {});
+    await new Promise((r) => setTimeout(r, 5));
+    return cleared;
+  };
+  assert.deepEqual([await clears(401), await clears(204)], [1, 0]);
+});
+
 test("a no lets nobody in", async () => {
   await on();
   devices.invite();

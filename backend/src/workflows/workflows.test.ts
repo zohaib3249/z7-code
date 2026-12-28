@@ -10,6 +10,7 @@ import { lockAround } from "../lib/lock.ts";
 import { newStore, seedProject } from "../test/fixtures.ts";
 import { tempHome } from "../test/tempHome.ts";
 import type { FlowRun } from "../../../shared/workflows.ts";
+import type { Containers } from "./services.ts";
 import { fits } from "./versions.ts";
 import { workflowsTool } from "./tool.ts";
 import { Workflows } from "./workflows.ts";
@@ -20,7 +21,7 @@ after(async () => {
   for (const c of cleanups.reverse()) await c();
 });
 
-function setup(files: Record<string, string>, atOnce = 4) {
+function setup(files: Record<string, string>, atOnce = 4, docker?: Containers) {
   const { dir, cleanup } = tempHome();
   const root = join(dir, "shop");
   const put = (path: string, text: string) => {
@@ -39,7 +40,7 @@ function setup(files: Record<string, string>, atOnce = 4) {
   const dataDir = join(dir, "data");
   mkdirSync(dataDir);
   lockAround(dataDir, 1);
-  const flows = new Workflows({ db, store, changes: new Changes(), dataDir, atOnce });
+  const flows = new Workflows({ db, store, changes: new Changes(), dataDir, atOnce, ...(docker && { docker }) });
   cleanups.push(cleanup, () => flows.stop());
   const go = async (file: string, more: { event?: string; inputs?: Record<string, string>; branch?: string } = {}): Promise<FlowRun> => {
     const ids = await flows.begin({ projectId: project.id, files: [file], branch: more.branch ?? "main", event: more.event ?? null, inputs: more.inputs ?? {} }, "you");
@@ -260,9 +261,8 @@ test("by itself after a commit, on what was committed; a failed one is counted u
   const { runs } = s.flows.runs(s.project.id);
   assert.equal(runs.length, 1);
   await s.flows.wait([runs[0]!.id], 20_000);
-  assert.deepEqual([s.flows.run(runs[0]!.id).state, s.flows.run(runs[0]!.id).by, s.flows.counts()], ["failed", "auto", { failed: 1, running: 0 }]);
-  s.flows.run(runs[0]!.id, true);
-  assert.equal(s.flows.counts().failed, 0);
+  assert.deepEqual([s.flows.run(runs[0]!.id).state, s.flows.run(runs[0]!.id).by], ["failed", "auto"]);
+
   const all = await s.flows.get(s.project.id);
   assert.deepEqual([all.workflows[0]!.auto, all.workflows[0]!.last?.state, all.places], [true, "failed", [{ branch: "main", folder: "own", unsaved: 1 }]]);
 });
@@ -271,7 +271,7 @@ test("an agent lists them, runs them on its branch and reads what failed", onMac
   const s = setup({ "ci.yml": "on: push\njobs:\n  unit: { runs-on: x, steps: [{ run: echo fine }, { run: 'echo expected 2 got 3; exit 1' }, { uses: docker/login-action@v3 }] }\n", "win.yml": "on: push\njobs: { w: { runs-on: windows-latest, steps: [] } }\n" });
   const tool = workflowsTool(s.flows, { projectId: s.project.id, branch: async () => "main" });
   const ask = async (g: object) => String(await tool.run(g as never));
-  assert.match(await ask({}), /- ci\.yml \(ci\): unit\n- win\.yml \(win\): w \(not here\)[^]*Last runs:\nnone/);
+  assert.match(await ask({}), /- ci\.yml \(ci\): unit\n- win\.yml \(win\): w \(not here: It is made for Windows\.\)[^]*Last runs:\nnone/);
   const said = await ask({ run: ["ci.yml"] });
   assert.match(said, /^1\. ci \(ci\.yml\) on main: Failed\n- unit: Failed\. Step “echo expected 2 got 3; exit 1”: It ended with error 1\.\n```\nexpected 2 got 3\n```$/);
   assert.match(await ask({ result: 1, job: "unit" }), /fine\nexpected/);

@@ -36,7 +36,6 @@ export function registerWorkflowMethods(registry: MethodRegistry, flows: Workflo
   registry.register("workflows.again", async (p) => ({ id: await flows.again(id(fields(p).id), command(fields(p).commandId)) }), { pageOnly: true });
   registry.register("workflows.stop", (p) => (flows.stopRun(id(fields(p).id)), {}), { pageOnly: true });
   registry.register("workflows.auto", (p) => (flows.setAuto(id(fields(p).projectId), textOf(fields(p).file, 250), fields(p).on === true), {}), { pageOnly: true });
-  registry.register("workflows.counts", () => flows.counts());
 }
 
 /** What a run kept, as one zip. Links in it stay links, so nothing from outside comes along. */

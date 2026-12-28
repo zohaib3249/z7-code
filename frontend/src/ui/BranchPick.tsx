@@ -66,9 +66,9 @@ export function BranchPick({ branches: { typed, setTyped, list, error, checking,
           }}
           className="field flex-1 text-sm!"
         />
-        {checking && <span className="text-xs text-quiet">Asking GitHub…</span>}
+        {checking && connected && <span className="text-xs text-quiet">Asking GitHub…</span>}
       </div>
-      {!list && !error && <p className="py-2 text-sm text-quiet">Loading…</p>}
+      {!list && !error && <p className="animate-late py-2 text-sm text-quiet">{connected ? "Loading…" : "The branches show when Z7 Code is connected."}</p>}
       <ErrorText>{error}</ErrorText>
       {problem && <p className="text-sm text-ask">{problem}</p>}
       <div role="group" aria-label="Where to work" className={`rows ${all || typed !== "" ? "max-h-[45vh] overflow-y-auto!" : ""} empty:hidden`}>

@@ -15,6 +15,7 @@ import type { Value } from "./expr.ts";
 import { runGraph, stateOf } from "./graph.ts";
 import { wordsOf } from "./job.ts";
 import { JobLog, readLog } from "./log.ts";
+import { type Containers, noServices, sweep } from "./services.ts";
 import { aboutFile, eventsOf, inputsOf, parse, WorkflowError } from "./read.ts";
 
 const FOLDER = ".github/workflows";
@@ -52,6 +53,8 @@ export interface WorkflowsDeps {
   store: Pick<ChatStore, "listProjects">;
   changes: Changes;
   dataDir: string;
+  /** For what jobs want beside them. */
+  docker?: Containers;
   /** Jobs at once on this computer. */
   atOnce?: number;
 }
@@ -80,6 +83,7 @@ export class Workflows {
       db.prepare("UPDATE workflow_runs SET state = 'stopped', note = ?, jobs_json = ?, ended_at = ? WHERE id = ?").run("Z7 Code was closed while it ran. Run it again.", JSON.stringify(jobs), now(), id);
       rmSync(workOf(id), { recursive: true, force: true });
     }
+    if (this.deps.docker) void sweep(this.deps.docker, left.map((r) => r.id)).catch((err: unknown) => console.error("containers of workflows that broke off could not be removed", err));
     this.timer = setInterval(() => void this.look(), LOOK_MS).unref();
   }
 
@@ -110,6 +114,11 @@ export class Workflows {
     const folder = branch === undefined ? top : await folderOf(top, branch);
     const last = new Map((this.deps.db.prepare("SELECT file, id, state, max(created_at) FROM workflow_runs WHERE project_id = ? AND (? IS NULL OR branch = ?) GROUP BY file").all(projectId, branch ?? null, branch ?? null) as { file: string; id: string; state: FlowState }[]).map((r) => [r.file, { id: r.id, state: r.state }]));
     const workflows = this.filesOf(folder).map((file): Workflow => ({ ...aboutFile(file, readIn(folder, join(FOLDER, file)) ?? ""), auto: auto.has(file), last: last.get(file) ?? null }));
+    for (const j of workflows.flatMap((w) => w.jobs)) {
+      if (j.notHere !== null) continue;
+      const no = await noServices(j.wants.map((image) => ({ image })), this.deps.docker);
+      if (no) [j.notHere, j.docker] = [no.why, no.docker];
+    }
     return { workflows, places: await placesOf(top, branch) };
   }
 
@@ -168,11 +177,6 @@ export class Workflows {
     } catch {
       return false;
     }
-  }
-
-  counts(): WorkflowMethods["workflows.counts"]["result"] {
-    const n = (where: string) => (this.deps.db.prepare(`SELECT count(*) AS n FROM workflow_runs WHERE ${where}`).get() as { n: number }).n;
-    return { failed: n("state = 'failed' AND by_whom = 'auto' AND seen = 0"), running: n(`state IN ${OPEN}`) };
   }
 
   private autoOf = (projectId: string) => new Set((this.deps.db.prepare("SELECT file FROM workflow_auto WHERE project_id = ?").all(projectId) as { file: string }[]).map((r) => r.file));
@@ -313,6 +317,8 @@ export class Workflows {
         standIns,
         rows: live.rows,
         signal,
+        docker: this.deps.docker,
+        run: row.id,
         room: (s) => this.room(s),
         logOf: (job) => {
           const log = new JobLog(this.logAt(row.id, job.key));

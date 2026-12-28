@@ -11,6 +11,7 @@ import type { WsClient } from "../rpc/socket.ts";
 import { pickable } from "./AgentPicker.tsx";
 import { ErrorText } from "./bits.tsx";
 import { LimitLine } from "./chat/LimitLine.tsx";
+import { NotYet } from "./chat/Write.tsx";
 import { MessageCard } from "./chat/MessageCard.tsx";
 import { useAnswer, useConnection } from "./hooks.ts";
 import { STOP_CHOICES } from "../logic/auto.ts";
@@ -77,6 +78,7 @@ export function StartCard({ client, draft, projectId, placeholder, blocked, star
           model={<ModelPicker client={client} account={s.account} onAccount={(account) => draft.change({ account })} providers={providers} model={s.model ?? usual} effort={s.model === null ? null : s.effort} only={onlyClaude(null, mode)} disabled={s.sending || !connected} onPick={(model, effort, mode) => draft.change({ ...(mode ? { mode } : {}), ...(model === usual && effort === null ? { model: null, effort: null } : { model, effort }), ...(providerOf(model) === providerOf(s.model ?? usual) ? {} : { account: null }) })} />}
         />
       <ErrorText>{s.error ?? agents.error}</ErrorText>
+      {!connected && <NotYet draft={draft} />}
       <div className="-mt-1 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-sm text-quiet">
         <p className="min-w-0 flex-[1_1_320px]">{plain && !looksOnly(mode) ? `${who} answers and looks things up. When code has to change, it asks you to connect the repo.` : MODES.find((m) => m.id === mode)!.about}</p>
         {mode === "auto" && !plain && (

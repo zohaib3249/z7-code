@@ -9,7 +9,7 @@ import { goTo, useOnce, useQuery } from "../hooks.ts";
 import { useAct } from "./Act.tsx";
 import { AgentsButton } from "./Agents.tsx";
 import { Apps } from "./Apps.tsx";
-import { Commands, KeepDialog } from "./Commands.tsx";
+import { Commands } from "./Commands.tsx";
 import { DockerPart } from "./Docker.tsx";
 import { Files } from "./Files.tsx";
 import { Overview } from "./Overview.tsx";
@@ -31,7 +31,6 @@ export function ServerView({ client, server, servers, wide, say, onChange, onRem
   const [open, setOpen] = useState<string | null>(null);
   const [below, setBelow] = useState(false);
   const [height, setHeight] = useSize("servers:terminal", 280, 120, () => innerHeight - 260);
-  const [keeping, setKeeping] = useState<string | null>(null);
   const [answered, setAnswered] = useState<string | null>(null);
   const on = state === "on";
   const live = useLive(client, "servers.overview", on && LOOKS.includes(tab) ? { id } : null, paused ? null : 5_000);
@@ -112,7 +111,7 @@ export function ServerView({ client, server, servers, wide, say, onChange, onRem
             <>
               {tab !== "terminal" && <Divider label="Height of the terminal" size={height} onSize={setHeight} onUsual={() => setHeight(280)} grows="up" />}
               <div className={`flex min-h-0 ${tab === "terminal" ? "flex-1" : "shrink-0"}`} style={tab === "terminal" ? undefined : { height }}>
-                <ShellPanel client={client} place={serverPlace(id)} shells={shells} onNew={() => shell(null)} onHide={tab === "terminal" ? null : () => setBelow(false)} onSave={setKeeping} none="No terminal is open. They end when you close them or disconnect." />
+                <ShellPanel client={client} place={serverPlace(id)} shells={shells} onNew={() => shell(null)} onHide={tab === "terminal" ? null : () => setBelow(false)} none="No terminal is open. They end when you close them or disconnect." />
               </div>
             </>
           )}
@@ -142,7 +141,6 @@ export function ServerView({ client, server, servers, wide, say, onChange, onRem
         </Dialog>
       )}
       {act.dialog}
-      {keeping !== null && <KeepDialog client={client} first={{ command: keeping, servers: null }} servers={servers} say={say} onClose={() => setKeeping(null)} />}
     </div>
   );
 }

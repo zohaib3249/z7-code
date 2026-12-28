@@ -1,4 +1,4 @@
-import { useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Hold } from "../../../../shared/limits.ts";
 import { pageOf, readPicked } from "../../../../shared/pageComment.ts";
 import { JOBS } from "../../../../shared/commands.ts";
@@ -66,6 +66,11 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
   const ofPlugins = (plugins ?? []).flatMap((plugin) => plugin.commands.filter((c) => !taken.has(c.name)).map((command) => ({ plugin, command })));
   // What is written while Claude itself asks is the answer.
   const question = openQuestion(items);
+  /** How often the chat has the message that is written. The page may have been closed before it heard that it arrived. */
+  const like = items.filter((i) => i.type === "user_message" && i.text === s.text && ((i.payload as { attachments?: unknown[] } | null)?.attachments?.length ?? 0) === s.files.length).length;
+  useEffect(() => {
+    if (connected) draft.arrived(like);
+  }, [connected, draft, like]);
   const sendLater = (when: When) =>
     void draft.send(
       { mode: thread.mode ?? "auto", agent: thread.agentType },
@@ -87,6 +92,7 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
         await client.request("thread.send", { commandId, threadId: thread.id, text, attachments, comments: comments.map((c) => c.id), ...(question ? { picked: picksOf(question.id) } : {}) });
       },
       comments.map((c) => c.id),
+      like,
     );
   };
   const archived = thread.archivedAt !== null;
@@ -158,12 +164,24 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
       )}
       {ofPlugin && <RunCommand client={client} plugin={ofPlugin.plugin} command={ofPlugin.command} chat={thread.id} start={ofPlugin.start} onUse={(output) => draft.change({ text: [draft.getState().text.trimEnd(), output].filter(Boolean).join("\n\n") })} onClose={() => setOfPlugin(null)} />}
       <div className="flex min-h-5 flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-quiet">
+        {!connected && !archived && <NotYet draft={draft} />}
         {s.sending && !connected && <span className="text-ask">This is sent as soon as the connection is back.</span>}
         <UsageLine client={client} data={data} />
         <GivenLink client={client} threadId={thread.id} />
         <Allowed client={client} threadId={thread.id} />
       </div>
     </div>
+  );
+}
+
+/** While there is no connection: why what is written can't be sent. */
+export function NotYet({ draft }: { draft: ChatDraft }) {
+  const { sending } = useSyncExternalStore(draft.onChange, draft.getState);
+  if (sending || !draft.isReady()) return null;
+  return (
+    <span role="status" className="animate-late text-ask">
+      Not connected, so this can’t be sent yet. What you wrote stays here.
+    </span>
   );
 }
 

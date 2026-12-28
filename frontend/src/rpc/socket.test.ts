@@ -244,3 +244,46 @@ test("close stops everything", async (t) => {
   tick(60_000);
   assert.deepEqual([sockets.length, last().closed], [1, true]);
 });
+
+test("a short break is not away, a longer one is; the page is told both times", (t) => {
+  const { client, last, tick } = setup(t);
+  const told: boolean[] = [];
+  client.onStatus(() => told.push(client.away));
+  last().hello();
+  tick(10_000);
+  assert.equal(client.away, false);
+  last().drop();
+  tick(5_000);
+  assert.equal(client.away, false);
+  tick(1_500);
+  assert.deepEqual([client.away, told.at(-1)], [true, true]);
+  last().hello();
+  assert.deepEqual([client.away, told.at(-1)], [false, false]);
+});
+
+test("never connected since the page was opened is away after the same time", (t) => {
+  const { client, last, tick } = setup(t);
+  last().drop();
+  tick(5_900);
+  assert.equal(client.away, false);
+  tick(200);
+  assert.equal(client.away, true);
+});
+
+test("coming back: a try that hangs is given up for a new one, a fresh one is not", (t) => {
+  const { last, wake, sockets, tick } = setup(t);
+  wake();
+  assert.equal(sockets.length, 1);
+  tick(2_500);
+  const old = last();
+  wake();
+  assert.deepEqual([sockets.length, old.closed], [2, true]);
+});
+
+test("each side of a subscription hears which start of the server it is", (t) => {
+  const { client, last } = setup(t);
+  const boots: string[] = [];
+  client.subscribe({ topic: "shell" }, { cursor: (boot) => (boot === "b" ? 4 : undefined), onStart: (boot) => boots.push(boot), onFrame: () => {} });
+  last().hello();
+  assert.deepEqual([boots, last().of("sub")[0]?.afterSeq], [["b"], 4]);
+});

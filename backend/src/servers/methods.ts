@@ -69,7 +69,7 @@ export function registerServerMethods(registry: MethodRegistry, servers: Servers
   add("servers.clearTransfers", () => (servers.transfers.clear(), {}));
 
   add("servers.commands", () => ({ commands: servers.commands.saved() }));
-  add("servers.keepCommand", (p) => servers.commands.keep({ id: maybe(p.id, 100), name: text(p.name, 200), command: text(p.command, 30_000), servers: p.servers === null ? null : texts(p.servers, 1_000, 100) }));
+  add("servers.keepCommand", (p) => servers.commands.keep({ id: maybe(p.id, 100), name: text(p.name, 200), command: text(p.command, 30_000), servers: p.servers === null ? null : texts(p.servers, 1_000, 600) }));
   add("servers.forgetCommand", (p) => (servers.commands.forget(id(p)), {}));
   add("servers.run", (p) => ({ runId: servers.run({ ids: texts(p.ids, 200, 100), command: text(p.command, 30_000) }) }));
   add("servers.watchRun", (p) => servers.commands.watch(text(p.runId)));

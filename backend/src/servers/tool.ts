@@ -22,7 +22,7 @@ export function serversTool(agents: ServerAgents, threadId: string): OwnTool {
       type: "object",
       properties: {
         do: { type: "string", enum: ["list", "look", "logs", "exec", "change"] },
-        place: { type: "string", description: "Its name, as the list has it" },
+        place: { type: "string", description: "What the user calls it: the name, group or address in the list" },
         what: { type: "string", enum: ["overview", "services", "ports", "containers", "images", "volumes", "networks", "space"] },
         target: text,
         action: { type: "string", enum: ["start", "stop", "restart", "boot", "noboot", "remove"] },

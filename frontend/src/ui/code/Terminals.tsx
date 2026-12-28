@@ -145,14 +145,21 @@ export function Terminals({ client, threadId, shown, where, alone, asked, locked
   );
 }
 
+export interface Hands {
+  /** Gives back why it could not. */
+  write(text: string, run: boolean): string | null;
+  /** The last lines that are in it. */
+  read(lines: number): string;
+}
+
 /** One of them. `threadId` can also be the key of a program that is set up. */
-export function Shell({ threadId, id, shown, gone, onEnd, onSelect, over = "This terminal has ended. You can still read it; close it when you are done." }: { threadId: string; id: string; shown: boolean; gone: () => void; onEnd: () => void; /** The text that is marked in it. */ onSelect?: (text: string) => void; /** What it says when it has ended. */ over?: string }) {
+export function Shell({ threadId, id, shown, gone, onEnd, onSelect, hands, over = "This terminal has ended. You can still read it; close it when you are done." }: { threadId: string; id: string; shown: boolean; gone: () => void; onEnd: () => void; /** The text that is marked in it. */ onSelect?: (text: string) => void; /** Gets what writes into it and reads from it. */ hands?: (hands: Hands | null) => void; /** What it says when it has ended. */ over?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const fit = useRef<(() => void) | null>(null);
   const focus = useRef<(() => void) | null>(null);
   const [state, setState] = useState<{ line: LineState; code: number | null }>({ line: "connecting", code: null });
-  const tell = useRef({ gone, onEnd, onSelect });
-  tell.current = { gone, onEnd, onSelect };
+  const tell = useRef({ gone, onEnd, onSelect, hands });
+  tell.current = { gone, onEnd, onSelect, hands };
 
   useEffect(() => {
     // Its own element: it takes over what is in it.
@@ -193,6 +200,22 @@ export function Shell({ threadId, id, shown, gone, onEnd, onSelect, over = "This
       if (size && Number.isFinite(size.cols) && Number.isFinite(size.rows)) line.resize(size.cols, size.rows);
     };
     focus.current = () => term.focus();
+    const write: Hands["write"] = (text, run) => {
+      if (term.options.disableStdin) return "This terminal is not connected right now. Try again in a moment, or open another one.";
+      const words = text.replace(/\s+$/, "");
+      // A plain shell takes every line end as Enter.
+      if (!run && words.includes("\n") && !term.modes.bracketedPasteMode) return "This terminal would run each line at once, so this can’t be pasted without running it. Press Run instead.";
+      term.paste(words);
+      if (run) line.type("\r");
+      term.focus();
+      return null;
+    };
+    const read: Hands["read"] = (lines) => {
+      const { active } = term.buffer;
+      const all = Array.from({ length: active.length }, (_, i) => active.getLine(i)?.translateToString(true) ?? "");
+      return all.join("\n").trimEnd().split("\n").slice(-lines).join("\n").trim();
+    };
+    tell.current.hands?.({ write, read });
     const watcher = new ResizeObserver(() => fit.current?.());
     watcher.observe(el);
     // Open on two pages: the one that is used says how big it is.
@@ -204,6 +227,7 @@ export function Shell({ threadId, id, shown, gone, onEnd, onSelect, over = "This
     const off = onTheme(() => (term.options.theme = look()));
     return () => {
       off();
+      tell.current.hands?.(null);
       watcher.disconnect();
       line.stop();
       term.dispose();

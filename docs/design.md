@@ -118,6 +118,23 @@ Not covered:
   remote control, a local web proxy, an editor.
 - A second Z7 Code on ports other than 4310 and 5310.
 
+## Opening the app: as it was left, then live
+
+The browser, the Mac app and a phone each keep the last state (`frontend/src/rpc/kept.ts`, in localStorage, because it is
+there before the first drawing). The app draws it at once and connects behind it.
+
+- **Kept:** the left list, the last 8 chats opened (their newest messages, 150,000 letters each), the last page, where it was read, and what
+  was written and not sent. Long results of steps are left out.
+- **Never kept:** anything that looks like a password or key (`shared/secrets.ts`). A draft with one lasts only as long as its tab.
+- **Going on:** the server sends only what is new if it is still the same start of it (`bootId`) and all was kept. Else it sends
+  all, and that replaces what was kept in one step. So an older backup or another data folder never mixes with it.
+- **Which page:** the start address goes to the last one, if it is still there. Any other address wins, and so does the setup.
+- **From before:** nothing moves, "Working" is "Was working", and nothing can be pressed that needs the server.
+- **A lost connection** is only told after 6 seconds. It tries again at once when the page is looked at or the network is back.
+- **Deleted:** a chat takes what was kept of it along, a new version of the app ignores what an older one kept, and with no
+  room or no storage the app opens as on the first day.
+- **Not there:** the page itself comes from the computer. When that is away, a phone can't open it, only keep it on the screen.
+
 ## Phone and other devices: what keeps the way in safe
 Code in `backend/src/link/` and `remote/`. Asked for by the user on 24 Dec: the app runs on the computer, the phone controls it over Tailscale.
 Off until switched on (Settings, "Phone and other devices").
@@ -139,7 +156,7 @@ phone → the user's private network (Tailscale, HTTPS) → helper → listener 
 | A stolen cookie | 256 random bits, `HttpOnly`, `Secure`, `SameSite=Strict`, `__Host-`. The database, closed to agents, has only its hash. Not used for 60 days = gone |
 | Another website or app in the phone's browser | `Host` and `Origin` must be exactly the one address; no page can put it in a frame |
 | An agent on this computer | The lock closes port 4320, the helper's program and its folder `tailscale/` (its key), and the program `tailscale`, which can open ports to others. The helper proves itself with a secret made at each start, given on its input, never on a command line or in the environment. Pairing methods are `onlyPage`, and never for a device. Without the lock this can't be switched on |
-| A lost phone | Remove ends its connections at once, and its cookie is worth nothing. Its page turns into the one for the code |
+| A lost phone | Remove ends its connections at once, and its cookie is worth nothing. Its page turns into the one for the code, and what it kept of the chats is deleted as soon as it asks this computer again. Until then it stays on the phone, behind the phone's own lock |
 
 **A paired device can do here what the user can**, the terminal too. That is said where it is switched on. Only at the computer itself (`onlyHere`):
 - pairing, removing and seeing devices, and this switch: a lost phone must not bring in others;
@@ -297,6 +314,8 @@ Code in `backend/src/workflows/`: `read.ts` and `expr.ts` understand the file, `
 |---|---|
 | The user's folder is never touched | each run has a clone of its own in the temporary folder, deleted afterwards |
 | A workflow is code of the repo, so not trusted | the lock, tighter than for agents: writes only in its own folder, knows no sign-in, keys (`secrets.…`) are empty. Files called like secrets inside the clone are the repo's own samples (`Fence.sample`) |
+| A workflow names the ports of the user's own databases, and a test empties what it finds | those that answer at a usual port when the job starts, and every port that was given to another one, are closed for the job (`Fence.closedPorts`) |
+| Services come from Docker, which is outside the lock (`services.ts`) | only harmless options are passed on, no folders, no `--privileged`, no network of its own; reachable from this computer only; never a Docker on another computer. Each has the id of its run as a label, so what a crash left is removed at the next start |
 | A step can stop what an earlier one started | one process per job behind one lock starts all its steps; macOS lets nobody signal across two locks |
 | Nothing goes on after Stop | the whole tree of processes ends with the job |
 | Logs are large | one file per job, read on from a place in it; at most 40 MB |

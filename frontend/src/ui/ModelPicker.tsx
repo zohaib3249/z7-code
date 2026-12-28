@@ -82,7 +82,7 @@ export function ModelPicker({ client, account, onAccount, providers, model, effo
           setQuery("");
           setOpen(!open);
         }}
-        className="flex min-h-8 max-w-52 items-center gap-1.5 rounded-md px-2 text-sm hover:bg-hover disabled:opacity-50 aria-expanded:bg-hover pointer-coarse:min-h-10"
+        className="flex min-h-8 max-w-[min(13rem,100%)] items-center gap-1.5 rounded-md px-2 text-sm hover:bg-hover disabled:opacity-50 aria-expanded:bg-hover pointer-coarse:min-h-10"
       >
         <ProviderIcon provider={providerOf(model)} size={15} />
         <span className="truncate">{name}</span>

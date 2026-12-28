@@ -16,8 +16,10 @@ import { Setup } from "../pages/Setup.tsx";
 import { notHere, readNotHere } from "../../../shared/notHere.ts";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import type { Project } from "../../../shared/protocol.ts";
+import { isThere, placeToKeep, type Start } from "../logic/lastPlace.ts";
 import { onDevice } from "../logic/devices.ts";
 import { recentProject, startPlaces, startsIn, tree } from "../logic/sidebar.ts";
+import { kept } from "../rpc/kept.ts";
 import type { ConnectionStatus, WsClient } from "../rpc/socket.ts";
 import { Blank, Brand, Button, ErrorText, IconButton, Link } from "./bits.tsx";
 import { ComputerLine } from "./ComputerLine.tsx";
@@ -25,7 +27,7 @@ import { ChatPage } from "./chat/ChatPage.tsx";
 import { Fence } from "./Fence.tsx";
 import { FolderPicker } from "./FolderPicker.tsx";
 import { DeviceAsks } from "./settings/Devices.tsx";
-import { goTo, useAnswer, useConnection, useQuery, useRoute, useShell } from "./hooks.ts";
+import { goTo, Past, useAnswer, useAway, useConnection, useQuery, useRoute, useShell } from "./hooks.ts";
 import { later } from "./later.tsx";
 import { Notices } from "./Notices.tsx";
 import { Sidebar } from "./Sidebar.tsx";
@@ -49,12 +51,14 @@ const PAGES: Record<Extract<Route, { rest: string[] }>["page"], ComponentType<{ 
   settings: Settings,
 };
 
-export function App({ client }: { client: WsClient }) {
+export function App({ client, start }: { client: WsClient; /** How it was opened. */ start: Start }) {
   const route = useRoute();
   const connection = useConnection(client);
+  const away = useAway(client);
   const shell = useShell(client);
+  const query = useQuery();
   /** Only the page itself, without the left bar. */
-  const bare = new URLSearchParams(useQuery()).has("full") && route.page === "artifacts";
+  const bare = new URLSearchParams(query).has("full") && route.page === "artifacts";
   const alone = bare || route.page === "setup";
   const [picking, setPicking] = useState(false);
   /** Only on a small screen: the left bar covers the page. */
@@ -63,9 +67,14 @@ export function App({ client }: { client: WsClient }) {
   const [drafts] = useState(() => new Map<string, ChatDraft>());
   const draftOf = (about: string) => {
     let draft = drafts.get(about);
-    if (!draft) drafts.set(about, (draft = new ChatDraft(about, uploadFile, sessionStorage)));
+    if (!draft) drafts.set(about, (draft = new ChatDraft(about, uploadFile, sessionStorage, undefined, kept.drafts)));
     return draft;
   };
+  useEffect(() => {
+    const heard = (e: StorageEvent) => e.storageArea === localStorage && drafts.forEach((d) => d.heard(e.key));
+    window.addEventListener("storage", heard);
+    return () => window.removeEventListener("storage", heard);
+  }, [drafts]);
   const openRepo = () => setPicking(true);
   const { data } = shell;
   const repos = useAnswer(client, "repos.list", {}, ["repos"]).data;
@@ -90,10 +99,26 @@ export function App({ client }: { client: WsClient }) {
   const settings = useAnswer(client, "settings.get", {}, ["settings"]).data?.settings;
   /** Finished just now; the settings we hold may still say otherwise. */
   const [passed, setPassed] = useState(false);
-  const setUp = !passed && settings && !settings.setupDone && route.page === "home";
+  /** Where the user was last time, and not where a link leads or they went since. */
+  const [back, setBack] = useState(start.back?.split("?")[0] ?? null);
+  if (back !== null && location.pathname !== back) setBack(null);
+  const setUp = !passed && settings && !settings.setupDone && (route.page === "home" || back !== null);
   useEffect(() => {
     if (setUp) goTo(HREF.setup, { replace: true });
   }, [setUp]);
+
+  /** Only for the chat the page was opened with, and only as long as it stays open. */
+  const [spot, setSpot] = useState(start.spot);
+  if (spot !== null && !(route.page === "chat" && route.threadId === spot.chat)) setSpot(null);
+  // The place from last time is gone: begin as if there was none.
+  const isGone = back !== null && shell.status === "live" && data !== null && !isThere(back, data);
+  useEffect(() => {
+    if (isGone) goTo(HREF.home, { replace: true });
+  }, [isGone]);
+  useEffect(() => {
+    const place = placeToKeep(location.pathname, query);
+    if (place !== null) kept.savePlace(place);
+  }, [route, query]);
 
   // The start page is a new chat where the last one was: in its repo, or without one.
   const toNew = route.page === "home" && settings !== undefined && !setUp && data !== null;
@@ -141,7 +166,7 @@ export function App({ client }: { client: WsClient }) {
     if (route.page === "chat") {
       const projectId = data?.threads.find((t) => t.id === route.threadId)?.projectId;
       const project = data?.projects.find((p) => p.id === projectId);
-      return <ChatPage top={top} openMenu={() => setMenu(true)} key={route.threadId} client={client} threadId={route.threadId} project={project} repoId={projectId === undefined ? undefined : repoIdOf(projectId)} name={project ? nameOf(project) : projectId === WITHOUT_REPO ? "Without a repo" : "…"} threads={data?.threads ?? []} repos={toConnect} draft={draftOf(`chat:${route.threadId}`)} draftOf={draftOf} />;
+      return <ChatPage top={top} openMenu={() => setMenu(true)} key={route.threadId} client={client} threadId={route.threadId} project={project} repoId={projectId === undefined ? undefined : repoIdOf(projectId)} name={project ? nameOf(project) : projectId === WITHOUT_REPO ? "Without a repo" : "…"} threads={data?.threads ?? []} repos={toConnect} draft={draftOf(`chat:${route.threadId}`)} draftOf={draftOf} spot={spot} />;
     }
     if (route.page === "setup") return (
       <Setup
@@ -175,14 +200,16 @@ export function App({ client }: { client: WsClient }) {
         </Blank>
       );
     }
-    return null; // on its way to a new chat
+    return settings ? null : <Blank title={connection === "open" ? "Loading…" : "Connecting…"} />; // on its way to a new chat
   };
 
+  const past = away || shell.status === "kept";
   return (
-    <div className="flex h-full flex-col">
+    <Past value={past}>
+    <div data-past={past || undefined} className="flex h-full flex-col">
       <div className="window-bar" />
       <Tooltip />
-      <ConnectionBar status={connection} />
+      <ConnectionBar status={connection} away={away} past={data !== null} />
       <DeviceAsks client={client} />
       {!bare && <ComputerLine client={client} told={route.page === "chat" || route.page === "limits"} />}
       <Notices client={client} data={data} setting={settings?.setupDone ? settings.notices : undefined} />
@@ -212,24 +239,33 @@ export function App({ client }: { client: WsClient }) {
         />
       )}
     </div>
+    </Past>
   );
 }
 
-function ConnectionBar({ status }: { status: ConnectionStatus }) {
-  const away = onDevice();
-  // Removed at the computer: the page to connect again is shown in place of an app that can't do anything.
+function ConnectionBar({ status, away, past }: { status: ConnectionStatus; /** For so long that the user should know. */ away: boolean; /** Something from before is on the screen. */ past: boolean }) {
+  const isDevice = onDevice();
+  // Removed at the computer: the page to connect again is shown in place of an app that can't do anything, and what was kept here goes.
   useEffect(() => {
-    if (!away || status !== "reconnecting") return;
-    const look = () => void fetch("/pair/known", { method: "POST" }).then((r) => r.status === 401 && location.reload(), () => {});
+    if (!isDevice || status !== "reconnecting") return;
+    const look = () =>
+      void fetch("/pair/known", { method: "POST" }).then(
+        (r) => {
+          if (r.status !== 401) return;
+          kept.wipe();
+          location.reload();
+        },
+        () => {},
+      );
     look();
     const timer = setInterval(look, 10_000);
     return () => clearInterval(timer);
-  }, [away, status]);
+  }, [isDevice, status]);
   return (
     <div role="status">
-      {status === "reconnecting" && (
+      {away && status !== "outdated" && (
         <p className="border-b border-line bg-card px-4 py-2 text-sm">
-          <strong className="font-medium text-ask">Not connected.</strong> Trying again by itself. {away ? "If it stays like this: check that Tailscale is on here, and that the computer is awake with Z7 Code open." : document.documentElement.dataset.window === "app" ? "If it stays like this, quit the app and open it again." : "If it stays like this, start the app again in a terminal with: pnpm start"}
+          <strong className="font-medium text-ask">Not connected.</strong> {past && "What you see is from before. "}Trying again by itself. {isDevice ? "If it stays like this: check that Tailscale is on here, and that the computer is awake with Z7 Code open." : document.documentElement.dataset.window === "app" ? "If it stays like this, quit the app and open it again." : "If it stays like this, start the app again in a terminal with: pnpm start"}
         </p>
       )}
       {status === "outdated" && (

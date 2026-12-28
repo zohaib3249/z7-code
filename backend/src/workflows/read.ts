@@ -49,7 +49,6 @@ export function notHere(job: Map, runsOn: Value): string | null {
   const labels = (isMap(runsOn) ? listOf(runsOn.labels) : listOf(runsOn)).map((l) => asText(l).toLowerCase());
   if (labels.some((l) => l.includes("windows"))) return "It is made for Windows.";
   if (job.container) return "It wants a container of its own.";
-  if (Object.keys(mapOf(job.services)).length > 0) return `It wants ${Object.keys(mapOf(job.services)).join(" and ")} in a container beside it.`;
   return null;
 }
 
@@ -65,7 +64,7 @@ export function aboutFile(file: string, text: string): Omit<Workflow, "auto" | "
       events: eventsOf(flow),
       inputs: inputsOf(flow),
       keys,
-      jobs: jobsOf(flow).map(([id, job]) => ({ id, name: asText(job.name).includes("${{") || !job.name ? id : asText(job.name), needs: listOf(job.needs).map(asText), notHere: notHere(job, job["runs-on"] ?? null) })),
+      jobs: jobsOf(flow).map(([id, job]) => ({ id, name: asText(job.name).includes("${{") || !job.name ? id : asText(job.name), needs: listOf(job.needs).map(asText), notHere: notHere(job, job["runs-on"] ?? null), docker: null, wants: Object.values(mapOf(job.services)).map((s) => asText(isMap(s) ? (s.image ?? null) : s)).filter((i) => i !== "") })),
       problem: null,
     };
   } catch (err) {

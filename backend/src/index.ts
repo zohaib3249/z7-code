@@ -160,10 +160,10 @@ try {
   work.clones.noRoom = () => computer.noRoom("the repo was not fetched");
   const stops: Stops = new Stops({ outside: () => computer.outside(), db, store, settings: team.settings, limits: team.guard.limits, changes: team.changes, accountOf: (threadId) => (threadId !== null && runs.isAnswering(threadId) ? accounts.at(threadId) : accounts.of(threadId)), atWork: () => (db.prepare("SELECT id, model FROM threads WHERE run_state IN ('running', 'waiting') AND deleted_at IS NULL").all() as { id: string; model: string }[]).filter((t) => providerOf(t.model) === "claude").map((t) => accounts.at(t.id)), read: (account) => askUsage({ executable: config.claudePath, env: claudeAs(process.env, accounts.vars("claude", account)) }), runs: () => runs });
   team.jobs.gate = stops;
-  const workflows = new Workflows({ db, store, changes: team.changes, dataDir: config.dataDir });
-  team.has.workflows = (projectId) => workflows.has(projectId);
   const kubeconfig = join(config.dataDir, "kube", "config");
   const servers = new Servers({ db, secrets, changes: team.changes, ssh: new Ssh({ dataDir: config.dataDir, program: config.sshPath }), kube: new Kube({ program: config.kubectlPath, more: kubeconfig }), kubeconfig, aws: config.awsPath, docker: config.dockerBin, terminals: work.terminals, downloads: config.downloadsPath ?? join(homedir(), "Downloads") });
+  const workflows = new Workflows({ db, store, changes: team.changes, dataDir: config.dataDir, docker: servers.docker });
+  team.has.workflows = (projectId) => workflows.has(projectId);
   const serverAgents = new ServerAgents(servers);
   team.has.servers = () => servers.docker.here || servers.list().length > 0 || servers.access.all().size > 0;
   const checklist: Checklist = new Checklist({ db, store, changes: team.changes, runs: () => runs, planOf: (threadId) => work.plans.newest(threadId)?.steps ?? [] });

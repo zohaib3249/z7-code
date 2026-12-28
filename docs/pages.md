@@ -583,16 +583,18 @@ on/off, Run now, Edit (what it does, where, when to stop), recent runs, and "Add
 
 ### 16b. Workflows (asked for by the user on 28 Dec)
 In a chat the tab **Workflows** (`ui/workflows/ChatFlows.tsx`), as soon as the repo has some: they run with the code of that chat's own copy, also what is not
-committed and a workflow that is new there. Results open in the same place, "Let Claude fix it" writes into the same chat. All branches and "After each
-commit": second tab of Automations (`/automations/workflows/repo/run`, `frontend/src/ui/workflows/`, `backend/src/workflows/`): a repo's `.github/workflows`, run by
-the app itself. No `act`, no Docker, nothing downloaded for it.
+committed and a workflow that is new there. Results open in the same place, "Let Claude fix it" writes into the same chat. There is no page
+of its own (`frontend/src/ui/workflows/`, `backend/src/workflows/`): a repo's `.github/workflows`, run by the app itself. No `act`, nothing downloaded for it; Docker only for `services:`.
 - **Found by themselves**, with what starts them, the last result, which jobs can't run here and why, and the names of keys they would want.
-- **Run:** one or several at once, on any branch, with the fields a workflow asks for. A branch that is open in a folder runs as it is there, with what is
+- **Run:** one or all checks at once, on the branch of the chat, with the fields a workflow asks for. A branch that is open in a folder runs as it is there, with what is
   not committed; else its last commit. "After each commit" starts one by itself; a newer commit stops the older run.
-- **A run:** jobs with their combinations, steps that open, what they write while they do it, Stop, Run again, "Fix in a chat", kept files (Download), the summary.
-- **History:** the newest 50 per repo. Failed ones that started by themselves count at the icon in the left bar until they are looked at.
+- **A run:** jobs with their combinations, steps that open, what they write while they do it, Stop, Run again, "Let Claude fix it", kept files (Download), the summary.
+- **History:** the newest 50 per repo. The chat shows those of its branch.
 - **Agents** have a tool to list, run, read and stop them.
-- Not here: jobs that want a container, a service beside them or Windows. They are said and left out; the rest runs. So are ready-made actions of others that send something out or are not built in. Node, Python and so on are those of this
+- **What a job wants beside it** (`services:`, a database and the like; asked for by the user on 28 Dec, from Docker only): new and empty for each job, its own first row
+  "Start postgres", gone afterwards. Docker off: "Can’t run yet", with the button "Start Docker"; the row changes by itself when Docker is up. Not installed: it says to install it.
+  Is the port taken on this computer, it gets another one, the addresses in the workflow are changed to that, and the log says so.
+- Not here: jobs that run inside a container of their own, or want Windows. They are said and left out; the rest runs. So are ready-made actions of others that send something out or are not built in. Node, Python and so on are those of this
   computer; the step says when it is another version. macOS is not Linux: `apt-get` is left out with a warning.
 
 ### 17. Artifacts (asked for by the user on 22 Dec, not in the pictures)
@@ -820,7 +822,8 @@ Connect to servers over ssh and to Kubernetes clusters, look at them, work on th
   Agents use it with the tool `servers`: on a server by the switch of that server, on this computer by its own. Until the user picks something there, they look, and ask
   before each change with that tool; `docker` in Bash goes by the guardrails of the chat. Once the user picked, that also holds for `docker` in Bash.
 - **The list** has three parts that fold up and stay so: Servers (VPS), Kubernetes (EKS), Docker. A search looks into folded ones too.
-- **Commands:** saved ones with fields like `{{service}}`, on one or several servers, output per server.
+- **Commands:** saved ones with fields like `{{service}}`, on one or several servers, output per server. They also stand beside every open terminal of a server,
+  a container or a pod (`ui/servers/Saved.tsx`), each with Paste (written, not run) and Run; New, or marked text of the terminal, saves one. Each is for everywhere or for chosen places.
 - **Clusters:** those in the user's Kubernetes settings, grouped by AWS account and region. "Add" by profile, region and name writes into a file of the app.
   A sign-in that ended shows the command to run; the others keep working. Cluster and namespace pairs stay as tabs.
   - Kinds: Overview (what isn't healthy first), workloads, network, config, storage, nodes, events, and the cluster's own. Search, filter, sort, pause.
@@ -829,6 +832,8 @@ Connect to servers over ssh and to Kubernetes clusters, look at them, work on th
   - Values of secrets are never asked from the cluster, so they are nowhere to be seen.
 - **Agents:** off at first for each place. "Let agents use this" picks look only, ask before changes or everything, for this chat, an hour or until switched
   off; for a cluster also only some namespaces. An agent can ask for it on a card, never give it to itself. "Stop agents here" ends all at once.
+- **Ask an agent** (28 Dec, asked for by the user; `ui/servers/AskAgent.tsx`): a chat beside the page of a server, a cluster or Docker, with the choice of agent and model. It is told which place
+  it is about; from a terminal it gets the marked text or the last 40 lines, shown before it is sent, keys taken out. It is a normal chat without a repo, also in the left bar. Agents find a server by name, address or group ("code shop" = "Code-Shop"), never by a guess when two fit.
 - **History:** place, who, chat, command, result. What is typed in a terminal is not in it, and the page says so.
 
 ## Planned, but not on a screen

@@ -217,6 +217,9 @@ export function chatMark({ runState: state, badge }: Pick<Thread, "runState"> & 
   }
 }
 
+/** The same while nobody knows how it is now. */
+export const pastText = ({ text, tone }: { text: string; tone: Tone }): string => (text === STATE.working || text === "Fixing" ? "Was working" : tone === "ask" && text === STATE.needs ? "Needed you" : text);
+
 /** Then a chat nobody touched stands small at the end. */
 const RESTS_MS = 12 * 3_600_000;
 /** Done with for now: the user said so, it is merged, or nothing happened in it for long. Never while it works or needs the user. */

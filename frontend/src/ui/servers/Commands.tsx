@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { CommandRun, SavedCommand, Server } from "../../../../shared/servers.ts";
 import { plainError } from "../../logic/errors.ts";
-import { fieldsOf, filled } from "../../logic/servers/view.ts";
+import { fieldsOf, filled, offeredAt } from "../../logic/servers/view.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, Dialog, ErrorText, Menu, TextField } from "../bits.tsx";
 import { Confirm } from "../Confirm.tsx";
@@ -22,7 +22,7 @@ export function Commands({ client, servers, only, say }: { client: WsClient; ser
   const [removing, setRemoving] = useState<SavedCommand | null>(null);
   const fields = fieldsOf(command);
   const running = run?.servers.some((s) => s.state === "running") ?? false;
-  const saved = (data?.commands ?? []).filter((c) => only === null || c.servers === null || c.servers.includes(only));
+  const saved = only === null ? (data?.commands ?? []) : offeredAt(data?.commands ?? [], only);
 
   useEffect(() => {
     if (runId === null) return;
@@ -54,7 +54,7 @@ export function Commands({ client, servers, only, say }: { client: WsClient; ser
   const take = (c: SavedCommand) => {
     setCommand(c.command);
     setValues({});
-    if (only === null && c.servers) setIds(new Set(c.servers));
+    if (only === null && c.servers) setIds(new Set(c.servers.filter((id) => servers.some((s) => s.id === id))));
   };
   const ready = command.trim() !== "" && ids.size > 0 && fields.every((f) => (values[f] ?? "").trim() !== "") && !running;
   return (
@@ -141,7 +141,7 @@ export function Commands({ client, servers, only, say }: { client: WsClient; ser
   );
 }
 
-export function KeepDialog({ client, first, servers, say, onClose }: { client: WsClient; first: Partial<SavedCommand>; servers: readonly Server[]; say: Say; onClose: () => void }) {
+export function KeepDialog({ client, first, servers, here = null, say, onClose }: { client: WsClient; first: Partial<SavedCommand>; servers: readonly Server[]; /** Docker or a cluster, when it is saved from there. */ here?: { id: string; name: string } | null; say?: Say; onClose: () => void }) {
   const [name, setName] = useState(first.name ?? "");
   const [command, setCommand] = useState(first.command ?? "");
   const [some, setSome] = useState<string[] | null>(first.servers ?? null);
@@ -154,7 +154,7 @@ export function KeepDialog({ client, first, servers, say, onClose }: { client: W
           e.preventDefault();
           once.run(async () => {
             await client.request("servers.keepCommand", { id: first.id ?? null, name: name.trim(), command, servers: some });
-            say("Saved. It is under Commands.");
+            say?.("Saved. It is under Commands, and beside every terminal.");
             onClose();
           });
         }}
@@ -162,10 +162,10 @@ export function KeepDialog({ client, first, servers, say, onClose }: { client: W
         <Line label="Name"><TextField aria-label="Name" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Last lines of a service" /></Line>
         <Line label="Command" hint="What stands in {{ }} is asked for each time, like {{service}}."><textarea aria-label="Command" className="field min-h-20 w-full resize-y font-mono text-sm!" value={command} onChange={(e) => setCommand(e.target.value)} spellCheck={false} /></Line>
         <Line label="Offer it on">
-          <label className="flex min-h-8 items-center gap-2 text-sm"><input type="checkbox" checked={some === null} onChange={(e) => setSome(e.target.checked ? null : [])} /> All servers</label>
-          {some !== null && servers.map((s) => (
+          <label className="flex min-h-8 items-center gap-2 text-sm"><input type="checkbox" checked={some === null} onChange={(e) => setSome(e.target.checked ? null : [])} /> Everywhere: all servers, Docker and clusters</label>
+          {some !== null && [...(here ? [here] : []), ...servers.map((s) => ({ id: s.id, name: s.fields.name }))].map((s) => (
             <label key={s.id} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={some.includes(s.id)} onChange={(e) => setSome(e.target.checked ? [...some, s.id] : some.filter((i) => i !== s.id))} /> {s.fields.name}
+              <input type="checkbox" checked={some.includes(s.id)} onChange={(e) => setSome(e.target.checked ? [...some, s.id] : some.filter((i) => i !== s.id))} /> {s.name}
             </label>
           ))}
         </Line>

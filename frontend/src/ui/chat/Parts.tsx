@@ -10,7 +10,7 @@ import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
 import { OfChat } from "../artifacts/Card.tsx";
 import { ErrorText, Link, Menu } from "../bits.tsx";
-import { goTo, useAction, useThread } from "../hooks.ts";
+import { goTo, useAction, useMarkText, useThread } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { PART, TONE } from "./AgentGraph.tsx";
 import { HaltButton, HaltError } from "../auto/InChat.tsx";
@@ -24,9 +24,9 @@ import { Write } from "./Write.tsx";
 type Show = (patch: Partial<ChatView>) => void;
 
 /** What the chat of a part has, once it is there. */
-export function OfPart({ client, threadId, children }: { client: WsClient; threadId: string; children: (data: ThreadData, older: (() => Promise<void>) | null) => ReactNode }) {
-  const { status, message, data, older } = useThread(client, threadId);
-  if (data) return children(data, data.cursor === null ? null : older);
+export function OfPart({ client, threadId, children }: { client: WsClient; threadId: string; children: (data: ThreadData, older: (() => Promise<void>) | null, live: boolean) => ReactNode }) {
+  const { status, message, data, older, live } = useThread(client, threadId);
+  if (data) return children(data, data.cursor === null ? null : older, live);
   return <div className="px-5 py-4">{status === "gone" || status === "error" ? <ErrorText>{message}</ErrorText> : <p className="text-quiet">Loading…</p>}</div>;
 }
 
@@ -44,6 +44,7 @@ export function PartView({ client, data, older, part, connected, draft, focus, s
   const { thread, runs } = data;
   const rows = useMemo(() => timeline(data.items, data.runs, data.checkpoints), [data]);
   const running = runs.find(isActive);
+  const textOf = useMarkText();
   const mark = chatMark(thread);
   const inPart = useMemo(() => showIn(thread.id, show), [thread.id, show]);
   const opener = useMemo(() => ({ folder: thread.worktreePath, open: (path: string, at: number | null) => inPart({ page: "code", open: path, at }), picture: (path: string, name: string) => <TextPicture src={`/api/chat-file?chat=${thread.id}&path=${encodeURIComponent(path)}`} name={name} path={path} /> }), [thread.worktreePath, thread.id, inPart]);
@@ -64,11 +65,11 @@ export function PartView({ client, data, older, part, connected, draft, focus, s
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h2 className="text-lg font-medium">{part.repo}</h2>
           {thread.branch && <span className="min-w-0 truncate font-mono text-xs text-quiet">{thread.branch}</span>}
-          {mark && <span className={`text-sm ${TONE[PART[mark.tone]]}`}>{mark.text}</span>}
+          {mark && <span className={`text-sm ${TONE[PART[mark.tone]]}`}>{textOf(mark)}</span>}
         </div>
         <p className="text-quiet [overflow-wrap:anywhere]">{part.title}</p>
       </header>
-      <Scroller asking={running?.status === "waiting"} working={running !== undefined} older={older}>
+      <Scroller asking={running?.status === "waiting"} working={running !== undefined} older={older} cut={data.cut === true} live={connected}>
         <OpenPath value={thread.worktreePath === null ? null : opener}>
           <OfChat client={client} threadId={thread.id} peek={false} open={(artifact) => inPart({ tab: "artifacts", artifact, version: null })}>
             <Rows client={client} rows={rows} data={data} connected={connected} clone={null} takeBack={null} onOpenPull={() => inPart({ tab: "pull" })} onOpenChanges={() => inPart({ tab: "changes" })} onOpenPlan={(plan) => inPart({ tab: "plan", plan })} onOpenAgent={(agent) => inPart({ tab: "agents", agent })} />
@@ -94,10 +95,10 @@ export function PartAsks({ client, parts, connected, open }: { client: WsClient;
         <Icon name="right" size={13} />
       </button>
       <OfPart client={client} threadId={part.threadId}>
-        {({ items }) =>
+        {({ items }, _older, live) =>
           items
             .filter((i) => i.status === "pending")
-            .map((i) => (i.type === "approval_request" ? <AskCard key={i.id} client={client} item={i as Parameters<typeof AskCard>[0]["item"]} connected={connected} /> : i.type === "user_input_request" ? <QuestionCard key={i.id} client={client} item={i as Parameters<typeof QuestionCard>[0]["item"]} connected={connected} /> : null))
+            .map((i) => (i.type === "approval_request" ? <AskCard key={i.id} client={client} item={i as Parameters<typeof AskCard>[0]["item"]} connected={connected && live} /> : i.type === "user_input_request" ? <QuestionCard key={i.id} client={client} item={i as Parameters<typeof QuestionCard>[0]["item"]} connected={connected && live} /> : null))
         }
       </OfPart>
     </section>

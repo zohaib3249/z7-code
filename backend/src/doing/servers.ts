@@ -1,4 +1,4 @@
-import { type AgentAccess, clusterPlace, DOCKER_HERE, looksLive, serverPlace } from "../../../shared/servers.ts";
+import { type AgentAccess, clusterPlace, DOCKER_HERE, looksLive, serverPlace, serversCalled, serverWords } from "../../../shared/servers.ts";
 import { type Ctx, type Do, exact, fact, listed, maybe, str, theOne, words, wrong } from "./kinds.ts";
 
 const G = "Servers and clusters";
@@ -7,10 +7,12 @@ const MAY = { look: "Only look: how it is, logs, what runs", ask: "Look, and ask
 async function placeOf(said: string, ctx: Ctx): Promise<{ place: string; name: string; what: string; agents: AgentAccess; href: string; cluster: boolean }> {
   const [{ servers }, { agents }, clusters] = await Promise.all([ctx.read("servers.list", {}), ctx.read("docker.agents", {}), ctx.read("cluster.list", {}).then((r) => r.clusters, () => [])]);
   const all = [
-    ...servers.map((s) => ({ place: serverPlace(s.id), name: s.fields.name, what: `Server ${s.fields.user ? `${s.fields.user}@` : ""}${s.fields.host}`, agents: s.agents, href: `/servers/on/${encodeURIComponent(s.id)}`, cluster: false })),
+    ...servers.map((s) => ({ place: serverPlace(s.id), name: serverWords(s.fields), what: `Server ${s.fields.user ? `${s.fields.user}@` : ""}${s.fields.host}`, agents: s.agents, href: `/servers/on/${encodeURIComponent(s.id)}`, cluster: false })),
     ...clusters.map((c) => ({ place: clusterPlace(c.context), name: c.name, what: `Kubernetes cluster${c.account ? `, account ${c.account}` : ""}${c.region ? `, ${c.region}` : ""}`, agents: c.agents, href: `/servers/cluster/${encodeURIComponent(c.context)}`, cluster: true })),
     { place: DOCKER_HERE, name: "docker", what: "Docker on this computer", agents, href: "/servers/docker", cluster: false },
   ];
+  const called = all.some((p) => [p.name, p.place, p.place.slice(8)].some((n) => n.toLowerCase() === said.toLowerCase())) ? [] : serversCalled(servers, said);
+  if (called.length === 1) return all.find((p) => p.place === serverPlace(called[0]!.id))!;
   return theOne(all, said, "server or cluster", (p) => [p.name, p.place, p.cluster ? p.place.slice(8) : null]);
 }
 

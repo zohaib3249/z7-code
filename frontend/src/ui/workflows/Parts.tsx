@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import type { FlowRunRow, FlowState } from "../../../../shared/workflows.ts";
 import { flowWords } from "../../../../shared/flowWords.ts";
 import { timeText } from "../../logic/automations.ts";
-import { workflowsHref } from "../../logic/route.ts";
 import { visible } from "../../logic/tools.ts";
 import { byText, FLOW, isGoing, lasted, shortSha } from "../../logic/workflows.ts";
 import type { WsClient } from "../../rpc/socket.ts";
@@ -19,7 +18,7 @@ export const FlowSign = ({ state, size = 15 }: { state: FlowState; size?: number
 export const FlowPill = ({ state }: { state: FlowState }) => <Pill tone={FLOW[state].tone}>{flowWords(state)}</Pill>;
 
 /** One run in a list; a press opens it. `named` = the list is about more than one workflow. */
-export function RunRow({ client, r, named = true, connected, end, href = workflowsHref(r.projectId, r.id) }: { client: WsClient; r: FlowRunRow; named?: boolean; connected: boolean; end?: ReactNode; href?: string }) {
+export function RunRow({ client, r, named = true, connected, end, href }: { client: WsClient; r: FlowRunRow; named?: boolean; connected: boolean; end?: ReactNode; href: string }) {
   const going = isGoing(r);
   const now = useNow(going ? 1_000 : 30_000);
   const stop = useAction({ again: true });

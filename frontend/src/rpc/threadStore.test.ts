@@ -24,7 +24,7 @@ function setup() {
   const log = { starts: 0, closed: false };
   const begin = () => {
     log.starts += 1;
-    handler.onStart();
+    handler.onStart("b1");
   };
   const store = new ThreadStore({ subscribe: (_, h) => ((handler = h), { restart: begin, close: () => (log.closed = true) }) }, "t");
   let changes = 0;
@@ -35,7 +35,7 @@ function setup() {
     store,
     log,
     begin,
-    cursor: () => handler.cursor(),
+    cursor: () => handler.cursor("b1"),
     get: (...frames: SubFrame[]) => frames.forEach((f) => handler.onFrame(f)),
     texts: () => store.getState().data?.items.map((i) => i.text),
     changes: () => changes,

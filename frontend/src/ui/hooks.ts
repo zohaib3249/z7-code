@@ -1,45 +1,42 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ChangedWhat, MethodName, MethodParams, MethodResult, Project, RepoSettingsView } from "../../../shared/protocol.ts";
 import { Action, type ActionState } from "../logic/action.ts";
 import { plainError } from "../logic/errors.ts";
 import { readRoute, type Route } from "../logic/route.ts";
+import { pastText } from "../logic/sidebar.ts";
+import { kept, saveSoon } from "../rpc/kept.ts";
 import { ShellStore, type ShellState } from "../rpc/shellStore.ts";
 import type { ConnectionStatus, WsClient } from "../rpc/socket.ts";
 import { ThreadStore, type ThreadState } from "../rpc/threadStore.ts";
 
-interface Store<S> {
-  getState(): S;
-  onChange(listener: () => void): () => void;
-  close(): void;
+/** One list for the whole page, there from the first drawing on. */
+const shells = new WeakMap<WsClient, ShellStore>();
+function shellOf(client: WsClient): ShellStore {
+  let store = shells.get(client);
+  if (!store) {
+    const made = (store = new ShellStore(client, kept.list()));
+    shells.set(client, made);
+    saveSoon(made.onChange, () => {
+      const now = made.toKeep();
+      if (now) kept.saveList(now);
+    });
+  }
+  return store;
 }
-
-const LOADING = { status: "loading", message: null, data: null } as const;
-const loading = () => LOADING;
-const never = () => () => {};
-
-/** Opens the store while the component is on screen. `open` must not change; use a `key` for another subject. */
-function useStore<S>(open: () => Store<S>): S | typeof LOADING {
-  const [store, setStore] = useState<Store<S> | null>(null);
-  const opener = useRef(open);
-  useEffect(() => {
-    const opened = opener.current();
-    setStore(opened);
-    return () => opened.close();
-  }, []);
-  return useSyncExternalStore<S | typeof LOADING>(store?.onChange ?? never, store?.getState ?? loading);
+export function useShell(client: WsClient): ShellState {
+  const store = shellOf(client);
+  return useSyncExternalStore(store.onChange, store.getState);
 }
-
-export const useShell = (client: WsClient): ShellState => useStore(() => new ShellStore(client));
 /** Chats that were looked at last stay open for a while, so going back to one shows it at once. */
 const KEPT = 6;
-type Kept = ThreadStore & { uses: number };
-const warm = new WeakMap<WsClient, Map<string, Kept>>();
+type Warm = ThreadStore & { uses: number };
+const warm = new WeakMap<WsClient, Map<string, Warm>>();
 /** Also called when the pointer comes to rest on a chat: it is there when it is clicked. */
-export function warmThread(client: WsClient, threadId: string): Kept {
-  const all = warm.get(client) ?? new Map<string, Kept>();
+export function warmThread(client: WsClient, threadId: string): Warm {
+  const all = warm.get(client) ?? new Map<string, Warm>();
   warm.set(client, all);
   const known = all.get(threadId);
-  const store = known ?? Object.assign(new ThreadStore(client, threadId), { uses: 0 });
+  const store = known ?? Object.assign(new ThreadStore(client, threadId, known ? null : kept.chat(threadId)), { uses: 0 });
   // The one used last stands last.
   all.delete(threadId);
   all.set(threadId, store);
@@ -57,15 +54,23 @@ function coolThreads(client: WsClient, but?: string): void {
   });
 }
 
-export function useThread(client: WsClient, threadId: string): ThreadState & { older: () => Promise<void> } {
+/** `live` = it is connected and all that is shown is so now. Only then something in the chat can be pressed. */
+export function useThread(client: WsClient, threadId: string): ThreadState & { live: boolean; older: () => Promise<void> } {
   const [store, setStore] = useState(() => warmThread(client, threadId));
   useEffect(() => {
     // It may have been put away between drawing and now.
-    const kept = warmThread(client, threadId);
-    setStore(kept);
-    kept.uses += 1;
+    const warm = warmThread(client, threadId);
+    setStore(warm);
+    warm.uses += 1;
+    kept.opened(threadId);
+    const stop = saveSoon(warm.onChange, () => {
+      const now = warm.toKeep();
+      if (now) kept.saveChat(now);
+      else if (warm.getState().status === "gone") kept.forget(threadId);
+    });
     return () => {
-      kept.uses -= 1;
+      stop();
+      warm.uses -= 1;
       coolThreads(client);
     };
   }, [client, threadId]);
@@ -74,7 +79,8 @@ export function useThread(client: WsClient, threadId: string): ThreadState & { o
     const cursor = store.getState().data?.cursor;
     if (cursor) store.addOlder(cursor, await client.request("thread.history", { threadId, cursor }));
   }, [client, threadId, store]);
-  return { ...state, older };
+  const connected = useConnection(client) === "open";
+  return { ...state, live: connected && state.status === "live", older };
 }
 
 export function useConnection(client: WsClient): ConnectionStatus {
@@ -82,6 +88,20 @@ export function useConnection(client: WsClient): ConnectionStatus {
     useCallback((listener) => client.onStatus(listener), [client]),
     () => client.status,
   );
+}
+
+/** Not connected for some seconds. */
+export function useAway(client: WsClient): boolean {
+  return useSyncExternalStore(
+    useCallback((listener) => client.onStatus(listener), [client]),
+    () => client.away,
+  );
+}
+/** What is on the screen here is from before, and nobody knows if it is still so. */
+export const Past = createContext(false);
+/** The words of a mark, honest also when it is from before. */
+export function useMarkText(): typeof pastText {
+  return use(Past) ? pastText : ({ text }) => text;
 }
 
 const MOVED = "z7:moved"; // the browser only tells about Back and Forward itself
@@ -136,8 +156,14 @@ export function useOnce() {
 }
 
 /** What is around a chat: the last answer shows at once while a new one is asked for. Never for what is filled in or confirmed from it. */
-const AGAIN: ReadonlySet<MethodName> = new Set<MethodName>(["agents.list", "artifacts.list", "auto.get", "automations.needs", "checklist.counts", "checklist.get", "clone.get", "comments.list", "helpers.list", "limits.get", "providers.list", "pull.get", "pull.list", "pull.one", "repos.list", "thread.has", "thread.money", "thread.usage", "ticket.chats", "ticket.of", "workflows.counts", "workflows.get", "workflows.run", "workflows.runs"]);
+const AGAIN: ReadonlySet<MethodName> = new Set<MethodName>(["agents.list", "artifacts.list", "auto.get", "automations.needs", "checklist.counts", "checklist.get", "clone.get", "comments.list", "helpers.list", "limits.get", "providers.list", "pull.get", "pull.list", "pull.one", "repos.list", "thread.has", "thread.money", "thread.usage", "ticket.chats", "ticket.of", "workflows.get", "workflows.run", "workflows.runs"]);
 const answers = new Map<string, unknown>();
+/** The left list, and what stands beside a chat, are drawn from these too: this device keeps the last ones. */
+const LASTING: ReadonlySet<MethodName> = new Set<MethodName>(["auto.get", "checklist.counts", "helpers.list", "pull.get", "repos.list", "thread.has", "ticket.chats"]);
+function lastAnswer(key: string, method: MethodName, params: unknown): unknown {
+  if (!answers.has(key) && LASTING.has(method)) answers.set(key, kept.answer(JSON.stringify([method, params])));
+  return answers.get(key);
+}
 
 /**
  * An answer from the server that is kept fresh: asked again when one of `about` changes, after a lost
@@ -146,7 +172,7 @@ const answers = new Map<string, unknown>();
  */
 export function useAnswer<M extends MethodName>(client: WsClient, method: M, params: MethodParams<M> | null, about: readonly ChangedWhat[]): { data: MethodResult<M> | null; error: string | null; refresh: () => void } {
   const key = JSON.stringify([method, params, about]);
-  const [state, setState] = useState<{ data: MethodResult<M> | null; error: string | null }>(() => ({ data: AGAIN.has(method) ? ((answers.get(key) as MethodResult<M> | undefined) ?? null) : null, error: null }));
+  const [state, setState] = useState<{ data: MethodResult<M> | null; error: string | null }>(() => ({ data: AGAIN.has(method) ? ((lastAnswer(key, method, params) as MethodResult<M> | undefined) ?? null) : null, error: null }));
   const latest = useRef(0);
   const connected = useConnection(client) === "open";
   const refresh = useCallback(() => {
@@ -160,6 +186,7 @@ export function useAnswer<M extends MethodName>(client: WsClient, method: M, par
           answers.delete(key);
           answers.set(key, data);
           if (answers.size > 150) answers.delete(answers.keys().next().value!);
+          if (LASTING.has(m)) kept.saveAnswer(JSON.stringify([m, p]), data);
         }
         setState({ data, error: null });
       },

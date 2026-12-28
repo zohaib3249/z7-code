@@ -133,3 +133,51 @@ test("a message kept from when there was Code and UI goes on in Auto", () => {
   const draft = new ChatDraft("shop", async () => Promise.reject(new Error("no")), { getItem: () => kept, setItem: () => {}, removeItem: () => {} });
   assert.deepEqual([draft.getState().mode, draft.getState().text], ["auto", "Do it"]);
 });
+
+const lasting = () => {
+  const s = store();
+  return { ...s, setItem: (k: string, v: string) => (s.setItem(k, v), true) };
+};
+const never = () => Promise.reject(new RequestError({ code: "disconnected", message: "Lost." }));
+
+test("closing the app keeps what is written; once sent it does not come back, in no window", async () => {
+  const last = lasting();
+  const [tab, other] = [store(), store()];
+  const a = new ChatDraft("p", upload, tab, undefined, last);
+  a.change({ text: "half a thought" });
+  const b = new ChatDraft("p", upload, other, undefined, last);
+  assert.equal(b.getState().text, "half a thought");
+  b.change({ text: "a whole one" });
+  a.heard("new:p");
+  assert.equal(a.getState().text, "a whole one");
+  await b.send(DEFAULTS, async () => {});
+  a.heard("new:p");
+  assert.equal(a.getState().text, "");
+  assert.equal(new ChatDraft("p", upload, tab, undefined, last).getState().text, "");
+  assert.equal(new ChatDraft("p", upload, store(), undefined, last).getState().text, "");
+});
+
+test("a password in what is written is not kept for longer than the tab", () => {
+  const last = lasting();
+  const tab = store();
+  new ChatDraft("p", upload, tab, undefined, last).change({ text: "token ghp_" + "a1B2".repeat(9) });
+  assert.equal(last.getItem("new:p"), null);
+  assert.match(new ChatDraft("p", upload, tab, undefined, last).getState().text, /ghp_/);
+});
+
+test("closed before the answer came: the same id is sent again, and if it arrived the draft is gone", async () => {
+  const last = lasting();
+  const ids: string[] = [];
+  const send = (d: ChatDraft) => d.send(DEFAULTS, (c) => (ids.push(c.commandId), never()), [], 1);
+  const a = new ChatDraft("chat:t", upload, store(), undefined, last);
+  a.change({ text: "go on" });
+  await send(a);
+  const b = new ChatDraft("chat:t", upload, store(), undefined, last);
+  b.arrived(1);
+  assert.equal(b.getState().text, "go on");
+  await send(b);
+  assert.equal(ids[0], ids[1]);
+  const c = new ChatDraft("chat:t", upload, store(), undefined, last);
+  c.arrived(2);
+  assert.deepEqual([c.getState().text, last.getItem("new:chat:t")], ["", null]);
+});

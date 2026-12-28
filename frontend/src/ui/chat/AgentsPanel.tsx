@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { use, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { HelperLine, HelperPayload, HelperView, Item, MethodResult, PartLine } from "../../../../shared/protocol.ts";
 import { useWho } from "../../logic/who.ts";
 import { boxText, HELPER_STATE, helperRows, inTree, isWorking, mainAgent, taskText, usedText, worksAlone } from "../../logic/helpers.ts";
@@ -13,14 +13,17 @@ import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
 import { OfChat } from "../artifacts/Card.tsx";
 import { Button, ErrorText } from "../bits.tsx";
-import { useAction, useAnswer, useNow, useOnce } from "../hooks.ts";
+import { Past, useAction, useAnswer, useMarkText, useNow, useOnce } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { AgentGraph, PART, TONE } from "./AgentGraph.tsx";
 import { OfPart, PartView, showIn } from "./Parts.tsx";
 import { Reply, Rows } from "./Rows.tsx";
 import { Scroller } from "./Scroller.tsx";
 
-export const HelperState = ({ helper: { state } }: { helper: Pick<HelperLine, "state"> }) => <span className={`shrink-0 text-sm ${TONE[state]}`}>{HELPER_STATE[state]}</span>;
+export const HelperState = ({ helper: { state } }: { helper: Pick<HelperLine, "state"> }) => {
+  const textOf = useMarkText();
+  return <span className={`shrink-0 text-sm ${TONE[state]}`}>{textOf({ text: HELPER_STATE[state], tone: state === "needs" ? "ask" : "quiet" })}</span>;
+};
 
 interface Shared {
   client: WsClient;
@@ -44,7 +47,9 @@ const readLook = () => {
 export function AgentsPanel({ agent, list, error, repo, draftOf, ...p }: Shared & { /** Its own repo; null = it has none. */ repo: string | null; draftOf: (about: string) => ChatDraft; /** The one that is open. */ agent: string | null; list: MethodResult<"helpers.list"> | null; error: string | null }) {
   const { thread, runs } = p.data;
   const who = useWho();
-  const now = useNow(1000);
+  const textOf = useMarkText();
+  const clockNow = useNow(1000);
+  const now = use(Past) ? null : clockNow;
   /** The keyboard goes on in what was opened; a reload leaves it alone. */
   const picked = useRef(false);
   const [look, setLook] = useState<"graph" | "list">(readLook);
@@ -54,7 +59,7 @@ export function AgentsPanel({ agent, list, error, repo, draftOf, ...p }: Shared 
     if (!part) return <OneAgent key={agent} {...p} id={agent} focus={picked.current} />;
     return (
       <OfPart key={agent} client={p.client} threadId={part.threadId}>
-        {(data, older) => (id === null ? <PartView client={p.client} data={data} older={older} part={part} connected={p.connected} draft={draftOf(`chat:${part.threadId}`)} focus={picked.current} show={p.show} /> : <OneAgent {...p} data={data} id={id} focus={picked.current} show={showIn(part.threadId, p.show)} back={part.repo} />)}
+        {(data, older, live) => (id === null ? <PartView client={p.client} data={data} older={older} part={part} connected={p.connected && live} draft={draftOf(`chat:${part.threadId}`)} focus={picked.current} show={p.show} /> : <OneAgent {...p} connected={p.connected && live} data={data} id={id} focus={picked.current} show={showIn(part.threadId, p.show)} back={part.repo} />)}
       </OfPart>
     );
   }
@@ -98,7 +103,7 @@ export function AgentsPanel({ agent, list, error, repo, draftOf, ...p }: Shared 
         <button type="button" aria-current="true" onClick={p.toChat} className={`${row} rounded-lg border border-line bg-card`}>
           <span className="flex w-full items-baseline justify-between gap-2">
             <span className="truncate font-medium">{mainAgent(thread)}</span>
-            {mark && <span className={`shrink-0 text-sm ${TONE[PART[mark.tone]]}`}>{mark.text}</span>}
+            {mark && <span className={`shrink-0 text-sm ${TONE[PART[mark.tone]]}`}>{textOf(mark)}</span>}
           </span>
           {parts.length > 0 && <span className="text-sm">{[repo, ...new Set(parts.map((x) => x.repo))].filter(Boolean).join(" + ")}</span>}
           <span className="text-sm text-quiet">The main agent. You talk to it in the chat.</span>
@@ -172,8 +177,9 @@ const Said = ({ words, state }: { words: string; state: string }) => (
 );
 
 function PartMark({ part }: { part: PartLine }) {
+  const textOf = useMarkText();
   const mark = chatMark(part);
-  return mark && <span className={`shrink-0 text-sm ${TONE[PART[mark.tone]]}`}>{mark.text}</span>;
+  return mark && <span className={`shrink-0 text-sm ${TONE[PART[mark.tone]]}`}>{textOf(mark)}</span>;
 }
 
 /** What was written and not sent, while another one is looked at. */
@@ -209,7 +215,8 @@ function OneAgent({ id, focus, back = null, ...p }: Shared & { id: string; focus
 }
 
 function Title({ h, client, threadId, connected }: { h: HelperView; client: WsClient; threadId: string; connected: boolean }) {
-  const now = useNow(1000);
+  const clockNow = useNow(1000);
+  const now = use(Past) ? null : clockNow;
   const stop = useAction({ again: true });
   return (
     <>
@@ -238,6 +245,7 @@ function OldWork(p: Shared & { h: HelperView }) {
 function Work({ client, data, connected, show, h, items }: Shared & { h: HelperView; items: readonly Item[] }) {
   const { thread } = data;
   const works = isWorking(h);
+  const past = use(Past);
   const rows = useMemo(() => helperRows(items, h.id, h.notes, works), [items, h.id, h.notes, works]);
   const opener = useMemo(() => ({ folder: thread.worktreePath, open: (path: string, at: number | null) => show({ page: "code", open: path, at }) }), [thread.worktreePath, show]);
   // An answer from while it worked stands where it came.
@@ -263,7 +271,7 @@ function Work({ client, data, connected, show, h, items }: Shared & { h: HelperV
       {works && (
         <p className="flex items-center gap-3 text-sm text-quiet">
           <span aria-hidden className={`size-2 shrink-0 rounded-full ${h.state === "needs" ? "bg-ask" : "animate-pulse bg-good motion-reduce:animate-none"}`} />
-          <span className="min-w-0 truncate">{h.state === "needs" ? "Waits for your answer" : h.stopping ? "Stops at its next step" : (lastAction ?? "Working")}</span>
+          <span className="min-w-0 truncate">{past ? (h.state === "needs" ? "Waited for your answer" : "Was working") : h.state === "needs" ? "Waits for your answer" : h.stopping ? "Stops at its next step" : (lastAction ?? "Working")}</span>
         </p>
       )}
       {result && (

@@ -135,7 +135,7 @@ export function SidePanel({ client, data, connected, place, side: { tabs, more, 
             </Which>
             {at.part ? (
               <OfPart key={there} client={client} threadId={there}>
-                {(data) => <PullPanel client={client} data={data} connected={connected} toChat={at.part?.agent ? () => showIn(there, show)({ tab: "agents", agent: null }) : toChat} early={tooEarly(at, places, pulls.views)} pr={place.pr} show={show} draft={at.part?.agent ? draftOf(`chat:${there}`) : draft} />}
+                {(data, _older, live) => <PullPanel client={client} data={data} connected={connected && live} toChat={at.part?.agent ? () => showIn(there, show)({ tab: "agents", agent: null }) : toChat} early={tooEarly(at, places, pulls.views)} pr={place.pr} show={show} draft={at.part?.agent ? draftOf(`chat:${there}`) : draft} />}
               </OfPart>
             ) : (
               <PullPanel client={client} data={data} connected={connected} toChat={toChat} early={tooEarly(at, places, pulls.views)} pr={place.pr} show={show} draft={draft} />

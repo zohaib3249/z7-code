@@ -73,6 +73,8 @@ export interface Fence {
   sample?: readonly string[];
   /** Programs it needs for its own sign-in, though they are closed for others. */
   needs?: readonly string[];
+  /** Where the user's own programs are on this computer. */
+  closedPorts?: readonly number[];
   /** It reaches no other computer, also not by asking for its name. */
   offline?: boolean;
 }
@@ -272,7 +274,7 @@ const SOCKETS = ["/private/var/run/mDNSResponder", "/private/var/run/syslog"];
 
 const anyCase = (regex: string) => regex.replace(/[a-z]/g, (ch) => `[${ch}${ch.toUpperCase()}]`);
 
-export function fenceProfile({ writes, but, reads, sample = [], needs = [], offline = false }: Fence, { dataDir, home = homedir(), path = process.env.PATH ?? "" }: { dataDir: string; home?: string; path?: string }): string {
+export function fenceProfile({ writes, but, reads, sample = [], needs = [], closedPorts = [], offline = false }: Fence, { dataDir, home = homedir(), path = process.env.PATH ?? "" }: { dataDir: string; home?: string; path?: string }): string {
   const each = (paths: readonly string[]) => [...new Set(paths.map(realPath))].map((p) => `(subpath ${JSON.stringify(p)})`).join(" ");
   const at = realPath(home);
   const any = (...parts: string[]) => `(require-any ${parts.filter(Boolean).join(" ")})`;
@@ -291,6 +293,7 @@ export function fenceProfile({ writes, but, reads, sample = [], needs = [], offl
     `(deny file-read-data file-write* (require-all ${any(each([at, dataDir, ...writes, ...reads]))}${sample.length === 0 ? "" : ` (require-not ${any(each(sample))})`} ${secret}))`,
     `(deny process-exec* (regex #"/(${anyCase(runs)})$"))`,
     `(deny network-outbound (require-all (remote unix-socket) (require-not (require-any ${[...writes.map(realPath).map((p) => `(remote unix-socket (subpath ${JSON.stringify(p)}))`), ...SOCKETS.map((p) => `(remote unix-socket (path-literal ${JSON.stringify(p)}))`)].join(" ")}))))`,
+    ...(closedPorts.length === 0 ? [] : [`(deny network-outbound ${closedPorts.map((p) => `(remote ip "localhost:${p}")`).join(" ")})`]),
     ...(offline ? ["(deny network*)"] : []),
   ].join("\n");
 }

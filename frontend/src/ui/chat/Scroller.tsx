@@ -2,11 +2,23 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEv
 import { Button, ErrorText } from "../bits.tsx";
 import { useAction } from "../hooks.ts";
 import { useWho } from "../../logic/who.ts";
+import type { Spot } from "../../rpc/kept.ts";
 
 const NEAR = 40;
+type SpotIn = Omit<Spot, "chat">;
+
+/** The first message in sight, and how far below the top it is. */
+function spotIn(area: HTMLElement): SpotIn | null {
+  const from = area.getBoundingClientRect().top;
+  for (const el of area.querySelectorAll<HTMLElement>("[data-item]")) {
+    const at = el.getBoundingClientRect();
+    if (at.bottom > from && at.height > 0) return { item: el.dataset.item!, top: Math.round(at.top - from) };
+  }
+  return null;
+}
 
 /** Follows new text only while the user is at the bottom. */
-export function Scroller({ asking, working, older, children }: { asking: boolean; working: boolean; older: (() => Promise<void>) | null; children: ReactNode }) {
+export function Scroller({ asking, working, older, cut = false, live = true, spot = null, onSpot, children }: { asking: boolean; working: boolean; older: (() => Promise<void>) | null; /** Older ones are not kept on this device. */ cut?: boolean; /** What is shown is so now. */ live?: boolean; /** Where it was read last time; only looked at when it opens. */ spot?: SpotIn | null; /** Null = at the newest message. */ onSpot?: (at: SpotIn | null) => void; children: ReactNode }) {
   const who = useWho();
   const [area, setArea] = useState<HTMLDivElement | null>(null);
   const [content, setContent] = useState<HTMLDivElement | null>(null);
@@ -22,10 +34,46 @@ export function Scroller({ asking, working, older, children }: { asking: boolean
     lastTop.current = area.scrollTop;
     setAway(!following.current);
   }, [area]);
+  /** Set until everything is there: which message has to stay where. */
+  const pinned = useRef(spot);
+  /** It was found, so it moves with the user. */
+  const isPinned = useRef(false);
+  const saving = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const said = useRef(onSpot);
+  said.current = onSpot;
+  const note = useCallback(() => {
+    if (!area || area.clientHeight === 0) return;
+    if (!live && (isPinned.current || pinned.current === null)) {
+      pinned.current = following.current ? null : spotIn(area);
+      isPinned.current = pinned.current !== null;
+    }
+    clearTimeout(saving.current);
+    saving.current = setTimeout(() => said.current?.(following.current ? null : spotIn(area)), 200);
+  }, [area, live]);
+  useEffect(() => () => clearTimeout(saving.current), []);
+  // What is new came in above or below; the message being read stays where it is.
+  useLayoutEffect(() => {
+    const at = pinned.current;
+    if (!area || !at) return;
+    // The browser would move it too.
+    area.style.overflowAnchor = "none";
+    const el = area.querySelector<HTMLElement>(`[data-item="${CSS.escape(at.item)}"]`);
+    if (el && area.clientHeight > 0) {
+      following.current = false;
+      isPinned.current = true;
+      area.scrollTop += el.getBoundingClientRect().top - area.getBoundingClientRect().top - at.top;
+      look();
+    }
+    if (!live) return;
+    pinned.current = null;
+    isPinned.current = false;
+    requestAnimationFrame(() => (area.style.overflowAnchor = ""));
+  });
   /** Only going up is the user leaving. Without that, the bottom moved: text came in, or something above it shrank. */
   const onScroll = useCallback(() => {
     if (area && (!following.current || area.scrollTop < lastTop.current)) look();
-  }, [area, look]);
+    note();
+  }, [area, look, note]);
   const toBottom = useCallback(() => {
     if (!area || area.clientHeight === 0) return;
     area.scrollTop = area.scrollHeight;
@@ -75,7 +123,7 @@ export function Scroller({ asking, working, older, children }: { asking: boolean
   // Near the top the next ones come by themselves. A new watcher after each load says again if it is still near.
   const load = useRef(loadOlder);
   load.current = loadOlder;
-  const canLoad = older !== null && loading.phase === "ready" && loading.error === null;
+  const canLoad = live && older !== null && loading.phase === "ready" && loading.error === null;
   useEffect(() => {
     if (!area || !mark || !canLoad) return;
     const watcher = new IntersectionObserver(([e]) => e?.isIntersecting && void load.current(), { root: area, rootMargin: "800px 0px 0px 0px" });
@@ -86,9 +134,11 @@ export function Scroller({ asking, working, older, children }: { asking: boolean
     <div className="relative min-h-0 flex-1">
       <div ref={setArea} onScroll={onScroll} onClickCapture={onClick} tabIndex={0} role="region" aria-label="Messages" className="h-full overflow-y-auto focus-visible:outline-offset-[-2px]">
         <div ref={setContent} className="mx-auto flex w-full max-w-(--chat-width) flex-col gap-4 px-5 py-5">
-          {older && (
+          {(older || cut) && (
             <div ref={setMark} className="flex min-h-8 flex-col items-center justify-center gap-2 text-sm text-quiet">
-              {loading.error === null ? (
+              {!live ? (
+                "Older messages come when Z7 Code is connected."
+              ) : loading.error === null ? (
                 "Loading older messages…"
               ) : (
                 <>
@@ -109,7 +159,7 @@ export function Scroller({ asking, working, older, children }: { asking: boolean
         </Button>
       )}
       <p role="status" className="sr-only">
-        {asking ? `${who} is asking you something.` : working ? `${who} is working.` : ""}
+        {!live ? "" : asking ? `${who} is asking you something.` : working ? `${who} is working.` : ""}
       </p>
     </div>
   );

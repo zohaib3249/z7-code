@@ -1,13 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Workflow } from "../../../../shared/workflows.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
 import { type Place, placeText } from "../../logic/parts.ts";
-import { workflowsHref } from "../../logic/route.ts";
-import { asksFirst, limitText, mayRun, startsText, unsavedText, usual } from "../../logic/workflows.ts";
+import { asksFirst, limitText, mayFollow, mayRun, startsText, unsavedText, usual } from "../../logic/workflows.ts";
 import { useWho } from "../../logic/who.ts";
 import type { WsClient } from "../../rpc/socket.ts";
-import { Button, ErrorText, Link } from "../bits.tsx";
-import { goTo, useAnswer, useOnce } from "../hooks.ts";
+import { Button, ErrorText, Link, Switch } from "../bits.tsx";
+import { goTo, useAction, useAnswer, useOnce } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { Select } from "../Select.tsx";
 import { FlowPill, RunRow } from "./Parts.tsx";
@@ -53,6 +52,14 @@ export function ChatFlows({ client, projectId, branch: named, own, places, at, p
     if (!now.includes(text)) draft.change({ text: [now.trim(), text].filter(Boolean).join("\n\n") });
     toChat();
   };
+  // Docker says nothing when it is up.
+  const { refresh } = all;
+  const noDocker = workflows.some((w) => w.jobs.some((j) => j.docker !== null));
+  useEffect(() => {
+    if (!noDocker || run !== null) return;
+    const timer = setInterval(refresh, 5_000);
+    return () => clearInterval(timer);
+  }, [noDocker, run, refresh]);
   const checks = usual(workflows);
   const ready = connected && branch !== null && !start.busy;
   return (
@@ -81,7 +88,7 @@ export function ChatFlows({ client, projectId, branch: named, own, places, at, p
             <ErrorText>{start.error}</ErrorText>
             <ul className="rows">
               {workflows.map((w) => (
-                <FlowRow key={w.file} w={w} hrefOf={hrefOf} disabled={!ready} onRun={() => begin([w.file])} />
+                <FlowRow key={w.file} client={client} projectId={projectId} connected={connected} w={w} hrefOf={hrefOf} disabled={!ready} onRun={() => begin([w.file])} />
               ))}
             </ul>
           </section>
@@ -97,30 +104,48 @@ export function ChatFlows({ client, projectId, branch: named, own, places, at, p
                 ))}
               </ul>
             )}
-            <Link href={workflowsHref(projectId)} className="self-start text-sm text-quiet underline underline-offset-2 hover:text-ink">
-              All branches, and what runs after each commit
-            </Link>
           </section>
         </>
       )}
-      {asking !== null && place && <RunDialog client={client} projectId={projectId} workflows={workflows.filter((w) => w.file === asking)} places={[place]} ticked={[asking]} fixed started={opened} connected={connected} onClose={() => setAsking(null)} />}
+      {asking !== null && branch !== null && <RunDialog client={client} projectId={projectId} workflows={workflows.filter((w) => w.file === asking)} branch={branch} ticked={[asking]} started={opened} connected={connected} onClose={() => setAsking(null)} />}
     </div>
   );
 }
 
-function FlowRow({ w, hrefOf, disabled, onRun }: { w: Workflow; hrefOf: (run: string) => string; disabled: boolean; onRun: () => void }) {
+function FlowRow({ client, projectId, connected, w, hrefOf, disabled, onRun }: { client: WsClient; projectId: string; connected: boolean; w: Workflow; hrefOf: (run: string) => string; disabled: boolean; onRun: () => void }) {
+  const auto = useAction({ again: true });
   const limit = limitText(w);
+  const docker = useAction({ again: true });
+  const [starting, setStarting] = useState(false);
+  useEffect(() => {
+    if (!starting) return;
+    const timer = setTimeout(() => setStarting(false), 120_000);
+    return () => clearTimeout(timer);
+  }, [starting]);
+  const off = mayRun(w) && w.jobs.some((j) => j.docker === "off");
   const never = w.jobs.length > 0 && w.jobs.every((j) => j.notHere !== null);
   return (
-    <li className="flex items-center gap-3 py-2">
-      <span className="flex min-w-0 flex-1 flex-col">
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+      <span className="flex min-w-0 flex-[1_1_180px] flex-col">
         <span className="[overflow-wrap:anywhere]">{w.name}</span>
         <span className={`text-xs [overflow-wrap:anywhere] ${w.problem ? "text-bad" : limit ? "text-ask" : "text-quiet"}`}>{w.problem ? `This file can’t be read. ${w.problem}` : (limit ?? startsText(w))}</span>
+        <ErrorText>{auto.error ?? docker.error}</ErrorText>
       </span>
       {w.last && (
         <Link href={hrefOf(w.last.id)} className="shrink-0 rounded-md hover:underline" title="Open its last run">
           <FlowPill state={w.last.state} />
         </Link>
+      )}
+      {mayRun(w) && !never && (w.auto || mayFollow(w)) && (
+        <span className="flex items-center gap-2 text-xs text-quiet">
+          After each commit
+          <Switch label={`Run ${w.name} after each commit on this computer`} on={w.auto} disabled={auto.phase !== "ready" || !connected} onChange={(on) => void auto.run(() => client.request("workflows.auto", { projectId, file: w.file, on }))} />
+        </span>
+      )}
+      {off && (
+        <Button disabled={starting || docker.phase !== "ready" || !connected} onClick={() => void docker.run(async () => (await client.request("docker.open", {}), setStarting(true)))}>
+          {starting ? "Docker is starting…" : "Start Docker"}
+        </Button>
       )}
       {mayRun(w) && !never && (
         <Button disabled={disabled} aria-label={`Run ${w.name}`} onClick={onRun}>

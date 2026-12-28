@@ -1,5 +1,4 @@
 import type { FlowJob, FlowLine, FlowPlace, FlowRun, FlowRunRow, FlowState, FlowStep, Workflow } from "../../../shared/workflows.ts";
-import type { ChatFrom } from "../../../shared/protocol.ts";
 import { eventWords, isOver } from "../../../shared/flowWords.ts";
 import type { PillTone } from "../ui/bits.tsx";
 import type { IconName } from "../ui/icons.tsx";
@@ -27,8 +26,6 @@ export function lasted({ startedAt, endedAt }: { startedAt: string | null; ended
 const BY: Record<FlowRunRow["by"], string> = { you: "you", auto: "itself after a commit", agent: "an agent" };
 export const byText = ({ by }: Pick<FlowRunRow, "by">): string => `Started by ${BY[by]}`;
 
-export const placeText = (p: FlowPlace): string => (p.folder === "own" ? "The folder you opened" : p.folder === "copy" ? "A chat works here" : "The last commit") + unsavedText(p);
-
 /** What starts it, in a row: "A push, a pull request". */
 export function startsText(w: Workflow): string {
   if (w.events.length === 0) return "Only used by other workflows";
@@ -43,12 +40,14 @@ export const unsavedText = ({ unsaved }: Pick<FlowPlace, "unsaved">): string => 
 export const mayFollow = (w: Workflow): boolean => mayRun(w) && !(w.events[0] === "workflow_dispatch" && w.inputs.some((i) => i.needed && i.usual === ""));
 /** Those that check code: picked when nothing was picked yet. A release is never. */
 export const usual = (all: readonly Workflow[]): string[] => all.filter((w) => mayRun(w) && w.jobs.some((j) => j.notHere === null) && (w.events.includes("push") || w.events.includes("pull_request"))).map((w) => w.file);
+/** Only Docker is missing for all of it to run. */
+export const needsDocker = (w: Workflow): boolean => w.jobs.some((j) => j.docker !== null) && w.jobs.every((j) => j.notHere === null || j.docker !== null);
 /** Why less than all of it runs here. */
 export function limitText(w: Workflow): string | null {
   const not = w.jobs.filter((j) => j.notHere !== null);
   if (not.length === 0) return null;
   const why = [...new Set(not.map((j) => j.notHere!))].join(" ");
-  return not.length === w.jobs.length ? `Can’t run here. ${why}` : `${not.map((j) => j.name).join(", ")} can’t run here. ${why}`;
+  return not.length === w.jobs.length ? `${needsDocker(w) ? "Can’t run yet." : "Can’t run here."} ${why}` : `${not.map((j) => j.name).join(", ")} can’t run here. ${why}`;
 }
 
 /** The job that is looked at when none was picked: one that failed, else one that runs, else the first. */
@@ -80,8 +79,6 @@ export function fixText(run: FlowRun): string {
   });
   return [`The workflow “${run.name}” (${run.file}) failed on the branch ${run.branch}, run ${run.number}.`, ...failed, "", "Look at the result of this run, find the cause and fix it. Then run the workflow again until it passes."].join("\n");
 }
-/** The branch it failed on: in the user's own folder when it is open there. */
-export const fixFrom = (branch: string, places: readonly FlowPlace[]): ChatFrom => (places.some((p) => p.branch === branch && p.folder === "own") ? { here: true } : { branch });
 
 export const isGoing = (r: { state: FlowState }): boolean => !isOver(r.state);
 export const shortSha = (sha: string): string => sha.slice(0, 7);

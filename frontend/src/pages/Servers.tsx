@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { ChatDraft } from "../logic/newChat.ts";
-import type { Cluster, Server, ServerFields } from "../../../shared/servers.ts";
+import { type Cluster, clusterPlace, DOCKER_HERE, type Server, type ServerFields, serverPlace, serverWords } from "../../../shared/servers.ts";
 import { addressOf, clusterGroups, clusterHref, readFolded, readPlace, readTabs, serverGroups, serverHref } from "../logic/servers/view.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { Blank, Button, ErrorText, Link, Menu, PageBar } from "../ui/bits.tsx";
@@ -8,6 +8,8 @@ import { Confirm } from "../ui/Confirm.tsx";
 import { Divider, useSize } from "../ui/Divider.tsx";
 import { goTo, useAnswer, useQuery, useWidth } from "../ui/hooks.ts";
 import { Icon } from "../ui/icons.tsx";
+import { takeOutSecrets } from "../../../shared/secrets.ts";
+import { AskAgent, askedAt, AskHere } from "../ui/servers/AskAgent.tsx";
 import { AddCluster } from "../ui/servers/AddCluster.tsx";
 import { ClusterView } from "../ui/servers/ClusterView.tsx";
 import { Commands } from "../ui/servers/Commands.tsx";
@@ -21,7 +23,7 @@ const FOLDED = "z7:servers:folded";
 /** Below this the list lies over the rest. */
 const TWO_FIT = 760;
 
-export function Servers({ client, rest }: { client: WsClient; rest: string[]; draftOf: (about: string) => ChatDraft }) {
+export function Servers({ client, rest, draftOf }: { client: WsClient; rest: string[]; draftOf: (about: string) => ChatDraft }) {
   const place = readPlace(rest);
   const query = new URLSearchParams(useQuery());
   const list = useAnswer(client, "servers.list", {}, ["servers"]);
@@ -41,6 +43,20 @@ export function Servers({ client, rest }: { client: WsClient; rest: string[]; dr
   const server = place.at === "server" ? servers.find((s) => s.id === place.id) : undefined;
   const cluster = place.at === "cluster" ? clusters.find((c) => c.context === place.context) : undefined;
   const address = rest.join("/");
+  /** What an agent can be asked about here. */
+  const about = server ? { place: serverPlace(server.id), words: `the server “${serverWords(server.fields)}”` } : cluster ? { place: clusterPlace(cluster.context), words: `the cluster “${cluster.name}” (${cluster.context})` } : place.at === "docker" ? { place: DOCKER_HERE, words: "Docker on this computer" } : null;
+  const [asking, setAsking] = useState(false);
+  const [askWidth, setAskWidth] = useSize("servers:ask", 400, 320, () => Math.max(320, Math.min(640, width - 560)));
+  const ask = about && ((terminal: string) => {
+    setAsking(true);
+    if (terminal === "") return;
+    const chat = askedAt(about.place);
+    const draft = draftOf(chat === null ? `servers:${about.place}` : `chat:${chat}`);
+    const block = `From the terminal:\n\`\`\`\n${takeOutSecrets(terminal).text}\n\`\`\``;
+    const { text } = draft.getState();
+    if (!text.includes(block)) draft.change({ text: `${text.trim()}\n\n${block}` });
+  });
+  const askBeside = width >= 900;
   useEffect(() => setDrawer(false), [address]);
 
   // "Add the server …" that an agent asked for: the form is filled in, the user saves it.
@@ -66,10 +82,10 @@ export function Servers({ client, rest }: { client: WsClient; rest: string[]; dr
   const none = servers.length === 0 && clusters.length === 0 && (kube.data !== null || kube.error !== null);
   const items = <List servers={servers} clusters={clusters} error={kube.error} loading={!kube.data} here={address} onAdd={add} onAddCluster={() => setAdding(true)} />;
   const onlyList = !wide && (place.at === "none" || place.at === "new");
-  const beside = width - (wide ? side : 0) >= 720;
+  const beside = width - (wide ? side : 0) - (asking && about && askBeside ? askWidth : 0) >= 720;
   return (
     <>
-      <PageBar title="Servers" end={<><Button onClick={add}>Add a server</Button><Menu label="More" items={[{ text: "Add a cluster of AWS", onPick: () => setAdding(true) }]} /></>}>
+      <PageBar title="Servers" end={<>{ask && <Button aria-pressed={asking} onClick={() => (asking ? setAsking(false) : ask(""))}>Ask an agent</Button>}<Button onClick={add}>Add a server</Button><Menu label="More" items={[{ text: "Add a cluster of AWS", onPick: () => setAdding(true) }]} /></>}>
         {!wide && !onlyList && <Button look="quiet" onClick={() => setDrawer(true)}>All servers</Button>}
       </PageBar>
       <div ref={setBox} className="relative flex min-h-0 flex-1">
@@ -83,6 +99,7 @@ export function Servers({ client, rest }: { client: WsClient; rest: string[]; dr
           </>
         )}
         {!onlyList && (
+          <AskHere value={ask}>
           <div className="flex min-w-0 flex-1 flex-col">
             {server ? <ServerView key={server.id} client={client} server={server} servers={servers} wide={beside} say={say} onChange={() => setForm({ server, first: {} })} onRemove={() => setRemoving(server)} />
               : cluster ? <ClusterView client={client} cluster={cluster} clusters={clusters} wide={beside} say={say} onForget={() => setForgetting(cluster)} />
@@ -99,6 +116,15 @@ export function Servers({ client, rest }: { client: WsClient; rest: string[]; dr
                 </Blank>
               ) : <Blank title="Pick a server or a cluster"><p className="text-quiet">They are in the list.</p></Blank>}
           </div>
+          </AskHere>
+        )}
+        {asking && about && !onlyList && (
+          <>
+            {askBeside && <Divider label="Width of the agent" size={askWidth} onSize={setAskWidth} onUsual={() => setAskWidth(400)} grows="left" />}
+            <div className={`flex min-h-0 flex-col ${askBeside ? "shrink-0" : "absolute inset-0 z-20"}`} style={askBeside ? { width: askWidth } : undefined}>
+              <AskAgent key={about.place} client={client} place={about.place} about={about.words} draftOf={draftOf} onClose={() => setAsking(false)} />
+            </div>
+          </>
         )}
       </div>
       {form && <ServerForm client={client} server={form.server} first={form.first} groups={[...new Set(servers.map((s) => s.fields.group).filter(Boolean))]} onClose={closeForm} onSaved={(s) => {

@@ -401,6 +401,19 @@
       animation: turn 3.2s linear infinite;
     }
   }
+  /* Shown from before, and nobody knows if it still goes on: nothing moves. */
+  [data-past] {
+    .animate-pulse,
+    .animate-spin {
+      animation: none !important;
+    }
+    .at-work::after {
+      display: none;
+    }
+    .animate-pulse {
+      background-color: var(--color-edge) !important;
+    }
+  }
   /* A long list fades out where it goes on. */
   .fades {
     mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent);

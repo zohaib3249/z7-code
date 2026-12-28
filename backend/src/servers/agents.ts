@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { type AgentAccess, type AppKind, type ClusterRow, clusterPlace, DOCKER_HERE, type DockerDo, type DockerKind, type DockerLook, looksLive, type ServerDo, type ServerOverview, serverPlace, type ServerThing } from "../../../shared/servers.ts";
+import { type AgentAccess, type AppKind, type ClusterRow, clusterPlace, DOCKER_HERE, type DockerDo, type DockerKind, type DockerLook, looksLive, type ServerDo, type ServerOverview, serverPlace, serversCalled, type ServerThing, serverWords } from "../../../shared/servers.ts";
 import { APP_DO } from "../doing/names.ts";
 import { checkName, checkNamespace } from "../database/kube/names.ts";
 import { readCommandLine } from "../guardrails/shell.ts";
@@ -129,7 +129,7 @@ export class ServerAgents {
       const a = this.servers.access.for(place, threadId);
       return `${LEVELS[a.may]}${a.namespaces === null ? "" : `, only in ${a.namespaces.join(", ")}`}`;
     };
-    const names = this.servers.list().map((s) => `- ${s.fields.name} (server): ${on(serverPlace(s.id))}`);
+    const names = this.servers.list().map((s) => `- ${s.fields.name} (server${s.fields.group === "" ? "" : `, called or grouped as “${s.fields.group}”`}${s.fields.host === s.fields.name ? "" : `, at ${s.fields.host}`}): ${on(serverPlace(s.id))}`);
     const clusters = await this.servers.clusters.list().then((all) => all.map((c) => `- ${c.context} (cluster${c.region ? `, ${c.region}` : ""}${c.namespace ? `, usual namespace ${c.namespace}` : ""}): ${on(clusterPlace(c.context))}`), () => []);
     const docker = this.servers.docker.here ? [`- docker (Docker on this computer): ${on(DOCKER_HERE)}`] : [];
     const all = [...names, ...clusters, ...docker];
@@ -141,9 +141,13 @@ export class ServerAgents {
     if (typeof said !== "string") return null;
     const docker = { place: DOCKER_HERE, name: "Docker on this computer" };
     if (said === DOCKER_HERE || said === docker.name) return docker;
-    const all = [...this.servers.list().map((s) => ({ place: serverPlace(s.id), name: s.fields.name, also: "" })), ...[...this.servers.access.all().keys()].filter((p) => p.startsWith("cluster:")).map((p) => ({ place: p, name: readName(p.slice(8)).name, also: p.slice(8) }))];
+    const all = [...this.servers.list().map((s) => ({ place: serverPlace(s.id), name: serverWords(s.fields), also: s.fields.name })), ...[...this.servers.access.all().keys()].filter((p) => p.startsWith("cluster:")).map((p) => ({ place: p, name: readName(p.slice(8)).name, also: p.slice(8) }))];
     const exact = all.filter((p) => p.place === said || p.also === said || p.name === said);
     const found = exact.length > 0 ? exact : all.filter((p) => p.name.toLowerCase() === said.trim().toLowerCase());
+    if (found.length === 0) {
+      const called = serversCalled(this.servers.list(), said);
+      if (called.length === 1) return { place: serverPlace(called[0]!.id), name: serverWords(called[0]!.fields) };
+    }
     return found.length === 1 ? found[0]! : found.length === 0 && /^docker$/i.test(said.trim()) ? docker : null;
   }
 

@@ -1,4 +1,5 @@
 import type { DomainEvent, Project, Seq, ServerMsg, ShellSnapshot, Thread } from "../../../shared/protocol.ts";
+import type { Held } from "./kept.ts";
 import type { SubHandle, WsClient } from "./socket.ts";
 
 export interface ShellData {
@@ -9,6 +10,8 @@ export interface ShellData {
 export interface ShellState {
   status:
     | "loading"
+    /** Shown as this device kept it from the last visit. Nobody knows yet what is new. */
+    | "kept"
     /** Shown from before; missed changes are on their way. */
     | "syncing"
     | "live"
@@ -25,13 +28,23 @@ export class ShellStore {
   private state: ShellState = { status: "loading", message: null, data: null };
   /** Last event contained in `state.data`. */
   private lastSeq: Seq | undefined;
+  /** The start of the server `lastSeq` is from, and that of the running catch-up. */
+  private boot: string | null = null;
+  private starting = "";
   /** Frames of the running catch-up; null once it is done. */
   private held: Frame[] | null = [];
   private readonly listeners = new Set<() => void>();
   private readonly sub: SubHandle;
 
-  constructor(client: Pick<WsClient, "subscribe">) {
-    this.sub = client.subscribe({ topic: "shell" }, { cursor: () => this.lastSeq, onStart: () => this.start(), onFrame: (f) => this.onFrame(f) });
+  constructor(client: Pick<WsClient, "subscribe">, kept: Held<ShellData> | null = null) {
+    this.show(kept);
+    this.sub = client.subscribe({ topic: "shell" }, { cursor: (boot) => (this.boot === boot ? this.lastSeq : undefined), onStart: (boot) => this.start(boot), onFrame: (f) => this.onFrame(f) });
+  }
+
+  /** What to draw first the next time. Null = nothing that is known to be so. */
+  toKeep(): Held<ShellData> | null {
+    const { status, data } = this.state;
+    return status === "live" && data && this.boot !== null && this.lastSeq !== undefined ? { boot: this.boot, seq: this.lastSeq, data } : null;
   }
 
   getState = (): ShellState => this.state;
@@ -46,9 +59,17 @@ export class ShellStore {
     this.listeners.clear();
   }
 
-  private start(): void {
+  private show(kept: Held<ShellData> | null): void {
+    if (!kept) return;
+    this.boot = kept.boot;
+    this.lastSeq = kept.seq ?? undefined;
+    this.state = { status: "kept", message: null, data: kept.data };
+  }
+
+  private start(boot: string): void {
     this.held = [];
-    this.set({ status: this.state.data ? "syncing" : "loading", message: null });
+    this.starting = boot;
+    this.set({ status: this.state.status === "kept" ? "kept" : this.state.data ? "syncing" : "loading", message: null });
   }
 
   private onFrame(f: Extract<ServerMsg, { sub: string }>): void {
@@ -84,6 +105,7 @@ export class ShellStore {
         if (data) data = reduce(data, f.event);
       }
     }
+    if (through !== undefined) this.boot = this.starting;
     this.lastSeq = through === undefined ? seq : Math.max(seq ?? 0, through);
     this.set({ status: "live", message: null, data });
   }

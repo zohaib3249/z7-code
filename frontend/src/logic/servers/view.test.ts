@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ClusterRow, RemoteFile } from "../../../../shared/servers.ts";
-import { agentsText, clusterHref, crumbs, fieldsOf, filesShown, filled, inFolder, longText, memoryText, parentOf, podLine, portText, readFolded, readPlace, readTabs, readThing, rightsText, rowsShown, serverHref, thingText, withoutTab, withTab } from "./view.ts";
+import { offeredAt, agentsText, clusterHref, crumbs, fieldsOf, filesShown, filled, inFolder, longText, memoryText, parentOf, podLine, portText, readFolded, readPlace, readTabs, readThing, rightsText, rowsShown, serverHref, thingText, withoutTab, withTab } from "./view.ts";
 
 const file = (name: string, more: Partial<RemoteFile> = {}): RemoteFile => ({ name, kind: "file", to: null, size: 1, at: 1, mode: 0o644, owner: "a", group: "a", ...more });
 const row = (name: string, more: Partial<ClusterRow> = {}): ClusterRow => ({ type: "pod", name, namespace: "shop", state: "Running", tone: "good", cells: [], at: null, labels: {}, node: null, cpu: null, memory: null, ...more });
@@ -81,4 +81,9 @@ test("the list remembers what is folded up, and ports are said shortly", () => {
   assert.deepEqual(readFolded("{"), []);
   assert.deepEqual(readPlace(["docker"]), { at: "docker" });
   assert.deepEqual([{ here: 8080, inside: 80 }, { here: 3000, inside: 3000 }, { here: null, inside: 443 }].map(portText), ["8080 → 80", "3000", "443 inside"]);
+});
+
+test("saved commands beside a terminal: those for everywhere and those for this place", () => {
+  const c = (id: string, servers: string[] | null) => ({ id, name: id, command: "df", servers });
+  assert.deepEqual(offeredAt([c("all", null), c("one", ["s1"]), c("docker", ["docker:here"])], "docker:here").map((x) => x.id), ["all", "docker"]);
 });

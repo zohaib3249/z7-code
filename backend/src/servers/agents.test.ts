@@ -55,11 +55,20 @@ describe("agents on servers and in clusters", () => {
   });
 
   it("is off until the user switches it on", async () => {
-    assert.match(await agents.run(T, {}), /Box \(server\): off[^]*shop-live \(cluster, eu-central-1, usual namespace shop\): off/);
+    assert.match(await agents.run(T, {}), /Box \(server, at [^)]+\): off[^]*shop-live \(cluster, eu-central-1, usual namespace shop\): off/);
     assert.match((await does({ do: "exec", place: "Box", command: "uptime" })).blocked!, /switched off for agents/);
     assert.match((await does({ do: "look", place: LIVE })).blocked!, /no place/);
     // Not checked before, so it doesn't run either.
     await assert.rejects(agents.run(T, { do: "exec", place: "Box", command: "uptime" }), /switched off/);
+  });
+
+  it("knows a server by its group too, when its name is only an address", async () => {
+    const { id: other } = await servers.save({ id: null, fields: sshd.fields({ name: "192.0.2.7", group: "Blue-Shop", host: "192.0.2.7" }), secret: null, trust: null });
+    assert.match(await agents.run(T, {}), /- 192\.0\.2\.7 \(server, called or grouped as “Blue-Shop”\): off/);
+    for (const place of ["blue shop", "Blue-Shop", "192.0.2.7", "blueshop"]) assert.match((await does({ do: "look", place })).blocked!, /Blue-Shop \(192\.0\.2\.7\) is switched off/, place);
+    const { id: third } = await servers.save({ id: null, fields: sshd.fields({ name: "192.0.2.8", group: "Blue-Shop", host: "192.0.2.8" }), secret: null, trust: null });
+    assert.match((await does({ do: "look", place: "blue shop" })).blocked!, /two have this name/, "never a guess");
+    for (const x of [other, third]) await servers.remove(x);
   });
 
   it("looks where it may only look, and nothing more", async () => {

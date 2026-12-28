@@ -16,7 +16,8 @@ const HOW = `Runs the workflows of this repo on this computer, in a copy of this
 - \`run\`: file names of the list. It waits up to 4 minutes and says how it went, with the end of what failed.
 - \`result\`: the number of a run: how it stands now; waits when it is not over. With \`job\` more of what that job wrote.
 - \`stop\`: the number of a run.
-"not here" = made for GitHub, Windows or a container: no fault of the code.`;
+A database and the like that a job wants beside it (\`services:\`) comes from Docker, new and empty for each run. Is Docker off, ask the user to start it.
+"not here" = it can't run on this computer, and says why: no fault of the code.`;
 
 export function workflowsTool(flows: Workflows, { projectId, branch }: { projectId: string; branch(): Promise<string | null> }): OwnTool {
   const byNumber = (n: number): FlowRunRow => {
@@ -69,7 +70,7 @@ export function workflowsTool(flows: Workflows, { projectId, branch }: { project
         }
         const { workflows } = await flows.get(projectId, (await branch()) ?? undefined);
         if (workflows.length === 0) return "This repo has no workflows.";
-        const list = workflows.map((w) => `- ${w.file} (${w.name}): ${w.problem ?? (w.events.length === 0 ? "only used by others" : w.jobs.map((j) => `${j.name}${j.notHere ? " (not here)" : ""}`).join(", "))}${w.inputs.length > 0 ? `. Asks for: ${w.inputs.map((i) => `${i.name}${i.needed ? "" : "?"}${i.options.length > 0 ? ` (${i.options.join(" | ")})` : ""}`).join(", ")}` : ""}`);
+        const list = workflows.map((w) => `- ${w.file} (${w.name}): ${w.problem ?? (w.events.length === 0 ? "only used by others" : w.jobs.map((j) => `${j.name}${j.notHere ? ` (not here: ${j.notHere})` : ""}`).join(", "))}${w.inputs.length > 0 ? `. Asks for: ${w.inputs.map((i) => `${i.name}${i.needed ? "" : "?"}${i.options.length > 0 ? ` (${i.options.join(" | ")})` : ""}`).join(", ")}` : ""}`);
         const last = flows.runs(projectId).runs.slice(0, 8).map(line);
         return `${list.join("\n")}\n\nLast runs:\n${last.join("\n") || "none"}`;
       } catch (err) {

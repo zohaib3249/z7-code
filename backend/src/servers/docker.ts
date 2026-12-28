@@ -216,6 +216,22 @@ export class Docker {
     const [command, args] = (await this.deps.master(at)).args(["-tt"], asSelf(line));
     return this.deps.terminals.start(serverPlace(at), { command, args, cols, rows });
   }
+  /** For the workflows (workflows/services.ts). */
+  state(): Promise<"on" | "off" | "missing" | "elsewhere"> {
+    if (!this.here) return Promise.resolve("missing");
+    // Asked for whenever a file changes.
+    if (Date.now() - this.stateAt > 3_000) {
+      this.stateAt = Date.now();
+      this.known = this.look(null).then(({ state, elsewhere }) => (state === "on" ? (elsewhere === null ? "on" : "elsewhere") : state === "missing" ? "missing" : "off"));
+    }
+    return this.known;
+  }
+  private stateAt = 0;
+  private known: Promise<"on" | "off" | "missing" | "elsewhere"> = Promise.resolve("off");
+
+  async plain(args: readonly string[], { timeoutMs, signal }: { timeoutMs: number; signal?: AbortSignal }): Promise<ExecResult> {
+    return exec("/bin/sh", ["-c", `${FIND}; exec "$D" "$@"`, "sh", ...args], { env: this.env, timeoutMs, apart: true, ...(signal && { signal }) });
+  }
   /** Starts the app on this Mac. */
   async open(): Promise<void> {
     const app = this.deps.bin === undefined ? APPS.find((a) => existsSync(a)) : undefined;

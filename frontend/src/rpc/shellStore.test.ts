@@ -21,7 +21,7 @@ function setup() {
   const log = { starts: 0, closed: false };
   const begin = () => {
     log.starts += 1;
-    handler.onStart();
+    handler.onStart("b1");
   };
   const store = new ShellStore({ subscribe: (_, h) => ((handler = h), { restart: begin, close: () => (log.closed = true) }) });
   let changes = 0;
@@ -32,7 +32,7 @@ function setup() {
     store,
     log,
     begin,
-    cursor: () => handler.cursor(),
+    cursor: () => handler.cursor("b1"),
     get: (...frames: SubFrame[]) => frames.forEach((f) => handler.onFrame(f)),
     shown: () => [store.getState().data?.projects.map((p) => p.id), store.getState().data?.threads.map((t) => `${t.id} ${t.runState}`)],
     changes: () => changes,

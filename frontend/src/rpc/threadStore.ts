@@ -1,4 +1,5 @@
 import type { Checkpoint, DomainEvent, HistoryPage, Item, OpenThreadSnapshot, Run, Seq, ServerMsg, Thread } from "../../../shared/protocol.ts";
+import type { Held } from "./kept.ts";
 import type { SubHandle, WsClient } from "./socket.ts";
 
 export interface ThreadData {
@@ -10,11 +11,15 @@ export interface ThreadData {
   checkpoints: Checkpoint[];
   /** For what is older than `items`; null = that is all. */
   cursor: string | null;
+  /** This device kept only the newest messages. */
+  cut?: true;
 }
 
 export interface ThreadState {
   status:
     | "loading"
+    /** Shown as this device kept it from the last visit. Nobody knows yet what is new. */
+    | "kept"
     /** Shown from before; missed changes are on their way. */
     | "syncing"
     | "live"
@@ -41,13 +46,23 @@ export class ThreadStore {
   private state: ThreadState = { status: "loading", message: null, data: null };
   /** Last event contained in `state.data`. */
   private lastSeq: Seq | undefined;
+  /** The start of the server `lastSeq` is from, and that of the running catch-up. */
+  private boot: string | null = null;
+  private starting = "";
   /** Frames of the running catch-up; null once it is done. */
   private held: Frame[] | null = [];
   private readonly listeners = new Set<() => void>();
   private readonly sub: SubHandle;
 
-  constructor(client: Pick<WsClient, "subscribe">, threadId: string) {
-    this.sub = client.subscribe({ topic: "thread", threadId }, { cursor: () => this.lastSeq, onStart: () => this.start(), onFrame: (f) => this.onFrame(f) });
+  constructor(client: Pick<WsClient, "subscribe">, threadId: string, kept: Held<ThreadData> | null = null) {
+    this.show(kept);
+    this.sub = client.subscribe({ topic: "thread", threadId }, { cursor: (boot) => (this.boot === boot ? this.lastSeq : undefined), onStart: (boot) => this.start(boot), onFrame: (f) => this.onFrame(f) });
+  }
+
+  /** What to draw first the next time. Null = nothing that is known to be so. */
+  toKeep(): Held<ThreadData> | null {
+    const { status, data } = this.state;
+    return status === "live" && data && this.boot !== null && this.lastSeq !== undefined ? { boot: this.boot, seq: this.lastSeq, data } : null;
   }
 
   getState = (): ThreadState => this.state;
@@ -70,9 +85,17 @@ export class ThreadStore {
     this.listeners.clear();
   }
 
-  private start(): void {
+  private show(kept: Held<ThreadData> | null): void {
+    if (!kept) return;
+    this.boot = kept.boot;
+    this.lastSeq = kept.seq ?? undefined;
+    this.state = { status: "kept", message: null, data: kept.data };
+  }
+
+  private start(boot: string): void {
     this.held = [];
-    this.set({ status: this.state.data ? "syncing" : "loading", message: null });
+    this.starting = boot;
+    this.set({ status: this.state.status === "kept" ? "kept" : this.state.data ? "syncing" : "loading", message: null });
   }
 
   private onFrame(f: Extract<ServerMsg, { sub: string }>): void {
@@ -118,6 +141,7 @@ export class ThreadStore {
       // The cursor hasn't moved, so what these frames held comes again, with the text in progress as a whole.
       return this.sub.restart();
     }
+    if (through !== undefined) this.boot = this.starting;
     this.lastSeq = through === undefined ? seq : Math.max(seq ?? 0, through);
     this.set({ status: "live", message: null, data });
   }

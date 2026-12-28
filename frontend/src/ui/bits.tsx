@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { use, useLayoutEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { letters } from "../logic/sidebar.ts";
-import { goTo } from "./hooks.ts";
+import { goTo, Past } from "./hooks.ts";
 import { Icon, type IconName } from "./icons.tsx";
 
 const LOOK = {
@@ -132,9 +132,11 @@ export function Brand() {
 
 /** For a whole empty area. */
 export function Blank({ title, children }: { title: string; children?: ReactNode }) {
+  // Without a connection nothing is on its way.
+  const stands = use(Past) && title === "Loading…";
   return (
     <div className="m-auto flex max-w-sm animate-late flex-col items-center gap-3 p-8 text-center">
-      <h1 className="text-lg font-medium">{title}</h1>
+      <h1 className="text-lg font-medium">{stands ? "This shows when Z7 Code is connected" : title}</h1>
       {children}
     </div>
   );

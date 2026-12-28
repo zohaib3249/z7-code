@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PartLine, Project, Thread } from "../../../../shared/protocol.ts";
 import { whoAnswers } from "../../../../shared/providers.ts";
 import { WITHOUT_REPO } from "../../../../shared/withoutRepo.ts";
@@ -12,12 +12,13 @@ import { OpenPath } from "../../logic/paths.ts";
 import { isActive, timeline } from "../../logic/timeline.ts";
 import { openTab, sideTabs, type Filled } from "../../logic/tabs.ts";
 import { Who } from "../../logic/who.ts";
+import { kept, type Spot } from "../../rpc/kept.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { isLive } from "../../logic/auto.ts";
 import { AutoAsk, AutoBar, HaltButton, HaltError, PauseButton } from "../auto/InChat.tsx";
 import { OfChat, WritingCards } from "../artifacts/Card.tsx";
 import { Blank, Button, ErrorText, IconButton, Link, Menu, type MenuItem } from "../bits.tsx";
-import { goTo, useAction, useAnswer, useConnection, useQuery, useThread, useWidth } from "../hooks.ts";
+import { goTo, Past, useAction, useAnswer, useConnection, useQuery, useThread, useWidth } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { loadEditor } from "../code/editor.ts";
 import { inSpareTime, later } from "../later.tsx";
@@ -67,13 +68,17 @@ function useOpened(threadId: string): [readonly SideTab[], (next: readonly SideT
   ];
 }
 
-export function ChatPage({ top, openMenu, client, threadId, project, repoId, name, threads, repos, draft, draftOf }: { /** The first row on a phone, for as long as there is no chat to show. */ top: ReactNode; openMenu: () => void; client: WsClient; threadId: string; project: Project | undefined; /** What the server knows the repo by, see App. */ repoId: string | undefined; /** The repo as the left bar calls it. */ name: string; threads: readonly Thread[]; /** All there are, to connect one. */ repos: readonly Choice[]; draft: ChatDraft; draftOf: (about: string) => ChatDraft }) {
-  const { status, message, data, older } = useThread(client, threadId);
+export function ChatPage({ top, openMenu, client, threadId, project, repoId, name, threads, repos, draft, draftOf, spot }: { /** Where it was read last time. Null = at the newest message. */ spot: Spot | null; /** The first row on a phone, for as long as there is no chat to show. */ top: ReactNode; openMenu: () => void; client: WsClient; threadId: string; project: Project | undefined; /** What the server knows the repo by, see App. */ repoId: string | undefined; /** The repo as the left bar calls it. */ name: string; threads: readonly Thread[]; /** All there are, to connect one. */ repos: readonly Choice[]; draft: ChatDraft; draftOf: (about: string) => ChatDraft }) {
+  const { status, message, data, older, live } = useThread(client, threadId);
+  /** Also the list may be from before, or the connection gone for long. */
+  const past = use(Past) || status === "kept";
   const agents = useAnswer(client, "helpers.list", { threadId }, ["helpers"]);
   const parts = agents.data?.parts ?? NONE;
   /** From before: those with an agent of their own there. */
   const withAgent = useMemo(() => parts.filter((p) => p.agent), [parts]);
-  const connected = useConnection(client) === "open";
+  const open = useConnection(client) === "open";
+  /** What is shown is so now, so it can be pressed. */
+  const connected = live;
   const query = useQuery();
   /** No repo: only the conversation, what Claude made to look at, and what it was given. */
   const plain = (data?.thread.projectId ?? repoId) === WITHOUT_REPO;
@@ -127,6 +132,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   const round = auto?.round ?? null;
   const rows = useMemo(() => (data ? timeline(data.items, data.runs, data.checkpoints) : []), [data]);
   const to = place.msg ?? null;
+  const keepSpot = useCallback((at: Omit<Spot, "chat"> | null) => kept.saveSpot(threadId, at), [threadId]);
   useJump({ to, box, data, older, done: useCallback(() => show({ msg: null }), [show]) });
   const ownBranch = data ? (data.thread.branch ?? (data.thread.workspaceKind === "existing" ? data.thread.baseRef : null)) : null;
   const places = useMemo(() => placesOf(plain ? null : { threadId, repo: name, branch: ownBranch }, parts), [plain, threadId, name, ownBranch, parts]);
@@ -148,7 +154,13 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   const [full, setFull] = useState(false);
   const leaveFull = useCallback(() => setFull(false), []);
   /** The tab the page picked by itself. */
-  const wasTab = useRef<SideTab | null>(null);
+  const sideKey = JSON.stringify(["side", { threadId }]);
+  const [keptTab] = useState(() => kept.answer(sideKey) as SideTab | undefined);
+  const wasTab = useRef<SideTab | null>(keptTab ?? null);
+  const savedTab = useRef(wasTab.current);
+  useEffect(() => {
+    if (wasTab.current !== savedTab.current) kept.saveAnswer(sideKey, (savedTab.current = wasTab.current));
+  });
 
   const hasFolder = here !== undefined && (here.part !== null || (data !== null && data.thread.worktreePath !== null));
   const hasTerminal = hasFolder && data?.thread.archivedAt === null;
@@ -209,7 +221,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
     return (
       <>
         {top}
-        <Blank title={connected ? "Loading…" : "Connecting…"} />
+        <Blank title={open ? "Loading…" : "Connecting…"} />
       </>
     );
 
@@ -249,7 +261,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   const leads = thread.partOf === null ? undefined : threads.find((t) => t.id === thread.partOf);
   const canPlan = thread.mode === "brainstorm" && thread.archivedAt === null && !clone && last?.status === "completed" && last.source !== "terminal" && thread.badge !== "question" && !runs.some((r) => r.status === "queued");
   const own = thread.workspaceKind === "existing";
-  const filled: Filled = {
+  const known: Filled = {
     steps: round !== null,
     checklist: has.data?.checklist ?? false,
     agents: withAgent.length + (agents.data?.helpers.length ?? 0) > 0,
@@ -261,9 +273,11 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
     pull: places.some((p) => p.part !== null && hasGit(p)) || pullWords !== null,
     artifacts: has.data?.artifacts ?? false,
   };
+  const allKnown = [has, agents, autoAnswer, ...(hasCode ? [changes] : [])].every((a) => a.data !== null || a.error !== null);
+  // Until all is here, the one from last time stays where it was.
+  const filled = allKnown || wasTab.current === null ? known : { ...known, [wasTab.current]: true };
   const { tabs, more } = sideTabs({ plain, parts: parts.length > 0, noGit: changes.data?.state === "plain", page: page === true, flows: (flows?.workflows.length ?? 0) > 0 || places.filter(hasGit).length > 1, filled, opened, asked: place.tab });
   const tab = openTab({ tabs, filled, asked: place.tab, was: wasTab.current, first: plain && thread.mode !== "plan" ? "agents" : firstTab(thread.mode, round !== null) });
-  const allKnown = [has, agents, autoAnswer, ...(hasCode ? [changes] : [])].every((a) => a.data !== null || a.error !== null);
   if (place.tab === null && allKnown) wasTab.current = tab !== null && filled[tab] ? tab : null;
   /** Also one that is empty and was opened by hand, or is named in the address. */
   const isAny = tabs.some((t) => filled[t.id] || t.closes) || (tab !== null && tab === place.tab);
@@ -288,7 +302,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   /** One thing at a time. */
   const termAlone = narrow && term !== null;
   /** Beside the way back to the chat, while something else is on the screen. */
-  const working = running && (running.status === "waiting" ? <span aria-label={`${who} needs you`} className="size-1.5 rounded-full bg-ask" /> : <span aria-label={`${who} is working`} className="size-1.5 animate-pulse rounded-full bg-good" />);
+  const working = running && !past && (running.status === "waiting" ? <span aria-label={`${who} needs you`} className="size-1.5 rounded-full bg-ask" /> : <span aria-label={`${who} is working`} className="size-1.5 animate-pulse rounded-full bg-good" />);
   const halts = [
     running && clone && <Fragment key="back">{takeBack("Stop")}</Fragment>,
     isLive(round) && !clone && <PauseButton key="pause" client={client} threadId={threadId} round={round} connected={connected} />,
@@ -331,8 +345,9 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
     </span>
   );
   return (
+    <Past value={past}>
     <Who value={who}>
-    <div ref={setBox} className="flex min-h-0 flex-1 flex-col">
+    <div ref={setBox} data-past={past || undefined} className="flex min-h-0 flex-1 flex-col">
       {connecting !== null && (
         <ConnectDialog
           client={client}
@@ -407,7 +422,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
       )}
       <div className={`${isCode || termAlone ? "hidden" : "flex"} min-h-0 flex-1`}>
         <section aria-label="Chat" className={`${view === "side" ? "hidden" : "flex"} min-w-0 flex-1 flex-col`}>
-          <Scroller asking={running?.status === "waiting"} working={running !== undefined} older={data.cursor === null ? null : older}>
+          <Scroller asking={running?.status === "waiting"} working={running !== undefined} older={data.cursor === null ? null : older} cut={data.cut === true} live={live} spot={to === null ? spot : null} onSpot={keepSpot}>
             {rows.length === 0 && runs.length === 0 && <p className="py-12 text-center text-quiet">{plain ? "Nothing here yet. Write the first message." : `Nothing here yet. Tell ${who} what to do in this repo.`}</p>}
             <OpenPath value={plain ? null : opener}>
               <OfChat client={client} threadId={threadId} peek={place.tab === null && wide && place.view !== "chat" && (tab === null || tab === "artifacts" || !filled[tab])} open={(artifact) => show({ tab: "artifacts", artifact, version: null, view: wide ? "both" : "side" })}>
@@ -448,6 +463,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
       {term !== null && here && <Terminals key={here.threadId} client={client} threadId={here.threadId} shown={term} where={parts.length > 0 ? placeText(here) : null} alone={termAlone} asked={termAsked === here.threadId} locked={thread.archivedAt !== null} show={(term) => show({ term })} />}
     </div>
     </Who>
+    </Past>
   );
 }
 

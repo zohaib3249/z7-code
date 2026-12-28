@@ -32,8 +32,8 @@ export function mainAgent({ agentType, agentSnapshot, model }: Pick<Thread, "age
 /** What it does, or what the main agent woke it for. */
 export const taskText = ({ task, woken }: { task: string; woken?: boolean }): string => (woken ? `Woken again: ${task}` : task);
 
-/** "3 min, 12.4k tokens" */
-export function usedText(h: Pick<HelperLine, "state" | "startedAt" | "endedAt" | "tokens">, now: number): string {
+/** "3 min, 12.4k tokens". `now` null = nobody knows if it still works, so no time for one that did. */
+export function usedText(h: Pick<HelperLine, "state" | "startedAt" | "endedAt" | "tokens">, now: number | null): string {
   const end = h.endedAt !== null ? Date.parse(h.endedAt) : isWorking(h) ? now : null;
   return [end === null ? null : tookText(end - Date.parse(h.startedAt)), h.tokens === null ? null : tokensText(h.tokens)].filter(Boolean).join(", ");
 }

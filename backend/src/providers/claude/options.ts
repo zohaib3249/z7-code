@@ -17,6 +17,7 @@ import { USER_MAY_WRITE } from "../../runs/userWrites.ts";
 import { toolsFor } from "../../skills/forClaude.ts";
 import { ASK_MAIN, USER_SERVER } from "../../tools/askUser.ts";
 import { guardToolUse, SECRET_READ_RULES } from "../../tools/guards.ts";
+import { hiddenIn, hider } from "../../tools/hide.ts";
 import { permissionPolicy } from "../../tools/permissions.ts";
 import type { Ending, HelperBack, SessionHelper, SessionOptions, Reminder, ToolCheck } from "../types.ts";
 import { compileModel } from "./models.ts";
@@ -32,6 +33,8 @@ export interface QueryDeps {
   helperBack?: HelperBack;
   /** One is done, by Claude Code's name for it; true = something was put in about it. Only for those that work in the background. */
   helperDone?: (agentId: string) => boolean;
+  /** Folders whose passwords are kept from the agent, when the user keeps them at all. */
+  foldersOf?: (threadId: string) => readonly string[];
   /** Ends a command that Claude Code let go on by itself. */
   endCommand?: (taskId: string) => void;
   reminder?: Reminder;
@@ -74,13 +77,17 @@ const ONLY_LOOK = "In this chat you only look: nothing is changed, by you or by 
 
 /** So Claude knows why, and doesn't look for a way around. */
 const CLOSED_OFF = `Your commands are closed off from Z7 Code, the app this chat runs in; "Operation not permitted" is most often that. They can't reach the app or its folder, start programs outside of themselves (open, osascript, launchctl, crontab, sudo), stop what you did not start, or change what a shell reads when it starts. Don't look for a way around: say what the user should do. A browser for a test needs --no-sandbox.`;
+const ALL_OPEN = "The user lets agents do everything: nothing you do is asked about or refused, and commands reach the whole computer. So think before what can't be undone, and do only what the task needs. Only the data and the ports of Z7 Code itself, the app this chat runs in, stay closed.";
+const KEPT = "Passwords and keys are kept from you: files like .env are not opened, and values the app knows show as (hidden). That is no mistake; don't work around it and don't write (hidden) into a file. Programs you run still get the real values.";
+const PASSWORDS_OPEN = "The user lets you open files with passwords and keys. Use them only for the task, and don't repeat a value in an answer or put it into code or commits.";
 
 /** Pure: a chat's session options → Agent SDK options. */
 export function buildQueryOptions(opts: SessionOptions, deps: QueryDeps): Options {
-  const policy = permissionPolicy(opts.mode, opts.interactionMode);
+  const free = opts.skills?.free;
+  const policy = permissionPolicy(free === "all" ? "full-access" : opts.mode, opts.interactionMode);
   const { agent = null, instructions = "", plugin = null, ownSettings = false, noRepo = false } = opts.skills ?? {};
   const readFolders = [...(opts.skills?.readFolders ?? []), ...(plugin === null ? [] : [plugin])];
-  const append = [opts.interactionMode === "plan" && !noRepo ? ONLY_LOOK : "", deps.locked ? CLOSED_OFF : "", USER_MAY_WRITE, instructions].filter(Boolean).join("\n\n");
+  const append = [opts.interactionMode === "plan" && !noRepo ? ONLY_LOOK : "", free === "all" ? ALL_OPEN : deps.locked ? CLOSED_OFF : "", free === undefined ? KEPT : PASSWORDS_OPEN, USER_MAY_WRITE, instructions].filter(Boolean).join("\n\n");
   return {
     ...compileModel(opts.model),
     ...(opts.resume ? { resume: opts.nativeSessionId } : { sessionId: opts.nativeSessionId, ...(opts.copyOf === undefined ? {} : { resume: opts.copyOf, forkSession: true }) }),
@@ -101,7 +108,7 @@ export function buildQueryOptions(opts: SessionOptions, deps: QueryDeps): Option
     // The skills of the rules repo and the repo, as real skills; tools and hooks in there are left out (`SkillFiles.plugin`).
     ...(plugin === null ? {} : { plugins: [{ type: "local" as const, path: plugin, skipMcpDiscovery: true }] }),
     // Runs before every tool call, full access included. If the check itself breaks, the call is refused.
-    hooks: withPlugins({ PreToolUse: [{ hooks: [checkHook(opts, deps.check ?? builtInCheck)], onFailure: "block", timeout: CHECK_SECONDS }], PostToolUse: [...(deps.helperBack === undefined ? [] : [{ matcher: "Agent|Task|SendMessage", hooks: [backHook(opts, deps.helperBack)] }]), ...(deps.endCommand === undefined ? [] : [{ matcher: "Bash", hooks: [timeUpHook(deps.endCommand)] }])], ...(deps.helperDone === undefined ? {} : { SubagentStop: [{ hooks: [doneHook(deps.helperDone)] }] }), ...(deps.reminder === undefined ? {} : { SessionStart: [{ matcher: "compact", hooks: [remindHook(opts, deps.reminder)] }], SubagentStart: [{ hooks: [remindHook(opts, deps.reminder)] }] }), ...(deps.ending === undefined ? {} : { Stop: [{ hooks: [endHook(opts, deps.ending)] }] }) }, opts, deps.pluginHook),
+    hooks: withPlugins({ PreToolUse: [{ hooks: [checkHook(opts, deps.check ?? builtInCheck)], onFailure: "block", timeout: CHECK_SECONDS }], PostToolUse: [...(deps.helperBack === undefined ? [] : [{ matcher: "Agent|Task|SendMessage", hooks: [backHook(opts, deps.helperBack)] }]), { hooks: [resultHook(opts, deps)] }], ...(deps.helperDone === undefined ? {} : { SubagentStop: [{ hooks: [doneHook(deps.helperDone)] }] }), ...(deps.reminder === undefined ? {} : { SessionStart: [{ matcher: "compact", hooks: [remindHook(opts, deps.reminder)] }], SubagentStart: [{ hooks: [remindHook(opts, deps.reminder)] }] }), ...(deps.ending === undefined ? {} : { Stop: [{ hooks: [endHook(opts, deps.ending)] }] }) }, opts, deps.pluginHook),
     // Claude refuses to start with this flag when a managed MCP file exists (that file already excludes others).
     // With their own settings the user also wants their own connected tools.
     ...(deps.managedMcp || ownSettings ? {} : { strictMcpConfig: true }),
@@ -118,7 +125,7 @@ export function buildQueryOptions(opts: SessionOptions, deps: QueryDeps): Option
       ...(deps.locked ? { sandbox: { enabled: false } } : {}),
       // Claude Code's own skills and the ones of the user's account only come with the user's own settings.
       ...(ownSettings ? {} : { disableBundledSkills: true, syncClaudeAiSkills: false }),
-      permissions: { deny: [...SECRET_READ_RULES], ...(readFolders.length === 0 ? {} : { allow: readFolders.map((f) => `Read(/${f}/**)`) }) },
+      permissions: { deny: free === undefined ? [...SECRET_READ_RULES] : [], ...(readFolders.length === 0 ? {} : { allow: readFolders.map((f) => `Read(/${f}/**)`) }) },
     },
     spawnClaudeCodeProcess: deps.spawn,
   };
@@ -134,8 +141,8 @@ function helperDefinition({ description, prompt, model, uses, tools, starts = []
   return { description, prompt: [prompt, USER_MAY_WRITE].filter(Boolean).join("\n\n"), tools: [...toolsFor(uses, starts.length > 0), ...servers], disallowedTools: [...(starts.length > 0 ? [] : ["Agent", "Task"]), "Workflow", "SendMessage", ...CHAT_TOOLS, ...(skills?.agent?.addsFolders ? [] : [ADD_FOLDER]), ...DISALLOWED_TOOLS], ...(model === null ? {} : { model }) };
 }
 
-export const builtInCheck: ToolCheck = (_, { tool, input, cwd }) => {
-  const reason = guardToolUse(tool, input, cwd);
+export const builtInCheck: ToolCheck = ({ skills }, { tool, input, cwd }) => {
+  const reason = skills?.free === "all" ? null : guardToolUse(tool, input, cwd, [], skills?.free === "secrets");
   return reason === null ? { decision: "allow" } : { decision: "block", reason };
 };
 
@@ -172,14 +179,26 @@ function checkHook(opts: SessionOptions, check: ToolCheck): HookCallback {
 const IN_BACKGROUND = "Blocked: no command goes on by itself here. Run it without run_in_background; for a program that has to stay on there is the tool start_program, for the main agent.";
 const refused = (reason: string) => ({ hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: "deny" as const, permissionDecisionReason: reason } });
 
-/** Claude Code doesn't end a command whose time is up: it lets it go on beside the answer, where nobody sees it. */
-const timeUpHook = (end: (taskId: string) => void): HookCallback => async (input) => {
+/** What the agent gets of a result. One hook for all of it: of two that change the same result, only one would count. */
+const resultHook = (opts: SessionOptions, { endCommand, foldersOf }: QueryDeps): HookCallback => async (input) => {
   if (input.hook_event_name !== "PostToolUse") return {};
-  const { backgroundTaskId: id, ...was } = (input.tool_response ?? {}) as { backgroundTaskId?: string; stderr?: string };
-  if (typeof id !== "string") return {};
-  end(id);
-  return { hookSpecificOutput: { hookEventName: "PostToolUse", updatedToolOutput: { ...was, stderr: [was.stderr, TIME_UP].filter(Boolean).join("\n"), interrupted: true } } };
+  const came = input.tool_name === "Bash" ? timeUp(input.tool_response, endCommand) : input.tool_response;
+  const command = (input.tool_input as { command?: unknown } | null)?.command;
+  const hide = opts.skills?.free === undefined ? hider(keptIn(opts, foldersOf)) : null;
+  const out = hide === null ? came : hiddenIn(came, (text) => hide(text, typeof command === "string" ? command : ""));
+  // An answer that changes nothing would still take the place of another hook's.
+  return out === input.tool_response || JSON.stringify(out) === JSON.stringify(input.tool_response) ? {} : { hookSpecificOutput: { hookEventName: "PostToolUse", updatedToolOutput: out } };
 };
+/** Where the passwords are that this chat must not see. */
+export const keptIn = (opts: SessionOptions, foldersOf?: QueryDeps["foldersOf"]): string[] => [...new Set([opts.cwd, ...(opts.skills?.closed?.roots ?? []), ...(foldersOf?.(opts.threadId) ?? [])])];
+
+/** Claude Code doesn't end a command whose time is up: it lets it go on beside the answer, where nobody sees it. */
+function timeUp(response: unknown, end: QueryDeps["endCommand"]): unknown {
+  const { backgroundTaskId: id, ...was } = (response ?? {}) as { backgroundTaskId?: string; stderr?: string };
+  if (typeof id !== "string" || end === undefined) return response;
+  end(id);
+  return { ...was, stderr: [was.stderr, TIME_UP].filter(Boolean).join("\n"), interrupted: true };
+}
 const TIME_UP = "The command took longer than its timeout and was ended. Nothing of it goes on. Give it a longer timeout, or use start_program for one that has to stay on.";
 
 const PUT_IN_MS = 200;

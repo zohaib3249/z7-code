@@ -1,4 +1,5 @@
 import type { Given, GivenItem } from "../../../../shared/protocol.ts";
+import { settingsHref } from "../../logic/settingsPages.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, Dialog, ErrorText, Link } from "../bits.tsx";
 import { useAnswer } from "../hooks.ts";
@@ -16,8 +17,8 @@ type Of = { projectId: string; /** Null = the one that is picked first. */ agent
 /** What a chat knows before the first word: rules, pages, skills, agents and connected repos. For a new chat or an open one. */
 export function GivenDialog({ client, of, onClose }: { client: WsClient; of: Of; onClose: () => void }) {
   return (
-    <Dialog title="What agents know here" onClose={onClose} className="w-[min(44rem,94vw)]!">
-      <div className="overflow-y-auto px-4 pt-3 pb-5">{"threadId" in of ? <OfChat client={client} threadId={of.threadId} /> : <OfNew client={client} projectId={of.projectId} agent={of.agent ?? "lead"} />}</div>
+    <Dialog title={"threadId" in of ? "Given at the start" : "What agents know here"} onClose={onClose} className="w-[min(44rem,94vw)]!">
+      <div className="overflow-y-auto px-4 pt-3 pb-5">{"threadId" in of ? <><p className="pb-4 text-sm text-quiet">Rules, pages and skills this chat began with. It is not all that the model has in view: turn on “Show the raw context in chats” in <Link href={settingsHref("general")} className="underline underline-offset-2">Settings</Link> to see that.</p><OfChat client={client} threadId={of.threadId} /></> : <OfNew client={client} projectId={of.projectId} agent={of.agent ?? "lead"} />}</div>
     </Dialog>
   );
 }

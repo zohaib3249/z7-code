@@ -56,6 +56,8 @@ const GIT_FOLDERS = ["worktrees", "snapshots", "previews", "rules-copies", "look
 export interface Closed {
   roots: readonly string[];
   rules: readonly Closes[];
+  /** The user lets agents do everything: only the app's own data stays closed (`freeProfile`). */
+  free?: true;
 }
 
 /**
@@ -77,6 +79,8 @@ export interface Fence {
   closedPorts?: readonly number[];
   /** It reaches no other computer, also not by asking for its name. */
   offline?: boolean;
+  /** The user lets agents see files with passwords. */
+  secrets?: boolean;
 }
 
 export const LOCK_NOTICE = "Agents are not closed off from Z7 Code, because it was started with Z7_WITHOUT_LOCK. A command of an agent could press your buttons here.";
@@ -154,6 +158,11 @@ function profileFor(open: readonly string[], closed?: Closed, fence?: Fence): st
   const key = JSON.stringify([open, closed, fence]);
   let found = known.find((k) => k.key === key);
   if (!found) {
+    if (closed?.free) {
+      found = { key, profile: freeProfile({ dataDir: place().dataDir, ports: [...new Set([...place().ports, ...USUAL_PORTS])].filter((p) => p > 0), open }) };
+      known = [...known.slice(-50), found];
+      return found.profile;
+    }
     found = { key, profile: lockProfile({ dataDir: place().dataDir, ports: [...appPorts(), ...DATABASE_PORTS, ...SERVER_PORTS], open }) };
     // Not tried first like the guardrails below: if macOS doesn't take it, nothing starts.
     if (fence !== undefined) found.profile += `\n${fenceProfile(fence, { dataDir: place().dataDir })}`;
@@ -216,6 +225,32 @@ export function lockProfile({ dataDir, ports, open, home = homedir(), path = pro
   ].join("\n");
 }
 
+/** They run as the administrator, and macOS starts none of those behind any lock. Each asks for the password itself. */
+const ASKS_ITSELF = ["/bin/ps", "/usr/bin/sudo", "/usr/bin/su", "/usr/bin/crontab", "/usr/bin/top", "/usr/bin/login", "/usr/bin/at"];
+/**
+ * With "Agents may do everything": all of the computer is open. What stays closed is the app itself, or an agent could press
+ * the user's buttons, read the chats of other repos, and take the saved sign-ins.
+ */
+export function freeProfile({ dataDir, ports, open }: { dataDir: string; ports: readonly number[]; open: readonly string[] }): string {
+  const data = realPath(dataDir);
+  const servers = sshFolderOf(dataDir);
+  const accounts = realPath(accountsOf(dataDir));
+  const each = (kind: "literal" | "subpath", paths: readonly string[]) => [...new Set(paths)].map((p) => `(${kind} ${JSON.stringify(p)})`).join(" ");
+  const mine = open.map(realPath).filter((f) => isIn(f, data) || isIn(f, accounts));
+  return [
+    "(version 1)",
+    "(allow default)",
+    `(allow process-exec ${each("literal", ASKS_ITSELF)} (with no-sandbox))`,
+    `(deny network-outbound ${ports.map((p) => `(remote ip "*:${p}")`).join(" ")})`,
+    `(deny network-bind ${ports.map((p) => `(local ip "*:${p}")`).join(" ")})`,
+    `(deny file-write* ${each("subpath", [data, accounts])})`,
+    `(deny file-write-unlink ${each("literal", [data, accounts].flatMap(parents))})`,
+    `(deny file-read* ${each("literal", PRIVATE.map((f) => join(data, f)))} ${each("subpath", [join(data, WINDOW), join(data, NETWORK_FOLDER), join(data, BACKUPS_FOLDER), servers])})`,
+    `(deny network-outbound (remote unix-socket (subpath ${JSON.stringify(servers)})))`,
+    ...(mine.length === 0 ? [] : [`(allow file-write* ${each("subpath", mine)})`]),
+  ].join("\n");
+}
+
 /**
  * Git is left out: it has to be able to take over what others changed there, or a merge breaks off half done. Git by
  * itself is seen in the check before each action.
@@ -274,7 +309,7 @@ const SOCKETS = ["/private/var/run/mDNSResponder", "/private/var/run/syslog"];
 
 const anyCase = (regex: string) => regex.replace(/[a-z]/g, (ch) => `[${ch}${ch.toUpperCase()}]`);
 
-export function fenceProfile({ writes, but, reads, sample = [], needs = [], closedPorts = [], offline = false }: Fence, { dataDir, home = homedir(), path = process.env.PATH ?? "" }: { dataDir: string; home?: string; path?: string }): string {
+export function fenceProfile({ writes, but, reads, sample = [], needs = [], closedPorts = [], offline = false, secrets = false }: Fence, { dataDir, home = homedir(), path = process.env.PATH ?? "" }: { dataDir: string; home?: string; path?: string }): string {
   const each = (paths: readonly string[]) => [...new Set(paths.map(realPath))].map((p) => `(subpath ${JSON.stringify(p)})`).join(" ");
   const at = realPath(home);
   const any = (...parts: string[]) => `(require-any ${parts.filter(Boolean).join(" ")})`;
@@ -290,7 +325,7 @@ export function fenceProfile({ writes, but, reads, sample = [], needs = [], clos
     ...(but.length === 0 ? [] : [`(deny file-write* ${each(but)})`, ...literals(but.map(realPath).flatMap((b) => parents(b).filter((p) => writes.map(realPath).some((w) => p === w || p.startsWith(w + sep)))))]),
     `(deny file-read-data (require-all (vnode-type REGULAR-FILE) ${any(each([at, dataDir]))} (require-not ${any(own, each(reads), tools, dots)})))`,
     // Also not to be moved: under another name it would be open.
-    `(deny file-read-data file-write* (require-all ${any(each([at, dataDir, ...writes, ...reads]))}${sample.length === 0 ? "" : ` (require-not ${any(each(sample))})`} ${secret}))`,
+    ...(secrets ? [] : [`(deny file-read-data file-write* (require-all ${any(each([at, dataDir, ...writes, ...reads]))}${sample.length === 0 ? "" : ` (require-not ${any(each(sample))})`} ${secret}))`]),
     `(deny process-exec* (regex #"/(${anyCase(runs)})$"))`,
     `(deny network-outbound (require-all (remote unix-socket) (require-not (require-any ${[...writes.map(realPath).map((p) => `(remote unix-socket (subpath ${JSON.stringify(p)}))`), ...SOCKETS.map((p) => `(remote unix-socket (path-literal ${JSON.stringify(p)}))`)].join(" ")}))))`,
     ...(closedPorts.length === 0 ? [] : [`(deny network-outbound ${closedPorts.map((p) => `(remote ip "localhost:${p}")`).join(" ")})`]),

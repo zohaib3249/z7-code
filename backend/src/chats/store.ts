@@ -899,6 +899,12 @@ export class ChatStore {
     return [threadId, ...this.partsOf(threadId)].flatMap((id) => this.getThread(id)?.worktreePath ?? []);
   }
 
+  /** These and the main folders of their repos. */
+  allFoldersOf(threadId: string): string[] {
+    const main = [threadId, ...this.partsOf(threadId)].flatMap((id) => this.getProject(this.getThread(id)?.projectId ?? "")?.rootPath ?? []);
+    return [...new Set([...this.foldersOf(threadId), ...main])];
+  }
+
   latestOfType(threadId: string, type: Item["type"]): Item | null {
     const row = this.db.prepare("SELECT * FROM items WHERE thread_id = ? AND type = ? ORDER BY position DESC LIMIT 1").get(threadId, type) as Row | undefined;
     return row ? itemFromRow(row) : null;

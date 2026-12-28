@@ -126,7 +126,7 @@ export interface KubeJudged {
   /** Never, whatever the user picked. The text is for the agent. */
   refuse: string | null;
 }
-export function doesInCluster(args: readonly string[]): KubeJudged {
+export function doesInCluster(args: readonly string[], /** The user lets agents see passwords. */ sees = false): KubeJudged {
   const no = (refuse: string): KubeJudged => ({ does: "changes", refuse });
   const cut = args.indexOf("--");
   const own = cut < 0 ? args : args.slice(0, cut);
@@ -140,8 +140,8 @@ export function doesInCluster(args: readonly string[]): KubeJudged {
   // An address can name a secret in ways that can't all be known.
   if (own.some((a) => /^--raw/.test(a))) return no("--raw can't be used here. Ask with get or describe.");
   const words = rest.filter((a) => !a.startsWith("-"));
-  if (words.some(isSecretType) || (verb === "create" && /^token$/.test(words[0] ?? ""))) return verb === "delete" ? { does: "destroys", refuse: null } : no("Secrets of a cluster are never shown to an agent. Tell the user which one is needed; they can look at it themselves.");
-  if ([...own, ...inside].some((a) => namesSecret(a))) return no("This names a file with passwords or keys, and those are never opened. Tell the user what is needed from it.");
+  if (!sees && (words.some(isSecretType) || (verb === "create" && /^token$/.test(words[0] ?? "")))) return verb === "delete" ? { does: "destroys", refuse: null } : no("Secrets of a cluster are never shown to an agent. Tell the user which one is needed; they can look at it themselves.");
+  if (!sees && [...own, ...inside].some((a) => namesSecret(a))) return no("This names a file with passwords or keys, and those are never opened. Tell the user what is needed from it.");
   if (own.some((a) => /-file(=|$)/.test(a) || /^(-f|--filename)$/.test(a)) && !own.some((a, i) => /^(-f|--filename)$/.test(a) && own[i + 1] === "-")) return no("Files of this computer can't be named here. Give the text in `yaml` and use `-f -`.");
   if (own.some((a) => /^--filename=(?!-$)|^-f./.test(a) || /^(-k|--kustomize)/.test(a))) return no("Files of this computer can't be named here. Give the text in `yaml` and use `-f -`.");
   if (verb === "cp") return no("Files can't be copied between a pod and this computer from here.");

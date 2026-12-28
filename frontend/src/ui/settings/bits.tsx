@@ -75,10 +75,10 @@ export function useSave(client: WsClient): Saver {
   };
 }
 
-export function CheckRow({ title, about, on, onChange, saver }: { title: string; about?: ReactNode; on: boolean; onChange: (on: boolean) => void; saver: Saver }) {
+export function CheckRow({ title, about, on, onChange, saver, fixed = false }: { /** Another setting decides it now. */ fixed?: boolean; title: string; about?: ReactNode; on: boolean; onChange: (on: boolean) => void; saver: Saver }) {
   return (
     <Row title={title} about={about} below={saver.says}>
-      <Switch on={on} label={title} disabled={saver.busy} onChange={onChange} />
+      <Switch on={on} label={title} disabled={saver.busy || fixed} onChange={onChange} />
     </Row>
   );
 }

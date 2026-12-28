@@ -75,11 +75,17 @@ export class Guard {
     }
     if (!thread || ALWAYS_FINE.includes(call.tool) || call.tool === ASK_USER || call.tool === ASK_MAIN || call.tool === "SendMessage" || call.tool === CHAT_NOTES) return verdict;
     const limit = this.limits.reached(threadId);
-    const first = limit || verdict.decision !== "allow" ? null : this.asksFirst(threadId, call);
+    const first = limit || verdict.decision !== "allow" || this.free.all ? null : this.asksFirst(threadId, call);
     if (first) return { ...verdict, decision: "ask", words: first.words, reason: first.reason, unsure: first.reason };
     if (!limit) return verdict;
     const n = plainNumber(limit.limit);
     return { ...verdict, decision: "ask", title: `${n} minutes in one chat`, scope: "global", reason: `This chat reached its limit of ${n} minutes. Go on?`, limit };
+  }
+
+  /** What the user opened for agents in Settings. */
+  get free(): { secrets: boolean; all: boolean } {
+    const { seeSecrets, allowAll } = this.deps.settings.get();
+    return { secrets: seeSecrets || allowAll, all: allowAll };
   }
 
   /** For the provider: the same answer in its own words. */
@@ -94,6 +100,7 @@ export class Guard {
    * ask, so what the user wants to be asked about is closed too.
    */
   closed(thread: Pick<Thread, "projectId" | "worktreePath">, agent: SessionAgent | null, needed: readonly string[] = [], asks = true): Closed {
+    if (this.free.all) return { roots: [], rules: [], free: true };
     const isClosed = (level: GuardLevel) => level === "never" || !asks;
     const root = this.deps.store.getProject(thread.projectId)?.rootPath ?? null;
     const roots = [...new Set([root, thread.worktreePath].filter((r) => r !== null))];
@@ -201,6 +208,7 @@ export class Guard {
       roots: all,
       jiraHost: jira ? (URL.parse(jira.site)?.hostname ?? null) : null,
       mainBranches: all.flatMap(mainBranch),
+      free: this.free,
       own: { folder: dataDir, copies: settings.get().copiesFolder, open: folders },
     });
   }

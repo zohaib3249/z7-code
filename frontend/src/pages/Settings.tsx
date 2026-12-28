@@ -19,6 +19,7 @@ import { ComputerSection } from "../ui/settings/Computer.tsx";
 import { CopiesDialog, CopiesRows } from "../ui/settings/Copies.tsx";
 import { DevicesSection } from "../ui/settings/Devices.tsx";
 import { DatabasesSection } from "../ui/settings/Databases.tsx";
+import { FreeSection } from "../ui/settings/FreeSection.tsx";
 import { FolderDialog } from "../ui/settings/FolderDialog.tsx";
 import { ProgramsSection } from "../ui/settings/Programs.tsx";
 import { GOOGLE_STATE, GoogleDialog } from "../ui/settings/GoogleDialog.tsx";
@@ -52,6 +53,7 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
   const mode = useSave(client);
   const own = useSave(client);
   const flagged = useSave(client);
+  const raw = useSave(client);
 
   if (!saved.data) {
     return (
@@ -80,7 +82,9 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
           </Row>
           <NoticesRow client={client} setting={settings.notices} />
           <CheckRow title="Don’t keep flagged messages in the chat" about="When Claude’s safety check stops a message, it leaves this chat and Claude doesn’t read it again here. Anthropic may still keep its own record." on={settings.dropFlagged} saver={flagged} onChange={(on) => void flagged.save({ dropFlagged: on })} />
+          <CheckRow title="Show the raw context in chats" about="For finding out why an agent did something: a link below each chat opens all that the model has in view, word for word, with the system prompt, tools, messages and results" on={settings.rawContext} saver={raw} onChange={(on) => void raw.save({ rawContext: on })} />
         </Section>
+        <FreeSection client={client} settings={settings} />
         <SavedMessagesSection client={client} saved={settings.savedMessages} />
         <Section title="Version">
           <VersionRow client={client} />

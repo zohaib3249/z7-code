@@ -118,6 +118,17 @@ Not covered:
   remote control, a local web proxy, an editor.
 - A second Z7 Code on ports other than 4310 and 5310.
 
+### The switches that open it: `seeSecrets` and `allowAll`
+Both are in `doing/settings.ts` `BY_HAND_ONLY` (no agent can ask for them), and `settings.update` turns them on only from this computer
+(`notFromDevice`). `Guard.free` gives them to every check; a change makes another `sessionKey`, so it counts from the next message.
+
+| | How |
+|---|---|
+| Passwords off | `tools/guards.ts` closes the files and the commands that print secrets. `tools/hide.ts` collects the values (secret files of the chat's repos, the app's environment, known forms of keys) and hides them in results |
+| Why at two places | a `PostToolUse` hook can change a result, but not that of a command that failed. So Bash also runs through `hide-values.sh` (`CLAUDE_CODE_SHELL_PREFIX`) |
+| `allowAll` | guardrails, questions, levels on Servers and the lock on files and programs are off (`freeProfile`). What stays in the lock: the app's data, sign-ins and ports |
+| Not covered | values the app doesn't know, values an agent encodes; Codex and the others are held by closed files, their output isn't changed |
+
 ## Opening the app: as it was left, then live
 
 The browser, the Mac app and a phone each keep the last state (`frontend/src/rpc/kept.ts`, in localStorage, because it is

@@ -25,7 +25,7 @@ export const NOT_HERE: Record<string, readonly MethodName[]> = {
     "limits.chat", "limits.program", "models.list", "notes.list", "notices.list", "plans.check", "plans.get", "preview.get", "preview.has", "preview.seen", "programs.list", "project.settings",
     "pull.changes", "pull.commits", "pull.file", "pull.revisions", "repos.map", "repos.refresh", "repos.state", "reviews.changes", "reviews.file", "reviews.fixed", "reviews.notes", "reviews.remarks",
     "rules.count", "rules.newest", "sessions.bringing", "sessions.list", "sessions.look", "setup.get", "skills.list", "skillsRepo.look", "slack.channels", "slack.check", "slack.get",
-    "version.get", "version.look", "team.counts", "thread.added", "thread.context", "thread.has", "thread.history", "thread.money", "thread.usage", "ticket.chats", "later.list",
+    "version.get", "version.look", "team.counts", "thread.added", "thread.context", "thread.has", "thread.history", "thread.money", "thread.raw", "thread.rawText", "thread.usage", "ticket.chats", "later.list",
   ],
   "Claude has a tool or a way of its own for it": [
     "workflows.get", "workflows.runs", "workflows.run", "workflows.log", "workflows.start", "workflows.again", "workflows.stop", "later.add", "later.change", "later.remove", "later.now", "programs.start", "programs.stop", "programs.again", "programs.longer", "programs.forget", "artifacts.rename", "artifacts.save", "artifacts.toRepo",

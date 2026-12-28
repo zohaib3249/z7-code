@@ -10,6 +10,7 @@ import { registerArtifactMethods, registerArtifactRoutes } from "./artifacts/met
 import { registerAttachmentRoutes } from "./chats/attachments.ts";
 import type { ChatBus } from "./chats/bus.ts";
 import { type ChatContexts, registerThreadContext } from "./chats/context.ts";
+import { registerRawContext } from "./chats/raw.ts";
 import { registerThreadHas } from "./chats/has.ts";
 import type { Backups } from "./db/backups.ts";
 import { registerBackupMethods } from "./db/methods.ts";
@@ -138,6 +139,10 @@ export function startServer(deps: ServerDeps, opts: ServerOptions): Promise<Runn
   registerRunMethods(methods, deps.runs, deps.work, deps.team.tickets, deps.laters);
   registerChatMethods(methods, deps.store);
   if (deps.contexts) registerThreadContext(methods, deps.contexts);
+  registerRawContext(methods, deps.store, (threadId) => {
+    const thread = deps.store.getThread(threadId);
+    return thread ? deps.team.skillsFor(thread).instructions : "";
+  });
   registerTeamMethods(methods, deps.team);
   registerWorkMethods(methods, deps.work, deps);
   if (deps.work.accounts) registerAccountMethods(methods, deps.work.accounts, { store: deps.store, usedNow: (id) => void deps.stops?.windows(id), moved: (id) => deps.work.agentPrograms.moved(id) });

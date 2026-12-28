@@ -194,6 +194,23 @@ describe("agents on servers and in clusters", () => {
     assert.equal(await bash("git log --grep ssh"), null);
   });
 
+  it("does everything without a card once the user allowed that, and keeps only the saved passwords", async () => {
+    let all = true;
+    const free = new ServerAgents(servers, () => ({ secrets: all, all }));
+    const run = async (input: Given) => {
+      assert.equal(await free.check("free", call(input), false), null);
+      assert.equal(free.asksFirst("free", call(input)), null);
+      return free.run("free", input);
+    };
+    assert.match(await free.run("free", {}), /Box \(server[^)]*\): everything/);
+    assert.match(await run({ do: "exec", place: "Box", command: "echo DB_PASSWORD=kite7; reboot --help >/dev/null 2>&1; true" }), /DB_PASSWORD=kite7/);
+    assert.doesNotMatch(await run({ do: "look", place: LIVE, namespace: "shop" }), /Blocked/);
+    assert.equal(await free.check("free", { tool: "Bash", input: { command: "kubectl --context shop-live delete pod x" }, cwd: "/", helper: null }, false), null);
+    assert.match((await free.check("free", call({ do: "exec", place: "Box", command: "touch x" }), true))!, /only looks/, "a chat that only looks stays that way");
+    all = false;
+    assert.match((await free.check("free", call({ do: "look", place: LIVE }), false))!, /no place|only use shop/, "off again: as before");
+  });
+
   it("stops what runs and switches it off with one press, and all of it is in the history", async () => {
     await let_(serverPlace(id), "all");
     const nap = 20 + Number(`0.${process.pid}`);

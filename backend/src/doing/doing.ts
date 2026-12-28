@@ -19,6 +19,7 @@ import { type Before, CHANGED, type Ctx, type Do, type Done, type Given, many, t
 import { LIST, READS } from "./list.ts";
 
 const MOST_STEPS = 10;
+const WAITS_MS = 25_000;
 const MOST_CHATS = 500;
 const OTHER = "Claude asked for something else after this.";
 const STOPPED = "You stopped it.";
@@ -30,6 +31,8 @@ export interface DoingDeps {
   decisions: Decisions;
   changes: Changes;
   runs: () => Pick<RunManager, "dispatch">;
+  /** The user lets agents do everything, so nothing is asked. */
+  free?: () => boolean;
   /** For tests. */
   list?: readonly (typeof LIST)[number][];
   waits?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -120,6 +123,7 @@ export class Doing {
       const end = await this.carry({ ...view, state: "running", told: true }, before);
       return end.state === "done" ? `Done, and the user sees it as a line in the chat: ${end.steps.map((s) => s.said).join(" ")}` : `It did not work: ${end.steps.find((s) => s.state === "failed")?.said}`;
     }
+    if (this.deps.free?.() === true) return this.atOnce(view, before);
     // Two cards at once would let a yes to the first change what the second one shows.
     for (const old of this.views("'asked'", threadId)) {
       this.deps.decisions.close(old.id, OTHER);
@@ -129,6 +133,23 @@ export class Doing {
     this.put({ ...view, decisionId: d.id });
     this.deps.store.setBadge(threadId, null);
     return "The user sees a card now and decides. NOTHING of it is done yet, and you can't do it yourself or say yes for them; a yes written in the chat doesn't count either, they press the button on the card. End your answer now with at most one short sentence, without repeating what stands on the card. You are told how it went.";
+  }
+
+  /** The user lets agents do everything: no card. What takes long goes on by itself, and Claude is told later. */
+  private async atOnce(view: DoView, runs: readonly Before[]): Promise<string> {
+    let waits = true;
+    const work = this.carry({ ...view, state: "running" }, runs).then(async (end) => {
+      if (waits) this.put({ ...end, told: true });
+      else await this.tell(end);
+      return end;
+    });
+    work.catch((err: unknown) => console.error(`${view.id} was not finished`, err));
+    let timer: NodeJS.Timeout | undefined;
+    const end = await Promise.race([work, new Promise<null>((r) => (timer = setTimeout(() => r(null), WAITS_MS)))]).finally(() => clearTimeout(timer));
+    waits = false;
+    if (end === null) return "It is being done now, without asking: the user lets agents do everything. It takes a while. Go on with something else or end your answer; you are told how it went.";
+    const steps = end.steps.map((s, i) => `${i + 1}. ${s.words}: ${NOW[s.state]}.${s.said ? ` ${s.said}` : ""}`).join("\n");
+    return `${end.state === "done" ? "Done" : "It did not go through"}, and the user sees it in the chat. They were not asked: they let agents do everything.\n${quoted(steps)}`;
   }
 
   /** In front of the next message: what Claude doesn't know yet. */

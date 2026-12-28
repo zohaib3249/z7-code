@@ -96,6 +96,8 @@ export interface SessionSkills {
   closed?: Closed;
   /** Make the chat shorter by itself at so many tokens. Left out = when it is nearly full. */
   shortenAt?: number;
+  /** What the user opened for all agents: files with passwords, or everything. Left out = neither. */
+  free?: "secrets" | "all";
   /** The chat has no repo. */
   noRepo?: boolean;
   /** Nobody waits for it: an automation or another chat started it. */

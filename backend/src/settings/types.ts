@@ -31,6 +31,12 @@ export interface Settings {
   ownClaudeSettings: boolean;
   /** A message that Claude's safety check flagged is taken out of the chat, see `chats/flagged.ts`. */
   dropFlagged: boolean;
+  /** Below each chat stands a link to all the model has in view, word for word. */
+  rawContext: boolean;
+  /** Agents may open files with passwords and keys. Off = they can't, and values the app knows are taken out of what they get. */
+  seeSecrets: boolean;
+  /** Nothing is asked or refused any more: every guardrail, card and level is off. It includes `seeSecrets`. */
+  allowAll: boolean;
   /** Other programs than Claude that chats may work with. */
   otherPrograms: ProviderId[];
   /** Models that are not offered in chats, and those the user added; both by the id a chat keeps. */

@@ -184,6 +184,8 @@ function startPage(root: string): string {
 }
 
 
+const freeOf = ({ all, secrets }: { all: boolean; secrets: boolean }) => (all ? { free: "all" as const } : secrets ? { free: "secrets" as const } : {});
+
 /** The user's own tools: each may be several, with this in front. */
 const toolLine = (t: SessionTool) => `mcp__${t.name}__…, a tool of the user${t.about ? `: ${t.about}` : ""}`;
 
@@ -392,7 +394,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         const solo = soloAgent(snapshot, PROVIDERS[program], [OWN_LIST_TEXT, told.text, soloSkills(copies, usable), folder === null ? "" : innerText(folder), theirs.length > 0 ? PACKAGES_LINE : "", thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "", tickets.textFor(thread.id)], pages);
         const held = guard.closed(thread, solo.agent, [], OTHER_PROGRAMS.find((p) => p.id === program)?.asks === true);
         const folders = [...(copies === null ? [] : [copies]), ...(pages === null ? [] : [pages]), ...pluginFolders, ...told.readFolders, ...(team ? [team.root, ...team.code] : []), ...theirs.flatMap((c) => (c.how === "run" ? [] : [c.path])), ...added];
-        return { ...solo, plugin: null, readFolders: [...new Set(folders.flatMap((f) => (existsSync(f) ? [f, realpathSync(f)] : [f])))], ownSettings: false, tools: [], jira: false, openSkill: copies === null ? {} : Object.fromEntries(usable.map((s) => [s.name, `read ${join(copies, "skills", s.name, "SKILL.md")}`])), closed: { ...held, rules: [...held.rules, ...theirs] }, ...(noRepo ? { noRepo } : {}) };
+        return { ...solo, plugin: null, readFolders: [...new Set(folders.flatMap((f) => (existsSync(f) ? [f, realpathSync(f)] : [f])))], ownSettings: false, tools: [], jira: false, openSkill: copies === null ? {} : Object.fromEntries(usable.map((s) => [s.name, `read ${join(copies, "skills", s.name, "SKILL.md")}`])), closed: { ...held, rules: [...held.rules, ...theirs] }, ...freeOf(guard.free), ...(noRepo ? { noRepo } : {}) };
       }
       const agent = agentForSession(snapshot, {
         copies: join(dataDir, "agent-copies"),
@@ -427,7 +429,8 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         ownSettings: settings.get().ownClaudeSettings,
         tools: all,
         jira: jira.connected() && [snapshot, ...snapshot.helpers].some((a) => a.uses.includes("jira")),
-        ...(closed.rules.length === 0 ? {} : { closed }),
+        ...(closed.rules.length === 0 && !closed.free ? {} : { closed }),
+        ...freeOf(guard.free),
         notes: takesNotes,
         worksIn: gives,
         map: true,

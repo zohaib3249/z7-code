@@ -28,8 +28,6 @@ export interface DraftState {
   /** Null = the one of the agent, or the usual one. */
   model: string | null;
   effort: string | null;
-  /** Which account of the model's program. Null = the usual one. */
-  account: string | null;
   from: ChatFrom;
   /** On Auto: when it waits for the user. */
   stop: AutoStop;
@@ -48,7 +46,6 @@ interface Saved {
   agent: string | null;
   model?: string | null;
   effort?: string | null;
-  account?: string | null;
   from: ChatFrom;
   ticket?: string | null;
   stop?: AutoStop;
@@ -59,7 +56,7 @@ interface Saved {
   lasts?: boolean;
 }
 
-const EMPTY: DraftState = { text: "", mode: null, agent: null, model: null, effort: null, account: null, from: { here: true }, stop: "needed", ticket: null, files: [], adding: [], sending: false, error: null };
+const EMPTY: DraftState = { text: "", mode: null, agent: null, model: null, effort: null, from: { here: true }, stop: "needed", ticket: null, files: [], adding: [], sending: false, error: null };
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 /** Kept until it is sent, also when the app is closed. */
 export interface LastingStore {
@@ -130,7 +127,7 @@ export class ChatDraft {
     if (!this.state.sending && this.attempt?.same !== undefined && same > this.attempt.same) this.clear();
   }
 
-  change(patch: Partial<Pick<DraftState, "text" | "mode" | "agent" | "model" | "effort" | "account" | "from" | "stop" | "ticket">>): void {
+  change(patch: Partial<Pick<DraftState, "text" | "mode" | "agent" | "model" | "effort" | "from" | "stop" | "ticket">>): void {
     if (!this.state.sending) this.set({ ...patch, error: null });
   }
 
@@ -186,9 +183,9 @@ export class ChatDraft {
   }
 
   /** `defaults` fill in what the user did not pick. The same draft sent again is the same message. `along` = ids of what else goes with it. */
-  async send(defaults: { mode: ChatMode; agent: string | null }, start: (chat: ChatStart) => Promise<void>, along: readonly string[] = [], same?: number): Promise<void> {
+  async send({ account = null, ...defaults }: { mode: ChatMode; agent: string | null; /** Of the model's program. Null = the usual one. */ account?: string | null }, start: (chat: ChatStart) => Promise<void>, along: readonly string[] = [], same?: number): Promise<void> {
     if (!this.isReady(along.length > 0)) return;
-    const { text, mode, agent, model, effort, account, from, stop, ticket, files } = this.state;
+    const { text, mode, agent, model, effort, from, stop, ticket, files } = this.state;
     const chat = { mode: mode ?? defaults.mode, agent: agent ?? defaults.agent, from, text, attachments: files.map((f) => f.id), ...(ticket === null ? {} : { ticket }), ...(model === null ? {} : { model, effort }), ...(account === null ? {} : { account }), ...(stop === "needed" || (mode ?? defaults.mode) !== "auto" ? {} : { stop }) };
     const key = JSON.stringify(along.length === 0 ? chat : [chat, along]);
     if (this.attempt?.key !== key) this.attempt = { key, commandId: this.newId(), ...(same === undefined ? {} : { same }) };
@@ -196,7 +193,7 @@ export class ChatDraft {
     try {
       await start({ commandId: this.attempt.commandId, ...chat });
       this.attempt = null;
-      this.set({ ...EMPTY, mode, agent, model, effort, account, stop });
+      this.set({ ...EMPTY, mode, agent, model, effort, stop });
     } catch (err) {
       this.set({ sending: false, error: plainError(err) });
     }
@@ -205,8 +202,8 @@ export class ChatDraft {
   private set(patch: Partial<DraftState>): void {
     this.state = { ...this.state, ...patch };
     try {
-      const { text, mode, agent, model, effort, account, from, stop, ticket, files } = this.state;
-      const saved: Saved = { text, mode, agent, model, effort, account, from, stop, ticket, files, attempt: this.attempt };
+      const { text, mode, agent, model, effort, from, stop, ticket, files } = this.state;
+      const saved: Saved = { text, mode, agent, model, effort, from, stop, ticket, files, attempt: this.attempt };
       const written = text.trim() !== "" || files.length > 0 || ticket !== null;
       const lasts = written && mayLast(text) && this.lasting?.setItem(this.key, JSON.stringify(saved)) === true;
       if (!lasts) this.lasting?.removeItem(this.key);

@@ -1,9 +1,10 @@
-import { useCallback, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { ChatStart } from "../../../shared/protocol.ts";
 import { AGENT_OF, looksOnly } from "../../../shared/modes.ts";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import { onlyClaude, programOf, usualModel } from "../logic/models.ts";
 import { ModelPicker, useProviders } from "./ModelPicker.tsx";
+import { lastAccount, rememberAccount } from "../logic/lastAccount.ts";
 import { MODES, type ChatDraft } from "../logic/newChat.ts";
 import { providerOf, whoAnswers } from "../../../shared/providers.ts";
 import { Who } from "../logic/who.ts";
@@ -16,6 +17,7 @@ import { MessageCard } from "./chat/MessageCard.tsx";
 import { useAnswer, useConnection } from "./hooks.ts";
 import { STOP_CHOICES } from "../logic/auto.ts";
 import { Select } from "./Select.tsx";
+import { FreeMark } from "./Free.tsx";
 import { AddContext, SlackOffers } from "./context/AddContext.tsx";
 import { DraftTicket } from "./jira/DraftTicket.tsx";
 
@@ -37,15 +39,18 @@ export function StartCard({ client, draft, projectId, placeholder, blocked, star
   const usual = usualModel(providers, all.find((a) => a.name === agent)?.model);
   const program = programOf(providers, s.model ?? usual);
   const who = whoAnswers(s.model ?? usual);
+  const its = providerOf(s.model ?? usual);
+  const [, pickedAgain] = useState(0);
+  const account = lastAccount(its);
   const can = draft.isReady() && connected && !blocked && (agents.data !== null || agents.error !== null) && settings !== undefined;
   const go = () => {
     if (!can) return;
     if (s.agent !== null && s.agent !== agent) draft.change({ agent: null }); // it was removed meanwhile
-    void draft.send({ mode, agent }, start);
+    void draft.send({ mode, agent, account }, start);
   };
   return (
     <Who value={who}>
-      <div className="@container flex min-h-6 justify-center"><LimitLine client={client} provider={program.id} of={s.account === null ? {} : { account: s.account }} working={false} /></div>
+      <div className="@container flex min-h-6 justify-center"><LimitLine client={client} provider={program.id} of={account === null ? {} : { account }} working={false} /></div>
       <MessageCard
           text={s.text}
           onText={(text) => draft.change({ text })}
@@ -75,12 +80,13 @@ export function StartCard({ client, draft, projectId, placeholder, blocked, star
           findFiles={plain ? undefined : findFiles}
           saved={settings?.savedMessages}
           skills={skills}
-          model={<ModelPicker client={client} account={s.account} onAccount={(account) => draft.change({ account })} providers={providers} model={s.model ?? usual} effort={s.model === null ? null : s.effort} only={onlyClaude(null, mode)} disabled={s.sending || !connected} onPick={(model, effort, mode) => draft.change({ ...(mode ? { mode } : {}), ...(model === usual && effort === null ? { model: null, effort: null } : { model, effort }), ...(providerOf(model) === providerOf(s.model ?? usual) ? {} : { account: null }) })} />}
+          model={<ModelPicker client={client} account={account} onAccount={(to) => (rememberAccount(its, to), pickedAgain((n) => n + 1))} providers={providers} model={s.model ?? usual} effort={s.model === null ? null : s.effort} only={onlyClaude(null, mode)} disabled={s.sending || !connected} onPick={(model, effort, mode) => draft.change({ ...(mode ? { mode } : {}), ...(model === usual && effort === null ? { model: null, effort: null } : { model, effort })})} />}
         />
       <ErrorText>{s.error ?? agents.error}</ErrorText>
       {!connected && <NotYet draft={draft} />}
       <div className="-mt-1 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-sm text-quiet">
         <p className="min-w-0 flex-[1_1_320px]">{plain && !looksOnly(mode) ? `${who} answers and looks things up. When code has to change, it asks you to connect the repo.` : MODES.find((m) => m.id === mode)!.about}</p>
+        <FreeMark client={client} />
         {mode === "auto" && !plain && (
           <span className="flex items-center gap-2">
             Stop for me

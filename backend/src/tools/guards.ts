@@ -16,6 +16,8 @@ export const ADD_ALL_MESSAGE =
   "Blocked: with -f, git also takes in files the repo leaves out, like those with passwords or keys. Add without -f, or name each file you mean.";
 export const OTHERS_VALUES_MESSAGE =
   "Blocked: with -E or e, ps also shows the passwords and keys other programs were started with. List them without it, for example `ps aux`.";
+export const SHOWS_SECRET_MESSAGE =
+  "Blocked: this would show passwords or keys, and the user keeps those from agents. If the value is needed, tell the user where it is and let them handle it.";
 export const SETTINGS_MESSAGE =
   "Blocked: only the user can change what Claude is allowed to do in this repo (.claude settings). Tell them what you would change.";
 
@@ -69,16 +71,17 @@ function globMatches(glob: string, name: string): boolean {
 }
 
 /** The reason a tool call is refused, or null when these rules have nothing against it. */
-export function guardToolUse(tool: string, input: Record<string, unknown>, cwd: string, mainBranches: readonly string[] = []): string | null {
-  if (typeof input.command === "string") return guardCommand(input.command, mainBranches);
+export function guardToolUse(tool: string, input: Record<string, unknown>, cwd: string, mainBranches: readonly string[] = [], /** The user lets agents see passwords. */ seesSecrets = false): string | null {
+  if (typeof input.command === "string") return guardCommand(input.command, mainBranches, seesSecrets);
   for (const key of ["file_path", "notebook_path", "path"]) {
     const given = input[key];
     if (typeof given !== "string" || given === "") continue;
     const path = resolve(cwd, given.replace(/^~(?=\/|$)/, homedir()));
     // A link with a harmless name can point at a secret file.
-    if (isSecretPath(path) || isSecretPath(realPath(path))) return SECRET_FILE_MESSAGE;
+    if (!seesSecrets && (isSecretPath(path) || isSecretPath(realPath(path)))) return SECRET_FILE_MESSAGE;
     if (tool !== "Read" && tool !== "Grep" && tool !== "Glob" && (isClaudeSettings(path) || isClaudeSettings(realPath(path)))) return SETTINGS_MESSAGE;
   }
+  if (seesSecrets) return null;
   // A connected tool names its files in its own way.
   if (tool.startsWith("mcp__") && Object.values(input).some((v) => typeof v === "string" && v.length < 1000 && !/\s/.test(v) && isSecretPath(v.replace(/^file:\/\//, "")))) return SECRET_FILE_MESSAGE;
   if (tool === "Grep" && typeof input.glob === "string" && input.glob.split(/[\s,{}]+/).some((g) => g !== "" && isSecretPath(g))) return SECRET_FILE_MESSAGE;
@@ -95,18 +98,31 @@ function realPath(path: string): string {
 
 const isClaudeSettings = (path: string) => /\/\.claude\/settings[^/]*\.json$/i.test(path) || basename(path) === ".mcp.json";
 
-export function guardCommand(command: string, mainBranches: readonly string[] = []): string | null {
+export function guardCommand(command: string, mainBranches: readonly string[] = [], seesSecrets = false): string | null {
   // As the shell reads it, roughly: lines joined, quotes and escapes gone.
   const plain = command.replace(/\\\r?\n/g, " ").replace(/["'\\]/g, "");
-  if (plain.split(/[\s;|&()<>{}=,:`]+/).some((word) => word !== "" && isSecretPath(word))) return SECRET_FILE_MESSAGE;
+  if (!seesSecrets && plain.split(/[\s;|&()<>{}=,:`]+/).some((word) => word !== "" && isSecretPath(word))) return SECRET_FILE_MESSAGE;
   const commands = plain.replace(/\d*[<>]+&?\s*[^\s;|&]+/g, " ").split(/[;|&()`\n]+/);
   for (const c of commands) {
     const words = c.split(/\s+/).filter(Boolean);
     const refusal = guardGit(words, mainBranches);
     if (refusal) return refusal;
+    if (seesSecrets) continue;
     if (showsOthersValues(words)) return OTHERS_VALUES_MESSAGE;
+    if (showsSecret(words.join(" "))) return SHOWS_SECRET_MESSAGE;
   }
   return null;
+}
+
+/** Asks a safe place of passwords for what is in it. Their names may be listed. */
+function showsSecret(line: string): boolean {
+  return (
+    /(^|[\s/])security\s+(.*\s)?(dump-keychain|export|find-(generic|internet)-password\b.*\s-\w*[wg])/.test(line) ||
+    /(^|[\s/])(kubectl|oc)\s+(.*\s)?(get|edit|view)\s+(.*[\s,])?secrets?\b(.*\s)?(-o|--output|--template)(?![\s=]*(name|wide)\b)/.test(line) ||
+    /(^|[\s/])(kubectl|oc)\s+(.*\s)?get\s+(.*\s)?(-o|--output)(?![\s=]*(name|wide)\b)[\s=]?\S+\s+(.*[\s,])?secrets?\b/.test(line) ||
+    /(^|[\s/])aws\s+(.*\s)?(secretsmanager\s+(batch-)?get-secret-value|ssm\s+get-parameter\S*\s.*--with-decryption|ecr\s+get-login-password|configure\s+(get|export-credentials))/.test(line) ||
+    /(^|[\s/])(gh\s+auth\s+token|gcloud\s+(auth\s+(application-default\s+)?print-|secrets\s+versions\s+access)|vault\s+(kv\s+get|read)|op\s+(read|item\s+get)|git\s+credential\s+fill)/.test(line)
+  );
 }
 
 /** `ps -E`, `ps eww`: the secrets of connected tools stand there. `ps -e` and `ps -ef` are something else. */

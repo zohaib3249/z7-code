@@ -71,7 +71,8 @@ test("streaming, Claude Code prompt and tools, folder, name and env", () => {
   const o = buildQueryOptions(base, deps);
   assert.equal(o.includePartialMessages, true);
   assert.deepEqual(o.tools, { type: "preset", preset: "claude_code" });
-  assert.deepEqual(o.systemPrompt, { type: "preset", preset: "claude_code", append: USER_MAY_WRITE });
+  assert.deepEqual(o.systemPrompt, { type: "preset", preset: "claude_code", append: (o.systemPrompt as { append: string }).append });
+  assert.ok((o.systemPrompt as { append: string }).append.endsWith(USER_MAY_WRITE));
   assert.equal(o.cwd, "/repo");
   assert.equal(o.title, "Fix login");
   assert.equal(o.env, deps.env);
@@ -104,6 +105,26 @@ test("the checks before every tool call are there in every mode, and a broken ch
     assert.equal(check?.onFailure, "block");
     assert.ok(typeof o.settings === "object" && o.settings.permissions?.deny?.includes("Read(//**/.env)"));
   }
+});
+
+test("what the user opened: files with passwords, or everything", async () => {
+  const skills = (free?: "secrets" | "all") => ({ agent: null, instructions: "", plugin: null, readFolders: [], ownSettings: false, tools: [], jira: false, ...(free ? { free } : {}) }) satisfies SessionSkills;
+  const of = (free?: "secrets" | "all", more: Partial<SessionOptions> = {}) => buildQueryOptions({ ...base, ...more, skills: skills(free) }, { ...deps, locked: true });
+  const rules = (o: ReturnType<typeof of>) => (typeof o.settings === "object" ? o.settings.permissions!.deny!.length : 0);
+  assert.ok(rules(of()) > 10);
+  assert.equal(rules(of("secrets")), 0);
+  assert.equal(of("secrets").permissionMode, "default");
+  assert.equal(of("all").permissionMode, "bypassPermissions");
+  assert.equal(of("all", { interactionMode: "plan" }).permissionMode, "default", "a chat that only looks goes on doing so");
+  assert.match(JSON.stringify(of("all").systemPrompt), /do everything/);
+  assert.doesNotMatch(JSON.stringify(of("all").systemPrompt), /are closed off/);
+  assert.notEqual(sessionKey({ ...base, skills: skills("all") }), sessionKey({ ...base, skills: skills() }), "it counts from the next message");
+  const result = async (o: ReturnType<typeof of>) => {
+    const said = await o.hooks!.PostToolUse!.at(-1)!.hooks[0]!({ hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {}, tool_response: { file: { content: "url: https://ann:harbor7@shop.example" } }, tool_use_id: "x", session_id: "s", transcript_path: "", cwd: "/repo" }, "x", { signal: new AbortController().signal });
+    return JSON.stringify(said);
+  };
+  assert.match(await result(of()), /ann:\(hidden\)@shop/);
+  assert.equal(await result(of("secrets")), "{}");
 });
 
 test("without the user's yes, nothing from the repo's settings loads", () => {

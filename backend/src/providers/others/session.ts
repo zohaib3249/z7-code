@@ -215,7 +215,7 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
       for (const step of steps) {
         const { decision, reason } = await this.verdict(callId, step);
         if (decision === "block") return this.refuse(turn, callId, reason ?? "Blocked.");
-        if (decision === "ask" || this.opts.mode !== "full-access") asked.push({ step, ...(reason === undefined ? {} : { reason }) });
+        if (decision === "ask" || !this.isFree) asked.push({ step, ...(reason === undefined ? {} : { reason }) });
       }
       for (const { step } of asked) {
         if (this.turn !== turn || turn.stopping) return false;
@@ -233,6 +233,11 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
     }
   }
 
+  /** Nobody is asked about what the checks let through. */
+  private get isFree(): boolean {
+    return this.opts.mode === "full-access" || this.opts.skills?.free === "all";
+  }
+
   private async verdict(callId: string, step: Step, unasked = false): Promise<{ decision: "allow" | "ask" | "block"; reason?: string }> {
     // The guardrails first: what they stop is written down.
     const checked = await this.deps.check(this.opts, { ...step, helper: null, callId });
@@ -247,6 +252,7 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
 
   /** macOS would refuse it too. Here it gets to know why. */
   private outside({ tool, input, cwd }: Step): string | null {
+    if (this.opts.skills?.free === "all" && this.opts.interactionMode !== "plan") return null;
     const { reach } = this.deps;
     const where = "In this chat you only work in the chat's own folder and in $TMPDIR.";
     if (!fenceReads(reach, cwd)) return `Blocked: ${cwd} is outside of this chat's folder. ${where}`;
@@ -319,7 +325,7 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
       let fine = steps.length > 0 && !turn.refused.has(callId);
       for (const step of steps) {
         const { decision } = await this.verdict(callId, step, true);
-        const mayChange = this.opts.mode === "full-access" || (this.opts.mode === "auto-accept-edits" && ["Edit", "Write"].includes(step.tool));
+        const mayChange = this.isFree || (this.opts.mode === "auto-accept-edits" && ["Edit", "Write"].includes(step.tool));
         fine &&= decision === "allow" && (readOnly(step.tool, step.input) === null || mayChange);
       }
       if (this.turn !== turn) return false;

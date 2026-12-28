@@ -102,7 +102,7 @@ export class OtherPrograms implements Provider {
         check: this.deps.check ?? builtInCheck,
         reach,
         asks: program.asks,
-        instructions: [program.id === "api" ? whoItIs(PROVIDERS.opencode, name) : whoItIs(name, bareModel(opts.model.model)), howItIs(opts.interactionMode === "plan", mayChange), opts.skills?.instructions ?? ""].filter(Boolean).join("\n\n"),
+        instructions: [program.id === "api" ? whoItIs(PROVIDERS.opencode, name) : whoItIs(name, bareModel(opts.model.model)), howItIs(opts.interactionMode === "plan", mayChange, opts.skills?.free), opts.skills?.instructions ?? ""].filter(Boolean).join("\n\n"),
         ...(this.deps.asksWithinMs === undefined ? {} : { asksWithinMs: this.deps.asksWithinMs }),
       };
       const key = this.sessionKey(opts);
@@ -265,9 +265,10 @@ export class OtherPrograms implements Provider {
       writes: [...reach.writes, place.own, ...program.keeps(place), ...(place.account ? [place.account.folder] : [])],
       but: [...reach.but, ...(program.but?.(place) ?? []), ...(program.writesFiles ? [] : Object.keys(files))],
       reads: reach.reads,
+      ...(opts?.skills?.free === undefined ? {} : { secrets: true }),
       ...(program.needs === undefined ? {} : { needs: program.needs }),
     };
-    return spawnFenced(PROVIDERS[program.id], { command: program.command, args: program.args(place), cwd, env: otherEnv(program, place, this.deps.env ?? process.env, tmp) }, fence, closed && { ...closed, roots: [cwd, ...closed.roots] });
+    return spawnFenced(PROVIDERS[program.id], { command: program.command, args: program.args(place), cwd, env: otherEnv(program, place, this.deps.env ?? process.env, tmp) }, fence, closed && { roots: [cwd, ...closed.roots], rules: closed.rules, ...(closed.free && opts?.interactionMode !== "plan" ? { free: true } : {}) });
   }
 
   private place(id: ProviderId): Place {
@@ -331,13 +332,14 @@ async function withEfforts(talk: AcpTalk, id: OtherId): Promise<ModelOption[]> {
 const whoItIs = (name: string, model: string) => `# Who you are\nYou are the model "${model}", and the program ${name} runs you. You are not Claude: when somebody asks who you are, say this. Earlier answers in this chat may be from another model.`;
 
 /** What it can't know: it is held by the app, and by what. */
-const howItIs = (looks: boolean, mayChange: boolean) =>
+const howItIs = (looks: boolean, mayChange: boolean, free?: "secrets" | "all") =>
   [
     "# Where you are",
-    "You run inside Z7 Code, an app where the user reads along. Every tool call is checked first, and some wait for the user's OK.",
+    "You run inside Z7 Code, an app where the user reads along. " + (free === "all" ? "The user lets agents do everything: nothing is asked about or refused, and you reach the whole computer. Think before what can't be undone, and do only what the task needs. Only the data and the ports of Z7 Code itself stay closed." : "Every tool call is checked first, and some wait for the user's OK."),
     looks ? "In this chat you only look: no file, no commit and nothing else is changed. Commands that could change something are refused, scripts too." : "",
-    `You only reach the chat's folder${mayChange ? "" : " (to read)"} and $TMPDIR; put notes and scratch files there. "Operation not permitted" means that something is closed on purpose. Don't look for a way around it: say what the user should do.`,
-    "Pushing, fetching, pull requests, ssh and docker are not possible from here; the user does that in the app. Never put passwords or keys in your answer.",
+    free === "all" ? "" : `You only reach the chat's folder${mayChange ? "" : " (to read)"} and $TMPDIR; put notes and scratch files there. "Operation not permitted" means that something is closed on purpose. Don't look for a way around it: say what the user should do.`,
+    free === "all" ? "" : "Pushing, fetching, pull requests, ssh and docker are not possible from here; the user does that in the app.",
+    "Never put passwords or keys in your answer.",
     "You work alone: there are no helpers. When something is only for the user to decide, ask in your answer and end it.",
   ]
     .filter(Boolean)

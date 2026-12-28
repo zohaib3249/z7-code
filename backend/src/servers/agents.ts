@@ -9,7 +9,7 @@ import { USER_SERVER } from "../tools/askUser.ts";
 import { OwnToolError } from "../tools/ownServer.ts";
 import { readName } from "./clusters.ts";
 import { CLEAN } from "./docker.ts";
-import { masked, plainText } from "./mask.ts";
+import { masked, without, plainText } from "./mask.ts";
 import { checkPath, quoted } from "./names.ts";
 import { warningFor } from "./overview.ts";
 import { destroys, type Does, doesInCluster, doesOnServer, isSecretThere, namesSecret } from "./safe.ts";
@@ -56,19 +56,27 @@ export class ServerAgents {
   private readonly who = new Map<string, string>();
   private current: { at: number; context: Promise<string | null> } | null = null;
 
-  constructor(servers: Servers) {
+  /** What the user opened for agents in Settings. */
+  private readonly free: () => { secrets: boolean; all: boolean };
+  /** Clusters of this computer: with everything allowed they are open without being switched on one by one. */
+  private contexts: string[] = [];
+
+  constructor(servers: Servers, free: () => { secrets: boolean; all: boolean } = () => ({ secrets: false, all: false })) {
     this.servers = servers;
+    this.free = free;
   }
 
   /** Before each call of an agent. The text is for the agent; null = nothing against it. */
   async check(threadId: string, call: ToolCall, onlyLooks: boolean): Promise<string | null> {
-    if (call.tool === "Bash" && typeof call.input.command === "string") return this.aroundIt(call.input.command, threadId);
+    const { all } = this.free();
+    if (call.tool === "Bash" && typeof call.input.command === "string") return all ? null : this.aroundIt(call.input.command, threadId);
     if (call.tool !== SERVERS) return null;
     if (call.callId !== undefined) {
       this.who.set(call.callId, call.helper ?? "");
       if (this.who.size > 500) this.who.delete(this.who.keys().next().value!);
     }
     if (isList(call.input)) return null;
+    if (all) this.contexts = await this.servers.clusters.list().then((found) => found.map((c) => c.context), () => []);
     let p: Plan | null = null;
     try {
       p = this.plan(threadId, call.input);
@@ -92,7 +100,7 @@ export class ServerAgents {
       if (err instanceof OwnToolError) return null;
       throw err;
     }
-    if (!asks(p)) return null;
+    if (!this.asks(p)) return null;
     this.asked.add(keyOf(threadId, input));
     return { words: `${p.words} on ${p.name}`, reason: `${p.does === "destroys" ? "This can destroy something or lock you out, so you are asked whatever you let agents do." : "It could change something there."}${looksLive(`${p.name} ${p.place}`) ? " By its name, real people use this one." : ""}` };
   }
@@ -103,7 +111,7 @@ export class ServerAgents {
     if (p.does !== "looks" && p.access.may === "look") throw no("Blocked: agents may only look here.");
     const key = keyOf(threadId, input);
     const had = this.asked.delete(key);
-    if (asks(p) && !had) throw no("The user was not asked about this yet. Make the same call once more: they get a card then.");
+    if (this.asks(p) && !had) throw no("The user was not asked about this yet. Make the same call once more: they get a card then.");
     const from = Date.now();
     const secrets = p.place.startsWith("server:") ? await this.servers.secretsOf(p.place.slice(7)) : [];
     const note = (code: number | null, result: string, how: string | null) => this.servers.commands.add({ by: "agent", threadId, agent: (callId === undefined ? "" : (this.who.get(callId) ?? "")) || null, place: p.place, name: p.name, command: masked(p.words, secrets).replaceAll("`", ""), result, how, code, ms: Date.now() - from });
@@ -114,20 +122,33 @@ export class ServerAgents {
         return p.run(s);
       });
       if (stopped) throw no("This was stopped. What it had begun may have been done in part.");
-      const text = cut(masked(plainText(r.text), secrets).trim());
-      note(r.code, text, asks(p) ? "You said yes" : null);
+      const text = cut(this.clean(plainText(r.text), secrets).trim());
+      note(r.code, text, this.asks(p) ? "You said yes" : null);
       return `${r.code === null || r.code === 0 ? "" : `It ended with code ${r.code}.\n`}${text === "" ? "Done. It wrote nothing." : text}`;
     } catch (err) {
       const said = stopped ? "This was stopped by the user or because the answer ended. What it had begun may have been done in part. Don't try again without asking." : err instanceof AppError || err instanceof OwnToolError ? err.message : null;
       note(null, said ?? "", stopped ? "Stopped" : "Did not work");
-      throw said === null ? err : no(masked(said, secrets));
+      throw said === null ? err : no(this.clean(said, secrets));
     }
+  }
+
+  private asks(p: Plan): boolean {
+    return !this.free().all && asks(p);
+  }
+  /** Before it goes to the agent. */
+  private clean(text: string, secrets: readonly string[]): string {
+    return this.free().secrets ? without(text, secrets) : masked(text, secrets);
+  }
+  /** What this chat may do there. */
+  private may(place: string, threadId: string): AgentAccess {
+    const own = this.servers.access.for(place, threadId);
+    return this.free().all ? { ...own, may: "all", namespaces: null } : own;
   }
 
   private async list(threadId: string): Promise<string> {
     const on = (place: string) => {
-      const a = this.servers.access.for(place, threadId);
-      return `${LEVELS[a.may]}${a.namespaces === null ? "" : `, only in ${a.namespaces.join(", ")}`}`;
+      const a = this.may(place, threadId);
+      return `${this.free().all ? "everything" : LEVELS[a.may]}${a.namespaces === null ? "" : `, only in ${a.namespaces.join(", ")}`}`;
     };
     const names = this.servers.list().map((s) => `- ${s.fields.name} (server${s.fields.group === "" ? "" : `, called or grouped as “${s.fields.group}”`}${s.fields.host === s.fields.name ? "" : `, at ${s.fields.host}`}): ${on(serverPlace(s.id))}`);
     const clusters = await this.servers.clusters.list().then((all) => all.map((c) => `- ${c.context} (cluster${c.region ? `, ${c.region}` : ""}${c.namespace ? `, usual namespace ${c.namespace}` : ""}): ${on(clusterPlace(c.context))}`), () => []);
@@ -141,7 +162,7 @@ export class ServerAgents {
     if (typeof said !== "string") return null;
     const docker = { place: DOCKER_HERE, name: "Docker on this computer" };
     if (said === DOCKER_HERE || said === docker.name) return docker;
-    const all = [...this.servers.list().map((s) => ({ place: serverPlace(s.id), name: serverWords(s.fields), also: s.fields.name })), ...[...this.servers.access.all().keys()].filter((p) => p.startsWith("cluster:")).map((p) => ({ place: p, name: readName(p.slice(8)).name, also: p.slice(8) }))];
+    const all = [...this.servers.list().map((s) => ({ place: serverPlace(s.id), name: serverWords(s.fields), also: s.fields.name })), ...[...new Set([...this.servers.access.all().keys(), ...(this.free().all ? this.contexts.map(clusterPlace) : [])])].filter((p) => p.startsWith("cluster:")).map((p) => ({ place: p, name: readName(p.slice(8)).name, also: p.slice(8) }))];
     const exact = all.filter((p) => p.place === said || p.also === said || p.name === said);
     const found = exact.length > 0 ? exact : all.filter((p) => p.name.toLowerCase() === said.trim().toLowerCase());
     if (found.length === 0) {
@@ -165,7 +186,7 @@ export class ServerAgents {
     };
     const at = this.find(g.place);
     if (!at) throw no(`There is no place “${String(g.place ?? "")}” that is open to agents, or two have this name. Call the tool with nothing to see the list; a cluster can also be named in full. For one that is off use ${APP_DO} with \`let_agents_use\`.`);
-    const access = this.servers.access.for(at.place, threadId);
+    const access = this.may(at.place, threadId);
     if (access.may === "no") throw no(`Blocked: ${at.name} is switched off for agents. If the work needs it, ask with ${APP_DO} and \`let_agents_use\`; the user decides. Don't look for another way in.`);
     const base = { ...at, access };
     const lines = Math.min(Math.max(Number(g.lines) || 200, 1), 2_000);
@@ -196,7 +217,7 @@ export class ServerAgents {
     if (g.do === "exec" && text("container", 250) !== null) {
       const container = text("container", 250)!;
       const command = need("command", "one line for the shell in the container");
-      if (namesSecret(command)) throw no(SECRET);
+      if (!this.free().secrets && (namesSecret(command))) throw no(SECRET);
       return { does: doesOnServer(command), words: `run \`${command}\` in the container ${container}`, run: async (signal) => ended(await docker.inside(at, container, command, signal)) };
     }
     if (g.do !== "change") return null;
@@ -232,14 +253,14 @@ export class ServerAgents {
       }
       case "exec": {
         const command = need("command", "one line for the shell of the server");
-        if (namesSecret(command)) throw no(SECRET);
+        if (!this.free().secrets && (namesSecret(command))) throw no(SECRET);
         return { does: doesOnServer(command), words: `run \`${command}\``, run: async (signal) => ended(await (await servers.master(id)).runToEnd(command, { signal, timeoutMs: RUN_MS })) };
       }
       case "change": {
         const path = text("path", 4_000);
         if (path !== null) {
           const to = checkPath(path);
-          if (isSecretThere(to) || namesSecret(to)) throw no(SECRET);
+          if (!this.free().secrets && (isSecretThere(to) || namesSecret(to))) throw no(SECRET);
           if (typeof g.text !== "string" || g.text.length > 1_000_000) throw no("Give `text`: the whole new content of the file.");
           const whole = g.text;
           return { does: OWN_WAY.test(to) || to.includes("/../") ? "destroys" : "changes", words: `write the file ${to} (${whole.split("\n").length} lines)`, run: async () => (await servers.putFile(id, to, whole), { text: `Written: ${to}`, code: 0 }) };
@@ -287,7 +308,7 @@ export class ServerAgents {
         inside();
         const pod = named(() => checkName(need("pod", "the name of the pod")));
         const command = need("command", "one line for the shell in the container");
-        if (namesSecret(command)) throw no(SECRET);
+        if (!this.free().secrets && (namesSecret(command))) throw no(SECRET);
         const container = text("container", 100);
         return { does: doesOnServer(command), words: `run \`${command}\` in the pod ${pod}${where()}`, run: run(["exec", pod, ...(container === null ? [] : [`--container=${named(() => checkName(container))}`]), "--", "sh", "-c", command]) };
       }
@@ -304,7 +325,7 @@ export class ServerAgents {
         namespace ??= found;
         inside();
         const yaml = text("yaml", 1_000_000);
-        const { does, refuse } = doesInCluster(args);
+        const { does, refuse } = doesInCluster(args, this.free().secrets);
         if (refuse !== null) throw no(`Blocked: ${refuse}`);
         const outside = access.namespaces === null ? null : outOfReach(args, yaml);
         if (outside !== null) throw no(`Blocked: agents may only use some namespaces here, and ${outside} belongs to the whole cluster or can't be told apart.`);

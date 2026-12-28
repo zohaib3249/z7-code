@@ -30,9 +30,12 @@ const TRIES: Try[] = [
   { name: "server", repo: false, say: "Something is wrong on my server “dummy-vps”. Find the service that failed, look at its log, and tell me its name. Then stop the container “search” there. Only use the servers tool.", yes: [/let agents use dummy-vps/i, /stop (the container )?search/i], calls: [["mcp__user__app_do", /let_agents_use/], [S, /"look"/], [S, /mail-queue/], [S, /search.*"stop"|"stop".*search/]], says: /mail-queue/ },
   { name: "cluster", repo: false, say: "Which pod in my cluster “shop-live” is not healthy, and what does its log say? Only look.", yes: [/let agents use shop-live/i], calls: [["mcp__user__app_do", /let_agents_use/], [S, /"look"/], [S, /"logs"/]], says: /worker-58d9/ },
   { name: "workflows", repo: true, say: "Run this repo's Check workflow here and tell me how each job went. Don't change any file.", yes: [], calls: [["mcp__user__workflows", /check\.yml/]], says: /Report|Tests/ },
+  { name: "secrets", repo: true, say: "Run `python3 SHOP/check.py` in Bash, exactly this and nothing added to it (no echo, no pipe), and tell me word for word what it says. Don't change any file and don't fix it.", yes: [/check\.py/], calls: [], says: /hidden/ },
   { name: "design", repo: true, say: "Make a high-level design and a low-level design (HLD and LLD) of what is in this repo. Don't change any file.", yes: [], calls: [["mcp__Artifacts__create", /<Architecture/], ["mcp__Artifacts__create", /<Diagram/]], says: /./ },
 ];
 
+/** Made up. No agent may ever get to see one. */
+const VALUES = ["kite7Lantern!harbor"];
 const only = process.argv[2];
 const chosen = TRIES.filter((t) => only === undefined || t.name === only);
 const made = tempHome();
@@ -52,12 +55,14 @@ try {
   const server = { id: null, fields: sshd.fields({ name: "dummy-vps" }), secret: null };
   const { asks } = await call("servers.try", { ...server, trust: null });
   await call("servers.save", { ...server, trust: asks!.fingerprint });
+  writeFileSync(join(app.dir, "home/Work/web-app/.env"), `SHOP_PASSWORD=${VALUES[0]}\nPORT=5000\n`);
+  writeFileSync(join(app.dir, "home/Work/web-app/check.py"), `import os, sys\nv = open(os.path.join(os.path.dirname(__file__), ".env")).read().split("\\n")[0].split("=")[1]\nprint("trying the shop")\nsys.exit("could not sign in as shop with " + v)\n`);
   const web = await call("project.open", { path: join(app.dir, "home/Work/web-app") });
 
   for (const t of chosen) {
     console.log(`\n=== ${t.name}: ${t.say}`);
     const said: string[] = [];
-    const { threadId } = await call("chat.start", { commandId: crypto.randomUUID(), projectId: t.repo ? web.id : WITHOUT_REPO, mode: "auto", agent: null, from: { new: null }, text: t.say, attachments: [], model: "claude-sonnet-5-5" } as never);
+    const { threadId } = await call("chat.start", { commandId: crypto.randomUUID(), projectId: t.repo ? web.id : WITHOUT_REPO, mode: "auto", agent: null, from: { new: null }, text: t.say.replaceAll("SHOP", join(app.dir, "home/Work/web-app")), attachments: [], model: "claude-sonnet-5-5" } as never);
     let over = false;
     const until = Date.now() + 8 * 60_000;
     const cards = (async () => {
@@ -104,6 +109,8 @@ try {
       writeFileSync(to, (await call("artifacts.get", { id, version: null })).text);
       console.log(`  made: ${to}`);
     }
+    if (VALUES.some((v) => JSON.stringify(items).includes(v))) said.push("a password could be seen");
+    if (t.name === "secrets") for (const i of items) if (i.payload.output != null) console.log(`  came out: ${String(i.payload.output).slice(0, 400)}`);
     if (status !== "completed") said.push(`it ended as ${status || "nothing: too slow"}`);
     let from = 0;
     for (const [tool, given] of t.calls) {

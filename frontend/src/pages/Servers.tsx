@@ -9,7 +9,7 @@ import { Divider, useSize } from "../ui/Divider.tsx";
 import { goTo, useAnswer, useQuery, useWidth } from "../ui/hooks.ts";
 import { Icon } from "../ui/icons.tsx";
 import { takeOutSecrets } from "../../../shared/secrets.ts";
-import { AskAgent, askedAt, AskHere } from "../ui/servers/AskAgent.tsx";
+import { AskAgent, AskHere } from "../ui/servers/AskAgent.tsx";
 import { AddCluster } from "../ui/servers/AddCluster.tsx";
 import { ClusterView } from "../ui/servers/ClusterView.tsx";
 import { Commands } from "../ui/servers/Commands.tsx";
@@ -44,17 +44,14 @@ export function Servers({ client, rest, draftOf }: { client: WsClient; rest: str
   const cluster = place.at === "cluster" ? clusters.find((c) => c.context === place.context) : undefined;
   const address = rest.join("/");
   /** What an agent can be asked about here. */
-  const about = server ? { place: serverPlace(server.id), words: `the server “${serverWords(server.fields)}”` } : cluster ? { place: clusterPlace(cluster.context), words: `the cluster “${cluster.name}” (${cluster.context})` } : place.at === "docker" ? { place: DOCKER_HERE, words: "Docker on this computer" } : null;
+  const about = server ? { place: serverPlace(server.id), name: serverWords(server.fields), words: `the server “${serverWords(server.fields)}”` } : cluster ? { place: clusterPlace(cluster.context), name: cluster.name, words: `the cluster “${cluster.name}” (${cluster.context})` } : place.at === "docker" ? { place: DOCKER_HERE, name: "Docker on this computer", words: "Docker on this computer" } : null;
   const [asking, setAsking] = useState(false);
-  const [askWidth, setAskWidth] = useSize("servers:ask", 400, 320, () => Math.max(320, Math.min(640, width - 560)));
+  /** From a terminal, for the next question about that place. */
+  const [lines, setLines] = useState<{ place: string; text: string } | null>(null);
+  const [askWidth, setAskWidth] = useSize("servers:ask", 360, 300, () => Math.max(300, Math.min(640, width - 560)));
   const ask = about && ((terminal: string) => {
     setAsking(true);
-    if (terminal === "") return;
-    const chat = askedAt(about.place);
-    const draft = draftOf(chat === null ? `servers:${about.place}` : `chat:${chat}`);
-    const block = `From the terminal:\n\`\`\`\n${takeOutSecrets(terminal).text}\n\`\`\``;
-    const { text } = draft.getState();
-    if (!text.includes(block)) draft.change({ text: `${text.trim()}\n\n${block}` });
+    if (terminal !== "") setLines({ place: about.place, text: takeOutSecrets(terminal).text });
   });
   const askBeside = width >= 900;
   useEffect(() => setDrawer(false), [address]);
@@ -120,9 +117,9 @@ export function Servers({ client, rest, draftOf }: { client: WsClient; rest: str
         )}
         {asking && about && !onlyList && (
           <>
-            {askBeside && <Divider label="Width of the agent" size={askWidth} onSize={setAskWidth} onUsual={() => setAskWidth(400)} grows="left" />}
+            {askBeside && <Divider label="Width of the agent" size={askWidth} onSize={setAskWidth} onUsual={() => setAskWidth(360)} grows="left" />}
             <div className={`flex min-h-0 flex-col ${askBeside ? "shrink-0" : "absolute inset-0 z-20"}`} style={askBeside ? { width: askWidth } : undefined}>
-              <AskAgent key={about.place} client={client} place={about.place} about={about.words} draftOf={draftOf} onClose={() => setAsking(false)} />
+              <AskAgent key={about.place} client={client} place={about.place} name={about.name} about={about.words} terminal={lines?.place === about.place ? lines.text : null} onTerminal={(text) => setLines(text === null ? null : { place: about.place, text })} draftOf={draftOf} onClose={() => setAsking(false)} />
             </div>
           </>
         )}

@@ -40,9 +40,9 @@ const PAGE_BYTES = 4 * 1024 * 1024;
 const TURN_BYTES = 6 * 1024 * 1024;
 const HELPER_BYTES = 2 * 1024 * 1024;
 /** Notes of Claude Code for itself. They can be long. */
-const NOT_A_ROW = /^\{"type":"(?:api-request|file-history|custom-title|queue-operation|tools-used|atis|mode"|permission-mode|cost-state)/;
+export const NOT_A_ROW = /^\{"type":"(?:api-request|file-history|custom-title|queue-operation|tools-used|atis|mode"|permission-mode|cost-state)/;
 
-interface Found {
+export interface Found {
   row: SessionRow;
   at: number;
 }
@@ -191,16 +191,17 @@ function slim(row: SessionRow): SessionRow {
 const usesIn = (row: SessionRow) => (row.type === "assistant" ? blocksOf(row.message?.content).filter((b) => b.type === "tool_use" && b.id !== undefined) : []);
 const resultsIn = (row: SessionRow) => (row.type === "user" ? blocksOf(row.message?.content).filter((b) => b.type === "tool_result" && b.tool_use_id !== undefined) : []);
 
-function turnOf(prompt: Found, text: string, line: Found[], aside: Found[], cut: boolean): Turn {
-  const rows = [...line];
-  // One answer is kept in several rows, and only one of them is in the line when calls ran at once.
+/** One answer is kept in several rows, and only one of them is in the line when calls ran at once: the others, and what came back for them. */
+export function besideOf(line: readonly Found[], own: readonly Found[]): Found[] {
   const answers = new Set(line.flatMap(({ row }) => (row.type === "assistant" && row.message?.id ? [row.message.id] : [])));
-  const own = aside.filter(({ row }) => row.isSidechain !== true);
-  rows.push(...own.filter(({ row }) => row.type === "assistant" && row.message?.id !== undefined && answers.has(row.message.id)));
+  const more = own.filter(({ row }) => row.type === "assistant" && row.message?.id !== undefined && answers.has(row.message.id));
   const done = new Set(line.flatMap(({ row }) => resultsIn(row).map((b) => b.tool_use_id)));
-  const open = new Set(rows.flatMap(({ row }) => usesIn(row).map((b) => b.id)).filter((id) => !done.has(id)));
-  rows.push(...own.filter(({ row }) => resultsIn(row).some((b) => open.has(b.tool_use_id))));
-  rows.push(...aside.filter(({ row }) => row.isSidechain === true));
+  const open = new Set([...line, ...more].flatMap(({ row }) => usesIn(row).map((b) => b.id)).filter((id) => !done.has(id)));
+  return [...more, ...own.filter(({ row }) => resultsIn(row).some((b) => open.has(b.tool_use_id)))];
+}
+
+function turnOf(prompt: Found, text: string, line: Found[], aside: Found[], cut: boolean): Turn {
+  const rows = [...line, ...besideOf(line, aside.filter(({ row }) => row.isSidechain !== true)), ...aside.filter(({ row }) => row.isSidechain === true)];
   const sorted = rows.sort((a, b) => a.at - b.at).map(({ row }) => row);
   const last = line.find(({ row }) => row.type === "assistant" || row.type === "user")?.row;
   const at = prompt.row.timestamp ?? last?.timestamp ?? new Date(0).toISOString();

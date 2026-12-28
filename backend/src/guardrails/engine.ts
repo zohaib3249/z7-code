@@ -30,6 +30,8 @@ export interface GuardContext {
   jiraHost?: string | null;
   /** Branches besides main and master that are never pushed to, like a main branch with another name. */
   mainBranches: readonly string[];
+  /** The user lets agents see passwords, or do everything. */
+  free?: { secrets: boolean; all: boolean };
   /** The app's own data; `open` = the chat's folders. In `copies` lie those of all chats. */
   own: { folder: string; copies: string; open: readonly string[] };
 }
@@ -62,7 +64,10 @@ export function decide(call: ToolCall, ctx: GuardContext): GuardVerdict {
   const verdict = (decision: GuardVerdict["decision"], by: Pick<Guardrail, "title" | "scope"> | null, reason: string): GuardVerdict => ({ decision, title: by?.title ?? null, scope: by?.scope ?? null, reason, words, hidden });
   const builtIn = (id: string) => BUILT_IN_GUARDRAILS.find((g) => g.id === id)!;
 
-  const refusal = guardToolUse(tool, input, cwd, ctx.mainBranches) ?? (line ? line.commands.map((c) => guardToolUse(tool, { command: c.words.join(" ") }, cwd, ctx.mainBranches)).find((r) => r !== null) : null);
+  if (tool === ASK_USER) return verdict("ask", null, "A helper has a question for you.");
+  if (ctx.free?.all) return verdict("allow", null, "Agents may do everything. You turned that on in Settings.");
+  const sees = ctx.free?.secrets === true;
+  const refusal = guardToolUse(tool, input, cwd, ctx.mainBranches, sees) ?? (line ? line.commands.map((c) => guardToolUse(tool, { command: c.words.join(" ") }, cwd, ctx.mainBranches, sees)).find((r) => r !== null) : null);
   if (refusal) return verdict("block", builtIn(/passwords or keys/.test(refusal) ? "secrets" : /\.claude settings/.test(refusal) ? "own" : "main"), refusal);
   const paths = pathsOf(action);
   if (paths.some((p) => p.changes && (GUARD_FILES.test(p.path) || isOwnData(p.path, ctx.own)))) return verdict("block", builtIn("own"), OWN_FILES);
@@ -70,7 +75,6 @@ export function decide(call: ToolCall, ctx: GuardContext): GuardVerdict {
   // The lock around a chat is made before its list grows, so it leaves the folders of other chats to this check.
   if (paths.some((p) => p.changes && inside(p.path, ctx.own.copies) && ctx.own.open.length > 0 && !ctx.own.open.some((f) => inside(p.path, f)))) return verdict("block", builtIn("own"), OTHERS_FOLDER);
 
-  if (tool === ASK_USER) return verdict("ask", null, "A helper has a question for you.");
   const notAllowed = agentRefusal(ctx.agent, call);
   const who = call.helper === null ? ctx.agent : ctx.agent?.helpers.find((h) => h.name === call.helper);
   const may = { title: `What ${who?.title ?? "a helper"} may do`, scope: "agent" } as const;

@@ -31,7 +31,29 @@ export interface ContextView {
   at: string;
 }
 
+/** One thing the model has in view. */
+export interface RawEntry {
+  id: string;
+  role: "system" | "user" | "assistant" | "tool";
+  /** "System prompt", "Calls Bash", "You". */
+  what: string;
+  /** Only its beginning when `letters` is more. */
+  text: string;
+  letters: number;
+  at: string | null;
+  bad?: boolean;
+}
+export interface RawContext {
+  /** Oldest first. */
+  entries: RawEntry[];
+  /** `sent` = what the program wrote down as sent. `app` = what the app knows of the chat: this program shows no more. */
+  from: "sent" | "app";
+}
+
 export interface ContextMethods {
+  "thread.raw": { params: { threadId: string }; result: RawContext };
+  /** All of one entry. */
+  "thread.rawText": { params: { threadId: string; id: string }; result: { text: string } };
   /** Null = there is nothing in view yet. */
   "thread.context": { params: { threadId: string }; result: { context: ContextView | null } };
 }

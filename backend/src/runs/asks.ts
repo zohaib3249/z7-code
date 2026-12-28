@@ -66,6 +66,7 @@ export class Asks {
     const call = { tool: e.tool, input: e.input, cwd: e.cwd, helper: e.helper, ...(e.above === undefined ? {} : { above: e.above }) };
     const verdict = this.team.guard.check(threadId, call, agent, { again: true });
     if (verdict.decision === "block" && !verdict.limit) return { refuse: verdict.reason };
+    if (verdict.decision === "allow" && this.team.guard.free.all) return null;
     const kind = kindOf(e.tool, e.input, e.cwd);
     const mine = this.kindKey(kind.key, verdict.decision === "ask" ? verdict.title : null, e.blockedPath);
     const thread = this.store.getThread(threadId);

@@ -3,18 +3,20 @@ import type { Guardrail, GuardLevel, StoppedAction } from "../../../shared/proto
 import { dayText } from "../logic/day.ts";
 import { chatHref, HREF } from "../logic/route.ts";
 import type { WsClient } from "../rpc/socket.ts";
+import { FreeNote, useFree } from "../ui/Free.tsx";
+import { settingsHref } from "../logic/settingsPages.ts";
 import { Button, ErrorText, Link, TextField } from "../ui/bits.tsx";
 import { useAnswer } from "../ui/hooks.ts";
 import { Select } from "../ui/Select.tsx";
 import { Hint, RepoTitle, SkillsFrame, useSkillsRepo } from "../ui/skills/frame.tsx";
 import { GuardDialog } from "../ui/skills/GuardDialog.tsx";
 
-
 /** `rest`: the repo. */
 export function Guardrails({ client, rest }: { client: WsClient; rest: string[] }) {
   const { repo, problem } = useSkillsRepo(client, "guardrails", rest[0]);
   const projectId = repo?.projectId ?? null;
   const list = useAnswer(client, "guardrails.list", { projectId }, ["guardrails", "settings", "agents", "repos"]);
+  const free = useFree(client);
   const [open, setOpen] = useState<Guardrail | "new" | null>(null);
   const all = list.data?.guardrails ?? [];
   const row = (g: Guardrail) => {
@@ -66,6 +68,7 @@ export function Guardrails({ client, rest }: { client: WsClient; rest: string[] 
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
           <div className="min-w-0 flex-[1.7_1_0] px-4 py-6 md:px-8 lg:overflow-y-auto">
             <p className="max-w-[640px] px-1 text-quiet">Rules guide an agent. Guardrails stop it: the app checks every action before it happens, for every agent and helper, in every mode.</p>
+            <div className="pt-4 empty:hidden"><FreeNote client={client}>The guardrails below are kept, but none of them counts until you turn that off.</FreeNote>{free === "passwords" && <p className="text-sm text-ask">Agents may see passwords right now: they can open files like .env, although the list below says never. <Link href={settingsHref("general")} className="underline underline-offset-2">Change it in Settings</Link></p>}</div>
             {repo.all.length > 0 && (
               <div className="px-1 pt-3 text-sm font-medium text-quiet">
                 <RepoTitle tab="guardrails" repo={repo} before="As they hold in" />
@@ -152,6 +155,7 @@ function Test({ client, projectId }: { client: WsClient; projectId: string | nul
 }
 
 function Verdict({ client, projectId, action, agent }: { client: WsClient; projectId: string | null; action: string; agent: string | null }) {
+  const free = useFree(client) === "all";
   const { data, error } = useAnswer(client, "guardrails.test", { projectId, action, agent }, ["guardrails", "settings", "agents", "tools", "jira"]);
   if (error) return <ErrorText>{error}</ErrorText>;
   if (!data) return <p className="text-quiet">Checking…</p>;
@@ -161,8 +165,8 @@ function Verdict({ client, projectId, action, agent }: { client: WsClient; proje
       <p className={`font-medium ${says.color}`}>{says.text}</p>
       <p className="pt-0.5 text-quiet">{data.decision === "allow" ? data.reason : data.unsure ?? (data.scope === "agent" && /^Blocked: \S.* may not /.test(data.reason)) ? (data.unsure ?? `${data.reason.replace("Blocked: ", "").split(/\. (?=[A-Z])/)[0]}.`) : `${data.title}. ${data.scope === "builtin" ? "This one is built in." : data.scope === "global" ? "It holds in every repo." : data.scope === "agent" ? "That is set on the agent’s own page." : "It holds in this repo."}`}</p>
       {data.hidden && <p className="pt-1 text-sm text-ask">It starts a script or program. The app can’t see what that does inside, so this is only the best it can tell.</p>}
-      {data.decision !== "block" && agent === null && <p className="pt-1 text-sm text-quiet">What one agent may do, and its own guardrails, come on top. Pick it above to see.</p>}
-      {data.decision === "allow" && <p className="pt-1 text-sm text-quiet">In a chat that asks before each step you are still asked.</p>}
+      {!free && data.decision !== "block" && agent === null && <p className="pt-1 text-sm text-quiet">What one agent may do, and its own guardrails, come on top. Pick it above to see.</p>}
+      {!free && data.decision === "allow" && <p className="pt-1 text-sm text-quiet">In a chat that asks before each step you are still asked.</p>}
     </div>
   );
 }

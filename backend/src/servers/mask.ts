@@ -1,4 +1,4 @@
-const HIDDEN = "(hidden)";
+export const HIDDEN = "(hidden)";
 /** The words before are kept, so one sees what stood there. */
 const VALUES: readonly RegExp[] = [
   /(\b[\w.-]*(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|access[_-]?key(?:[_-]?id)?|private[_-]?key|credentials?|auth[_-]?key|encryption[_-]?key)[\w.-]*["']?\s*(?:=|:(?!\/\/))\s*)("[^"\n]*"|'[^'\n]*'|[^\s"',;&|<>(){}]+)/gi,
@@ -19,6 +19,16 @@ const WHOLE: readonly RegExp[] = [
 ];
 /** Names a value rather than being one: `password: null`, `token=$TOKEN`. */
 const NO_VALUE = /^["']?(?:|null|none|true|false|yes|no|\d{1,4}|<[^>]*>|\$\{?\w+\}?|\*+|\(hidden\)|REDACTED)["']?$/i;
+
+/** These and nothing else: where the user lets agents see passwords, those the app keeps still stay with it. */
+export const without = (text: string, secrets: readonly string[]): string => secrets.reduce((out, s) => (s.length >= 4 ? out.replaceAll(s, HIDDEN) : out), text);
+
+/** Only what is a key or the password in an address by its form. Code that talks about passwords stays as it is. */
+export function certain(text: string): string {
+  let out = text;
+  for (const re of WHOLE) out = out.replace(re, HIDDEN);
+  return out.replace(VALUES.at(-1)!, (all: string, before: string, value: string) => (NO_VALUE.test(value) || /[{}$<>]/.test(value) ? all : `${before}${HIDDEN}`));
+}
 
 /** Before a text goes to an agent or into the history: values that look like passwords or keys are taken out. In doubt they go. */
 export function masked(text: string, secrets: readonly string[] = []): string {

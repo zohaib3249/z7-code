@@ -35,6 +35,8 @@ export interface ClaudeSessionDeps {
   check?: ToolCheck;
   /** Folders of the app a chat may get while its process runs: open from the start, the check says which are its own. */
   open?: readonly string[];
+  /** See `QueryDeps`. */
+  foldersOf?: (threadId: string) => readonly string[];
   helperBack?: HelperBack;
   /** Left out = Claude can wake nobody. */
   helperOf?: HelperOf;
@@ -137,6 +139,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
         }
       },
       ...(deps.helperBack === undefined ? {} : { helperBack: deps.helperBack, helperDone: (agentId: string) => this.handOver(agentId, deps.helperBack!) }),
+      ...(deps.foldersOf === undefined ? {} : { foldersOf: deps.foldersOf }),
       endCommand: (id) => void this.query.stopTask(id).catch(() => {}),
       ...(deps.reminder === undefined ? {} : { reminder: deps.reminder }),
       ...(deps.ending === undefined ? {} : { ending: deps.ending }),

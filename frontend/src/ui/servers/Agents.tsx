@@ -3,6 +3,7 @@ import { type AgentAccess, type AgentsMay, looksLive } from "../../../../shared/
 import { agentsText, MAY } from "../../logic/servers/view.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, Dialog, ErrorText, Link, TextField } from "../bits.tsx";
+import { FreeNote, useFree } from "../Free.tsx";
 import { Line, Segments } from "../database/ConnectionForm.tsx";
 import { useAnswer, useNow, useOnce, useShell } from "../hooks.ts";
 import { TickList, Select } from "../Select.tsx";
@@ -20,6 +21,7 @@ const LONG = { open: "Until I switch it off", hour: "For 1 hour", chat: "For one
 export function AgentsButton({ client, place, name, agents, cluster, say }: { client: WsClient; place: string; name: string; agents: AgentAccess; /** Its name for kubectl, when it is one. */ cluster?: string; say: Say }) {
   const [open, setOpen] = useState(false);
   const now = useNow();
+  const free = useFree(client) === "all";
   const on = agents.may !== "no";
   const stop = () => doing(say, async () => {
     const { stopped } = await client.request("servers.stopAgents", { place });
@@ -27,10 +29,10 @@ export function AgentsButton({ client, place, name, agents, cluster, say }: { cl
   });
   return (
     <>
-      <Button className={`${SMALL} ${agents.may === "all" ? "text-ask" : ""}`} onClick={() => setOpen(true)}>
-        {agentsText(agents, now)}
+      <Button className={`${SMALL} ${free || agents.may === "all" ? "text-ask" : ""}`} onClick={() => setOpen(true)}>
+        {free ? "Agents: everything" : agentsText(agents, now)}
       </Button>
-      {on && (
+      {on && !free && (
         <Button look="quiet" className={SMALL} onClick={() => void stop()}>
           Stop agents here
         </Button>
@@ -66,6 +68,7 @@ function AgentsDialog({ client, place, name, agents, cluster, say, onClose }: { 
         }}
       >
         <div className="flex min-h-0 flex-col gap-3.5 overflow-y-auto p-4">
+          <FreeNote client={client}>What you pick here counts again once you turn that off.</FreeNote>
           <fieldset className="flex flex-col gap-2.5">
             <legend className="sr-only">What agents may do</legend>
             {(Object.keys(MAY) as AgentsMay[]).map((m) => (

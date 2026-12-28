@@ -30,7 +30,7 @@ async function home(t: TestContext, opts: Parameters<typeof autoHome>[1] = {}) {
   registerTeamMethods(registry, h.team);
   h.auto.register(registry);
   let pause = async () => {};
-  const doing = new Doing({ db: h.db, store: h.store, decisions: h.decisions, changes: h.team.changes, runs: () => h.runs, waits: async () => {
+  const doing = new Doing({ db: h.db, store: h.store, decisions: h.decisions, changes: h.team.changes, free: () => h.team.settings.get().allowAll, runs: () => h.runs, waits: async () => {
     await pause();
     // What was read a moment ago is kept for a few seconds; the real wait is longer.
     (h.auto.pull as unknown as { known: Map<string, unknown> }).known.clear();
@@ -59,6 +59,17 @@ async function home(t: TestContext, opts: Parameters<typeof autoHome>[1] = {}) {
     waits: (fn: () => Promise<void>) => (pause = fn),
   };
 }
+
+test("with everything allowed it is done at once, without a card", async (t) => {
+  const h = await home(t);
+  h.write("limits.ts", "export const max = 5;\n");
+  h.team.settings.update({ allowAll: true });
+  const said = await h.ask([["accept_changes", {}], ["commit", { message: "Higher limit" }]]);
+  assert.match(said, /^Done[^]*not asked/);
+  assert.deepEqual([h.card().state, h.card().decisionId], ["done", null]);
+  assert.equal(git(h.cwd, "log", "-1", "--format=%s"), "Higher limit");
+  await assert.rejects(h.ask([["change_setting", { setting: "allowAll", to: false }]]), /can't be changed from a chat/);
+});
 
 test("accept all but one and commit: one card with the real files, and only the press runs it", async (t) => {
   const h = await home(t);

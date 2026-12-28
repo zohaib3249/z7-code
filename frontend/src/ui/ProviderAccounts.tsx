@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { accountName, type AccountView, MAIN_ACCOUNT } from "../../../shared/accounts.ts";
 import { PROVIDERS, type ProviderId, setUpKey } from "../../../shared/providers.ts";
+import { rememberAccount } from "../logic/lastAccount.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { Button, Dialog, ErrorText, Menu, TextField } from "./bits.tsx";
 import { Shell, sizeFor } from "./code/Terminals.tsx";
@@ -90,7 +91,7 @@ function Row({ client, provider, account: a, same, single, signIn }: { client: W
   return (
     <li className="flex flex-col gap-2 px-3 py-2">
       <div className="flex items-center gap-3">
-        {!single && <input type="radio" name={`account-${provider}`} aria-label={`Use ${title} for chats`} checked={a.usual} disabled={run.phase !== "ready" || a.state === "signed-out"} onChange={() => void run.run(() => client.request("accounts.use", of))} className="size-4 shrink-0 accent-main" />}
+        {!single && <input type="radio" name={`account-${provider}`} aria-label={`Use ${title} for chats`} checked={a.usual} disabled={run.phase !== "ready" || a.state === "signed-out"} onChange={() => void run.run(async () => (await client.request("accounts.use", of), rememberAccount(provider, null)))} className="size-4 shrink-0 accent-main" />}
         <span className="min-w-0 flex-1">
           <span className="block truncate">{title}</span>
           {about.length > 0 && <span className="block text-xs text-quiet [overflow-wrap:anywhere]">{about.join(" · ")}</span>}

@@ -3,7 +3,8 @@ import type { Provider, ProviderSession, SessionOptions, ToolCheck, HelperBack, 
 import { claudeAs } from "../../accounts/homes.ts";
 import { MAIN_ACCOUNT } from "../../../../shared/accounts.ts";
 import { claudeEnv, MANAGED_MCP_FILE } from "./env.ts";
-import { type PluginHookRun, sessionKey } from "./options.ts";
+import { keptIn, type PluginHookRun, sessionKey } from "./options.ts";
+import { hideScript } from "../../tools/hideScript.ts";
 import { findResumePoint } from "./resume.ts";
 import { ClaudeSession, type ClaudeSessionDeps, ToolsStuck } from "./session.ts";
 import type { Toolbox } from "./toolbox.ts";
@@ -15,6 +16,10 @@ export interface ClaudeProviderOptions {
   check?: ToolCheck;
   /** See `ClaudeSessionDeps`. */
   open?: () => readonly string[];
+  /** All folders a chat works in, and the main ones of their repos: passwords in there are kept from it. */
+  foldersOf?: (threadId: string) => readonly string[];
+  /** Where the app keeps its own. Needed to keep passwords out of what commands write. */
+  dataDir?: string;
   helperBack?: HelperBack;
   helperOf?: HelperOf;
   reminder?: Reminder;
@@ -48,16 +53,18 @@ export class ClaudeProvider implements Provider {
   }
 
   async openSession(opts: SessionOptions, signal?: AbortSignal): Promise<ProviderSession> {
-    const { env = process.env, executable, check, open: mayGet, helperBack, helperOf, reminder, ending, pluginHook, usage, reached, tools, toolsTimeoutMs } = this.options;
+    const { foldersOf, dataDir, env = process.env, executable, check, open: mayGet, helperBack, helperOf, reminder, ending, pluginHook, usage, reached, tools, toolsTimeoutMs } = this.options;
     const resumeAt = opts.resumeAt !== undefined ? opts.resumeAt : opts.resume || opts.copyOf ? await findResumePoint(opts.copyOf ?? opts.nativeSessionId, env) : undefined;
     const account = this.accountOf(opts);
     const key = this.sessionKey(opts);
     this.options.accounts?.began(opts.threadId, account);
     await this.options.accounts?.ready(account);
+    const hides = opts.skills?.free === undefined && dataDir !== undefined ? { CLAUDE_CODE_SHELL_PREFIX: hideScript(dataDir), Z7_HIDE_IN: JSON.stringify(keptIn(opts, foldersOf)) } : {};
     const open = (toolbox: Toolbox | undefined) =>
       ClaudeSession.open(opts, {
         key,
-        env: claudeAs(claudeEnv(env, opts.threadId), this.options.accounts?.vars(account)),
+        env: { ...claudeAs(claudeEnv(env, opts.threadId), this.options.accounts?.vars(account)), ...hides },
+        ...(foldersOf === undefined ? {} : { foldersOf }),
         managedMcp: existsSync(MANAGED_MCP_FILE),
         ...(check === undefined ? {} : { check }),
         ...(mayGet === undefined ? {} : { open: mayGet() }),

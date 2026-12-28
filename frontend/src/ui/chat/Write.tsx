@@ -10,6 +10,7 @@ import type { AgentSnapshot, Allowance, ChatMode, LineComment, PluginCommand, Pl
 import type { ChatDraft } from "../../logic/newChat.ts";
 import { onlyClaude, programOf } from "../../logic/models.ts";
 import { type Doing, heldText } from "../../logic/limits.ts";
+import { rememberAccount } from "../../logic/lastAccount.ts";
 import { chatHref, HREF, newChatHref } from "../../logic/route.ts";
 import { picksOf } from "../../logic/picks.ts";
 import { isActive } from "../../logic/timeline.ts";
@@ -23,12 +24,15 @@ import { goTo, useAction, useAnswer } from "../hooks.ts";
 import { OpenElsewhere, useOpenIn } from "./Elsewhere.tsx";
 import { UsageLine } from "./Usage.tsx";
 import { RunCommand } from "../skills/PluginParts.tsx";
+import { FreeMark } from "../Free.tsx";
+import { RawDialog } from "./RawDialog.tsx";
 import { GivenDialog } from "../skills/GivenDialog.tsx";
 import { LaterRows, SendLater } from "./Later.tsx";
 import { ProgramRows } from "./Programs.tsx";
 import { ContextLine } from "./ContextLine.tsx";
 import { LimitLine } from "./LimitLine.tsx";
 import { MessageCard } from "./MessageCard.tsx";
+import { providerOf, PROVIDERS } from "../../../../shared/providers.ts";
 import { ModelPicker, useProviders } from "../ModelPicker.tsx";
 
 const askFor = (who: string): Record<ChatMode, string> => ({ auto: `Tell ${who} what to change`, brainstorm: "Say what you think", plan: `Tell ${who} what to work out`, investigate: "Ask what you want to know", debug: "Say what goes wrong" });
@@ -53,7 +57,8 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
   const set = (patch: { mode?: typeof thread.mode; agent?: string | null }) => way.run(() => client.request("thread.set", { threadId: thread.id, mode: patch.mode ?? thread.mode ?? "auto", agent: patch.agent === undefined ? thread.agentType : patch.agent }));
   const findFiles = useCallback(async (query: string) => (await client.request("files.find", { of: { threadId: thread.id }, query })).found, [client, thread.id]);
   const skills = useAnswer(client, "skills.list", { projectId: plain ? null : repoId }, ["agents", "settings", "repos"]).data?.skills.filter((s) => s.used);
-  const saved = useAnswer(client, "settings.get", {}, ["settings"]).data?.settings.savedMessages;
+  const shown = useAnswer(client, "settings.get", {}, ["settings"]).data?.settings;
+  const saved = shown?.savedMessages;
   const shorten = () => void way.run(() => client.request("thread.send", { commandId: crypto.randomUUID(), threadId: thread.id, text: SHORTEN, attachments: [], comments: [] }));
   const commands = [
     { name: "compact", about: "Make the chat shorter, so more fits in", run: shorten },
@@ -141,7 +146,10 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
           canSend={draft.isReady(comments.length > 0) && connected}
           onSend={send}
           label="Send"
-          model={<ModelPicker side="up" client={client} account={thread.account} onAccount={thread.partOf === null ? (account) => void way.run(() => client.request("thread.account", { threadId: thread.id, account })) : undefined} providers={providers} model={thread.model} effort={thread.effort} only={onlyClaude(needsClaude, thread.mode)} disabled={!connected} onPick={(model, effort, mode) =>
+          model={<ModelPicker side="up" client={client} account={thread.account} onAccount={thread.partOf === null ? (account) => void way.run(async () => {
+            await client.request("thread.account", { threadId: thread.id, account });
+            rememberAccount(providerOf(thread.model), account);
+          }) : undefined} providers={providers} model={thread.model} effort={thread.effort} only={onlyClaude(needsClaude, thread.mode)} disabled={!connected} onPick={(model, effort, mode) =>
             void way.run(async () => {
               if (mode) await client.request("thread.set", { threadId: thread.id, mode, agent: thread.agentType });
               await client.request("thread.model", { threadId: thread.id, model, effort });
@@ -167,7 +175,8 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
         {!connected && !archived && <NotYet draft={draft} />}
         {s.sending && !connected && <span className="text-ask">This is sent as soon as the connection is back.</span>}
         <UsageLine client={client} data={data} />
-        <GivenLink client={client} threadId={thread.id} />
+        <FreeMark client={client} />
+        <GivenLink client={client} threadId={thread.id} raw={shown?.rawContext === true} name={PROVIDERS[providerOf(thread.model)]} />
         <Allowed client={client} threadId={thread.id} />
       </div>
     </div>
@@ -297,14 +306,16 @@ function CommentChips({ client, threadId, comments }: { client: WsClient; thread
   );
 }
 
-function GivenLink({ client, threadId }: { client: WsClient; threadId: string }) {
+/** What it was given at the start, or, when the user turned that on, all it has in view. */
+function GivenLink({ client, threadId, raw, name }: { client: WsClient; threadId: string; raw: boolean; name: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className="underline underline-offset-2 hover:text-ink">
-        Rules and pages
+        {raw ? "Raw context" : "Given at the start"}
       </button>
-      {open && <GivenDialog client={client} of={{ threadId }} onClose={() => setOpen(false)} />}
+      {open && raw && <RawDialog client={client} threadId={threadId} name={name} onClose={() => setOpen(false)} />}
+      {open && !raw && <GivenDialog client={client} of={{ threadId }} onClose={() => setOpen(false)} />}
     </>
   );
 }

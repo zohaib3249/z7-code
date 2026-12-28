@@ -392,3 +392,6 @@ Not covered:
 (one line each: what for; the rest comes with ToolSearch), when to open a skill, whom it can start, the rules, where it works, the
 decisions, what is open to it. The same in chats without a repo. When the user switches the agent or the mode, the next message says
 that the old one is over (`pickedNote` in `runs/runExecutor.ts`). Raw context shows each of these parts as a line of its own.
+Of Claude Code's own things only what is used is left in: not its instructions, its question tool (every agent asks with `mcp__user__ask`),
+its skills, and its hint to work with shell commands. Web search and opening pages stay. The words of its tools (Agent, Bash, Grep, Read,
+Skill) can't be changed, only left out with the tool.

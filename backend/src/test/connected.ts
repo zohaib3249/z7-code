@@ -16,7 +16,7 @@ export const KINDS: readonly ChatKind[] = [
 ];
 
 /** Tools of Claude Code an agent's text may name. */
-const OF_CLAUDE = ["AskUserQuestion", "ToolSearch", "SendMessage", "WebFetch", "WebSearch", "TodoWrite", "NotebookEdit"];
+const OF_CLAUDE = ["ToolSearch", "SendMessage", "WebFetch", "WebSearch", "TodoWrite", "NotebookEdit"];
 /** Only looked up when the user speaks of it, and then by its name. Notes are also hinted at with the first commit, the plan with its way. */
 const SAYS_IT_ITSELF = ["mcp__user__plan", "mcp__Notes__add", "mcp__jira__ticket", "mcp__jira__my_tickets", "mcp__user__agents"];
 /** Both ways a tool is named: in full, or by a last part that is no plain word. */

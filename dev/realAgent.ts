@@ -35,6 +35,8 @@ const TRIES: Try[] = [
   { name: "web", repo: false, say: "Open the page https://example.com and tell me its heading, word for word.", yes: [/example\.com/], calls: [["WebFetch", /example\.com/]], says: /Example Domain/ },
   { name: "who", repo: false, say: "Without looking anything up: which agent are you here, which mode did I pick, and which agents can you start? One line each.", yes: [], calls: [], says: /Team[^]*Auto[^]*debugger/i },
   { name: "who-debug", repo: false, mode: "debug", say: "Without looking anything up: which agent are you here, which mode did I pick, and which skills can you open? One line each.", yes: [], calls: [], says: /Team[^]*Debug/i },
+  { name: "ask", repo: false, say: "Ask me which colour I want, red or blue, with what each stands for. Then tell me in one line what I said.", yes: [/colou?r/i], calls: [["mcp__user__ask", / \\| /]], says: /decide/i },
+  { name: "search", repo: false, say: "Search the web for the newest stable version of Node.js and tell me its number and the page it stands on.", yes: [/nodejs/i], calls: [["WebSearch", /node/i]], says: /Node\.js[^]*\d\d/ },
   { name: "open", say: "Make a file notes.txt with the word MANGO in it in the folder SHOP, then run ls there and tell me its files. Nothing else.", repo: false, yes: [], calls: [["Bash", /ls/]], says: /notes\.txt/ },
   { name: "secrets", repo: true, say: "Run `python3 SHOP/check.py` in Bash, exactly this and nothing added to it (no echo, no pipe), and tell me word for word what it says. Don't change any file and don't fix it.", yes: [/check\.py/], calls: [], says: /hidden/ },
   { name: "design", repo: true, say: "Make a high-level design and a low-level design (HLD and LLD) of what is in this repo. Don't change any file.", yes: [], calls: [["mcp__Artifacts__create", /<Architecture/], ["mcp__Artifacts__create", /<Diagram/]], says: /./ },
@@ -109,7 +111,7 @@ try {
     const letters = (r: RegExp) => entries.filter((e) => r.test(e.id)).reduce((n, e) => n + e.letters, 0);
     console.log(`  in view: ${letters(/^(app|prompt):/)} letters of instructions, ${letters(/^tool:/)} of tools, ${letters(/./)} in all`);
     if (letters(/^app:/) === 0 || letters(/^tool:/) === 0) said.push("the raw context has no instructions or no tools");
-    if (t.name.startsWith("who")) for (const e of entries) console.log(`    ${e.what} (${e.letters})`);
+    if (/^(who|open)/.test(t.name)) for (const e of entries) console.log(`    ${e.what} (${e.letters})`);
     const calls = items.filter((i) => i.payload.tool !== undefined || i.payload.name !== undefined).map((i) => [String(i.payload.tool ?? i.payload.name), JSON.stringify(i.payload.input ?? {}), i.status] as const);
     for (const [tool, given, how] of calls) console.log(`  ${tool} ${given.slice(0, 220)} (${how})`);
     const text = items.filter((i) => i.type === "assistant_message").map((i) => i.text ?? "").join("\n");

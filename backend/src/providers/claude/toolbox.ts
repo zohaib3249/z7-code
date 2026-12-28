@@ -33,7 +33,7 @@ export function createToolbox(tools: ToolServers, jira: Jira, notes?: NoteTaker,
         ...(skills?.jira ? { jira: jiraTools(jira) } : {}),
         ...(notes && skills?.notes ? { [NOTES_SERVER]: notesServer(notes, threadId) } : {}),
         ...(maker ? { [ARTIFACTS_SERVER]: artifactsServer(maker, threadId) } : {}),
-        ...(ask || more.length > 0 ? { [USER_SERVER]: userServer({ ask, more, askMain: askMain?.(threadId) }) } : {}),
+        [USER_SERVER]: userServer({ ask, more, askMain: askMain?.(threadId) }),
       };
       for (const p of scripts ? (skills?.plugins ?? []) : []) if (p.scripts.length > 0) servers[serverOf(p.id)] = scripts!.of(opts, p);
       const failed: { name: string; why: string }[] = [];

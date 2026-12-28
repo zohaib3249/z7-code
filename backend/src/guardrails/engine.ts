@@ -64,7 +64,7 @@ export function decide(call: ToolCall, ctx: GuardContext): GuardVerdict {
   const verdict = (decision: GuardVerdict["decision"], by: Pick<Guardrail, "title" | "scope"> | null, reason: string): GuardVerdict => ({ decision, title: by?.title ?? null, scope: by?.scope ?? null, reason, words, hidden });
   const builtIn = (id: string) => BUILT_IN_GUARDRAILS.find((g) => g.id === id)!;
 
-  if (tool === ASK_USER) return verdict("ask", null, "A helper has a question for you.");
+  if (tool === ASK_USER) return verdict("ask", null, "An agent has a question for you.");
   if (ctx.free?.all) return verdict("allow", null, "Agents may do everything. You turned that on in Settings.");
   const sees = ctx.free?.secrets === true;
   const refusal = guardToolUse(tool, input, cwd, ctx.mainBranches, sees) ?? (line ? line.commands.map((c) => guardToolUse(tool, { command: c.words.join(" ") }, cwd, ctx.mainBranches, sees)).find((r) => r !== null) : null);

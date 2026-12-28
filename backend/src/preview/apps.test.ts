@@ -136,7 +136,7 @@ test("which Python: the nearest going up, the only one, or the user is asked onc
   assert.equal(first("cd shop-be && pytest"), null);
   assert.equal(first("git status && ls"), null);
   const asked = first("python scripts/seed.py")!;
-  assert.match(asked, /AskUserQuestion[\s\S]*“scripts”[\s\S]*- shop-be \(shop-be\/\.venv\)[\s\S]*- The Mac's own Python/);
+  assert.match(asked, /mcp__user__ask[\s\S]*“scripts”[\s\S]*- shop-be \(shop-be\/\.venv\)[\s\S]*- The Mac's own Python/);
   items.push({ type: "user_input_request", payload: { questions: [{ id: "1", question: "Which Python should be used in “scripts”?" }], answers: { 1: ["shop-be (shop-be/.venv)"] }, text: null } });
   assert.equal(first("python scripts/seed.py"), null);
   assert.deepEqual([name("scripts"), run("python scripts/seed.py")], ["shop-be/.venv", "seed 1.0-be"]);

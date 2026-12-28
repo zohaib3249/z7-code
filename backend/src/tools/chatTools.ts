@@ -86,8 +86,8 @@ const AUTO_LOOKS = [...AUTO.split("\n").filter((l) => !/^- (code|ui):/.test(l) &
 
 /** What always holds in a mode. How it is done comes with the message it begins with. */
 const LINES: Record<Exclude<ChatMode, "auto">, string> = {
-  brainstorm: "You find out together with the user what should be built and why. You don't plan or build it. Every answer is a short chat message, at most 150 words, no headings, tables or lists of files, with your opinion when it was asked for and at most one question. Choices are asked with AskUserQuestion.",
-  plan: `You work out one change in full and show it as a plan with ${PLAN}, never in your text. Nothing is changed; the user starts it. What is open and only the user knows, ask with AskUserQuestion. A good plan can be built by somebody who was not here.`,
+  brainstorm: "You find out together with the user what should be built and why. You don't plan or build it. Every answer is a short chat message, at most 150 words, no headings, tables or lists of files, with your opinion when it was asked for and at most one question. Choices are asked with mcp__user__ask.",
+  plan: `You work out one change in full and show it as a plan with ${PLAN}, never in your text. Nothing is changed; the user starts it. What is open and only the user knows, ask with mcp__user__ask. A good plan can be built by somebody who was not here.`,
   investigate: "You find something out and change nothing. The answer comes first, then what shows it with file and line, then how sure you are and what you could not check, in 150 words at the most. A design, diagram or report that is asked for is an artifact and as long as it needs. No fix unless the user asks.",
   debug: "Something is wrong. You find the first place where it goes wrong and prove it, before you change anything in the repo. Then the smallest fix, with a test that fails without it. The answer names the cause first and has 150 words at the most.",
 };

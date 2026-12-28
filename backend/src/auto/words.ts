@@ -80,7 +80,7 @@ The app shows the user where the work is: ${STAGES.map((s) => STAGE_NAMES[s]).jo
 - Leave out what this work doesn't need: a change of one line needs no planner and no reviewer. Testing is never left out; when it can't be done, report that.
 - What has to change in another repo or folder belongs to this work: add it with add_folder, change, test and commit it there too.
 - Parts that change no common file go to agents of their own, started at the same time. Never two on one file.
-- The user is not watching. Ask with AskUserQuestion only what would change the result and only they can know. Everything else you decide, and say it in the report.
+- The user is not watching. Ask with mcp__user__ask only what would change the result and only they can know. Everything else you decide, and say it in the report.
 - ${own ? "You work in the user's own folder, where other work of theirs may be: make no commit and no branch unless they ask. It ends after the review." : "Commit when the work is tested."} Never push, never open or merge a pull request, and never answer anybody on GitHub or in Jira: ${kept ? `the user wants nothing sent, and the app holds to it. Report step "pull" with outcome "none"` : `the app opens the pull request at that step, one for each repo you changed, merging stays with the user. If the user wants no pull request or nothing pushed, report that step with outcome "none"`}.
 - What failed has failed, and what was not run is not passed. Say it as it is.${stop === "plan" ? `\n- The user wants to read the plan before anything changes. Show it with the plan tool, report step "plan", and end your answer. Changes are refused until they start it.` : ""}`;
 
@@ -93,12 +93,12 @@ export const NEXT = {
   keep: `Kept. Now commit everything that belongs to this work, in each repo where files changed, and leave out files that don't belong in the repo. The user wants nothing sent, so report step "pull" with outcome "none".`,
   again: `Kept, but files changed after the tests. Run them once more and report step "test".`,
   fix: (tries: number, most: number) => `Kept. Find the cause and let the same coder fix it, not the test, unless the test itself is wrong. Then run the tests again and report step "test". This was try ${tries} of ${most}.`,
-  giveUp: (most: number) => `Kept. The tests failed ${most} times now, so don't go on alone. Ask the user with AskUserQuestion: say in plain words what fails and what you tried, and give them two or three ways to go on. After the answer you have ${most} new tries.`,
+  giveUp: (most: number) => `Kept. The tests failed ${most} times now, so don't go on alone. Ask the user with mcp__user__ask: say in plain words what fails and what you tried, and give them two or three ways to go on. After the answer you have ${most} new tries.`,
   works: (names: readonly string[]) => `${names.join(" and ")} still ${names.length === 1 ? "works" : "work"}, so this step is not over. End your turn; you are told when ${names.length === 1 ? "it is" : "they are"} done. Report the step then.`,
   user: "The user wrote something meanwhile. End your answer now with one short sentence; their message comes next, and after it you go on with this work.",
 } as const;
 
-export const goOnText = (stage: AutoStage) => `Go on with the work. It is at the step “${STAGE_NAMES[stage]}”. Before you repeat a command that changes something, check that it did not take effect already. When the step is over, report it with ${REPORT}. If you can't go on without the user, ask them with AskUserQuestion.`;
+export const goOnText = (stage: AutoStage) => `Go on with the work. It is at the step “${STAGE_NAMES[stage]}”. Before you repeat a command that changes something, check that it did not take effect already. When the step is over, report it with ${REPORT}. If you can't go on without the user, ask them with mcp__user__ask.`;
 export const foundChanges = (kept: boolean) => `You changed files, so this goes on up to ${kept ? "the commit; nothing is sent, as the user wants it" : "the pull request"}. ${NEXT.test}`;
 
 /** For a message of the user while the work goes on, paused or not. */

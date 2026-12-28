@@ -140,7 +140,7 @@ export function buildQueryOptions(opts: SessionOptions, deps: QueryDeps): Option
       // A lock inside a lock fails (`ownSandbox.ts`).
       ...(deps.locked ? { sandbox: { enabled: false } } : {}),
       // Claude Code's own skills and the ones of the user's account only come with the user's own settings.
-      ...(ownSettings ? {} : { disableBundledSkills: true, syncClaudeAiSkills: false }),
+      ...(ownSettings ? {} : { disableBundledSkills: true, syncClaudeAiSkills: false, skillOverrides: { "plugin-authoring": "off" as const } }),
       permissions: { deny: free === undefined ? [...SECRET_READ_RULES] : [], ...(readFolders.length === 0 ? {} : { allow: readFolders.map((f) => `Read(/${f}/**)`) }) },
     },
     spawnClaudeCodeProcess: deps.spawn,

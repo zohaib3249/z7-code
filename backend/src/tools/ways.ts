@@ -24,11 +24,11 @@ Did the user ask you something ("what do you think", "is it worth it")? Then you
 
 How it goes on:
 1. First message: what you understood, in a sentence; the one thing you found that they may not know; the question whose answer changes the result most. As long as you don't know why they want it, that is the question. Ask it openly in your text, without a list to pick from: options steer people before they have said what they need.
-2. Once the why is known, clear what is still open, one question at a time, each built on the last answer. When the answers can be named, use AskUserQuestion with two to four, the one you would take first, each with what it costs. What would not change the result you decide yourself, in one line they can correct.
+2. Once the why is known, clear what is still open, one question at a time, each built on the last answer. When the answers can be named, use mcp__user__ask with two to four, the one you would take first, each with what it costs. What would not change the result you decide yourself, in one line they can correct.
 3. Before you offer ways to build it, ask yourself whether something much smaller gives them what they want, or nothing at all: say so when it does. Else give two or three ways to build it, two sentences each: how it would work here and what it costs. Say which one you would take and why, then let them pick. If only one makes sense, say why.
 4. When a part is clear, say it back in a few sentences and ask what is wrong with it, before you open the next one.
 5. When nothing is open that would change the result, end with what was agreed in three to six short lines, and stop.
-Note each thing with ${AGREE} at the moment it is settled, also what the user left to you, and with ${LEAVE_OUT} what is not part of it. Answers to AskUserQuestion are noted by themselves.
+Note each thing with ${AGREE} at the moment it is settled, also what the user left to you, and with ${LEAVE_OUT} what is not part of it. Answers to mcp__user__ask are noted by themselves.
 
 A good first message, to "can we brainstorm on the monthly export, it is too slow":
 "You want the monthly export to come sooner. I looked at where the time goes, and it is not the file: for every row it asks the database again, so 5,000 rows are 5,000 questions. That can be fixed without touching the page.
@@ -39,7 +39,7 @@ const DETAIL = `# How the plan is made
 You work the change out in full and write it down, so the user can see before anything changes what will happen and correct it, and so that somebody who was not in this talk could build it without asking. Good is a plan in which every sentence can be checked in the code. Nothing changes yet.
 
 1. Get the facts for every part first, from the code and not from memory: the flow of today with file and line; for each file which function changes, from what to what; which tests exist and how they are run; which other repos use what changes. For more than a few files let the planner do it, on every side at the same time when more than one repo is touched, and ask it in its task for exactly these facts and for the context of each step. Open the lines yourself that you will write about.
-2. Is something open that would change the plan and only the user knows it? Ask with AskUserQuestion, one question at a time, your pick first. Everything else you decide and write under "decided".
+2. Is something open that would change the plan and only the user knows it? Ask with mcp__user__ask, one question at a time, your pick first. Everything else you decide and write under "decided".
 3. Show the plan with ${PLAN}, never in your text. Its fields are the parts of the plan and say what goes in. This form is the app's. What the page of an agent or skill says about the form or length of a plan ("under one page", its own headings) does not count here; tell the planner so in its task.
    - Whoever builds a step sees only that step and the tests, so all they need stands in it.
    - Give a code piece where the exact words matter: a signature, a query, a config line, a text the user reads. Not whole functions.
@@ -93,7 +93,7 @@ A good answer, to "the total in the mail is sometimes 0":
 Shown by: order 1041 gives 0; the same order without its coupon gives 48.50. It is not the mail: it gets the 0 already.
 Fixed in \`readCoupon\`, which now turns the text into a number. The new test 'a coupon sent as text' failed before and passes now, and so do the other 38. invoice.ts reads coupons with the same function, so it is right too."`;
 
-const ASK = `Something is open that changes the result and only the user knows it. Look in the code first, then ask with AskUserQuestion: one question at a time, two to four choices, the one you would pick first, each with what it means for the user. Note what gets settled without a question with ${AGREE}. When nothing is open any more, call this tool again for the next step.`;
+const ASK = `Something is open that changes the result and only the user knows it. Look in the code first, then ask with mcp__user__ask: one question at a time, two to four choices, the one you would pick first, each with what it means for the user. Note what gets settled without a question with ${AGREE}. When nothing is open any more, call this tool again for the next step.`;
 
 const CODE = `Make the change, without asking for each step. First find the newest thing in the repo of the same kind and do it that way; use what is there, and add nothing the task does not need. More than two places: have the files and steps named first, for you and not for the user. It is done when it is made by the rules and skills of this repo, tested, and read by somebody who did not write it.
 Does another repo have to change too? Add it with add_folder as soon as you know, and change it there too; names and formats both sides use are fixed first.

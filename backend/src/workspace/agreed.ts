@@ -14,7 +14,7 @@ import type { Chats } from "./chats.ts";
 /** For the chat's own agent, in every mode. */
 export const DECISIONS_TEXT = `# Decisions
 The list of decisions beside the chat is yours to keep: what the user decided and what you decided, each with why. Later work is built on it, by you, your helpers and other chats.
-- Note with ${AGREE}, the moment it is decided, whatever shapes the work: what the user says in their own words, and what you choose yourself where another way was possible (how it is built, a name, a format, what stays as it is). A helper's choices too. Answers to AskUserQuestion are noted by themselves. Steps, findings and small things don't belong there.
+- Note with ${AGREE}, the moment it is decided, whatever shapes the work: what the user says in their own words, and what you choose yourself where another way was possible (how it is built, a name, a format, what stays as it is). A helper's choices too. Answers to mcp__user__ask are noted by themselves. Steps, findings and small things don't belong there.
 - Before you plan, choose or change something, check what is decided about it: ${CHAT_NOTES}, with \`find\` for other chats of this repo. What the user decided holds until they say otherwise. If it doesn't fit any more, say so and ask; never go round it.
 - When something changes, go through the decisions that hang together with it and note each that is different now again, under the same question. What the user sees there must be how it is.`;
 
@@ -52,7 +52,7 @@ export class Agreements {
     return [
       {
         name: "agree",
-        about: "Note a decision: something the user wrote in their own words, or something you chose yourself where another way was possible. Not what was asked with AskUserQuestion, that is noted by itself. The user sees it in the list beside the chat, and the plan is written from that list. The same question again replaces the answer from before.",
+        about: "Note a decision: something the user wrote in their own words, or something you chose yourself where another way was possible. Not what was asked with mcp__user__ask, that is noted by itself. The user sees it in the list beside the chat, and the plan is written from that list. The same question again replaces the answer from before.",
         always: true,
         takes: { question: "What was open, as a short question, for example: Which rows?", answer: "What it is now, in one short sentence", by: 'Who decided it: "user" or "you"' },
         mayTake: { why: "The reason, in one short sentence" },

@@ -55,7 +55,7 @@ export async function turnItems(turn: Turn, run: { id: string; threadId: string 
       for (const block of blocksOf(row.message?.content)) {
         const { id = "", name = "" } = block;
         const input = (typeof block.input === "object" && block.input !== null ? block.input : {}) as Record<string, unknown>;
-        const questions = block.type === "tool_use" && parent === null && name === "AskUserQuestion" ? questionsOf(name, input) : null;
+        const questions = block.type === "tool_use" && parent === null && (name === "AskUserQuestion" || name === "mcp__user__ask") ? questionsOf(name, input) : null;
         if (questions?.length) {
           const payload: QuestionPayload = { questions, helper: null, decisionId: "", answers: null, text: null };
           asked.set(id, payload);

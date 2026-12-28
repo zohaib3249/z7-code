@@ -7,8 +7,8 @@ const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 /** What Claude, or one of its helpers, asks the user. Null = this call is no question. */
 export function questionsOf(tool: string, input: Record<string, unknown>): Question[] | null {
   if (tool === ASK_USER) {
-    const { question, choices } = questionIn(input);
-    return [{ id: "1", question, options: choices.map((label) => ({ label, note: null })), multiple: false }];
+    const { question, choices, several } = questionIn(input);
+    return [{ id: "1", question, options: choices, multiple: several }];
   }
   if (tool !== CLAUDES) return null;
   const given = Array.isArray(input.questions) ? (input.questions as Record<string, unknown>[]) : [];

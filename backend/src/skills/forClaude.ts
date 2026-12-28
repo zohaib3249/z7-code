@@ -59,13 +59,13 @@ function promptOf(agent: Omit<HelperSnapshot, "helpers">, copies: string, uses: 
   }
   // `?? null`: chats from before agents had this.
   const stop = agent.stopForOk ?? null;
-  if (stop !== null) parts.push(`Stop and get the user's OK: ${stop}. Ask with the tool ${isHelper ? ASK_USER : "AskUserQuestion"} and wait for the answer. No answer is not an OK.`);
+  if (stop !== null) parts.push(`Stop and get the user's OK: ${stop}. Ask with the tool ${ASK_USER} and wait for the answer. No answer is not an OK.`);
   if (isHelper) parts.push(`# How you work
 You work for the agent that started you. Your answer goes to it, not to the user, and is all it gets of your work.
 - Answer first, in short plain words, then what it needs to trust or use it. How you searched stays out.
 - Do all of your task and nothing beside it. Change what is there before you add something new; what else you notice is one line in your answer.
 - Say what you checked, what came out, and what you did not check.
-- What only the user can decide goes in your answer, with the choices and the one you would take. Only when you need an OK or can't go on without it, ask them with ${ASK_USER}. What the main agent may know, ask with ${ASK_MAIN}.
+- What only the user can decide goes in your answer, with the choices and the one you would take. Only when you need an OK or can't go on without it, ask them with ${ASK_USER}. What the main agent may know, ask with ${ASK_MAIN} (get it with ToolSearch first).
 - What the main agent writes to you beside your steps is part of your task.`);
   if (!uses.includes("change")) parts.push(`You may not change files in this chat, also not with a command. If something has to change, say what and where.${uses.includes("commands") ? " A script, a test run or a database client waits for the user's OK, so look with Read, Grep and plain commands like git log first." : ""}`);
   return { prompt: parts.join("\n\n"), folder };
@@ -205,7 +205,9 @@ export function asStarted(agent: SessionAgent | null, { helper, above: names = [
 }
 
 /** Always fine: they ask the user or keep a list, and touch nothing. */
-export const ALWAYS_FINE = ["AskUserQuestion", "ExitPlanMode", "EnterPlanMode", "TodoWrite", "TaskCreate", "TaskUpdate", "TaskGet", "TaskList", "ToolSearch", "Skill", "SubagentHandback"];
+/** Of Claude Code, and not given: its question tool and plan mode, for which the app has its own. */
+const NOT_GIVEN = ["AskUserQuestion", "ExitPlanMode", "EnterPlanMode"];
+export const ALWAYS_FINE = [...NOT_GIVEN, "TodoWrite", "TaskCreate", "TaskUpdate", "TaskGet", "TaskList", "ToolSearch", "Skill", "SubagentHandback"];
 const HELP = ["Agent", "Task"];
 /** Starts helpers of its own making. */
 const HELP_IN_BULK = "Workflow";
@@ -221,7 +223,7 @@ const WORDS: Record<AgentUse, string> = { read: "read files", change: "change fi
 
 /** The tools of Claude Code this agent gets; everything else is not even offered. */
 export function toolsFor(uses: readonly AgentUse[], helpers: boolean, /** Only the chat's own agent wakes one. */ wakes = false): string[] {
-  return [...ALWAYS_FINE, ...(helpers ? HELP : []), ...(wakes ? ["SendMessage"] : []), ...uses.flatMap((u) => TOOLS[u]).filter((t) => !t.startsWith("mcp__"))];
+  return [...ALWAYS_FINE.filter((t) => !NOT_GIVEN.includes(t)), ...(helpers ? HELP : []), ...(wakes ? ["SendMessage"] : []), ...uses.flatMap((u) => TOOLS[u]).filter((t) => !t.startsWith("mcp__"))];
 }
 
 /**

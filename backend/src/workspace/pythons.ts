@@ -251,7 +251,7 @@ export function pythonQuestion(folder: string, repo: string, choices: readonly P
   const shown = choices.length > 4 ? [...choices.slice(0, 3), choices.at(-1)!] : choices;
   return {
     question,
-    reason: `The command was not run yet: this folder has several Python environments and none on the way up from where the command runs. Don't pick one yourself. Ask the user once with AskUserQuestion (as a helper: with ${ASK_USER}), with exactly this question: ${question} And exactly these options:\n${shown.map((c) => `- ${c.name}${c.folder === "" ? "" : ` (${c.folder})`}`).join("\n")}\nThen run the same command again. The answer is remembered for this folder. A command for one service can also run in that service's folder; then nothing has to be asked.`,
+    reason: `The command was not run yet: this folder has several Python environments and none on the way up from where the command runs. Don't pick one yourself. Ask the user once with mcp__user__ask (as a helper: with ${ASK_USER}), with exactly this question: ${question} And exactly these options:\n${shown.map((c) => `- ${c.name}${c.folder === "" ? "" : ` (${c.folder})`}`).join("\n")}\nThen run the same command again. The answer is remembered for this folder. A command for one service can also run in that service's folder; then nothing has to be asked.`,
   };
 }
 /** The choice behind an answer: its label comes back, or the user's own words name the folder. */

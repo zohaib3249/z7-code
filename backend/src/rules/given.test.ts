@@ -45,7 +45,7 @@ test("the agent of a chat has its own skills named first and keeps ../ paths", (
   const { instructions } = team.skillsFor(start("points-investigator"));
   assert.match(instructions, /INVESTIGATOR-TEXT[\s\S]*For your kind of work there is z7:debug-user-points: open/);
   assert.doesNotMatch(instructions, /DEBUG-STEPS/);
-  assert.match(instructions, /AskUserQuestion/);
+  assert.match(instructions, /mcp__user__ask/);
 });
 
 test("broken files are named, and the rest works", (t) => {

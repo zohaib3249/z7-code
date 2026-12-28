@@ -47,6 +47,8 @@ export function claudeEnv(source: NodeJS.ProcessEnv, threadId: string): NodeJS.P
   env.CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH = "2";
   // The hooks and tools that Settings put into Claude Code in the terminal: a chat of the app has its own way for them.
   env.Z7_AGENT_CHAT = "1";
+  // It would tell Claude to read and change files with shell commands instead of its tools, against what we say.
+  env.CLAUDE_CODE_THRIFTY_SONIC = "0";
   // Timers would start turns nobody asked for.
   env.CLAUDE_CODE_DISABLE_CRON = "1";
   return env;

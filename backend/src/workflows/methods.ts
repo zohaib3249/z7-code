@@ -1,0 +1,37 @@
+import { AppError } from "../lib/errors.ts";
+import { fields, reload, textOf } from "../skills/methods.ts";
+import type { MethodRegistry } from "../ws/methods.ts";
+import type { Workflows } from "./workflows.ts";
+
+export function registerWorkflowMethods(registry: MethodRegistry, flows: Workflows): void {
+  const id = (v: unknown) => textOf(v, 200);
+  /** It names a folder too. */
+  const command = (v: unknown) => {
+    const text = textOf(v, 64);
+    if (!/^[\w-]{8,64}$/.test(text)) throw reload();
+    return text;
+  };
+  const maybe = (v: unknown) => (v === undefined || v === null ? undefined : textOf(v, 250));
+  registry.register("workflows.get", (p) => flows.get(id(fields(p).projectId)));
+  registry.register("workflows.runs", (p) => flows.runs(id(fields(p).projectId), { file: maybe(fields(p).file), branch: maybe(fields(p).branch) }));
+  registry.register("workflows.run", (p) => flows.run(id(fields(p).id), true));
+  registry.register("workflows.log", (p) => {
+    const { id: run, job, from } = fields(p);
+    if (typeof from !== "number" || !Number.isSafeInteger(from) || from < 0) throw reload();
+    return flows.log(id(run), textOf(job, 1_000), from);
+  });
+  registry.register("workflows.start", (p) => {
+    const { commandId, projectId, files, branch, event, inputs } = fields(p);
+    if (!Array.isArray(files) || files.length > 50 || typeof inputs !== "object" || inputs === null) throw reload();
+    const given = Object.fromEntries(Object.entries(inputs).map(([k, v]) => {
+      if (typeof v !== "string") throw reload();
+      if (v.length > 20_000) throw new AppError("bad_request", `What you typed for “${k}” is too long.`);
+      return [k, v];
+    }));
+    return { ids: flows.begin({ projectId: id(projectId), files: files.map((f) => textOf(f, 250)), branch: textOf(branch, 250), event: maybe(event) ?? null, inputs: given }, "you", command(commandId)) };
+  }, { pageOnly: true });
+  registry.register("workflows.again", (p) => ({ id: flows.again(id(fields(p).id), command(fields(p).commandId)) }), { pageOnly: true });
+  registry.register("workflows.stop", (p) => (flows.stopRun(id(fields(p).id)), {}), { pageOnly: true });
+  registry.register("workflows.auto", (p) => (flows.setAuto(id(fields(p).projectId), textOf(fields(p).file, 250), fields(p).on === true), {}), { pageOnly: true });
+  registry.register("workflows.counts", () => flows.counts());
+}

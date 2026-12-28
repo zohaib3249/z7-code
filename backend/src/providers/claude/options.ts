@@ -7,6 +7,7 @@ import { NOTES_SERVER } from "../../automations/tool.ts";
 import { PROGRAM } from "../../later/programTools.ts";
 import { LATER } from "../../later/tool.ts";
 import { APP_DO, APP_LOOK } from "../../doing/names.ts";
+import { WORKFLOWS } from "../../workflows/tool.ts";
 import { readOnly } from "../../runs/readOnly.ts";
 import { USER_MAY_WRITE } from "../../runs/userWrites.ts";
 import { toolsFor } from "../../skills/forClaude.ts";
@@ -142,7 +143,7 @@ function checkHook(opts: SessionOptions, check: ToolCheck): HookCallback {
     const checked = await check(opts, { tool: input.tool_name, input: (input.tool_input ?? {}) as Record<string, unknown>, cwd: input.cwd || opts.cwd, helper, callId: input.tool_use_id, ...(input.agent_id === undefined ? {} : { helperId: input.agent_id }) });
     const { decision, reason, note } = looks !== null && checked.decision !== "block" ? { ...checked, ...looks } : checked;
     // It changes nothing of the user's, so nobody is asked, in no mode.
-    if (decision === "allow" && (input.tool_name === CHAT_NOTES || input.tool_name === ASK_MAIN || input.tool_name === LATER || input.tool_name === PROGRAM || input.tool_name === APP_LOOK || input.tool_name === APP_DO || IS_ARTIFACT_TOOL.test(input.tool_name))) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...(note === undefined ? {} : { additionalContext: note }) } };
+    if (decision === "allow" && (input.tool_name === CHAT_NOTES || input.tool_name === ASK_MAIN || input.tool_name === LATER || input.tool_name === PROGRAM || input.tool_name === APP_LOOK || input.tool_name === APP_DO || input.tool_name === WORKFLOWS || IS_ARTIFACT_TOOL.test(input.tool_name))) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...(note === undefined ? {} : { additionalContext: note }) } };
     // The main agent never waits inside a call for one it started, or it could not answer it.
     const beside = decision !== "block" && helper === null && /^(Agent|Task)$/.test(input.tool_name) && given.run_in_background === false ? { updatedInput: { ...given, run_in_background: true } } : {};
     if (decision === "allow" && note === undefined && !("updatedInput" in beside)) return {};

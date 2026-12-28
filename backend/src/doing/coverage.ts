@@ -25,10 +25,10 @@ export const NOT_HERE: Record<string, readonly MethodName[]> = {
     "limits.chat", "limits.program", "models.list", "notes.list", "notices.list", "plans.check", "plans.get", "preview.get", "preview.has", "preview.seen", "programs.list", "project.settings",
     "pull.changes", "pull.commits", "pull.file", "pull.revisions", "repos.map", "repos.refresh", "repos.state", "reviews.changes", "reviews.file", "reviews.fixed", "reviews.notes", "reviews.remarks",
     "rules.count", "rules.newest", "sessions.bringing", "sessions.list", "sessions.look", "setup.get", "skills.list", "skillsRepo.look", "slack.channels", "slack.check", "slack.get",
-    "version.get", "version.look", "team.counts", "thread.added", "thread.context", "thread.has", "thread.history", "thread.money", "thread.usage", "ticket.chats", "later.list",
+    "version.get", "workflows.counts", "version.look", "team.counts", "thread.added", "thread.context", "thread.has", "thread.history", "thread.money", "thread.usage", "ticket.chats", "later.list",
   ],
   "Claude has a tool or a way of its own for it": [
-    "later.add", "later.change", "later.remove", "later.now", "programs.start", "programs.stop", "programs.again", "programs.longer", "programs.forget", "artifacts.rename", "artifacts.save", "artifacts.toRepo",
+    "workflows.get", "workflows.runs", "workflows.run", "workflows.log", "workflows.start", "workflows.again", "workflows.stop", "later.add", "later.change", "later.remove", "later.now", "programs.start", "programs.stop", "programs.again", "programs.longer", "programs.forget", "artifacts.rename", "artifacts.save", "artifacts.toRepo",
     "checklist.change", "agreed.change", "notes.save", "notes.remove", "code.message", "pull.write", "plans.save", "automations.write", "chat.connect", "chat.disconnect",
   ],
   "it is the user's word to an agent, or about what one wrote": [
@@ -41,6 +41,7 @@ export const NOT_HERE: Record<string, readonly MethodName[]> = {
   ],
   "brings what others wrote or said into the chat: the user picks it": ["contexts.attach", "contexts.sum", "contexts.rename", "contexts.remove", "google.read", "meeting.read", "slack.read", "slack.search", "pull.attach"],
   "needs a look or a pick on the page": [
+    "workflows.auto",
     "mac.volume", "mac.rest",
     "preview.command", "preview.python", "preview.start", "preview.step", "preview.stop", "project.open", "project.moved", "sessions.bring", "sessions.copy", "sessions.open", "sessions.stop", "thread.fork", "thread.model",
     "artifacts.pin", "artifacts.goBack", "artifacts.bringBack", "code.rejectBack", "tools.test", "jobs.stop", "jobs.forget", "automations.written", "pull.written",

@@ -46,6 +46,8 @@ import { registerTeamMethods, type Team } from "./team.ts";
 import { registerPage } from "./page.ts";
 import { registerFileRoutes } from "./workspace/files.ts";
 import { registerAccountMethods } from "./accounts/methods.ts";
+import { registerWorkflowMethods } from "./workflows/methods.ts";
+import type { Workflows } from "./workflows/workflows.ts";
 import { registerWorkMethods } from "./workspace/methods.ts";
 import type { Work } from "./workspace/work.ts";
 import { MethodRegistry, registerDebugMethods } from "./ws/methods.ts";
@@ -84,6 +86,8 @@ export interface ServerDeps {
   backups?: Backups;
   /** Is there a newer Z7 Code? */
   version?: Version;
+  /** `.github/workflows`, run here. */
+  workflows?: Workflows;
   /** The phone and other devices of the user. */
   devices?: Devices;
   /** Where artifacts are shown from. */
@@ -144,6 +148,7 @@ export function startServer(deps: ServerDeps, opts: ServerOptions): Promise<Runn
   if (deps.databases) registerDatabaseMethods(methods, deps.databases);
   if (deps.devices) registerDeviceMethods(methods, deps.devices);
   if (deps.backups) registerBackupMethods(methods, deps.backups);
+  if (deps.workflows) registerWorkflowMethods(methods, deps.workflows);
   deps.version?.register(methods);
   deps.doing?.register(methods);
   const topics: Topics = {

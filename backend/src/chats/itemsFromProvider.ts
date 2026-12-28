@@ -377,6 +377,8 @@ function doing(tool: string, text: string | null): string {
       return "Looks something up in the app";
     case "mcp__user__app_do":
       return "Prepares something for you";
+    case "mcp__user__workflows":
+      return "Runs or looks at workflows";
     case "mcp__user__look":
       return "Looks at the page";
     default:

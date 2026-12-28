@@ -11,6 +11,7 @@ import { ARTIFACTS_LINE, IS_ARTIFACT_TOOL } from "../artifacts/tool.ts";
 import { LOOK } from "../preview/look.ts";
 import { CHAT_NOTES, HELPER_NOTES_TEXT } from "../workspace/chatNotes.ts";
 import { ADD_FOLDER } from "../workspace/folders.ts";
+import { WORKFLOWS } from "../workflows/tool.ts";
 import { CHAT_TOOLS } from "../tools/chatTools.ts";
 import { HELPER, LEAD } from "./builtin.ts";
 import { versionOf, writeText } from "./files.ts";
@@ -219,6 +220,7 @@ export function agentRefusal(agent: SessionAgent | null, call: Pick<ToolCall, "t
   const who = call.helper === null ? agent : agent.helpers.find((h) => h.name === call.helper);
   if (!who) return "Blocked: this helper is not one the user set up.";
   if (call.tool === ASK_USER || call.tool === ASK_MAIN || (call.tool === "SendMessage" && call.helper === null) || call.tool === NOTE || call.tool === LOOK || call.tool === CONNECTIONS || call.tool === CHAT_NOTES || IS_ARTIFACT_TOOL.test(call.tool)) return null;
+  if (call.tool === WORKFLOWS) return who.uses.includes("commands") ? null : `Blocked: ${who.title} may not ${WORDS.commands}. Say in your answer which workflow should be run.`;
   if (call.tool === GET_REPO) return who.uses.includes("read") ? null : `Blocked: ${who.title} may not ${WORDS.read}. Say in your answer which code is needed.`;
   if (call.tool === ADD_FOLDER && call.helper !== null && agent.addsFolders) return (who as SessionHelper).tests === undefined ? null : `Blocked: ${who.title} was started by a helper. Say in your answer what has to change and where.`;
   if (CHAT_TOOLS.includes(call.tool) || call.tool === ADD_FOLDER) return call.helper === null ? null : "Blocked: only the main agent of the chat does this. Say it in your answer.";

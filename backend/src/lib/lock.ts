@@ -60,6 +60,8 @@ export interface Fence {
   but: readonly string[];
   /** Of the home folder and the app's it reads this, what is in `writes`, and what tools are made of. */
   reads: readonly string[];
+  /** In here a file that is called like a secret is the repo's own, such as a key made for its tests. */
+  sample?: readonly string[];
   /** Programs it needs for its own sign-in, though they are closed for others. */
   needs?: readonly string[];
 }
@@ -257,7 +259,7 @@ const SOCKETS = ["/private/var/run/mDNSResponder", "/private/var/run/syslog"];
 
 const anyCase = (regex: string) => regex.replace(/[a-z]/g, (ch) => `[${ch}${ch.toUpperCase()}]`);
 
-export function fenceProfile({ writes, but, reads, needs = [] }: Fence, { dataDir, home = homedir(), path = process.env.PATH ?? "" }: { dataDir: string; home?: string; path?: string }): string {
+export function fenceProfile({ writes, but, reads, sample = [], needs = [] }: Fence, { dataDir, home = homedir(), path = process.env.PATH ?? "" }: { dataDir: string; home?: string; path?: string }): string {
   const each = (paths: readonly string[]) => [...new Set(paths.map(realPath))].map((p) => `(subpath ${JSON.stringify(p)})`).join(" ");
   const at = realPath(home);
   const any = (...parts: string[]) => `(require-any ${parts.filter(Boolean).join(" ")})`;
@@ -273,7 +275,7 @@ export function fenceProfile({ writes, but, reads, needs = [] }: Fence, { dataDi
     ...(but.length === 0 ? [] : [`(deny file-write* ${each(but)})`, ...literals(but.map(realPath).flatMap((b) => parents(b).filter((p) => writes.map(realPath).some((w) => p === w || p.startsWith(w + sep)))))]),
     `(deny file-read-data (require-all (vnode-type REGULAR-FILE) ${any(each([at, dataDir]))} (require-not ${any(own, each(reads), tools, dots)})))`,
     // Also not to be moved: under another name it would be open.
-    `(deny file-read-data file-write* (require-all ${any(each([at, dataDir, ...writes, ...reads]))} ${secret}))`,
+    `(deny file-read-data file-write* (require-all ${any(each([at, dataDir, ...writes, ...reads]))}${sample.length === 0 ? "" : ` (require-not ${any(each(sample))})`} ${secret}))`,
     `(deny process-exec* (regex #"/(${anyCase(runs)})$"))`,
     `(deny network-outbound (require-all (remote unix-socket) (require-not (require-any ${[...writes.map(realPath).map((p) => `(remote unix-socket (subpath ${JSON.stringify(p)}))`), ...SOCKETS.map((p) => `(remote unix-socket (path-literal ${JSON.stringify(p)}))`)].join(" ")}))))`,
   ].join("\n");

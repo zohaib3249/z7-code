@@ -9,6 +9,7 @@ import { REST } from "./rest.ts";
 const PAGES: Record<string, readonly [string, string]> = {
   inbox: ["/inbox", "Inbox"],
   automations: ["/automations", "Automations"],
+  workflows: ["/automations/workflows", "Automations, Workflows"],
   repos: ["/repos", "Repos"],
   agents: ["/skills/agents", "Agents"],
   rules: ["/skills/rules", "Rules"],

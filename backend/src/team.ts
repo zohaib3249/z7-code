@@ -22,6 +22,7 @@ import { COMMITS, NOTE_AT_COMMIT } from "./automations/tool.ts";
 import { Changes } from "./lib/changes.ts";
 import { PROGRAMS_LINE } from "./later/programTools.ts";
 import { APP_LINE, REMEMBER_LINE, APP_LOOK_LINE } from "./doing/names.ts";
+import { WORKFLOWS_LINE } from "./workflows/tool.ts";
 import { LATER_LINE } from "./later/tool.ts";
 import { AppError } from "./lib/errors.ts";
 import { MemorySecrets, type Secrets } from "./lib/keychain.ts";
@@ -146,6 +147,8 @@ export interface Team {
   touches(projectId: string, files: readonly ChangedFile[]): Touch[];
   /** The rules, pages and skills that were handed to an agent with a call, by name. `stopped` = before it could change the file. */
   rulesGiven(callId: string): RulesGiven | null;
+  /** Told by the parts of the app that are made later. */
+  has: { workflows(projectId: string): boolean };
   /** Claude has a chat no longer in full view. */
   shortened(threadId: string): void;
   /** Before every tool call of every chat. */
@@ -270,6 +273,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
   };
   const updates = new RepoUpdates({ jobs, copy: rulesCopy, map: repoMap, notes: repoNotes, folderOf: (repo) => otherRepos.folderOf(repo) });
   agents.draftOf = (id) => agentDrafts.jobResult(id);
+  const has: Team["has"] = { workflows: () => false };
   return {
     jobs,
     agentDrafts,
@@ -380,7 +384,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         ...(gives ? { gives: { text: foldersText(list), helpers: watched } } : {}),
         lead: [CHECKLIST_TEXT, known ? lookItUpText(team.root, team.start, fetches) : ""].filter(Boolean).join("\n\n"),
         readTools: fetches ? [GET_REPO_LINE] : [],
-        leadTools: [...((store.startedBy(thread.id) ?? "user") === "user" ? [APP_LINE, REMEMBER_LINE, LATER_LINE, ...(!noRepo && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [PROGRAMS_LINE] : [])] : [APP_LOOK_LINE]), ...(noRepo ? [OFFER_REPO_LINE] : [])],
+        leadTools: [...((store.startedBy(thread.id) ?? "user") === "user" ? [APP_LINE, REMEMBER_LINE, LATER_LINE, ...(!noRepo && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [PROGRAMS_LINE] : [])] : [APP_LOOK_LINE]), ...(noRepo ? [OFFER_REPO_LINE] : snapshot.uses.includes("commands") && has.workflows(thread.projectId) ? [WORKFLOWS_LINE] : [])],
         notes: takesNotes,
         toolLines: (name) => toolsOf(name).map(toolLine),
         toolsOf: (name) => toolsOf(name).map((s) => s.name),
@@ -409,6 +413,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       };
     },
     rulesGiven: (callId) => notes.handed(callId),
+    has,
     shortened: (threadId) => notes.forget(threadId),
     check: (opts, call) => {
       const verdict = guard.forProvider(opts.threadId, call, opts.skills?.agent ?? null);

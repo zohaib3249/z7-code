@@ -1,0 +1,80 @@
+import { flowWords } from "../../../shared/flowWords.ts";
+import type { FlowRun, FlowRunRow } from "../../../shared/workflows.ts";
+import { AppError } from "../lib/errors.ts";
+import { USER_SERVER } from "../tools/askUser.ts";
+import { type OwnTool, OwnToolError } from "../tools/ownServer.ts";
+import type { Workflows } from "./workflows.ts";
+
+export const WORKFLOWS = `mcp__${USER_SERVER}__workflows`;
+export const WORKFLOWS_LINE = `${WORKFLOWS}: run this repo's own checks (.github/workflows) here, on this chat's code as it is now, and read what failed. Before you say that a change is done, run the one that tests it.`;
+
+const WAIT_MS = 4 * 60_000;
+const TAIL = 60;
+const LONG_TAIL = 400;
+const HOW = `Runs the workflows of this repo on this computer, in a copy of this chat's folder with what is not committed. Nothing is pushed, published or deployed, and your folder is not touched. The user sees each run on the page Workflows.
+- Nothing at all: the list, and the last runs.
+- \`run\`: file names of the list. It waits up to 4 minutes and says how it went, with the end of what failed.
+- \`result\`: the number of a run: how it stands now; waits when it is not over. With \`job\` more of what that job wrote.
+- \`stop\`: the number of a run.
+"not here" = made for GitHub, Windows or a container: no fault of the code.`;
+
+export function workflowsTool(flows: Workflows, { projectId, branch }: { projectId: string; branch(): Promise<string | null> }): OwnTool {
+  const byNumber = (n: number): FlowRunRow => {
+    const found = flows.numbered(projectId, n);
+    if (!found) throw new OwnToolError(`There is no run ${n}.`);
+    return found;
+  };
+  const line = (r: FlowRunRow) => `${r.number}. ${r.name} (${r.file}) on ${r.branch}: ${flowWords(r.state)}${r.note ? `. ${r.note}` : ""}`;
+  const told = (r: FlowRun, more?: string): string => {
+    const jobs = r.jobs.map((j) => {
+      const bad = j.steps.findIndex((s) => s.state === "failed" && !s.note?.includes("lets this step fail"));
+      const wanted = more !== undefined && (j.key === more || j.name === more);
+      const lines = wanted || (j.state === "failed" && bad >= 0) ? flows.tail(r.id, j.key, wanted ? null : bad, wanted ? LONG_TAIL : TAIL) : [];
+      const left = j.steps.filter((s) => s.state === "not_here").map((s) => s.name);
+      return `- ${j.name}: ${flowWords(j.state)}${j.note ? `. ${j.note}` : ""}${bad >= 0 ? `. Step “${j.steps[bad]!.name}”: ${j.steps[bad]!.note ?? "failed"}` : ""}${left.length > 0 ? `. Left out here: ${left.join(", ")}` : ""}${lines.length > 0 ? `\n\`\`\`\n${lines.join("\n")}\n\`\`\`` : ""}`;
+    });
+    return `${line(r)}\n${jobs.join("\n")}${r.files.length > 0 ? `\nKept files: ${r.files.map((f) => f.name).join(", ")} in ${r.folder}` : ""}`;
+  };
+  return {
+    name: "workflows",
+    about: HOW,
+    takes: {},
+    shape: {
+      type: "object",
+      properties: {
+        run: { type: "array", items: { type: "string" }, description: 'File names: ["ci.yml"]' },
+        inputs: { type: "object", additionalProperties: { type: "string" }, description: "What the workflow asks for, when it asks" },
+        result: { type: "number" },
+        job: { type: "string", description: "With result: the name of a job" },
+        stop: { type: "number" },
+      },
+    },
+    run: async (raw) => {
+      const g = raw as unknown as { run?: unknown; inputs?: Record<string, unknown>; result?: number; job?: string; stop?: number };
+      try {
+        if (typeof g.stop === "number") return flows.stopRun(byNumber(g.stop).id), `Run ${g.stop} is being stopped.`;
+        if (typeof g.result === "number") {
+          const { id } = byNumber(g.result);
+          await flows.wait([id], WAIT_MS);
+          return told(flows.run(id), g.job);
+        }
+        if (g.run !== undefined) {
+          const files = (Array.isArray(g.run) ? g.run : [g.run]).map(String);
+          const on = await branch();
+          if (on === null) throw new OwnToolError("This folder is on no branch, so there is nothing to run them on.");
+          const inputs = Object.fromEntries(Object.entries(g.inputs ?? {}).map(([k, v]) => [k, String(v)]));
+          const ids = flows.begin({ projectId, files, branch: on, event: Object.keys(inputs).length > 0 ? "workflow_dispatch" : null, inputs }, "agent");
+          await flows.wait(ids, WAIT_MS);
+          return ids.map((id) => told(flows.run(id))).join("\n\n");
+        }
+        const { workflows } = await flows.get(projectId);
+        if (workflows.length === 0) return "This repo has no workflows.";
+        const list = workflows.map((w) => `- ${w.file} (${w.name}): ${w.problem ?? (w.events.length === 0 ? "only used by others" : w.jobs.map((j) => `${j.name}${j.notHere ? " (not here)" : ""}`).join(", "))}${w.inputs.length > 0 ? `. Asks for: ${w.inputs.map((i) => `${i.name}${i.needed ? "" : "?"}${i.options.length > 0 ? ` (${i.options.join(" | ")})` : ""}`).join(", ")}` : ""}`);
+        const last = flows.runs(projectId).runs.slice(0, 8).map(line);
+        return `${list.join("\n")}\n\nLast runs:\n${last.join("\n") || "none"}`;
+      } catch (err) {
+        throw err instanceof AppError ? new OwnToolError(err.message) : err;
+      }
+    },
+  };
+}

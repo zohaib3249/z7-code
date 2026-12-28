@@ -1,0 +1,295 @@
+// Real runs of made-up workflows, behind the real lock. Nothing is fetched.
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { Changes } from "../lib/changes.ts";
+import { lockAround } from "../lib/lock.ts";
+import { newStore, seedProject } from "../test/fixtures.ts";
+import { tempHome } from "../test/tempHome.ts";
+import type { FlowRun } from "../../../shared/workflows.ts";
+import { fits } from "./versions.ts";
+import { workflowsTool } from "./tool.ts";
+import { Workflows } from "./workflows.ts";
+
+const onMac = { skip: process.platform !== "darwin" };
+const cleanups: (() => unknown)[] = [];
+after(async () => {
+  for (const c of cleanups.reverse()) await c();
+});
+
+function setup(files: Record<string, string>, atOnce = 4) {
+  const { dir, cleanup } = tempHome();
+  const root = join(dir, "shop");
+  const put = (path: string, text: string) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  };
+  for (const [path, text] of Object.entries(files)) put(path.endsWith(".yml") && !path.includes("/") ? `.github/workflows/${path}` : path, text);
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Kim", "-c", "user.email=kim@example.invalid", ...args], { cwd: root, encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  git("remote", "add", "origin", "https://github.com/acme/shop.git");
+  git("add", "-A");
+  git("commit", "-qm", "First shop");
+  const { db, store } = newStore();
+  const project = seedProject(store);
+  db.prepare("UPDATE projects SET root_path = ? WHERE id = ?").run(root, project.id);
+  const dataDir = join(dir, "data");
+  mkdirSync(dataDir);
+  lockAround(dataDir, 1);
+  const flows = new Workflows({ db, store, changes: new Changes(), dataDir, atOnce });
+  cleanups.push(cleanup, () => flows.stop());
+  const go = async (file: string, more: { event?: string; inputs?: Record<string, string>; branch?: string } = {}): Promise<FlowRun> => {
+    const ids = flows.begin({ projectId: project.id, files: [file], branch: more.branch ?? "main", event: more.event ?? null, inputs: more.inputs ?? {} }, "you");
+    await flows.wait(ids, 60_000);
+    return flows.run(ids[0]!);
+  };
+  const text = (run: FlowRun, job: string) => flows.log(run.id, job, 0).lines.map((l) => l.text).join("\n");
+  return { root, put, git, flows, project, go, text, db };
+}
+const states = (run: FlowRun) => Object.fromEntries(run.jobs.map((j) => [j.name, j.state]));
+
+test("jobs wait for each other, hand over outputs, and a matrix runs each combination", onMac, async () => {
+  const s = setup({ "ci.yml": `name: CI
+on: { push: { branches: [main] }, pull_request: }
+env: { SHOP: acme }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs: { tag: "\${{ steps.t.outputs.tag }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - id: t
+        run: |
+          echo "tag=v-$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          echo "LATER=yes" >> $GITHUB_ENV
+          echo "# Built" >> $GITHUB_STEP_SUMMARY
+      - run: test "$LATER" = yes && test "$SHOP" = acme && cat hello.txt
+      - if: failure()
+        run: exit 1
+  test:
+    needs: build
+    runs-on: \${{ matrix.os }}
+    strategy: { matrix: { os: [ubuntu-latest, macos-latest], n: [1, 2] } }
+    steps:
+      - name: Number \${{ matrix.n }}
+        run: echo "got \${{ needs.build.outputs.tag }} on $RUNNER_OS \${{ matrix.n == 2 && 'two' || 'one' }}"
+  win: { runs-on: windows-latest, steps: [{ run: dir }] }
+  last: { needs: [test, win], if: "always()", runs-on: ubuntu-latest, steps: [{ run: "echo \${{ needs.test.result }} \${{ needs.win.result }}" }] }
+`, "hello.txt": "hello from the shop\n" });
+  const run = await s.go("ci.yml");
+  assert.deepEqual(states(run), { build: "passed", "test (ubuntu-latest, 1)": "passed", "test (ubuntu-latest, 2)": "passed", "test (macos-latest, 1)": "passed", "test (macos-latest, 2)": "passed", win: "not_here", last: "passed" });
+  assert.deepEqual([run.state, run.event, run.title, run.summary.trim(), run.number], ["partly", "push", "First shop", "# Built", 1]);
+  assert.match(s.text(run, "build"), /hello from the shop/);
+  assert.match(s.text(run, "test 2"), /got v-main on macOS two/);
+  assert.match(s.text(run, "last"), /success skipped/);
+  assert.deepEqual(run.jobs[0]!.steps.map((x) => x.state), ["passed", "passed", "passed", "skipped"]);
+  assert.equal(run.jobs[2]!.steps[0]!.name, "Number 2");
+});
+
+test("a step that fails ends its job and those that need it; one that may fail doesn't", onMac, async () => {
+  const s = setup({ "ci.yml": `on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - { run: exit 3, continue-on-error: true, id: soft }
+      - run: echo "\${{ steps.soft.outcome }}/\${{ steps.soft.conclusion }}"
+      - run: false | true
+      - { run: "false | true", shell: bash }
+      - run: echo never
+      - { if: always(), run: "echo tidy" }
+  b: { needs: a, runs-on: ubuntu-latest, steps: [{ run: echo b }] }
+` });
+  const run = await s.go("ci.yml");
+  assert.equal(run.state, "failed");
+  assert.deepEqual(run.jobs[0]!.steps.map((x) => x.state), ["failed", "passed", "passed", "failed", "skipped", "passed"]);
+  assert.match(run.jobs[0]!.steps[3]!.note!, /error 1/);
+  assert.match(s.text(run, "a"), /failure\/success/);
+  assert.equal(run.jobs[1]!.state, "skipped");
+  assert.match(run.jobs[1]!.note!, /“a” did not go through/);
+});
+
+test("files are kept and handed on; actions that send out are left out", onMac, async () => {
+  const s = setup({ "ci.yml": `on: push
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    steps:
+      - run: mkdir -p out/deep && echo one > out/a.txt && echo two > out/deep/b.txt && echo no > out/skip.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: |
+            out
+            !out/*.log
+      - { uses: aws-actions/configure-aws-credentials@v4, with: { role-to-assume: x } }
+      - { uses: actions/upload-artifact@v4, with: { name: secret, path: ${homedir()}/.zshrc } }
+  use:
+    needs: make
+    runs-on: ubuntu-latest
+    steps:
+      - { uses: actions/download-artifact@v4, with: { name: site, path: got } }
+      - run: cat got/a.txt got/deep/b.txt; test ! -e got/skip.log
+` });
+  const run = await s.go("ci.yml");
+  assert.deepEqual(states(run), { make: "partly", use: "passed" });
+  assert.match(run.jobs[0]!.steps[2]!.note!, /signs in or sends/);
+  assert.match(run.jobs[0]!.steps[3]!.note!, /Nothing was found/);
+  assert.deepEqual(run.files, [{ name: "site", bytes: 8 }]);
+  assert.equal(readFileSync(join(run.folder, "site/deep/b.txt"), "utf8"), "two\n");
+});
+
+test("own actions and workflows of the same repo", onMac, async () => {
+  const s = setup({
+    ".github/actions/hi/action.yml": `inputs: { who: { default: you } }
+outputs: { said: { value: "\${{ steps.s.outputs.said }}" } }
+runs:
+  using: composite
+  steps:
+    - { id: s, shell: bash, run: "echo said=hi-\${{ inputs.who }} >> $GITHUB_OUTPUT" }
+`,
+    ".github/actions/js/action.yml": "inputs: { a-b: { required: true } }\nruns: { using: node20, main: main.js, post: post.js }\n",
+    ".github/actions/js/main.js": `const fs = require("fs"); fs.appendFileSync(process.env.GITHUB_OUTPUT, "up=" + process.env["INPUT_A-B"].toUpperCase() + "\\n"); console.log("::add-mask::hunter22"); console.log("::warning file=x.js,line=3::careful hunter22"); fs.appendFileSync(process.env.GITHUB_STATE, "k=v\\n");`,
+    ".github/actions/js/post.js": `console.log("post " + process.env.STATE_k);`,
+    "part.yml": `on: { workflow_call: { inputs: { n: { type: number, default: 4 } }, outputs: { r: { value: "\${{ jobs.in.outputs.r }}" } } } }
+jobs: { in: { runs-on: ubuntu-latest, outputs: { r: "\${{ steps.x.outputs.r }}" }, steps: [{ id: x, run: "echo r=n\${{ inputs.n }} >> $GITHUB_OUTPUT" }] } }
+`,
+    "ci.yml": `on: { workflow_dispatch: { inputs: { who: { required: true } } } }
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - { id: h, uses: ./.github/actions/hi, with: { who: "\${{ inputs.who }}" } }
+      - { id: j, uses: ./.github/actions/js, with: { a-b: shout } }
+      - run: echo "\${{ steps.h.outputs.said }} \${{ steps.j.outputs.up }}"
+  call: { uses: ./.github/workflows/part.yml, with: { n: 7 } }
+  z: { needs: call, runs-on: ubuntu-latest, steps: [{ run: "echo \${{ needs.call.outputs.r }}" }] }
+`,
+  });
+  await assert.rejects(async () => s.go("ci.yml"), /needs a value for “who”/);
+  await assert.rejects(async () => s.go("part.yml"), /only used by other/);
+  const run = await s.go("ci.yml", { inputs: { who: "kim" } });
+  assert.deepEqual(states(run), { a: "passed", "call / in": "passed", z: "passed" });
+  const text = s.text(run, "a");
+  assert.match(text, /hi-kim SHOUT/);
+  assert.match(text, /careful \*\*\* \(x\.js:3\)/);
+  assert.match(text, /post v/);
+  assert.match(s.text(run, "z"), /n7/);
+});
+
+test("it runs with what is not committed, and nothing it does reaches the user's folder or home", onMac, async () => {
+  const s = setup({ "ci.yml": `on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cat a.txt new.txt; test ! -e gone.txt; test ! -e .env; echo changed > a.txt; echo "$HOME"
+      - { run: "echo x > '${homedir()}/z7-should-not-be'", continue-on-error: true }
+      - { run: "git push origin main", continue-on-error: true }
+      - { run: "docker ps", continue-on-error: true }
+      - run: sudo -E echo as root; sudo apt-get install -y jq
+      - run: "test -z \\"$AWS_PROFILE$GITHUB_TOKEN\${{ secrets.KEY }}\\""
+`, "a.txt": "old\n", "gone.txt": "x\n" });
+  s.put("a.txt", "edited\n");
+  s.put("new.txt", "new one\n");
+  s.put(".env", "KEY=1\n");
+  s.git("rm", "-q", "gone.txt");
+  const run = await s.go("ci.yml");
+  const text = s.text(run, "a");
+  assert.equal(run.state, "passed", text);
+  assert.equal(run.unsaved, 3);
+  assert.match(text, /edited\nnew one/);
+  assert.doesNotMatch(text, new RegExp(`^${homedir()}$`, "m"));
+  assert.match(text, /as root/);
+  assert.match(text, /Left out, as this is not Linux: apt-get install -y jq/);
+  assert.match(run.jobs[0]!.steps[3]!.note!, /reach GitHub/);
+  assert.equal(readFileSync(join(s.root, "a.txt"), "utf8"), "edited\n");
+  assert.ok(!existsSync(join(homedir(), "z7-should-not-be")));
+});
+
+test("Stop ends what runs, and a server left in the background ends with its job", onMac, async () => {
+  const s = setup({ "ci.yml": `on: push
+jobs:
+  a: { runs-on: ubuntu-latest, steps: [{ run: "sleep 61 &\\necho $! > $RUNNER_TEMP/pid; echo pid=$!" }, { run: "kill -0 $(cat $RUNNER_TEMP/pid) && kill $(cat $RUNNER_TEMP/pid) && echo it was $((1+1))" }, { run: "sleep 63 & echo other=$!" }] }
+`, "slow.yml": "on: push\njobs:\n  a: { runs-on: x, steps: [{ run: 'echo begun; sleep 62' }, { run: echo no }] }\n  b: { runs-on: x, steps: [{ run: sleep 62 }] }\n" }, 1);
+  const run = await s.go("ci.yml");
+  const text = s.text(run, "a");
+  assert.match(text, /it was 2/);
+  assert.throws(() => process.kill(Number(/other=(\d+)/.exec(text)![1]), 0));
+
+  const [id] = s.flows.begin({ projectId: s.project.id, files: ["slow.yml"], branch: "main", event: null, inputs: {} }, "you") as [string];
+  for (let i = 0; i < 100 && !s.flows.run(id).jobs.some((j) => j.state === "running" && j.steps[0]?.state === "running"); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(s.flows.run(id).jobs.map((j) => j.state), ["running", "waiting"]);
+  s.flows.stopRun(id);
+  await s.flows.wait([id], 5_000);
+  const stopped = s.flows.run(id);
+  assert.deepEqual([stopped.state, ...stopped.jobs.map((j) => j.state), ...stopped.jobs[0]!.steps.map((x) => x.state)], ["stopped", "stopped", "stopped", "stopped", "stopped"]);
+  assert.throws(() => s.flows.stopRun(id), /over already/);
+  // Room again for the next one.
+  const next = await s.go("ci.yml");
+  assert.equal(next.state, "passed", JSON.stringify(next.jobs) + s.text(next, "a"));
+});
+
+test("mistakes in a file are said, and nothing of it runs", onMac, async () => {
+  const s = setup({ "loop.yml": "on: push\njobs:\n  a: { needs: b, runs-on: x, steps: [] }\n  b: { needs: a, runs-on: x, steps: [] }\n  c: { runs-on: x, steps: [{ run: touch /tmp/no }] }\n", "expr.yml": "on: push\njobs:\n  a: { runs-on: x, steps: [{ run: \"echo ${{ nope( }}\" }] }\n" });
+  const loop = await s.go("loop.yml");
+  assert.equal(loop.state, "failed");
+  assert.match(loop.note!, /wait for each other/);
+  assert.ok(loop.jobs.every((j) => j.state === "stopped"));
+  const expr = await s.go("expr.yml");
+  assert.match(expr.jobs[0]!.steps[0]!.note!, /nope/);
+});
+
+test("by itself after a commit, on what was committed; a failed one is counted until it is seen", onMac, async () => {
+  const s = setup({ "ci.yml": "on: push\njobs:\n  a: { runs-on: x, steps: [{ uses: actions/checkout@v4 }, { run: grep good a.txt }] }\n", "a.txt": "good\n" });
+  s.flows.setAuto(s.project.id, "ci.yml", true);
+  const look = () => (s.flows as unknown as { look(): Promise<void> }).look();
+  await new Promise((r) => setTimeout(r, 300));
+  await look();
+  assert.equal(s.flows.runs(s.project.id).runs.length, 0);
+  s.put("a.txt", "bad\n");
+  s.git("commit", "-qam", "Break it");
+  s.put("a.txt", "good\n");
+  await look();
+  await look();
+  const { runs } = s.flows.runs(s.project.id);
+  assert.equal(runs.length, 1);
+  await s.flows.wait([runs[0]!.id], 20_000);
+  assert.deepEqual([s.flows.run(runs[0]!.id).state, s.flows.run(runs[0]!.id).by, s.flows.counts()], ["failed", "auto", { failed: 1, running: 0 }]);
+  s.flows.run(runs[0]!.id, true);
+  assert.equal(s.flows.counts().failed, 0);
+  const all = await s.flows.get(s.project.id);
+  assert.deepEqual([all.workflows[0]!.auto, all.workflows[0]!.last?.state, all.places], [true, "failed", [{ branch: "main", folder: "own", unsaved: 1 }]]);
+});
+
+test("an agent lists them, runs them on its branch and reads what failed", onMac, async () => {
+  const s = setup({ "ci.yml": "on: push\njobs:\n  unit: { runs-on: x, steps: [{ run: echo fine }, { run: 'echo expected 2 got 3; exit 1' }, { uses: docker/login-action@v3 }] }\n", "win.yml": "on: push\njobs: { w: { runs-on: windows-latest, steps: [] } }\n" });
+  const tool = workflowsTool(s.flows, { projectId: s.project.id, branch: async () => "main" });
+  const ask = async (g: object) => String(await tool.run(g as never));
+  assert.match(await ask({}), /- ci\.yml \(ci\): unit\n- win\.yml \(win\): w \(not here\)[^]*Last runs:\nnone/);
+  const said = await ask({ run: ["ci.yml"] });
+  assert.match(said, /^1\. ci \(ci\.yml\) on main: Failed\n- unit: Failed\. Step “echo expected 2 got 3; exit 1”: It ended with error 1\.\n```\nexpected 2 got 3\n```$/);
+  assert.match(await ask({ result: 1, job: "unit" }), /fine\nexpected/);
+  await assert.rejects(ask({ stop: 1 }), /over already/);
+  await assert.rejects(ask({ run: ["no.yml"] }), /not there any more/);
+  assert.equal(s.flows.runs(s.project.id).runs[0]!.by, "agent");
+});
+
+test("a run that was open when the app closed is shown as stopped", onMac, async () => {
+  const s = setup({ "ci.yml": "on: push\njobs:\n  a: { runs-on: x, steps: [{ run: echo }] }\n" });
+  const run = await s.go("ci.yml");
+  s.db.prepare("UPDATE workflow_runs SET state = 'running'").run();
+  s.flows.start();
+  assert.equal(s.flows.run(run.id).state, "stopped");
+  assert.match(s.flows.run(run.id).note!, /was closed/);
+});
+
+test("versions", () => {
+  for (const [v, w] of [["20.11.1", "20"], ["20.11.1", "20.x"], ["3.13.2", ">=3.10"], ["3.12.1", ">=3.10,<3.13"], ["22.1.0", "18 || 22"], ["20.4.0", "^20.1"], ["18.0.0", "lts/*"], ["3.10.4", "3.10"], ["20.1.0", "v20"]] as const) assert.ok(fits(v, w), `${v} ${w}`);
+  for (const [v, w] of [["3.1.0", "3.10"], ["21.0.0", "20"], ["3.13.0", "<3.13"], ["21.0.0", "^20.1"], ["20.0.0", "lts/iron"]] as const) assert.ok(!fits(v, w), `${v} ${w}`);
+});

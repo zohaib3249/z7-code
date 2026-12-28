@@ -866,6 +866,38 @@ export const migrations: readonly string[] = [
   ALTER TABLE repo_work ADD COLUMN asked_by TEXT;
   ALTER TABLE repo_work ADD COLUMN hop INTEGER NOT NULL DEFAULT 0;
   `,
+  // Runs of a repo's `.github/workflows` on this computer. Their logs and files lie in the app's folder.
+  `
+  CREATE TABLE workflow_runs (
+    id TEXT PRIMARY KEY,
+    number INTEGER NOT NULL,
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    file TEXT NOT NULL,
+    name TEXT NOT NULL,
+    event TEXT NOT NULL,
+    inputs_json TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    sha TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    unsaved INTEGER NOT NULL DEFAULT 0,
+    by_whom TEXT NOT NULL,
+    state TEXT NOT NULL,
+    note TEXT,
+    jobs_json TEXT NOT NULL DEFAULT '[]',
+    summary TEXT NOT NULL DEFAULT '',
+    seen INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    started_at TEXT,
+    ended_at TEXT
+  );
+  CREATE INDEX workflow_runs_project ON workflow_runs(project_id, created_at);
+  -- Run by themselves after each commit.
+  CREATE TABLE workflow_auto (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    file TEXT NOT NULL,
+    PRIMARY KEY (project_id, file)
+  );
+  `,
 ];
 
 /** What this app writes. */

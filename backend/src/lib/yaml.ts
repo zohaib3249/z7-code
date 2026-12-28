@@ -18,7 +18,8 @@ interface Line {
   text: string;
 }
 
-export function readYaml(text: string): Yaml {
+/** `plainAs` = what a value without quotes is, where `true` and `"true"` are not the same. With it `&name` and `*name` count too. */
+export function readYaml(text: string, plainAs?: (text: string, line: number) => Yaml): Yaml {
   const raw = text.replace(/^﻿/, "").split(/\r?\n/);
   const lines: Line[] = [];
   raw.forEach((l, i) => {
@@ -27,7 +28,7 @@ export function readYaml(text: string): Yaml {
     if (body === "" || body.startsWith("#") || body === "---") return;
     lines.push({ n: i + 1, indent: l.length - l.trimStart().length, text: l.trimEnd().trimStart() });
   });
-  const reader = new Reader(lines, raw);
+  const reader = new Reader(lines, raw, plainAs);
   const value = reader.block(0);
   reader.end();
   return value;
@@ -39,10 +40,15 @@ class Reader {
   private at = 0;
   private readonly lines: Line[];
   private readonly raw: string[];
+  private readonly plainAs: (text: string, line: number) => Yaml;
+  /** Parts with a name, to be repeated further down. */
+  private readonly named: Map<string, Yaml> | null;
 
-  constructor(lines: Line[], raw: string[]) {
+  constructor(lines: Line[], raw: string[], plainAs?: (text: string, line: number) => Yaml) {
     this.lines = lines;
     this.raw = raw;
+    this.plainAs = plainAs ?? ((t) => t);
+    this.named = plainAs ? new Map() : null;
   }
 
   end(): void {
@@ -101,11 +107,23 @@ class Reader {
 
   /** A value that starts on `line`; lines further in than `indent` can belong to it. */
   private value(text: string, line: Line, indent: number): Yaml {
+    const name = this.named && /^([&*])([\w-]+)\s*(.*)$/.exec(text);
+    if (name && name[1] === "&") {
+      const next = this.lines[this.at];
+      const own = name[3] !== "" && !name[3]!.startsWith("#") ? this.value(name[3]!, line, indent) : next && next.indent === indent && /^-(\s|$)/.test(next.text) && !/^-/.test(line.text) ? this.list(indent) : this.block(indent + 1);
+      this.named!.set(name[2]!, own);
+      return own;
+    }
+    if (name) {
+      const own = this.named!.get(name[2]!);
+      if (own === undefined) throw new YamlError(line.n, `there is no part called “${name[2]}” further up.`);
+      return own;
+    }
     if (/^[|>][+-]?\d*\s*(#.*)?$/.test(text)) return this.long(text[0] === "|", line, indent);
     if (/^[[{]/.test(text)) {
       let all = text;
       for (;;) {
-        const flow = new Flow(all, line.n);
+        const flow = new Flow(all, line.n, this.plainAs);
         const value = flow.read();
         if (value !== undefined) return value;
         const next = this.lines[this.at];
@@ -131,7 +149,7 @@ class Reader {
       this.at += 1;
     }
     if (/:(\s|$)/.test(all)) throw new YamlError(line.n, 'text with ": " in it needs quotes.');
-    return all;
+    return this.plainAs(all, line.n);
   }
 
   private long(keep: boolean, line: Line, indent: number): string {
@@ -159,10 +177,12 @@ class Flow {
   private i = 0;
   private readonly s: string;
   private readonly n: number;
+  private readonly plainAs: (text: string, line: number) => Yaml;
 
-  constructor(s: string, n: number) {
+  constructor(s: string, n: number, plainAs: (text: string, line: number) => Yaml) {
     this.s = s;
     this.n = n;
+    this.plainAs = plainAs;
   }
 
   read(): Yaml | undefined {
@@ -212,7 +232,7 @@ class Flow {
         this.comma("}");
       }
     }
-    return this.word(false);
+    return /["']/.test(c) ? this.word(false) : this.plainAs(this.word(false), this.n);
   }
 
   private comma(end: string): void {

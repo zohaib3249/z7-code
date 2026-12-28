@@ -12,11 +12,11 @@ import { APP_SAYS, USER_WRITES } from "../runs/userWrites.ts";
 
 /** For the chat's own agent, from the start. */
 export const CHECKLIST_TEXT = `# Checklist
-A change in three or more steps, or in several repos, gets a list before the first one; smaller work gets none. Load its tools once: ToolSearch with "select:TaskCreate,TaskUpdate". One point per step the user would recognise, the check at the end as its own. Set a point to in_progress when you start it and to completed as soon as it is done. The user sees it and may change it. End by saying which points are still open.`;
+Before a change in three or more steps, or in several repos, make a list; smaller work needs none. The user follows it and may change it. Load its tools once: ToolSearch with "select:TaskCreate,TaskUpdate". One point per step the user would recognise, the final check as its own. Set a point to in_progress when you start it and to completed as soon as it is done. If points are still open at the end, say which.`;
 
 /** For another program than Claude, which has a list tool of its own or none. */
 export const OWN_LIST_TEXT = `# Checklist
-Whatever you build or change in three or more steps gets a list before the first change, with your own tool for it (todowrite, update_plan or what you have); smaller work gets none. One point per step the user would recognise, with the check at the end as its own point. Keep it up to date as you go: one point in progress, and done as soon as it is done. The user sees it beside the chat. Without such a tool, leave it out.`;
+Before a change in three or more steps, make a list with your own tool for it (todowrite, update_plan or what you have); smaller work needs none. The user follows it beside the chat. One point per step the user would recognise, the final check as its own. Keep one point in progress, and mark it done as soon as it is. Without such a tool, leave it out.`;
 
 interface Note extends PointNote {
   /** Of the user: Claude was given it. */

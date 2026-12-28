@@ -51,7 +51,7 @@ export function readReport(given: Record<string, unknown>): Report {
 /** `take` keeps it and returns what comes next for Claude, or throws an OwnToolError. */
 export const reportTool = (take: (report: Report) => Promise<string>): OwnTool => ({
   name: "report",
-  about: "Say that a step of the work is over: plan, code, test, review or pull. The app checks it, shows the user one line, and tells you what comes next. Call it once at the end of each step. For pull, the app opens the pull request with what you give it, or leaves the work on this computer when the user wants that.",
+  about: "Report that a step of the work is over: plan, code, test, review or pull, in this order, once each. The app checks it, shows the user your line, and tells you what comes next. For pull, the app opens the pull request with your title and text, or leaves the work on this computer if the user wants that.",
   always: true,
   takes: {},
   shape: {
@@ -71,22 +71,22 @@ export const reportTool = (take: (report: Report) => Promise<string>): OwnTool =
 });
 
 /** Nothing is sent, because the user said so. */
-export const END_HERE = `Nothing was sent, and the user sees where the work is. Tell them in a few sentences what is different now, how it was tested, and the branch it is on. Then end your answer. If they want the pull request later, report step "pull" with a title and a text: the app asks them once and opens it.`;
-export const END = "Tell the user in a few sentences what is different now and how it was tested. If something changed that other repos use, say for each of them what it means there, as your instructions tell you. Then end your answer.";
+export const END_HERE = `Nothing was sent, and the user sees where the work is. Tell them in two to four sentences what is different now, how it was tested, and the branch it is on. Then end your answer. If they want the pull request later, report step "pull" with a title and a text: the app asks them once and opens it.`;
+export const END = "Tell the user in two to four sentences what is different now and how it was tested. If something changed that other repos use, add the lines about them. Then end your answer.";
 
 /** How a round goes, told once the lead knows that something has to change. */
 export const ROUND_TEXT = (stop: AutoStop, own: boolean, kept = false) => `# From here on it goes by itself, ${kept ? "up to the commit. Nothing is sent" : "up to the pull request"}
-The app shows the user where the work is: ${STAGES.map((s) => STAGE_NAMES[s]).join(", ")}. You lead it. At the end of each step call the tool ${REPORT}; the app checks it and says what comes next. Go on in the same answer, don't stop between two steps. Only while agents work for you, end your turn with one short sentence: you are told when one is done, and go on then.
-- Leave out what this work doesn't need: a change of one line needs no planner and no reviewer. Testing is never left out; when it can't be done, report that.
-- What has to change in another repo or folder belongs to this work: add it with add_folder, change, test and commit it there too.
-- Parts that change no common file go to agents of their own, started at the same time. Never two on one file.
-- The user is not watching. Ask with mcp__user__ask only what would change the result and only they can know. Everything else you decide, and say it in the report.
-- ${own ? "You work in the user's own folder, where other work of theirs may be: make no commit and no branch unless they ask. It ends after the review." : "Commit when the work is tested."} Never push, never open or merge a pull request, and never answer anybody on GitHub or in Jira: ${kept ? `the user wants nothing sent, and the app holds to it. Report step "pull" with outcome "none"` : `the app opens the pull request at that step, one for each repo you changed, merging stays with the user. If the user wants no pull request or nothing pushed, report that step with outcome "none"`}.
-- What failed has failed, and what was not run is not passed. Say it as it is.${stop === "plan" ? `\n- The user wants to read the plan before anything changes. Show it with the plan tool, report step "plan", and end your answer. Changes are refused until they start it.` : ""}`;
+The app shows the user where the work is: ${STAGES.map((s) => STAGE_NAMES[s]).join(", ")}. You lead it. At the end of each step call ${REPORT}, in this order; the app checks it and says what comes next. Go on in the same answer. Only while agents work for you, end your turn with one short sentence: you are told when one is done.
+- Leave out what this work doesn't need: a change of a few lines needs no planner and no reviewer. Always test; if that can't be done, report it.
+- Run the tests as one plain command, without a pipe or another command behind it: only then does the app see whether they passed. Commit after the tests are reported.
+- What has to change in another repo belongs to this work: add it with add_folder, then change, test and commit it there too.
+- The user is not watching, so ask only what would change the result and only they can know. Decide everything else, and say it in the report.
+- ${own ? "You work in the user's own folder, where other work of theirs may be: make no commit and no branch unless they ask. It ends after the review." : "Commit once the tests are reported."} Never push, never open or merge a pull request, and never answer anybody on GitHub or in Jira: ${kept ? `the user wants nothing sent, and the app holds to it. Report step "pull" with outcome "none"` : `the app opens the pull request at that step, one for each repo you changed, merging stays with the user. If the user wants no pull request or nothing pushed, report that step with outcome "none"`}.
+- Report what really happened: a test that was not run has not passed.${stop === "plan" ? `\n- The user wants to read the plan before anything changes. Show it with the plan tool, report step "plan", and end your answer. Changes are refused until they start it.` : ""}`;
 
 export const NEXT = {
   code: "Kept. Now the change itself. Name in the coder's task the rules and the skill that fit this kind of change.",
-  test: `Kept. Now the tests: let the tester run what this can break, and write what is missing for it. Run the command by itself, without a pipe or another command behind it, so that a failure counts. Then report step "test" with exactly that command.`,
+  test: `Kept. Now the tests: let the tester run what this can break, and write what is missing for it. Run the command by itself, without a pipe. Then report step "test" with exactly that command.`,
   review: `Kept, the app saw the tests pass. Now the review: the reviewer reads the whole change against the rules too. What is really wrong and every broken rule goes back to the same coder, then the reviewer looks there again; matters of taste stay. Report step "review". For a change of a few lines you may leave it out and go on to the pull request.`,
   reviewUntested: `Kept; the user is told that nothing was tested. Now the review, more careful than usual, against the rules too. Report step "review".`,
   pull: `Kept. Now commit everything that belongs to this work, in each repo where files changed, leave out files that don't belong in the repo, and report step "pull" with a title and a text; with outcome "none" instead if the user wants nothing sent.`,

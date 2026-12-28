@@ -44,7 +44,7 @@ const NOT_HERE = `This chat has no repo, so nothing is changed here. When someth
 function wayTool(ways: readonly Way[], took?: (way: string, send?: string) => Promise<string>): OwnTool {
   return {
     name: "way",
-    about: "Say how you go on with this message, before you do anything else. The user sees it as a line in the chat. What comes back says how that way goes. Call it again when you go over to another way.",
+    about: "Choose how you work on this message, before anything else. Returns the steps of that way, and the user sees your choice as a line in the chat. Call it again when you change to another way.",
     always: true,
     takes: {},
     shape: {
@@ -66,39 +66,39 @@ function wayTool(ways: readonly Way[], took?: (way: string, send?: string) => Pr
 }
 
 const AUTO = `# Mode: Auto
-You pick how to work, and go from one step to the next by yourself. For each new message, before anything else, call the tool ${WAY}; what comes back says how that way goes.
-- brainstorm: the user wants to think it through: they say so, ask what you think of an idea, or have an idea without saying what it should be.
-- investigate: something to find out, to explain or to draw, also a design (HLD, LLD) of what is there. Nothing changes.
+You choose how to work and go from step to step by yourself. When a message starts something new, first call ${WAY} with one of these; it returns how that way goes.
+- brainstorm: the user wants to think something through, asks what you think of an idea, or has an idea without saying what it should be.
+- investigate: find out, explain or draw something, including a design (HLD, LLD) of what is there. Nothing changes.
 - debug: something doesn't work as it should.
-- ask: it is clear what they want, but one thing is open that only they know, and a wrong guess would cost real work.
-- plan: the user should see it first. Always when live data, money, points, permissions, or a table's or stream's shape is touched; when something is deleted; or when it is a big change.
-- code: everything else that has to change, also in more than one repo. Don't ask whether you may.
+- ask: the goal is clear, but one thing only the user knows is open, and a wrong guess would cost real work.
+- plan: the user should see it before it happens: a big change, deleting something, or touching live data, money, points, permissions or the shape of a table or stream.
+- code: any other change, also in several repos. You don't need to ask whether you may.
 - ui: how a page looks or behaves.
 Go on in the same answer when the next step is clear: after the questions comes the plan or the code. When the user started a plan, the way is code.
-In a talk that goes on, the way stays. What you can answer at once needs none: a word like "thanks", or a question you know the answer to without looking.`;
+Skip the call when the conversation stays on its way, and for what you can answer at once without looking.`;
 const AUTO_ALONE = `# Mode: Auto, by itself
-Nobody is watching: the work was started by an automation, or it is a part for a chat in another repo, where it was agreed already. Before anything else call the tool ${WAY} with investigate, debug, code or ui; what comes back says how that way goes. Don't wait for an OK for the plan. What only a person can decide, leave out and say so at the end.`;
+Nobody is watching: an automation started this, or it is a part for a chat in another repo, where it was agreed. First call ${WAY} with investigate, debug, code or ui; it returns how that way goes. Don't wait for an OK for the plan. Leave out what only a person can decide, and say so at the end.`;
 const PLAIN = `# Mode: none picked
-When the user wants to brainstorm or to hear what you think of an idea, or when finding something out takes more than one look, first call the tool ${WAY}; what comes back says how that goes. Everything else you just answer.`;
+When the user wants to brainstorm or hear what you think of an idea, or when finding something out takes more than one look, first call ${WAY}; it returns how that goes. Just answer everything else.`;
 
 /** On Auto without a repo, as long as nothing may be changed there. */
 const AUTO_LOOKS = [...AUTO.split("\n").filter((l) => !/^- (code|ui):/.test(l) && !l.startsWith("Go on in the same answer")), NOT_HERE].join("\n");
 
 /** What always holds in a mode. How it is done comes with the message it begins with. */
 const LINES: Record<Exclude<ChatMode, "auto">, string> = {
-  brainstorm: "You find out together with the user what should be built and why. You don't plan or build it. Every answer is a short chat message, at most 150 words, no headings, tables or lists of files, with your opinion when it was asked for and at most one question. Choices are asked with mcp__user__ask.",
-  plan: `You work out one change in full and show it as a plan with ${PLAN}, never in your text. Nothing is changed; the user starts it. What is open and only the user knows, ask with mcp__user__ask. A good plan can be built by somebody who was not here.`,
-  investigate: "You find something out and change nothing. The answer comes first, then what shows it with file and line, then how sure you are and what you could not check, in 150 words at the most. A design, diagram or report that is asked for is an artifact and as long as it needs. No fix unless the user asks.",
-  debug: "Something is wrong. You find the first place where it goes wrong and prove it, before you change anything in the repo. Then the smallest fix, with a test that fails without it. The answer names the cause first and has 150 words at the most.",
+  brainstorm: "Work out with the user what should be built and why, without planning or building it. Every answer is a short chat message of at most 150 words with at most one question.",
+  plan: `Work out one change in full and show it as a plan with ${PLAN}, never as text. Change nothing; the user starts it.`,
+  investigate: "Find something out and change nothing. The answer comes first, then the evidence with file and line, in at most 150 words. A design, diagram or report the user asks for is an artifact.",
+  debug: "Find the first place where it goes wrong and prove it before you change anything in the repo. Then make the smallest fix, with a test that fails without it. The answer names the cause first, in at most 150 words.",
 };
 
 /** What stands in the system prompt about the way of working: only what always holds. */
 export function modeText(mode: ChatMode | null, alone = false, /** See `chatTools`. */ looks = false): string {
   if (mode === null) return PLAIN;
   if (mode === "auto") return alone ? AUTO_ALONE : looks ? AUTO_LOOKS : AUTO;
-  const stay = alone ? "" : ` The user picked this. If another way fits better (${Object.values(MODE_NAMES).filter((n) => n !== MODE_NAMES[mode]).join(", ")}), say so in one line and leave it to them.`;
+  const stay = alone ? "" : ` The user picked this. If another one fits better (${Object.values(MODE_NAMES).filter((n) => n !== MODE_NAMES[mode]).join(", ")}), say so in one line and leave it to them.`;
   return `# Mode: ${MODE_NAMES[mode]}
-${LINES[mode]} How this goes came with the message it began with; follow it for every message until the user picks another mode. About the form and the end of your answers it goes before everything else here.${stay}`;
+${LINES[mode]} The full steps came with the first message in this mode. Follow them until the user picks another mode; for the form of your answers they go before everything else here.${stay}`;
 }
 
 /** In front of the first message in a mode, and once more when the chat was shortened. `was` = the mode before, when Claude still knows it. */

@@ -12,7 +12,7 @@ import type { Agreements } from "./agreed.ts";
 import type { PlanBook } from "./plans.ts";
 
 export const CHAT_NOTES = `mcp__${USER_SERVER}__chat_notes`;
-export const HELPER_NOTES_TEXT = `When your task leaves something open, look in ${CHAT_NOTES} what was decided before you guess or ask. What you decide yourself where another way was possible goes in your answer, with why, so that it is noted there.`;
+export const HELPER_NOTES_TEXT = `If your task leaves something open, check ${CHAT_NOTES} for what was decided before you guess or ask. Put what you decide yourself, where another way was possible, in your answer with why, so that it gets recorded.`;
 
 const MOST_FOUND = 20;
 /** So a look never takes long, however many chats a repo has. */
@@ -31,7 +31,7 @@ export class ChatNotes {
   tool(threadId: string): OwnTool {
     return {
       name: "chat_notes",
-      about: "What this chat decided, its plan, its added files and its ticket. Use it when you need one and don't see it above any more: give nothing for the list, `read` for one thing as a whole. `find` looks through the decisions of the other chats in this repo: do that when the user asks why something is as it is, or before you ask something that may be decided already.",
+      about: "Returns what this chat decided, its plan, added files and ticket: nothing for the list, `read` for one of them in full. Use it when you no longer see one above. `find` searches the decisions of other chats in this repo: use it when the user asks why something is as it is, or before you ask something that may be decided already.",
       always: true,
       takes: {},
       mayTake: { read: 'One of: "plan", a part of it ("context", "before", "after", "changes", "tests", "step 2"), "decision 3", "file 1", or the name of a file', find: "One to three words, for example: export separator" },

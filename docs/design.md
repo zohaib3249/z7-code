@@ -388,6 +388,15 @@ Not covered:
 - A script that hides the call, or another name for a server from the user's ssh settings. Clusters nobody chose a level for are as before.
 - A secret that doesn't look like one, printed by a command the user allowed.
 
+**How our prompts are written**, after Claude Code's own and Anthropic's guide for prompts and tools:
+- Everyday English, one rule per line, and the reason when it isn't obvious: then it is also followed well in cases nobody listed.
+- Say what to do rather than what to avoid. No capitals, no "must" or "never" except where something would really be lost.
+- For an agent, a skill or a tool: what it is for, when to use it and when not, and what comes back.
+- Each rule stands once, where it is needed. What only one step needs comes with that step (`tools/ways.ts`, the pages in `skills/know/`).
+- Say what a good result is and how long, with one short example in `<example>`. Leave out what a good model does anyway.
+- Measure it: `node dev/sizes.ts` for the length, and `node dev/realAgent.ts feature` and `bug` for two small real jobs with a hidden check,
+  before and after. One run says little; do two or more.
+
 **What an agent is told, in this order:** who it is (`# Agent: Team`), the mode the user picked (`# Mode: Auto`), how it works, the MCP tools
 (one line each: what for; the rest comes with ToolSearch), when to open a skill, whom it can start, the rules, where it works, the
 decisions, what is open to it. The same in chats without a repo. When the user switches the agent or the mode, the next message says

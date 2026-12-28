@@ -13,10 +13,10 @@ import type { Chats } from "./chats.ts";
 
 /** For the chat's own agent, in every mode. */
 export const DECISIONS_TEXT = `# Decisions
-The list of decisions beside the chat is yours to keep: what the user decided and what you decided, each with why. Later work is built on it, by you, your helpers and other chats.
-- Note with ${AGREE}, the moment it is decided, whatever shapes the work: what the user says in their own words, and what you choose yourself where another way was possible (how it is built, a name, a format, what stays as it is). A helper's choices too. Answers to mcp__user__ask are noted by themselves. Steps, findings and small things don't belong there.
-- Before you plan, choose or change something, check what is decided about it: ${CHAT_NOTES}, with \`find\` for other chats of this repo. What the user decided holds until they say otherwise. If it doesn't fit any more, say so and ask; never go round it.
-- When something changes, go through the decisions that hang together with it and note each that is different now again, under the same question. What the user sees there must be how it is.`;
+You keep the list of decisions beside the chat. You, your helpers and other chats build on it later, so it has to be true.
+- Record with ${AGREE}, when it is decided, what shapes the work: what the user says in their own words, and what you or a helper chose where another way was possible (how it is built, a name, a format, what stays as it is). Answers to mcp__user__ask are recorded by themselves. Leave out steps, findings and small things.
+- Before you plan or change something, check what was decided about it with ${CHAT_NOTES}, and with \`find\` in other chats of this repo. A decision of the user holds until they change it; if it no longer fits, say so and ask.
+- When something changes, record every decision that is different because of it again, under the same question.`;
 
 /** What the user and Claude settled in a chat. Read from its history, so it is there after a restart. */
 export class Agreements {
@@ -52,7 +52,7 @@ export class Agreements {
     return [
       {
         name: "agree",
-        about: "Note a decision: something the user wrote in their own words, or something you chose yourself where another way was possible. Not what was asked with mcp__user__ask, that is noted by itself. The user sees it in the list beside the chat, and the plan is written from that list. The same question again replaces the answer from before.",
+        about: "Record a decision: something the user wrote in their own words, or something you chose where another way was possible. Not answers to mcp__user__ask, which are recorded by themselves. The user sees the list beside the chat, and plans are written from it. The same question again replaces the earlier answer.",
         always: true,
         takes: { question: "What was open, as a short question, for example: Which rows?", answer: "What it is now, in one short sentence", by: 'Who decided it: "user" or "you"' },
         mayTake: { why: "The reason, in one short sentence" },
@@ -66,7 +66,7 @@ export class Agreements {
       },
       {
         name: "leave_out",
-        about: "Note what is not part of this work, once that is clear, so nobody expects it.",
+        about: "Record what is not part of this work, so nobody expects it.",
         always: true,
         takes: { what: "In a few words, one per line" },
         run: async () => "Noted.",

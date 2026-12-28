@@ -173,7 +173,7 @@ test("without a repo the mode and the agent that were picked count, and nobody c
   const first = await s.provider.answering("Think");
   const { agent, instructions } = first.opts.skills!;
   assert.deepEqual([agent!.name, agent!.uses, agent!.helpers.map((h) => h.name)], ["coder", ["read"], ["planner", "debugger", "reviewer", "helper"]]);
-  assert.match(instructions, /^# Agent: Coder\n[\s\S]*You make a change in the code[\s\S]*# Mode: Brainstorm\n[\s\S]*# Where you work: no repo/);
+  assert.match(instructions, /^# Agent: Coder\n[\s\S]*You change code, from a plan or a task[\s\S]*# Mode: Brainstorm\n[\s\S]*# Where you work: no repo/);
   assert.equal((await s.team.check(first.opts, { cwd: first.opts.cwd, helper: null, callId: "1", tool: "Write", input: { file_path: join(first.opts.cwd, "a.txt"), content: "x" } })).decision, "block");
   first.complete("ok");
   await until(() => s.store.getThread(threadId)!.runState === "finished", "the first answer");

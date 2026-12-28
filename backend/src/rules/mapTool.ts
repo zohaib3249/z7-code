@@ -8,34 +8,34 @@ export const CONNECTIONS = `mcp__${USER_SERVER}__connections`;
 export const GET_REPO = `mcp__${USER_SERVER}__get_repo`;
 
 /** For every agent of a chat where the team says how its repos hang together. What to do with the answer stands in the answer. */
-export const MAP_TEXT = `Ask ${CONNECTIONS} with \`uses\` (a stream, table, bucket or API, or a part of its name) which repo does what with it: before you search code for that, and before you plan or change something shared, also when it is only a field or what it means.`;
+export const MAP_TEXT = `Before you plan or change something shared (a stream, table, bucket or API, even one field or its meaning), and before you search code for who uses it, ask ${CONNECTIONS} with \`uses\` and its name or a part of it.`;
 
 /** What an agent sees of the connected repos, whoever wrote its own instructions. */
 export const connectedText = (repos: readonly Neighbour[]) => `# Connected repos\nThey use the same data as this repo: ${repos.map((n) => n.name).join(", ")}.\n${MAP_TEXT}`;
 
-const SAYS = 'If something shared was changed or planned, end your answer with "Other repos:" and one line for each repo that uses it: its name, what it uses (file and line), and one of "still works", "must change: what" or "not checked: why".';
+const SAYS = 'If you changed or planned something shared, end your answer with "Other repos:" and one line for each repo that uses it: its name, what it uses (file and line), and one of "still works", "must change: what" or "not checked: why".';
 /** What an agent owes the other repos, on top of what `connections` answers. It also holds for an agent of the user that replaces one of ours. */
 export function dutyText({ name, uses }: { name: string; uses: readonly string[] }): string {
   const duty =
     name === "planner"
-      ? "Does the plan change something shared? Name every repo that uses it, what breaks there, and the order."
+      ? "If the plan changes something shared, name every repo that uses it, what breaks there, and the order of the changes."
       : name === "tester" || name === "reviewer"
-        ? "Does the change touch something shared? Check that side too: a break there counts like one here."
+        ? "If the change touches something shared, check that side too: a break there counts like one here."
         : uses.includes("change")
-          ? "Before you change something shared, know who uses it, keep it working for them, and edit another repo only in a folder on this chat's list."
+          ? "Before you change something shared, find out who uses it and keep it working for them. Edit another repo only in a folder on this chat's list."
           : "";
   return duty && `# What you owe the other repos\n${duty} The answer of ${CONNECTIONS} says how.`;
 }
 
 /** The end of an answer that names several repos: that is when it is needed. */
 const OWED = `What this means:
-- Keep a change working for the others, for example send the new field beside the old one. A reader that takes both goes before the writer. If that can't be done, stop before the change and say what breaks where: the user decides that, once. What they decided already counts.
-- Never edit the user's folder of another repo. For a change there call add_folder, if you have it, without asking first, and work in the folder it gives you.
+- Keep the change working for the others: for example send the new field beside the old one, and change the reader to take both before you change the writer. If that can't be done, stop before the change, say what breaks where, and let the user decide, unless they already did.
+- Never edit the user's folder of another repo. Call add_folder, if you have it, without asking, and work in the folder it gives you.
 - ${SAYS}
 If you are the main agent:
-- Before anything is planned or changed, start together, in one message, a helper for this repo (the one made for it, else the planner) and the helper of each repo named above. Ask each: where is it written or read (file and line), what breaks there with this change, what has to stay the same. What they find, and what the user decided, goes into the task of the planner and of the coder.
+- Before you plan or change anything, start in one message a helper for this repo (the one made for it, else the planner) and the helper of each repo named above. Ask each where it is written or read (file and line), what breaks there with this change, and what must stay the same. Pass their findings and the user's decisions on to whoever plans and builds.
 - For a repo that must change, say in its line that it is being done there now, or give the text for a ticket in a code block (Title, What, Why, Files, How to check). Never write it in Jira yourself.
-When nothing shared was changed or planned, leave this list and the ticket out: it was a question, or you looked for the cause of a mistake and stopped there. What matters about another repo then stands in the answer itself, in a sentence.`;
+If nothing shared was changed or planned (a question, or a cause without a fix), leave out this list and the ticket, and say what matters about another repo in the answer itself.`;
 
 /** For every agent that reads. */
 export const GET_REPO_LINE = `${GET_REPO}: the code of another repo is needed and not on this computer.`;
@@ -46,7 +46,7 @@ export const OFFER_REPO_LINE = `${OFFER_REPO}: something has to change in a repo
 export function offerRepoTool(find: (repo: string) => Found): OwnTool {
   return {
     name: "offer_repo",
-    about: "Offer the user to connect this chat to a repo, so that you work in it yourself, together with them. Say first what has to change. Then this shows a button; nothing is connected until the user presses it, and only they can do that. After the call end your answer; don't say it is connected. Afterwards you go on here with everything you know.",
+    about: "Offer the user to connect this chat to a repo, so that you can change it here. Say first what has to change. This then shows a button, and only the user can press it: end your answer after the call, and don't say it is connected. Once they press it you go on here with everything you know.",
     takes: { repo: "The name of the repo, or owner/name", why: "What has to change there, in a few plain words" },
     run: async ({ repo }) => {
       const found = find(repo!);
@@ -67,8 +67,8 @@ Each has its pages in ${root}/repos/<repo>/, where index.md says which page hold
 
 /** For the main agent of such a chat. */
 export const lookItUpText = (root: string, _start = "", _fetches = false) => `# When the user asks about the team's repos or data
-Never say that you have no repo or can't look. Look it up in this order and stop when it is answered: ${CONNECTIONS}, then the pages of the repos concerned (start at ${root}/index.md), then the code, when the pages don't answer it or may be older than what matters. For more than a few files start one ${HELPER} for each repo, together, with the repo, its folders and the question.
-When an answer rests on the pages, say from which date they are. Helpers that a page names (agents/<name>/…) work only in a chat in their repo.`;
+You can look it up, also without a repo in this chat. Go in this order and stop when it is answered: ${CONNECTIONS}, the pages of the repos concerned (start at ${root}/index.md), then the code if the pages don't answer it or may be out of date. For more than a few files start one ${HELPER} per repo, all in one message, each with the repo, its folders and the question.
+When an answer rests on the pages, say what date they are from. Helpers that a page names (agents/<name>/…) work only in a chat in their repo.`;
 
 const WAY = { in: "reads", out: "writes", both: "reads and writes" } as const;
 const MOST = 40;

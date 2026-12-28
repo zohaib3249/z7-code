@@ -15,7 +15,7 @@ test("who uses a stream or table: every repo that has it, with where its code an
   const ledger = await ask({ uses: "reward_ledger" });
   assert.match(ledger, /demo-rewards \(code: .*demo-rewards; pages: .*repos\/demo-rewards\)\n {2}- reads and writes table rewards\.rewards\.reward_ledger: One row per award/);
   assert.match(ledger, /demo-partner-reports \(code: not on this computer[\s\S]*reads table/);
-  assert.match(ledger, /2 repos use it: check each[^]*"Other repos:" and one line for each repo[^]*"not checked: why"[^]*start together[^]*Title, What, Why, Files, How to check/);
+  assert.match(ledger, /2 repos use it: check each[^]*"Other repos:" and one line for each repo[^]*"not checked: why"[^]*start in one message[^]*Title, What, Why, Files, How to check/);
   assert.doesNotMatch(await ask({ uses: "partner-rewards-dev" }), /What this means/, "nobody else has it");
   assert.match(await ask({ uses: "partner-rewards-dev" }), /Only this repo/, "the name with its environment is the same stream");
   assert.match(await ask({ uses: "per award" }), /Nothing has that name; these mention it/);

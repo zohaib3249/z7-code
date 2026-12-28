@@ -97,8 +97,8 @@ test("what an agent owes the other repos reaches the user's own coder, tester an
   const prompts = () => Object.fromEntries(team.skillsFor(thread).agent!.helpers.map((h) => [h.name, h.prompt]));
   const now = prompts();
   for (const name of ["coder", "tester", "reviewer"]) assert.match(now[name]!, new RegExp(`OUR-OWN-${name}[^]*What you owe the other repos[^]*connections says how`), name);
-  assert.match(now.coder!, /keep it working for them[^]*edit another repo only in a folder on this chat's list/);
-  assert.match(now.planner!, /OUR-OWN-planner[^]*Name every repo that uses it/);
+  assert.match(now.coder!, /keep it working for them[^]*Edit another repo only in a folder on this chat's list/);
+  assert.match(now.planner!, /OUR-OWN-planner[^]*name every repo that uses it/);
   assert.doesNotMatch(now[NAME]!, /What you owe/);
 
   // The chat's own agent: it asks who uses something; the answer says what to do then.

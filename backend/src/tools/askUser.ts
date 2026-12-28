@@ -28,7 +28,7 @@ export function userServer({ ask, more, askMain }: { ask: boolean; more: readonl
 
 const ASK: OwnTool = {
   name: "ask",
-  about: "Ask the user one question and wait for the answer. Use it when you need an OK, or for something that changes the result and only the user knows. They may have seen nothing of your work, so say in one or two sentences what it is about. They can always write an answer of their own.",
+  about: "Ask the user one question and wait for the answer. Use it when you need an OK, or for something that changes the result and only the user knows. Don't use it for what the code can tell you or what has a sensible default: decide that and mention it. The user may not have seen your work, so say in a sentence or two what it is about. They can always write their own answer.",
   always: true,
   takes: { question: "The question, in plain words" },
   mayTake: { choices: "Two to four answers to pick from, one per line, the one you would pick first. Behind each \" | \" and what it means for the user. Leave it out when there is nothing to pick from", several: '"yes" = more than one may be picked' },

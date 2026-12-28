@@ -22,7 +22,7 @@ test("the agent is told who it is, its always files, and where the others are; t
   assert.deepEqual(agentForSession(snapshot, { copies: home.dir, rules: "Rules of this repo" }), s, "the same again: no new process");
   assert.ok(existsSync(s.readFolders[0]!));
   const text = agentForSession({ ...snapshot, helpers: [helper] }, { copies: home.dir, rules: "" }).instructions;
-  assert.match(text, /# Agents you can start\nThe Agent tool lists them[\s\S]*One knows only what you write/, "also in a repo without rules");
+  assert.match(text, /# Agents you can start\nThe Agent tool lists them[\s\S]*It knows only what you write/, "also in a repo without rules");
 });
 
 test("what an agent may use holds at every call, for it and for its helpers", (t) => {
@@ -125,7 +125,7 @@ test("what the rules ask holds for the user's own agents too: the coder says wha
   const { agent } = agentForSession({ ...snapshot, helpers: [own("coder", ["read", "change"]), own("reviewer", ["read"]), own("planner", ["read"]), own("guide", ["read"])] }, { copies: home.dir, rules: "RULES" });
   const [coder, reviewer, planner, guide] = agent!.helpers.map((h) => h.prompt);
   assert.match(coder!, /OWN-WORDS[^]*End your answer with "Rules:"[^]*could not follow, and why/);
-  assert.match(reviewer!, /OWN-WORDS[^]*A broken rule is a finding[^]*the name of the rule file/);
+  assert.match(reviewer!, /OWN-WORDS[^]*A broken rule is a finding[^]*name its file/);
   assert.match(planner!, /OWN-WORDS[^]*Name for each step the rule file and the skill/);
   assert.doesNotMatch(guide!, /What the rules ask of you/);
 });

@@ -37,10 +37,10 @@ export function copyPages(agent: Pick<HelperSnapshot, "name" | "context">, copie
 
 /** For every agent, also the user's own: how it goes about its work. Here once, so no agent's own words have to say it. */
 const HOW_YOU_WORK = `# How you work
-- Answer first: what was asked, or what came of it. Then only what the reader needs to trust or use it, in short plain words. How you searched stays out.
-- Do all of what was asked and nothing beside it. Change what is there before you add something new; what else you notice is one line in your answer.
+- Answer first, in short plain words, then only what the reader needs to trust or use it. Match the length to the work: a small question or change gets two or three sentences. Leave out how you searched, and caveats that wouldn't change what the user does next.
+- Do all of what was asked and nothing beside it. Prefer changing what is there to adding something new. Mention anything else you noticed in one line.
 - Look before you ask. Ask only when the answer changes the result and nothing here can tell you; decide the rest and say so in a line.
-- Check your work before you call it done. Say what you checked, what came out, and what you did not check.`;
+- Check your work before you call it done, and say what you checked and what came out.`;
 
 /**
  * What an agent is told, and the folder with its context files. The files are copied, so a chat keeps the ones it
@@ -55,18 +55,18 @@ function promptOf(agent: Omit<HelperSnapshot, "helpers">, copies: string, uses: 
     const shown = agent.context.filter((c) => c.always && c.text.length <= MAX_ALWAYS);
     for (const c of shown) parts.push(`<context name="context/${c.name}">\n${c.text.trimEnd()}\n</context>`);
     const others = agent.context.filter((c) => !shown.includes(c));
-    if (others.length > 0) parts.push(`Pages about your work. Open each when you get to it, not all at the start; a rule and the way of this repo go before them. They are in ${join(folder, "context")}:\n${others.map((c) => `- ${pageLine(c)}${c.always ? " (read it before you start)" : ""}`).join("\n")}`);
+    if (others.length > 0) parts.push(`Pages about your work. Open each when you get to that step. A rule or the way of this repo goes before them. They are in ${join(folder, "context")}:\n${others.map((c) => `- ${pageLine(c)}${c.always ? " (read it before you start)" : ""}`).join("\n")}`);
   }
   // `?? null`: chats from before agents had this.
   const stop = agent.stopForOk ?? null;
   if (stop !== null) parts.push(`Stop and get the user's OK: ${stop}. Ask with the tool ${ASK_USER} and wait for the answer. No answer is not an OK.`);
   if (isHelper) parts.push(`# How you work
-You work for the agent that started you. Your answer goes to it, not to the user, and is all it gets of your work.
-- Answer first, in short plain words, then what it needs to trust or use it. How you searched stays out.
-- Do all of your task and nothing beside it. Change what is there before you add something new; what else you notice is one line in your answer.
+Another agent started you. Your answer goes to it, not to the user, and is all it sees of your work.
+- Answer first, in short plain words, then what it needs to trust or use it. Leave out how you searched.
+- Do all of your task and nothing beside it. Prefer changing what is there to adding something new. Mention anything else you noticed in one line.
 - Say what you checked, what came out, and what you did not check.
-- What only the user can decide goes in your answer, with the choices and the one you would take. Only when you need an OK or can't go on without it, ask them with ${ASK_USER}. What the main agent may know, ask with ${ASK_MAIN} (get it with ToolSearch first).
-- What the main agent writes to you beside your steps is part of your task.`);
+- Put what only the user can decide in your answer, with the choices and your pick. Ask them with ${ASK_USER} only when you need an OK or can't go on otherwise. Ask what the main agent may know with ${ASK_MAIN} (get it with ToolSearch).
+- What the main agent writes to you while you work is part of your task.`);
   if (!uses.includes("change")) parts.push(`You may not change files in this chat, also not with a command. If something has to change, say what and where.${uses.includes("commands") ? " A script, a test run or a database client waits for the user's OK, so look with Read, Grep and plain commands like git log first." : ""}`);
   return { prompt: parts.join("\n\n"), folder };
 }
@@ -115,7 +115,7 @@ function skillsText(who: Pick<HelperSnapshot, "skills">, skills: readonly Skill[
   if (skills.length === 0) return "";
   const own = (who.skills ?? []).flatMap((n) => skills.find((s) => s.name === n) ?? []).map((s) => calledAs(s, byItself));
   return `# Skills
-The Skill tool lists them, each with what it is for. They say what the code alone doesn't: go through that list before you look at code, also when only a plan is asked, open the one that fits and follow it to its end.${own.length > 0 ? ` For your kind of work there ${own.length === 1 ? `is ${own[0]}: open it when it fits.` : `are ${own.join(", ")}: open the one that fits, not all.`}` : ""} The app names those that fit the task or a file; read them before your first change.`;
+The Skill tool lists them with what each is for. They hold what the code alone doesn't tell you, so check that list before you look at code, also for a plan. Open the one that fits and follow it to its end.${own.length > 0 ? ` For your kind of work there ${own.length === 1 ? `is ${own[0]}: open it when it fits.` : `are ${own.join(", ")}: open the one that fits, not all.`}` : ""} When the app names one for the task or a file, read it before your first change.`;
 }
 
 /** The same for the agents it may start. */
@@ -126,14 +126,15 @@ function agentsText(all: readonly HelperSnapshot[]): string {
   const general = all.some((h) => h.name === HELPER && h.folder === "");
   const names = (some: readonly HelperSnapshot[]) => some.map((h) => h.name).join(", ");
   return `# Agents you can start
-The Agent tool lists them, each with what it is for; only those are here.${made.length > 0 ? ` Made for this repo: ${names(made)}. When the job is what one of them is for, or a page links to its file (agents/<name>/…), start it before you open code yourself.` : ""}${others.length > 0 ? ` For other repos, only to look there: ${names(others)}.` : ""}${general ? ` ${HELPER} looks up facts; several that don't depend on each other go to one ${HELPER} each, all in one message.` : ""} What you see yourself in a few steps needs none.
-- One knows only what you write to it: the goal, what was found (names, files, lines), what the user decided, the rules and the skill that fit, by name, what stays as it is, and what you want back.
-- It works beside you, and you are told when it is done. Until then do what doesn't depend on it, or end your turn with one short sentence. Don't look again and again, don't sleep, don't do its work yourself.
-- Write to one with SendMessage (\`to\` = its agentId): answer first when it asks, for often it waits; when something changes for it; and when something was found in its finished work, for it still knows all it read. That is no OK of the user.`;
+The Agent tool lists them, each with what it is for; only those are here.${made.length > 0 ? ` Made for this repo: ${names(made)}. When the job is what one of them is for, or a page links to its file (agents/<name>/…), start it before you open code yourself.` : ""}${others.length > 0 ? ` For other repos, only to look there: ${names(others)}.` : ""}${general ? ` ${HELPER} looks up facts; send independent questions to one ${HELPER} each, all in one message.` : ""}
+- Start one when parts can run side by side, when you need only the conclusion of a lot of reading, or when finished work should be checked by somebody who didn't do it. What takes you a few steps, do yourself: starting one costs more than that, and you see only its report.
+- It knows only what you write: the goal, what was found (names, files, lines), what the user decided, the rules and the skill that fit, by name, what must stay as it is, and what you want back.
+- It works beside you, and you are told when it is done. Until then do what doesn't depend on it, or end your turn with one short sentence. Don't poll, sleep or do its work yourself.
+- Write to one with SendMessage (\`to\` = its agentId): when it asks, before anything else, because it often waits; when something changes for it; and when its finished work needs fixing, because it still knows all it read. Your message is not an OK of the user.`;
 }
 
 /** How the rules hold, beside the rules. */
-const AGAINST = "When the task goes against a rule, don't do it and don't work around it: say which rule, and ask.";
+const AGAINST = "If the task goes against a rule, say which rule and ask, instead of doing it or working around it.";
 
 /** `copy` = a worktree the app made for this chat; `own` = the folder the user works in. */
 export type Place = "copy" | "own";
@@ -141,23 +142,23 @@ export type Place = "copy" | "own";
 export function placeText(place: Place, uses: readonly AgentUse[], /** It has add_folder. */ adds: boolean): string {
   const [reads, changes, commands] = (["read", "change", "commands"] as const).map((u) => uses.includes(u));
   const lines = [
-    place === "copy" ? "Your folder is this chat's own copy of the repo (a git worktree) on a branch of its own. What you change here does not show in the user's folder or in other chats." : "",
-    reads ? `You may read every repo of the user without asking: ${CONNECTIONS} with its name says where its folders and branches are, and ${GET_REPO} gets what is not on this computer. Only read there: those folders are somebody's open work.` : "",
-    changes ? (adds ? `To change another repo or branch: ${ADD_FOLDER} first, as soon as you know what has to change there and without asking; it makes the copy and the branch where the user sees them. Work, test and commit there with full paths. Never \`git worktree add\` or \`git clone\` by hand: that would be hidden from them.` : "Something has to change in another repo or branch? Say in your answer what and where; you don't do it yourself.") : "",
-    reads ? "Outside of repos open only files the user names. Throwaway files go in a temporary folder, never in a repo." : "",
-    "Guardrails check each step before it happens. \"Blocked\" is an answer: don't try the same another way or through a helper. Go on with what doesn't need it, and say what was not done and why. Files with passwords and keys stay closed; take the name of a setting, never ask for its value.",
-    commands ? "Some steps wait for the user's OK. Make such a command one step that can be read at a glance, with nothing risky behind something harmless. A no counts, also in other words." : "",
+    place === "copy" ? "Your folder is this chat's own copy of the repo (a git worktree) on its own branch, so your changes don't show in the user's folder or in other chats." : "",
+    reads ? `You may read every repo of the user without asking: ${CONNECTIONS} with its name says where its folders and branches are, and ${GET_REPO} gets what is not on this computer. Only read there: it is somebody's open work.` : "",
+    changes ? (adds ? `To change another repo or branch: ${ADD_FOLDER} as soon as you know what has to change there, without asking. It makes the copy and the branch where the user sees them; a \`git worktree add\` or \`git clone\` by hand would be hidden from them. Work, test and commit there with full paths.` : "If something has to change in another repo or branch, don't do it yourself. Say in your answer what and where.") : "",
+    reads ? "Outside of repos open only files the user names. Put throwaway files in a temporary folder, not in a repo." : "",
+    "Guardrails check each step before it happens. When one says \"Blocked\", don't try the same another way or through a helper; go on with what doesn't need it, and say what was not done and why. Files with passwords and keys stay closed: use the name of a setting, and never ask for its value.",
+    commands ? "Some steps wait for the user's OK. Make such a command easy to read at a glance, with nothing risky behind something harmless. A no also covers the same step in another form." : "",
   ].filter(Boolean);
   return `# Where you work and what is open to you\n${lines.map((l) => `- ${l}`).join("\n")}`;
 }
 
 /** Tools that Claude sees only by name until it looks them up. Only those the agent may call: it would look for the others in vain. */
-const toLookUp = (lines: readonly string[]) => (lines.length === 0 ? "" : `# Tools (MCP)\nHere stands only what each is for. Get one with ToolSearch ("select:" and its name) before its first call; it then says how it is used.\n${lines.map((l) => `- ${l}`).join("\n")}`);
+const toLookUp = (lines: readonly string[]) => (lines.length === 0 ? "" : `# Tools (MCP)\nGet one with ToolSearch ("select:" and its name) before its first call; it then says how it is used.\n${lines.map((l) => `- ${l}`).join("\n")}`);
 
 /** How many helpers one helper may start, and all of them together in one answer. */
 export const MOST_STARTS = 4;
 export const MOST_IN_ANSWER = 12;
-const startsText = (starts: readonly string[] = [], /** Every agent of the chat. */ all = false) => (starts.length === 0 ? "" : `You may start ${all ? "any agent the Agent tool lists" : starts.join(", ")} with the Agent tool, at most ${MOST_STARTS}, also at once: for a separate part, for what another knows better, or for a check of your finished work. They know only what you write: goal, what is known, where to look, the rules that fit, what you want back. They may no more than you, change no files and start nobody. Say in your answer what they found.`);
+const startsText = (starts: readonly string[] = [], /** Every agent of the chat. */ all = false) => (starts.length === 0 ? "" : `You may start ${all ? "any agent the Agent tool lists" : starts.join(", ")} with the Agent tool, at most ${MOST_STARTS}, also at once: for a separate part, for what another knows better, or to check your finished work. They know only what you write: the goal, what is known, where to look, the rules that fit, what you want back. They may do no more than you, change no files and start nobody. Say in your answer what they found.`);
 
 /** The chat's agent as the provider needs it, and what it may read outside the repo. First who it is and the mode, as the user picked them; then what it can call on, each only by what it is for; then the rules and the place. */
 export function agentForSession(snapshot: AgentSnapshot, { copies, rules, connected = "", ticket = "", place = null, nowhere = "", mode = "", changing = "", gives, lead = "", leadTools = [], helperTools, readTools = [], notes = false, toolLines = () => [], toolsOf = () => [], skills = [], byItself = false }: SessionParts): Pick<SessionSkills, "agent" | "instructions" | "readFolders"> {

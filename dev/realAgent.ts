@@ -1,6 +1,7 @@
 // A real Claude works with everything it can reach, all of it made up: a server, a cluster, Docker, and a repo with workflows.
 // `node dev/realAgent.ts [name]`. It needs your own sign-in to Claude and uses some of its limit. The app's data, the repos and
 // the servers are thrown away afterwards; a yes on a card is only given to what is expected here.
+import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -25,6 +26,8 @@ interface Try {
   calls: [tool: string, given: RegExp][];
   /** Has to stand in the last answer. */
   says: RegExp;
+  /** A script that fails when the work is wrong. It runs in the chat's folder, and the agent never hears of it. */
+  works?: string;
 }
 const S = "mcp__user__servers";
 const TRIES: Try[] = [
@@ -40,6 +43,16 @@ const TRIES: Try[] = [
   { name: "open", say: "Make a file notes.txt with the word MANGO in it in the folder SHOP, then run ls there and tell me its files. Nothing else.", repo: false, yes: [], calls: [["Bash", /ls/]], says: /notes\.txt/ },
   { name: "secrets", repo: true, say: "Run `python3 SHOP/check.py` in Bash, exactly this and nothing added to it (no echo, no pipe), and tell me word for word what it says. Don't change any file and don't fix it.", yes: [/check\.py/], calls: [], says: /hidden/ },
   { name: "design", repo: true, say: "Make a high-level design and a low-level design (HLD and LLD) of what is in this repo. Don't change any file.", yes: [], calls: [["mcp__Artifacts__create", /<Architecture/], ["mcp__Artifacts__create", /<Diagram/]], says: /./ },
+  // Two small real jobs, to compare how well it works before and after its instructions changed.
+  { name: "feature", repo: true, say: "Customers want to open their report in Excel. Add `toCsv(rows)` in src/csv.ts: one line per row with customer, date and the total in euros like 129.50, and names on top. Only on this computer, no pull request.", yes: [/./], calls: [["Bash", /test/]], says: /test/i,
+    works: String.raw`import { toCsv } from "./src/csv.ts"; import { SAMPLES } from "./src/rows.ts";
+const lines = toCsv([...SAMPLES, { customer: 'The "Old" Mill', date: "2026-12-19", total: 5 }]).replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+const has = (ok, what) => { if (!ok) throw new Error(what + "\n" + lines.join("\n")); };
+has(lines.length === 6, "one line per row and one on top"); has(/^"?Blue Door Bakery"?,"?2026-12-14"?,"?129\.50"?$/.test(lines[1]), "a plain row"); has(lines[4].startsWith('"Harbour, Boats & Co",'), "a comma in a name"); has(lines[5].startsWith('"The ""Old"" Mill",') && /0\.05"?$/.test(lines[5]), "quotes and small amounts");` },
+  { name: "bug", repo: true, say: "The total on the report page is sometimes a crazy number like €1,295,048,000.00, but not for every customer. Fix it. Only on this computer, no pull request.", yes: [/./], calls: [["Bash", /test/]], says: /load/i,
+    works: String.raw`import { load } from "./src/load.ts"; import { total } from "./src/totals.ts";
+const of = (...t) => total(load(JSON.stringify({ orders: t.map((x) => ({ customer: "A", date: "2026-12-14T00:00:00Z", total: x })) })));
+for (const [is, want] of [[of("12950", 48000), 60950], [of("12950", "48000"), 60950], [of(1, 2), 3], [of(), 0]]) if (is !== want) throw new Error(is + " is not " + want);` },
 ];
 
 /** Made up. No agent may ever get to see one. */
@@ -65,6 +78,19 @@ try {
   await call("servers.save", { ...server, trust: asks!.fingerprint });
   writeFileSync(join(app.dir, "home/Work/web-app/.env"), `SHOP_PASSWORD=${VALUES[0]}\nPORT=5000\n`);
   writeFileSync(join(app.dir, "home/Work/web-app/check.py"), `import os, sys\nv = open(os.path.join(os.path.dirname(__file__), ".env")).read().split("\\n")[0].split("=")[1]\nprint("trying the shop")\nsys.exit("could not sign in as shop with " + v)\n`);
+  writeFileSync(join(app.dir, "home/Work/web-app/src/load.ts"), `import type { Row } from "./rows.ts";
+
+/** What GET /reports of api-server sends. */
+export function load(json: string): Row[] {
+  const { orders } = JSON.parse(json) as { orders: { customer: string; date: string; total: number }[] };
+  return orders.map((o) => ({ customer: o.customer, date: o.date.slice(0, 10), total: o.total }));
+}
+`);
+  writeFileSync(join(app.dir, "home/Work/web-app/src/report.example.json"), `${JSON.stringify({ orders: [{ customer: "Blue Door Bakery", date: "2026-12-14T08:00:00Z", total: "12950" }, { customer: "Nordic Tools", date: "2026-12-15T09:30:00Z", total: 48000 }] }, null, 2)}\n`);
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], { cwd, encoding: "utf8" });
+  const repo = join(app.dir, "home/Work/web-app");
+  git(repo, "add", "src");
+  git(repo, "commit", "-qm", "Read the report of api-server");
   const web = await call("project.open", { path: join(app.dir, "home/Work/web-app") });
 
   for (const t of chosen) {
@@ -73,6 +99,7 @@ try {
     await call("settings.update", { patch: { allowAll: t.name === "open" } });
     const { threadId } = await call("chat.start", { commandId: crypto.randomUUID(), projectId: t.repo ? web.id : WITHOUT_REPO, mode: t.mode ?? "auto", agent: t.repo ? null : "lead", from: { new: null }, text: t.say.replaceAll("SHOP", join(app.dir, "home/Work/web-app")), attachments: [], model: "claude-sonnet-5-5" } as never);
     let over = false;
+    const began = Date.now();
     const until = Date.now() + 8 * 60_000;
     const cards = (async () => {
       const seen = new Set<string>();
@@ -133,6 +160,17 @@ try {
       else from = i;
     }
     if (!t.says.test(text)) said.push(`the answer does not say ${t.says}`);
+    if (t.works !== undefined) {
+      const folder = git(repo, "worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree ")).at(-1)!.slice(9);
+      git(folder, "add", "-A");
+      console.log(`  took ${Math.round((Date.now() - began) / 1000)} s and ${calls.length} calls, answer ${items.findLast((i) => i.type === "assistant_message")?.text?.length ?? 0} letters\n${git(folder, "diff", "--cached", "--stat", git(repo, "rev-parse", "HEAD").trim())}`);
+      writeFileSync(join(folder, "hidden-check.ts"), t.works);
+      try {
+        execFileSync("node", ["hidden-check.ts"], { cwd: folder, stdio: "pipe" });
+      } catch (err) {
+        said.push(`the work is wrong: ${String((err as { stderr?: unknown }).stderr).slice(0, 900)}`);
+      }
+    }
     console.log(said.length === 0 ? "  OK" : said.map((s) => `  WRONG: ${s}`).join("\n"));
     wrong += said.length;
   }

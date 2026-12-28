@@ -142,7 +142,7 @@ test("the start text stays the same whatever is decided; everybody may look, in 
   const skills = () => s.team.skillsFor(s.store.getThread(id)!);
   const first = skills();
   const { about, always } = s.work.chatNotes.tool(id);
-  assert.ok(always && /don't see it above any more/.test(about), "when to use it stands in the tool, which is always in view");
+  assert.ok(always && /no longer see one above/.test(about), "when to use it stands in the tool, which is always in view");
   assert.ok(first.agent!.helpers.length > 1 && first.agent!.helpers.every((h) => h.prompt.includes(CHAT_NOTES)));
   for (const helper of [null, ...first.agent!.helpers.map((h) => h.name)]) assert.equal(agentRefusal(first.agent, { tool: CHAT_NOTES, input: {}, helper }), null);
   assert.equal(readOnly(CHAT_NOTES, {}), null);

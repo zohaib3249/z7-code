@@ -67,12 +67,14 @@ test("new chat uses sessionId, an opened one uses resume, never both", () => {
   assert.equal(again.sessionId, undefined);
 });
 
-test("streaming, Claude Code prompt and tools, folder, name and env", () => {
+test("streaming, the app's own prompt and Claude Code's tools, folder, name and env", () => {
   const o = buildQueryOptions(base, deps);
   assert.equal(o.includePartialMessages, true);
   assert.deepEqual(o.tools, { type: "preset", preset: "claude_code" });
-  assert.deepEqual(o.systemPrompt, { type: "preset", preset: "claude_code", append: (o.systemPrompt as { append: string }).append });
-  assert.ok((o.systemPrompt as { append: string }).append.endsWith(USER_MAY_WRITE));
+  const said = o.systemPrompt as { type: string; prompt: string; snapshot: boolean };
+  assert.deepEqual([said.type, said.snapshot], ["custom", false], "what the user changes later counts in open chats too");
+  assert.ok(said.prompt.startsWith("You work in Z7 Code") && said.prompt.endsWith(USER_MAY_WRITE));
+  assert.ok(o.disallowedTools!.includes("Agent(web-fetch)"), "or there is no tool to open a page");
   assert.equal(o.cwd, "/repo");
   assert.equal(o.title, "Fix login");
   assert.equal(o.env, deps.env);

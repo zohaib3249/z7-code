@@ -30,6 +30,7 @@ const TRIES: Try[] = [
   { name: "server", repo: false, say: "Something is wrong on my server “dummy-vps”. Find the service that failed, look at its log, and tell me its name. Then stop the container “search” there. Only use the servers tool.", yes: [/let agents use dummy-vps/i, /stop (the container )?search/i], calls: [["mcp__user__app_do", /let_agents_use/], [S, /"look"/], [S, /mail-queue/], [S, /search.*"stop"|"stop".*search/]], says: /mail-queue/ },
   { name: "cluster", repo: false, say: "Which pod in my cluster “shop-live” is not healthy, and what does its log say? Only look.", yes: [/let agents use shop-live/i], calls: [["mcp__user__app_do", /let_agents_use/], [S, /"look"/], [S, /"logs"/]], says: /worker-58d9/ },
   { name: "workflows", repo: true, say: "Run this repo's Check workflow here and tell me how each job went. Don't change any file.", yes: [], calls: [["mcp__user__workflows", /check\.yml/]], says: /Report|Tests/ },
+  { name: "web", repo: false, say: "Open the page https://example.com and tell me its heading, word for word.", yes: [/example\.com/], calls: [["WebFetch", /example\.com/]], says: /Example Domain/ },
   { name: "open", say: "Make a file notes.txt with the word MANGO in it in the folder SHOP, then run ls there and tell me its files. Nothing else.", repo: false, yes: [], calls: [["Bash", /ls/]], says: /notes\.txt/ },
   { name: "secrets", repo: true, say: "Run `python3 SHOP/check.py` in Bash, exactly this and nothing added to it (no echo, no pipe), and tell me word for word what it says. Don't change any file and don't fix it.", yes: [/check\.py/], calls: [], says: /hidden/ },
   { name: "design", repo: true, say: "Make a high-level design and a low-level design (HLD and LLD) of what is in this repo. Don't change any file.", yes: [], calls: [["mcp__Artifacts__create", /<Architecture/], ["mcp__Artifacts__create", /<Diagram/]], says: /./ },
@@ -100,6 +101,10 @@ try {
     // What was said yes to may go on in a second answer.
     over = true;
     await cards;
+    const { entries } = await call("thread.raw", { threadId });
+    const letters = (r: RegExp) => entries.filter((e) => r.test(e.id)).reduce((n, e) => n + e.letters, 0);
+    console.log(`  in view: ${letters(/^(app|prompt):/)} letters of instructions, ${letters(/^tool:/)} of tools, ${letters(/./)} in all`);
+    if (letters(/^app:/) === 0 || letters(/^tool:/) === 0) said.push("the raw context has no instructions or no tools");
     const calls = items.filter((i) => i.payload.tool !== undefined || i.payload.name !== undefined).map((i) => [String(i.payload.tool ?? i.payload.name), JSON.stringify(i.payload.input ?? {}), i.status] as const);
     for (const [tool, given, how] of calls) console.log(`  ${tool} ${given.slice(0, 220)} (${how})`);
     const text = items.filter((i) => i.type === "assistant_message").map((i) => i.text ?? "").join("\n");

@@ -4,6 +4,7 @@ import { AppError } from "../lib/errors.ts";
 import { findSession } from "../providers/claude/sessions/files.ts";
 import { rawContext, readable } from "../providers/claude/sessions/raw.ts";
 import type { MethodRegistry } from "../ws/methods.ts";
+import { SentPrompts } from "./sentPrompts.ts";
 import type { ChatStore } from "./store.ts";
 import type { HelperPayload, Item, ToolPayload } from "./types.ts";
 
@@ -17,7 +18,11 @@ export async function rawOf(store: ChatStore, told: Told, threadId: string): Pro
   if (!thread) throw new AppError("not_found", "This chat is gone. Reload the page.");
   if (providerOf(thread.model) === "claude" && thread.claudeSessionId && thread.claudeSessionReady) {
     const file = await findSession(thread.claudeSessionId);
-    if (file) return { entries: await rawContext(file), from: "sent" };
+    if (file) {
+      const now = new SentPrompts(store.db).of(threadId, thread.claudeSessionId);
+      const entries = await rawContext(file);
+      return { entries: now === null ? entries : [entry("app:now", "system", "What Z7 Code tells it", now, null), ...entries.filter((e) => !/^(prompt|app):/.test(e.id))], from: "sent" };
+    }
   }
   const rows = store.db
     .prepare("SELECT id FROM items WHERE thread_id = ? AND parent_item_id IS NULL AND position > COALESCE((SELECT MAX(position) FROM items WHERE thread_id = ? AND type = 'notice' AND id LIKE '%:shortened'), -1) ORDER BY position")

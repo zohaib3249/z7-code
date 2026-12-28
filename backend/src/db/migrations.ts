@@ -944,6 +944,15 @@ export const migrations: readonly string[] = [
   );
   CREATE INDEX server_past_place ON server_past (place, id);
   `,
+  // What a chat was told last, and at the start of its conversation (chats/sentPrompts.ts).
+  `
+  CREATE TABLE sent_prompts (
+    thread_id TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL,
+    began TEXT,
+    now TEXT NOT NULL
+  );
+  `,
 ];
 
 /** What this app writes. */

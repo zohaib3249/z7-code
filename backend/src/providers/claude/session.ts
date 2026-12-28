@@ -28,6 +28,8 @@ const CONTEXT_TIMEOUT_MS = 5_000;
 export interface ClaudeSessionDeps {
   /** What the process is known by. Left out = from its options alone. */
   key?: string;
+  /** See `QueryDeps`. */
+  sent?: (prompt: string) => boolean;
   /** From `claudeEnv()`. */
   env: NodeJS.ProcessEnv;
   managedMcp: boolean;
@@ -118,6 +120,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
     const options = buildQueryOptions(opts, {
       env: deps.env,
       managedMcp: deps.managedMcp,
+      ...(deps.sent === undefined ? {} : { sent: deps.sent }),
       locked: isLocked(),
       canUseTool: this.approvals.canUseTool,
       check: async (o, given) => {

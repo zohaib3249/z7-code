@@ -7,7 +7,7 @@ type Row = Said["categories"][number];
 
 /** Rows by what they are, in words of the app. */
 const NAMES: Partial<Record<NonNullable<Row["id"]>, string>> = {
-  system_prompt: "Claude Code’s own instructions",
+  system_prompt: "Rules and instructions",
   system_tools: "Claude Code’s own tools",
   mcp_tools: "Connected tools",
   mcp_instructions: "Connected tools",
@@ -16,7 +16,7 @@ const NAMES: Partial<Record<NonNullable<Row["id"]>, string>> = {
   skills: "Skills",
 };
 
-/** What Claude Code says about its context. `instructions` = what the app put behind Claude Code's own. */
+/** What Claude Code says about its context. `instructions` = what the app wrote about this chat; the rest of the prompt is the same in all. */
 export function contextSaid(said: Said, instructions: string): ContextSaid {
   const parts = new Map<string, number>();
   const add = (name: string, tokens: number) => tokens > 0 && parts.set(name, (parts.get(name) ?? 0) + tokens);

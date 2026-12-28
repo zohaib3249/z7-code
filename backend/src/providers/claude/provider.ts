@@ -20,6 +20,8 @@ export interface ClaudeProviderOptions {
   foldersOf?: (threadId: string) => readonly string[];
   /** Where the app keeps its own. Needed to keep passwords out of what commands write. */
   dataDir?: string;
+  /** See `QueryDeps`. */
+  sent?: (opts: SessionOptions, prompt: string) => boolean;
   helperBack?: HelperBack;
   helperOf?: HelperOf;
   reminder?: Reminder;
@@ -53,7 +55,7 @@ export class ClaudeProvider implements Provider {
   }
 
   async openSession(opts: SessionOptions, signal?: AbortSignal): Promise<ProviderSession> {
-    const { foldersOf, dataDir, env = process.env, executable, check, open: mayGet, helperBack, helperOf, reminder, ending, pluginHook, usage, reached, tools, toolsTimeoutMs } = this.options;
+    const { foldersOf, dataDir, env = process.env, executable, check, open: mayGet, sent, helperBack, helperOf, reminder, ending, pluginHook, usage, reached, tools, toolsTimeoutMs } = this.options;
     const resumeAt = opts.resumeAt !== undefined ? opts.resumeAt : opts.resume || opts.copyOf ? await findResumePoint(opts.copyOf ?? opts.nativeSessionId, env) : undefined;
     const account = this.accountOf(opts);
     const key = this.sessionKey(opts);
@@ -68,6 +70,7 @@ export class ClaudeProvider implements Provider {
         managedMcp: existsSync(MANAGED_MCP_FILE),
         ...(check === undefined ? {} : { check }),
         ...(mayGet === undefined ? {} : { open: mayGet() }),
+        ...(sent === undefined ? {} : { sent: (prompt) => sent(opts, prompt) }),
         ...(helperBack === undefined ? {} : { helperBack }),
         ...(helperOf === undefined ? {} : { helperOf }),
         ...(reminder === undefined ? {} : { reminder }),

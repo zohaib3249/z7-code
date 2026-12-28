@@ -262,6 +262,11 @@ Not covered: a program reads its own sign-in, so a script it runs could too. Fil
 A server of the user on this computer that takes orders (an own `opencode serve`) can be called.
 
 ## Chats: folders, `@` and `/`, skills, limits, context
+**What an agent is told** is the app's own prompt (`GROUND` in `providers/claude/options.ts`), not Claude Code's. Claude Code would write down
+the first one and send it for the whole conversation, also after a rule or setting changed; `chats/sentPrompts.ts` lets it do that only while
+nothing changed, and keeps the newest for "Raw context". Tool descriptions come from Claude Code and can't be shortened, only left out.
+Its agent `web-fetch` is refused everywhere: while it may be started, Claude Code leaves out the tool WebFetch.
+
 - **A chat needs a folder, not a repo.** New chat lists every repo and folder used before and opens new ones. Without git there is no own copy
   of the files, no branch and no pull request: the chat works in the folder itself.
 - **`@` names files and folders, `/` skills and commands.** A picked skill goes along as one sentence that tells the agent to open it.

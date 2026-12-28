@@ -608,10 +608,17 @@ file of the repo and changes nothing there.
 - **In the chat:** a card where it was made; opens in the tab "Artifacts" on the right beside Changes, Plan and
   Preview; grows while it is written.
 - **How they look:** as if a careful person made each for its one question: the answer first, then a form that fits it
-  (steps for a process, a table to compare, a chart only for amounts), one column with lines instead of boxes. Plain HTML
-  elements have this look by themselves (`backend/src/artifacts/frame/plain.css`), in the app's colours. Wide tables scroll
-  in their own frame, words and paths break only at good places. A flow too wide for its place runs down; a click opens a
-  diagram large. Markdown answers in chats have the same tables and code (`frontend/src/artifacts.css`).
+  (steps for a process, a table to compare, a chart only for amounts), one column with air. A page has a colour, and each kind of
+  thing one of eight, the same in text, drawings and charts (asked for on 28 Dec: they were too grey). Green, yellow and red as a
+  state only say how something goes. Plain HTML elements have a look by themselves (`backend/src/artifacts/frame/plain.css`).
+  Wide tables scroll in their own frame, words and paths break only at good places. A flow too wide for its place runs down; a
+  click opens a diagram large. Markdown answers in chats have the same tables and code (`frontend/src/artifacts.css`).
+- **Drawings in a page** (`frontend/src/kit/diagrams.tsx`): `Architecture`, the parts of a system in layers with numbered lines that
+  are told below; its lines never run through a box (`lines.ts`), and pointing at a part shows what belongs to it. `Diagram`, all
+  that Mermaid can: sequence, tables, classes, states, flows, in the page's colours. Both work on a phone and in a saved file.
+- **Designs:** the agent is told what belongs in a high-level (HLD) and a low-level design (LLD), and that every part in it is read
+  in the code. The tab Artifacts has "New" with HLD, LLD, step by step, map of the database, flow and report: a click puts the first
+  words into the message.
 - **Own page "Artifacts", in the list of Settings:** all of them with small pictures, search, by repo and chat, pin, rename, delete
   (can be brought back for 30 days). Full window with its own address.
 - **Versions:** every change is a version; look back, compare, go back to one.

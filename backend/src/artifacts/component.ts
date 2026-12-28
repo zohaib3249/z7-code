@@ -4,10 +4,10 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { type Plugin, rolldown } from "rolldown";
 import { compile } from "tailwindcss";
-import { PLAIN, THEME } from "./colours.ts";
+import { NAMED, own, PLAIN, THEME } from "./colours.ts";
 
 // An artifact made of a React component. It is turned into a page here, on this computer, and never run here: only the
-// closed frame does that. Nothing it names is read from the disk; it may use the four sets of parts below, which are
+// closed frame does that. Nothing it names is read from the disk; it may use the five sets of parts below, which are
 // in the frame already as one script made from frontend/src/kit.
 
 const frontend = join(import.meta.dirname, "../../../frontend");
@@ -32,10 +32,10 @@ const JSX = "react/jsx-dev-runtime";
 
 const exportsOf = (file: string) => [...readFileSync(kit(file), "utf8").matchAll(/^export (?:function|const|class) (\w+)/gm)].map((m) => m[1]!);
 /** What can be imported, with every name in it. Said to agents as well. */
-export const PARTS = { ui: exportsOf("ui.tsx"), charts: exportsOf("charts.tsx"), icons: exportsOf("icons.tsx") };
+export const PARTS = { ui: exportsOf("ui.tsx"), charts: exportsOf("charts.tsx"), diagrams: exportsOf("diagrams.tsx"), icons: exportsOf("icons.tsx") };
 const REACT = Object.keys(ofFrontend("react") as object).filter((n) => /^[A-Za-z]\w*$/.test(n));
 const names = (from: string, all: string[]) => `const M = Kit.${from};\nexport default M;\nexport const { ${all.join(", ")} } = M;`;
-const MODULES: Record<string, string> = { react: names("react", REACT), [JSX]: names("jsx", ["jsxDEV", "Fragment"]), ui: names("ui", PARTS.ui), charts: names("charts", PARTS.charts), icons: names("icons", PARTS.icons) };
+const MODULES: Record<string, string> = { react: names("react", REACT), [JSX]: names("jsx", ["jsxDEV", "Fragment"]), ui: names("ui", PARTS.ui), charts: names("charts", PARTS.charts), diagrams: names("diagrams", PARTS.diagrams), icons: names("icons", PARTS.icons) };
 // Agents know this one by heart, and its names are the same.
 const ALSO: Record<string, string> = { "lucide-react": "icons" };
 
@@ -62,7 +62,7 @@ async function make(text: string): Promise<Compiled> {
       if (name === TEXT) return TEXT;
       const known = ALSO[name] ?? name;
       if (Object.hasOwn(MODULES, known)) return `\0${known}`;
-      if (!refused.some((r) => r.text.startsWith(`“${name}”`))) refused.push({ text: `“${name}” can't be used here: only “react”, “ui”, “charts” and “icons” can be imported.`, line: lineOf(text, name) });
+      if (!refused.some((r) => r.text.startsWith(`“${name}”`))) refused.push({ text: `“${name}” can't be used here: only “react”, “ui”, “charts”, “diagrams” and “icons” can be imported.`, line: lineOf(text, name) });
       return MISSING;
     },
     load: (id) => (id === TEXT ? { code: text, moduleType: "tsx" } : { code: id === MISSING ? "export default null" : MODULES[id.slice(1)]!, moduleType: "js" }),
@@ -86,7 +86,9 @@ async function make(text: string): Promise<Compiled> {
   const css = await styleFor(text);
   // The words of the script are read as text and run by name; neither can end the script it stands in.
   const safe = code.replace(/<(?=\/script)/gi, "\\x3c").replace(/<!--/g, "\\x3c!--");
-  return { html: `<!doctype html><meta charset="utf-8"><style>${css.replace(/<\/style/gi, "<\\/style")}</style><div id="root"></div><script src="/lib/kit.js" crossorigin></script><script type="text/plain" id="code">${safe}</script><script>Kit.start(${JSON.stringify(lines)})</script>`, mistakes: [] };
+  // Mermaid is big, so it only comes along when something is drawn with it.
+  const mermaid = /\bDiagram\b/.test(text) && /["']diagrams["']/.test(text) ? `<script src="/lib/mermaid.js" crossorigin></script>` : "";
+  return { html: `<!doctype html><meta charset="utf-8"><style>${css.replace(/<\/style/gi, "<\\/style")}</style><div id="root"></div>${mermaid}<script src="/lib/kit.js" crossorigin></script><script type="text/plain" id="code">${safe}</script><script>Kit.start(${JSON.stringify(lines)})</script>`, mistakes: [] };
 }
 
 function lineOf(text: string, name: string): number | null {
@@ -143,8 +145,9 @@ function look() {
   const css = `@import "tailwindcss";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 ${THEME}
+${NAMED}
 @layer base { ${PLAIN} }`;
-  return (base = { css, words: ["ui.tsx", "charts.tsx", "icons.tsx", "index.tsx"].flatMap((f) => words(readFileSync(kit(f), "utf8"))) });
+  return (base = { css, words: ["ui.tsx", "charts.tsx", "diagrams.tsx", "icons.tsx", "index.tsx"].flatMap((f) => words(readFileSync(kit(f), "utf8"))) });
 }
 
 async function styleFor(text: string): Promise<string> {
@@ -166,5 +169,5 @@ export async function kitScript(whole: boolean): Promise<string> {
     plugins: [{ name: "font", resolveId: (id) => (id === "z7:font" ? "\0font" : null), load: (id) => (id === "\0font" ? `export default "data:font/woff2;base64,${font}"` : null) }],
   });
   const { output } = await bundle.generate({ format: "iife", minify: true, codeSplitting: false });
-  return output[0].code;
+  return `window.diagramLook=(()=>{${own("diagram.js")};return diagramLook})();${output[0].code}`;
 }

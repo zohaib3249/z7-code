@@ -1,21 +1,33 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { ArtifactRow, ArtifactWriting } from "../../../../shared/protocol.ts";
 import { KIND, sizeText } from "../../logic/artifacts.ts";
+import type { ChatDraft } from "../../logic/newChat.ts";
 import type { ChatView } from "../../logic/route.ts";
 import { HREF } from "../../logic/route.ts";
 import { age } from "../../logic/sidebar.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
-import { Blank, Button, ErrorText, Link } from "../bits.tsx";
+import { Blank, Button, ErrorText, Link, Menu } from "../bits.tsx";
 import { useAnswer, useNow } from "../hooks.ts";
+import { Icon } from "../icons.tsx";
 import { WRITING } from "./Card.tsx";
 import { Document } from "./Document.tsx";
 import { KindMark, Small } from "./Small.tsx";
 import { Table } from "./Table.tsx";
 import { Viewer } from "./Viewer.tsx";
 
+/** What can be asked for with a click: its first words go into the message, and the user says the rest. */
+const STARTS = [
+  { text: "High-level design (HLD)", words: "Make a high-level design (HLD) of " },
+  { text: "Low-level design (LLD)", words: "Make a low-level design (LLD) of " },
+  { text: "Step by step: who calls whom", words: "Draw step by step what happens when " },
+  { text: "Map of the database", words: "Draw the database tables and how they belong together, for " },
+  { text: "Flow with its decisions", words: "Draw as a flow how it is decided " },
+  { text: "Report with charts", words: "Make a page with charts about " },
+];
+
 /** What was made in a chat, beside it. */
-export function ArtifactsPanel({ client, data, connected, place, show, toChat }: { client: WsClient; data: ThreadData; connected: boolean; place: ChatView; show: (patch: Partial<ChatView>) => void; toChat: () => void }) {
+export function ArtifactsPanel({ client, data, connected, place, show, draft, toChat }: { client: WsClient; data: ThreadData; connected: boolean; place: ChatView; show: (patch: Partial<ChatView>) => void; /** The next message of this chat. */ draft: ChatDraft; toChat: () => void }) {
   const { id: threadId, worktreePath } = data.thread;
   const list = useAnswer(client, "artifacts.list", { threadId, deleted: false }, ["artifacts"]);
   const writing = useAnswer(client, "artifacts.writing", { threadId }, ["writing"]).data?.writing;
@@ -40,6 +52,17 @@ export function ArtifactsPanel({ client, data, connected, place, show, toChat }:
     const timer = setTimeout(go, 4000);
     return () => clearTimeout(timer);
   }, [written, made]);
+  const begin = (words: string) => {
+    const now = draft.getState().text.trimEnd();
+    draft.change({ text: now === "" ? words : `${now}\n\n${words}` });
+    toChat();
+    // After the chat has come into view and the words are in it.
+    setTimeout(() => {
+      const field = document.querySelector<HTMLTextAreaElement>("textarea[aria-label=Message]");
+      field?.focus();
+      field?.setSelectionRange(field.value.length, field.value.length);
+    }, 60);
+  };
   if (following) return writing?.[0] ? <Growing key={writing[0].callId} client={client} writing={writing[0]} back={() => show({ artifact: null })} /> : <Blank title="Loading…" />;
   if (place.artifact !== null) {
     return (
@@ -55,7 +78,14 @@ export function ArtifactsPanel({ client, data, connected, place, show, toChat }:
   if (all.length === 0 && !writing?.length) {
     return (
       <Blank title="Nothing made yet">
-        <p className="text-quiet">Pages, documents, diagrams and tables that Claude makes in this chat show here. Ask for one, like “make a dashboard of the test times” or “draw how these parts talk to each other”.</p>
+        <p className="text-quiet">Pages, diagrams, designs and tables that Claude makes in this chat show here. Pick one and say what it is about, or ask for anything else in the chat.</p>
+        <div className="flex max-w-md flex-wrap justify-center gap-2">
+          {STARTS.map((b) => (
+            <Button key={b.text} onClick={() => begin(b.words)}>
+              {b.text}
+            </Button>
+          ))}
+        </div>
         <Link href={HREF.artifacts} className="text-accent underline">
           All artifacts
         </Link>
@@ -64,6 +94,12 @@ export function ArtifactsPanel({ client, data, connected, place, show, toChat }:
   }
   return (
     <div className="@container min-h-0 flex-1 overflow-y-auto p-3.5">
+      <div className="flex justify-end pb-3">
+        <Menu label="Make a new one" className="w-auto! gap-1.5 border border-line px-2.5 text-sm text-ink!" items={STARTS.map((b) => ({ text: b.text, onPick: () => begin(b.words) }))}>
+          <Icon name="plus" size={14} />
+          New
+        </Menu>
+      </div>
       <ul className="grid grid-cols-1 gap-3 @lg:grid-cols-2">
         {writing?.map((w) => (
           <li key={w.callId}>

@@ -6,12 +6,14 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import font from "z7:font";
 import * as charts from "./charts.tsx";
+import * as diagrams from "./diagrams.tsx";
 import * as icons from "./icons.tsx";
 import * as jsx from "./jsx.ts";
 import * as ui from "./ui.tsx";
 
 jsx.ours(ui);
 jsx.ours(charts);
+jsx.ours(diagrams);
 jsx.ours(icons);
 document.fonts.add(new FontFace("Geist Variable", `url(${font})`, { weight: "100 900" }));
 
@@ -75,4 +77,4 @@ function start(from: Lines) {
   }
   setTimeout(() => (settled = true), 1500);
 }
-(window as unknown as Record<string, unknown>).Kit = { react, ui, charts, icons, jsx, start };
+(window as unknown as Record<string, unknown>).Kit = { react, ui, charts, diagrams, icons, jsx, start };

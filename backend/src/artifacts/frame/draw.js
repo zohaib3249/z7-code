@@ -1,5 +1,6 @@
 // Draws diagrams and charts for documents. The app shows the result as a picture, where no script can run.
 "use strict";
+// diagramLook stands in front of this: see diagram.js.
 (() => {
   const tell = (data) => parent.postMessage(data, "*");
   let n = 0;
@@ -10,15 +11,12 @@
 
   async function diagram(text, look) {
     await lib("mermaid");
-    const c = look.colors;
-    mermaid.initialize({
-      startOnLoad: false, securityLevel: "strict", theme: "base", darkMode: look.dark, fontFamily: "system-ui, sans-serif", htmlLabels: false, flowchart: { htmlLabels: false, curve: "monotoneY", wrappingWidth: 210, nodeSpacing: 36, rankSpacing: 44, padding: 12 }, sequence: { useMaxWidth: false, messageFontSize: 14, actorFontSize: 14, noteFontSize: 14, mirrorActors: false }, look: "classic", suppressErrorRendering: true, maxTextSize: 500000,
-      themeVariables: { darkMode: look.dark, background: c.page, primaryColor: c.fill, primaryTextColor: c.ink, primaryBorderColor: c.edge, lineColor: c.quiet, textColor: c.ink, secondaryColor: c.card, tertiaryColor: c.card, mainBkg: c.fill, nodeBorder: c.edge, clusterBkg: c.card, clusterBorder: c.line, titleColor: c.ink, edgeLabelBackground: c.page, actorBkg: c.fill, actorBorder: c.edge, actorTextColor: c.ink, actorLineColor: c.line, signalColor: c.quiet, signalTextColor: c.ink, labelBoxBkgColor: c.card, labelBoxBorderColor: c.line, labelTextColor: c.ink, loopTextColor: c.ink, noteBkgColor: c.card, noteBorderColor: c.line, noteTextColor: c.ink, fontSize: "14px", useGradient: false, dropShadow: "none", ...Object.fromEntries(c.series.flatMap((s, i) => [[`pie${i + 1}`, s], [`git${i}`, s], [`cScale${i}`, c.fill], [`cScaleLabel${i}`, c.ink]])) },
-    });
-    const { svg } = await mermaid.render(`drawn${(n += 1)}`, text);
+    const { settings, text: whole, middle } = diagramLook(text, look);
+    mermaid.initialize(settings);
+    const { svg } = await mermaid.render(`drawn${(n += 1)}`, whole);
     const holder = document.createElement("div");
     holder.innerHTML = svg;
-    const el = holder.querySelector("svg");
+    const el = middle(holder.querySelector("svg"));
     const box = (el.getAttribute("viewBox") ?? "0 0 600 400").split(/[\s,]+/).map(Number);
     el.setAttribute("width", String(Math.ceil(box[2])));
     el.setAttribute("height", String(Math.ceil(box[3])));

@@ -5,14 +5,20 @@ import { readCsv, numberIn, type Sort, tableRows } from "../logic/artifacts.ts";
 import { areAmounts, withBreaks } from "../logic/cells.ts";
 import { AlertTriangle, ArrowDown, ArrowRight, ArrowUp, CheckCircle, Search } from "./icons.tsx";
 
-type Tone = "good" | "ask" | "bad" | "accent" | "quiet";
+type State = "good" | "ask" | "bad" | "accent" | "quiet";
+/** The eight colours of the charts, by name: for what kind of thing it is. The states are for how it goes. */
+const NAMES = ["blue", "orange", "green", "yellow", "purple", "teal", "pink", "grey"] as const;
+export type Color = (typeof NAMES)[number];
+type Tone = State | Color;
 type Rest = Omit<ComponentProps<"div">, "title">;
 const cx = (...all: (string | false | null | undefined)[]) => all.filter(Boolean).join(" ");
 /** Names agents may use from other sets of parts. */
-const TONES: Record<string, Tone> = { good: "good", success: "good", green: "good", ask: "ask", warning: "ask", yellow: "ask", orange: "ask", bad: "bad", danger: "bad", error: "bad", destructive: "bad", red: "bad", accent: "accent", info: "accent", blue: "accent" };
+const TONES: Record<string, Tone> = { good: "good", success: "good", ask: "ask", warning: "ask", bad: "bad", danger: "bad", error: "bad", destructive: "bad", red: "bad", accent: "accent", info: "accent", gray: "grey", ...Object.fromEntries(NAMES.map((n) => [n, n])) };
 const toneOf = (t: string | undefined): Tone => TONES[t ?? ""] ?? "quiet";
-const INK: Record<Tone, string> = { good: "text-good", ask: "text-ask", bad: "text-bad", accent: "text-accent", quiet: "text-quiet" };
-const FILL: Record<Tone, string> = { good: "bg-good", ask: "bg-ask", bad: "bg-bad", accent: "bg-main", quiet: "bg-quiet" };
+const INK: Record<Tone, string> = { good: "text-good", ask: "text-ask", bad: "text-bad", accent: "text-accent", quiet: "text-quiet", blue: "text-blue-ink", orange: "text-orange-ink", green: "text-green-ink", yellow: "text-yellow-ink", purple: "text-purple-ink", teal: "text-teal-ink", pink: "text-pink-ink", grey: "text-grey-ink" };
+const FILL: Record<Tone, string> = { good: "bg-good", ask: "bg-ask", bad: "bg-bad", accent: "bg-main", quiet: "bg-quiet", blue: "bg-blue", orange: "bg-orange", green: "bg-green", yellow: "bg-yellow", purple: "bg-purple", teal: "bg-teal", pink: "bg-pink", grey: "bg-grey" };
+/** Behind text. */
+const SOFT: Record<Tone, string> = { good: "bg-good/12", ask: "bg-ask/14", bad: "bg-bad/12", accent: "bg-accent/12", quiet: "bg-raised", blue: "bg-blue-soft", orange: "bg-orange-soft", green: "bg-green-soft", yellow: "bg-yellow-soft", purple: "bg-purple-soft", teal: "bg-teal-soft", pink: "bg-pink-soft", grey: "bg-grey-soft" };
 
 type How = "short" | "percent" | Intl.NumberFormatOptions | ((value: number) => string);
 /** 1234.5 → "1,234.5"; short → "1.2K". */
@@ -24,14 +30,15 @@ export function format(value: unknown, how: How = {}): string {
   return value.toLocaleString("en", how === "short" ? { notation: "compact", maximumFractionDigits: 1 } : { maximumFractionDigits: 2, ...how });
 }
 
-export function Page({ title, about, actions, children, className, ...rest }: Rest & { title?: ReactNode; about?: ReactNode; actions?: ReactNode }) {
+/** `color` = the top of the page stands on a soft field of it. */
+export function Page({ title, about, actions, color, children, className, ...rest }: Rest & { color?: string; title?: ReactNode; about?: ReactNode; actions?: ReactNode }) {
   return (
     <main data-page className={cx("mx-auto w-full max-w-[1000px] px-4 pt-7 pb-14 sm:px-8 sm:pt-9", className)} {...rest}>
       {(title || actions) && (
-        <header className="flex flex-wrap items-end gap-x-6 gap-y-3 pb-7">
+        <header className={cx("flex flex-wrap items-end gap-x-6 gap-y-3", color ? cx("mb-7 rounded-lg px-5 py-5 sm:px-6", SOFT[toneOf(color)]) : "pb-7")}>
           <div className="min-w-0 flex-[1_1_320px]">
             {title && <h1>{title}</h1>}
-            {about && <p className="mt-1.5 max-w-[72ch] text-pretty text-quiet">{about}</p>}
+            {about && <p className={cx("mt-1.5 max-w-[72ch] text-pretty", color ? INK[toneOf(color)] : "text-quiet")}>{about}</p>}
           </div>
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </header>
@@ -67,8 +74,26 @@ export function Section({ title, about, action, children, className, ...rest }: 
     </section>
   );
 }
-/** What it was called before. */
-export const Card = Section;
+/** With a colour: a soft field for one thing among several. Without: as a Section, which is what it was called before. */
+export function Card({ color, icon: Icon, title, about, action, children, className, ...rest }: Rest & { color?: string; icon?: Drawn; title?: ReactNode; about?: ReactNode; action?: ReactNode }) {
+  if (!color) return <Section {...{ title, about, action, className }} {...rest}>{children}</Section>;
+  const tone = toneOf(color);
+  return (
+    <div className={cx("min-w-0 rounded-lg px-4 py-3.5", SOFT[tone], className)} {...rest}>
+      {(title || action) && (
+        <div className="flex items-start gap-2.5">
+          {Icon && <Icon size={17} className={cx("mt-[2px]", INK[tone])} />}
+          <div className="min-w-0 flex-1">
+            {title && <h3 className={INK[tone]}>{title}</h3>}
+            {about && <p className="text-sm text-quiet">{about}</p>}
+          </div>
+          {action}
+        </div>
+      )}
+      {children && <div className={cx("flow min-w-0", title || action ? "mt-1.5" : "")}>{children}</div>}
+    </div>
+  );
+}
 
 /** A process from its first step to its last. What leads away from it stands beside the step where it does. */
 export interface Step {
@@ -76,16 +101,17 @@ export interface Step {
   /** Who or what does it. */
   who?: ReactNode;
   text?: ReactNode;
+  color?: string;
   exits?: { when: ReactNode; then: ReactNode; tone?: string }[];
 }
-export function Steps({ steps, className, ...rest }: Rest & { steps: readonly Step[] }) {
+export function Steps({ steps, color = "accent", className, ...rest }: Rest & { steps: readonly Step[]; color?: string }) {
   const beside = steps.some((s) => s.exits?.length);
   return (
     <ol className={cx("m-0 list-none p-0", className)} {...(rest as object)}>
       {steps.map((s, i) => (
         <li key={i} className={cx("grid grid-cols-[26px_minmax(0,1fr)] gap-x-4", beside && "min-[720px]:grid-cols-[26px_minmax(0,1fr)_minmax(0,0.85fr)]")}>
           <div aria-hidden className="row-span-2 flex flex-col items-center min-[720px]:row-span-1">
-            <span className="flex size-[26px] shrink-0 items-center justify-center rounded-full border border-edge text-xs font-medium tabular-nums">{i + 1}</span>
+            <span className={cx("flex size-[26px] shrink-0 items-center justify-center rounded-full text-xs font-medium tabular-nums", SOFT[toneOf(s.color ?? color)], INK[toneOf(s.color ?? color)])}>{i + 1}</span>
             {i < steps.length - 1 && <span className="w-px flex-1 bg-edge" />}
           </div>
           <div className={cx("min-w-0 pt-0.5", i < steps.length - 1 ? "pb-6" : "", beside && s.exits !== undefined && s.exits.length > 0 && "max-[719px]:pb-2")}>
@@ -114,11 +140,11 @@ export function Steps({ steps, className, ...rest }: Rest & { steps: readonly St
 
 type Drawn = ComponentType<{ size?: number; className?: string }>;
 /** One number. `change` is written as it is given; `good` says whether it is a good one. */
-export function Stat({ label, value, unit, change, good, about, icon: _, className, ...rest }: Rest & { label: ReactNode; value: ReactNode; unit?: ReactNode; change?: ReactNode; good?: boolean | null; about?: ReactNode; /** Not drawn any more: it says nothing the label doesn't. */ icon?: Drawn }) {
+export function Stat({ label, value, unit, change, good, about, color, icon: _, className, ...rest }: Rest & { color?: string; label: ReactNode; value: ReactNode; unit?: ReactNode; change?: ReactNode; good?: boolean | null; about?: ReactNode; /** Not drawn any more: it says nothing the label doesn't. */ icon?: Drawn }) {
   const up = typeof change === "number" ? change >= 0 : !/^\s*[-−–]/.test(String(change ?? ""));
   return (
-    <div className={cx("flex min-w-0 flex-col", className)} {...rest}>
-      <span className="text-sm text-quiet">{label}</span>
+    <div className={cx("flex min-w-0 flex-col", color && cx("rounded-lg px-4 py-3", SOFT[toneOf(color)]), className)} {...rest}>
+      <span className={cx("text-sm", color ? INK[toneOf(color)] : "text-quiet")}>{label}</span>
       <span className="text-[22px] leading-[1.3] font-semibold tracking-[-0.015em] tabular-nums">
         {typeof value === "number" ? format(value) : value}
         {unit && <span className="ml-1 text-base font-normal tracking-normal text-quiet">{unit}</span>}
@@ -143,7 +169,7 @@ export const Button = ({ look = "plain", type = "button", ...rest }: ComponentPr
 
 /** A state in a word, in its colour. */
 export const Badge = ({ tone, icon: Icon, children, className, ...rest }: Rest & { tone?: string; icon?: Drawn }) => (
-  <span className={cx("inline-flex items-center gap-1 text-base font-medium whitespace-nowrap", INK[toneOf(tone)], className)} {...rest}>
+  <span className={cx("inline-flex items-center gap-1 rounded-sm px-1.5 py-px text-sm font-medium whitespace-nowrap", SOFT[toneOf(tone)], INK[toneOf(tone)], className)} {...rest}>
     {Icon && <Icon size={13} />}
     {children}
   </span>
@@ -153,7 +179,7 @@ export function Note({ tone = "accent", title, children, className, ...rest }: R
   const kind = toneOf(tone);
   const Icon = kind === "bad" || kind === "ask" ? AlertTriangle : kind === "good" ? CheckCircle : null;
   return (
-    <div className={cx("flex max-w-[80ch] gap-2.5", className)} {...rest}>
+    <div className={cx("flex max-w-[80ch] gap-2.5 rounded-lg px-4 py-3", SOFT[kind], className)} {...rest}>
       {Icon && <Icon size={16} className={cx("mt-[3px]", INK[kind])} />}
       <div className="min-w-0">
         {title && <p className="font-semibold">{title}</p>}

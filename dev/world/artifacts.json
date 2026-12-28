@@ -1,5 +1,25 @@
 [
   {
+    "when": "high level design",
+    "say": "I read both repos. This is how the report is put together.",
+    "pause": 20,
+    "input": {
+      "title": "Weekly report, high-level design",
+      "kind": "component",
+      "text": "import { Page, Section, Table, Badge, Card, Grid, Note } from \"ui\";\nimport { Architecture, Diagram } from \"diagrams\";\n\nconst LAYERS = [\n  { name: \"Who uses it\", parts: [{ name: \"Shop staff\", kind: \"person\", tech: \"Browser\" }, { name: \"Bookkeeper\", kind: \"person\", tech: \"Opens the CSV\" }] },\n  { name: \"Edge\", parts: [{ name: \"Web app\", kind: \"app\", tech: \"React, web-app/src\", about: \"Shows the report and asks for the file.\" }, { name: \"Gateway\", kind: \"gateway\", tech: \"nginx\" }] },\n  { name: \"Services\", parts: [{ name: \"Reports API\", kind: \"service\", tech: \"Node, api-server\", about: \"Reads the orders of a week and adds them up.\" }, { name: \"Export worker\", kind: \"worker\", tech: \"Node\" }, { name: \"Mail\", kind: \"outside\", tech: \"Mail provider\" }] },\n  { name: \"Between\", parts: [{ name: \"Export queue\", kind: \"queue\", tech: \"Redis stream\" }, { name: \"Report cache\", kind: \"cache\", tech: \"Redis, 5 minutes\" }] },\n  { name: \"Data\", parts: [{ name: \"Orders\", kind: \"database\", tech: \"Postgres 18\" }, { name: \"Files\", kind: \"storage\", tech: \"S3 bucket\" }] },\n];\nconst LINKS = [\n  { from: \"Shop staff\", to: \"Web app\", label: \"Opens the weekly report\" },\n  { from: \"Web app\", to: \"Gateway\", label: \"HTTPS with a session\" },\n  { from: \"Gateway\", to: \"Reports API\", label: \"GET /reports/week\" },\n  { from: \"Reports API\", to: \"Report cache\", label: \"Looks for the week first\" },\n  { from: \"Reports API\", to: \"Orders\", label: \"Reads the orders of the week\" },\n  { from: \"Reports API\", to: \"Export queue\", label: \"Asks for a CSV\", later: true },\n  { from: \"Export queue\", to: \"Export worker\", label: \"Takes the next one\", later: true },\n  { from: \"Export worker\", to: \"Files\", label: \"Writes the CSV\" },\n  { from: \"Export worker\", to: \"Mail\", label: \"Sends the link\", later: true },\n  { from: \"Mail\", to: \"Bookkeeper\", label: \"A link that works for a day\", later: true },\n];\nconst DECIDED = [\n  { what: \"CSV through a queue\", instead: \"Make it while the user waits\", why: \"A year of orders takes 40 seconds\" },\n  { what: \"Cache for 5 minutes\", instead: \"Count each time\", why: \"The page is opened again and again on Mondays\" },\n];\n\nexport default function Design() {\n  return (\n    <Page color=\"purple\" title=\"The weekly report reads orders, and sends big exports by mail\" about=\"High-level design, from web-app and api-server on main, 28 December\">\n      <p>Staff see last week's orders at once. The bookkeeper gets the same as a file, made in the background so nobody waits for it.</p>\n      <Section title=\"Parts and how they talk\"><Architecture layers={LAYERS} links={LINKS} /></Section>\n      <Section title=\"An export does not hold up the page\">\n        <Diagram caption=\"The page answers after the queue has it\" text={`\n          sequenceDiagram\n            autonumber\n            actor S as Shop staff\n            participant A as Reports API\n            participant Q as Export queue\n            participant W as Export worker\n            S->>A: POST /exports\n            A->>Q: add week 51\n            A-->>S: 202, it is on its way\n            Note over Q,W: later\n            W->>Q: take the next one\n            activate W\n            W-->>S: mail with the link\n            deactivate W\n        `} />\n      </Section>\n      <Section title=\"When a part is down\">\n        <Grid min={220}>\n          <Card color=\"pink\" title=\"Cache\">The report still opens, about 2 seconds slower.</Card>\n          <Card color=\"yellow\" title=\"Queue\">The page works, an export says to try again.</Card>\n          <Card color=\"green\" title=\"Orders database\">Nothing works. Last night's copy is 6 hours old at most.</Card>\n        </Grid>\n      </Section>\n      <Section title=\"What was decided\"><Table rows={DECIDED} columns={[\"what\", \"instead\", \"why\"]} /></Section>\n      <Note tone=\"ask\" title=\"Open\">Who may open the link in the mail? Today everybody who has it.</Note>\n    </Page>\n  );\n}\n"
+    }
+  },
+  {
+    "when": "low level design",
+    "say": "This is how exports are built.",
+    "pause": 20,
+    "input": {
+      "title": "Exports, low-level design",
+      "kind": "component",
+      "text": "import { Page, Section, Table, Badge } from \"ui\";\nimport { Diagram } from \"diagrams\";\n\nconst CALLS = [\n  { method: \"GET\", path: \"/reports/week?of=2026-51\", gives: \"rows, total\", errors: \"400 when the week is not one\" },\n  { method: \"POST\", path: \"/exports\", gives: \"202 and the id\", errors: \"409 when the same one is being made\" },\n  { method: \"DELETE\", path: \"/exports/:id\", gives: \"204\", errors: \"404\" },\n];\nconst TONE = { GET: \"blue\", POST: \"green\", DELETE: \"bad\" };\n\nexport default function Low() {\n  return (\n    <Page color=\"teal\" title=\"An export is one row that goes through four states\" about=\"Low-level design of exports, from api-server/src/exports\">\n      <Section title=\"Tables\">\n        <Diagram text={`\n          erDiagram\n            CUSTOMER ||--o{ ORDER : places\n            ORDER ||--|{ ORDER_LINE : has\n            EXPORT }o--|| CUSTOMER : \"asked by\"\n            CUSTOMER:::person {\n              uuid id PK\n              text name\n            }\n            ORDER:::database {\n              uuid id PK\n              uuid customer_id FK\n              date day\n              numeric total\n            }\n            ORDER_LINE {\n              uuid order_id FK\n              text product\n              int count\n            }\n            EXPORT:::queue {\n              uuid id PK\n              text week\n              text state\n            }\n        `} />\n      </Section>\n      <Section title=\"Calls\"><Table rows={CALLS} columns={[{ key: \"method\", render: (m) => <Badge tone={TONE[m]}>{m}</Badge> }, { key: \"path\", render: (p) => <code>{p}</code> }, \"gives\", \"errors\"]} /></Section>\n      <Section title=\"States\">\n        <Diagram text={`\n          stateDiagram-v2\n            [*] --> waiting\n            waiting --> making: worker takes it\n            making --> done: file is written\n            making --> waiting: worker died, 3 times at most\n            making --> failed: fourth time\n            done --> [*]\n            class waiting yellow\n            class making blue\n            class done green\n            class failed pink\n        `} />\n      </Section>\n      <Section title=\"Classes\">\n        <Diagram text={`\n          classDiagram\n            class ExportService:::service {\n              +start(week) Export\n              +cancel(id)\n            }\n            class ExportWorker:::worker {\n              -tries: number\n              +run()\n            }\n            class CsvWriter {\n              +write(rows) Stream\n            }\n            ExportService --> ExportWorker : queue\n            ExportWorker *-- CsvWriter\n        `} />\n      </Section>\n      <Section title=\"How a week is read\">\n        <Diagram text={`\n          flowchart LR\n            A[Request]:::app --> B{In the cache?}:::gateway\n            B -- yes --> C[Send it]:::green\n            B -- no --> D[Read orders]:::service --> E[(orders)]:::database --> F[Keep for 5 minutes]:::cache --> C\n        `} />\n      </Section>\n    </Page>\n  );\n}\n"
+    }
+  },
+  {
     "when": "dashboard",
     "say": "I'll put the numbers of the report on one page.",
     "pause": 40,
@@ -21,26 +41,51 @@
   },
   {
     "when": "draw a diagram",
-    "input": { "title": "From order to report", "kind": "diagram", "text": "sequenceDiagram\n  participant B as Browser\n  participant A as api-server\n  participant D as Database\n  B->>A: GET /reports\n  A->>D: orders of the user\n  D-->>A: rows\n  A-->>B: rows and total\n" }
+    "input": {
+      "title": "From order to report",
+      "kind": "diagram",
+      "text": "sequenceDiagram\n  participant B as Browser\n  participant A as api-server\n  participant D as Database\n  B->>A: GET /reports\n  A->>D: orders of the user\n  D-->>A: rows\n  A-->>B: rows and total\n"
+    }
   },
   {
     "when": "make a table",
-    "input": { "title": "Orders", "kind": "table", "text": "Customer,Date,Total\nBlue Door Bakery,2026-12-14,129.50\nNordic Tools,2026-12-15,480.00\nLena's Flowers,2026-12-16,74.25\n\"Harbour, Boats & Co\",2026-12-18,1305.00\n" }
+    "input": {
+      "title": "Orders",
+      "kind": "table",
+      "text": "Customer,Date,Total\nBlue Door Bakery,2026-12-14,129.50\nNordic Tools,2026-12-15,480.00\nLena's Flowers,2026-12-16,74.25\n\"Harbour, Boats & Co\",2026-12-18,1305.00\n"
+    }
   },
   {
     "when": "a picture",
-    "input": { "title": "Logo", "kind": "picture", "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 120 120\"><rect width=\"120\" height=\"120\" rx=\"24\" fill=\"#1f5fd1\"/><path d=\"M30 84V54M52 84V36M74 84V62M96 84V28\" stroke=\"white\" stroke-width=\"10\" stroke-linecap=\"round\"/></svg>" }
+    "input": {
+      "title": "Logo",
+      "kind": "picture",
+      "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 120 120\"><rect width=\"120\" height=\"120\" rx=\"24\" fill=\"#1f5fd1\"/><path d=\"M30 84V54M52 84V36M74 84V62M96 84V28\" stroke=\"white\" stroke-width=\"10\" stroke-linecap=\"round\"/></svg>"
+    }
   },
   {
     "when": "some code",
-    "input": { "title": "Orders without a customer", "kind": "code", "language": "sql", "text": "SELECT id, date, total\nFROM shop.public.orders\nWHERE customer_id IS NULL\nORDER BY date DESC\nLIMIT 100;\n" }
+    "input": {
+      "title": "Orders without a customer",
+      "kind": "code",
+      "language": "sql",
+      "text": "SELECT id, date, total\nFROM shop.public.orders\nWHERE customer_id IS NULL\nORDER BY date DESC\nLIMIT 100;\n"
+    }
   },
   {
     "when": "plain page",
-    "input": { "title": "Colour picker", "kind": "page", "text": "<!doctype html>\n<html>\n<style>body{font:16px system-ui;padding:24px;background:var(--page);color:var(--ink)}#box{height:120px;border-radius:12px;margin-top:16px}</style>\n<h1>Pick a colour</h1>\n<input type=\"range\" min=\"0\" max=\"360\" value=\"210\" id=\"hue\" aria-label=\"Colour\">\n<div id=\"box\"></div>\n<script>const show=()=>{document.getElementById('box').style.background=`hsl(${document.getElementById('hue').value} 70% 50%)`};document.getElementById('hue').oninput=show;show()</script>\n</html>\n" }
+    "input": {
+      "title": "Colour picker",
+      "kind": "page",
+      "text": "<!doctype html>\n<html>\n<style>body{font:16px system-ui;padding:24px;background:var(--page);color:var(--ink)}#box{height:120px;border-radius:12px;margin-top:16px}</style>\n<h1>Pick a colour</h1>\n<input type=\"range\" min=\"0\" max=\"360\" value=\"210\" id=\"hue\" aria-label=\"Colour\">\n<div id=\"box\"></div>\n<script>const show=()=>{document.getElementById('box').style.background=`hsl(${document.getElementById('hue').value} 70% 50%)`};document.getElementById('hue').oninput=show;show()</script>\n</html>\n"
+    }
   },
   {
     "when": "broken page",
-    "input": { "title": "A page with a mistake", "kind": "component", "text": "import { Page } from \"ui\";\n\nexport default function Broken() {\n  const rows = undefined;\n  return <Page title=\"Broken\">{rows.length}</Page>;\n}\n" }
+    "input": {
+      "title": "A page with a mistake",
+      "kind": "component",
+      "text": "import { Page } from \"ui\";\n\nexport default function Broken() {\n  const rows = undefined;\n  return <Page title=\"Broken\">{rows.length}</Page>;\n}\n"
+    }
   }
 ]

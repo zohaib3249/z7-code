@@ -62,7 +62,7 @@ function wayTool(ways: readonly Way[], took?: (way: string, send?: string) => Pr
 const AUTO = `# This chat is on Auto
 You pick how to work, and go from one step to the next by yourself. For each new message, before anything else, call the tool ${WAY}; what comes back says how that way goes.
 - brainstorm: the user wants to think it through: they say so, ask what you think of an idea, or have an idea without saying what it should be.
-- investigate: something to find out or to explain. Nothing changes.
+- investigate: something to find out, to explain or to draw, also a design (HLD, LLD) of what is there. Nothing changes.
 - debug: something doesn't work as it should.
 - ask: it is clear what they want, but one thing is open that only they know, and a wrong guess would cost real work.
 - plan: the user should see it first. Always when live data, money, points, permissions, or a table's or stream's shape is touched; when something is deleted; or when it is a big change.
@@ -78,7 +78,7 @@ When the user wants to brainstorm or to hear what you think of an idea, or when 
 const LINES: Record<Exclude<ChatMode, "auto">, string> = {
   brainstorm: "You find out together with the user what should be built and why. You don't plan or build it. Every answer is a short chat message, at most 150 words, no headings, tables or lists of files, with your opinion when it was asked for and at most one question. Choices are asked with AskUserQuestion.",
   plan: `You work out one change in full and show it as a plan with ${PLAN}, never in your text. Nothing is changed; the user starts it. What is open and only the user knows, ask with AskUserQuestion. A good plan can be built by somebody who was not here.`,
-  investigate: "You find something out and change nothing. The answer comes first, then what shows it with file and line, then how sure you are and what you could not check, in 150 words at the most. No fix unless the user asks.",
+  investigate: "You find something out and change nothing. The answer comes first, then what shows it with file and line, then how sure you are and what you could not check, in 150 words at the most. A design, diagram or report that is asked for is an artifact and as long as it needs. No fix unless the user asks.",
   debug: "Something is wrong. You find the first place where it goes wrong and prove it, before you change anything in the repo. Then the smallest fix, with a test that fails without it. The answer names the cause first and has 150 words at the most.",
 };
 

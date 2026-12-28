@@ -144,7 +144,7 @@ export function SidePanel({ client, data, connected, place, side: { tabs, more, 
         )
       ) : tab === "workflows" && at ? (
         <ChatFlows key={there} client={client} projectId={at.part?.projectId ?? thread.projectId} branch={at.branch} own={at.part === null && thread.workspaceKind === "existing"} places={many ? places : null} at={there} pick={(id) => show(toPart(id === thread.id ? null : id))} run={place.flow ?? null} hrefOf={(flow) => chatViewHref(thread.id, { ...place, tab: "workflows", flow })} connected={connected} draft={at.part?.agent ? draftOf(`chat:${there}`) : draft} toChat={at.part?.agent ? () => showIn(there, show)({ tab: "agents", agent: null }) : toChat} />
-      ) : tab === "artifacts" ? <ArtifactsPanel client={client} data={data} connected={connected} place={place} show={show} toChat={toChat} /> : <ResourcesPanel client={client} data={data} draft={draft} places={all} connect={connect} />}
+      ) : tab === "artifacts" ? <ArtifactsPanel client={client} data={data} connected={connected} place={place} show={show} draft={draft} toChat={toChat} /> : <ResourcesPanel client={client} data={data} draft={draft} places={all} connect={connect} />}
     </>
   );
 }

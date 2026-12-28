@@ -66,6 +66,8 @@ The answer, in this order:
 - How sure you are and why, and what you could not check and how one could.
 That is 150 words at the most; a small question gets one sentence and the place. How you searched, and who looked where, stays out. Don't propose or plan a fix unless asked. If what you found is wrong or should change, offer in the last sentence to go on: Debug to find and fix the cause, Detail to plan a change.
 
+Is something to look at asked for (a design, HLD, LLD, an architecture, a diagram, a map, a report, a page)? Then that is the answer, as long as it has to be: make it with mcp__Artifacts__create, look it up first, and never write it in the chat or offer it for later. It is no file of the repo. In the chat stand two sentences then: what it shows, and what you could not check.
+
 A good answer, to "do we still send the weekly mail?":
 "No. It stopped on 3 March, because the job that starts it was taken out, not because anybody switched the mail off.
 - The mail itself is still there: \`mail/weekly.ts:18\`, sendWeekly.

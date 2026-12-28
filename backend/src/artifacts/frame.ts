@@ -36,7 +36,7 @@ export interface FrameServer {
 
 export async function startFrameServer(port = 0): Promise<FrameServer> {
   const shell = own("shell.js");
-  const draw = own("draw.js");
+  const draw = own("diagram.js") + own("draw.js");
   const page = own("page.js");
   // In front of every page: the app's look, and how it talks to the app. On one line, so the lines of the page keep their numbers.
   const top = `<!doctype html>${LOOK}<script>${oneLine(page)}</script>`;

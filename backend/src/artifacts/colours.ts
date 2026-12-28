@@ -35,6 +35,9 @@ function hex(l: number, c: number, h: number, alpha: number): string {
 export const THEME = theme.replace("@theme {", "@theme static {");
 const names = [...theme.matchAll(/--color-([\w-]+): (light-dark\(#\w+, #\w+\)|#\w+);/g)].map((m) => `--${m[1]}:${m[2]}`);
 const series = /:root \{[\s\S]*?\n\}/.exec(app("artifacts.css"))![0].replace(/\s+/g, " ");
+/** The eight colours by name, for classes: bg-blue, bg-blue-soft behind text, text-blue-ink for text on it. The names are those in frontend/src/kit/ui.tsx. */
+const EIGHT = ["blue", "orange", "green", "yellow", "purple", "teal", "pink", "grey"];
+export const NAMED = `@theme static {${EIGHT.map((n, i) => `--color-${n}: var(--series-${i + 1}); --color-${n}-soft: color-mix(in oklab, var(--series-${i + 1}) 14%, var(--page)); --color-${n}-ink: color-mix(in oklab, var(--series-${i + 1}) 62%, var(--ink));`).join(" ")}}`;
 /** As --page, --ink and so on, and --series-1 to --series-8 for charts. */
 export const COLOURS = `:root{${names.join(";")}}${series}`;
 export const PLAIN = own("plain.css").replace(/\/\*[\s\S]*?\*\/|\s*\n\s*/g, " ");

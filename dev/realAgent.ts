@@ -30,6 +30,7 @@ const TRIES: Try[] = [
   { name: "server", repo: false, say: "Something is wrong on my server “dummy-vps”. Find the service that failed, look at its log, and tell me its name. Then stop the container “search” there. Only use the servers tool.", yes: [/let agents use dummy-vps/i, /stop (the container )?search/i], calls: [["mcp__user__app_do", /let_agents_use/], [S, /"look"/], [S, /mail-queue/], [S, /search.*"stop"|"stop".*search/]], says: /mail-queue/ },
   { name: "cluster", repo: false, say: "Which pod in my cluster “shop-live” is not healthy, and what does its log say? Only look.", yes: [/let agents use shop-live/i], calls: [["mcp__user__app_do", /let_agents_use/], [S, /"look"/], [S, /"logs"/]], says: /worker-58d9/ },
   { name: "workflows", repo: true, say: "Run this repo's Check workflow here and tell me how each job went. Don't change any file.", yes: [], calls: [["mcp__user__workflows", /check\.yml/]], says: /Report|Tests/ },
+  { name: "design", repo: true, say: "Make a high-level design and a low-level design (HLD and LLD) of what is in this repo. Don't change any file.", yes: [], calls: [["mcp__Artifacts__create", /<Architecture/], ["mcp__Artifacts__create", /<Diagram/]], says: /./ },
 ];
 
 const only = process.argv[2];
@@ -96,6 +97,13 @@ try {
     for (const [tool, given, how] of calls) console.log(`  ${tool} ${given.slice(0, 220)} (${how})`);
     const text = items.filter((i) => i.type === "assistant_message").map((i) => i.text ?? "").join("\n");
     console.log(`  ${status}: ${text.slice(-900).replaceAll("\n", "\n  ")}`);
+    // To look at them afterwards.
+    for (const { id, title } of (await call("artifacts.list", { threadId, deleted: false })).artifacts) {
+      const to = join(homedir(), ".z7-code-dev/made", `${title.replace(/[^\w -]/g, "")}.txt`);
+      mkdirSync(join(to, ".."), { recursive: true });
+      writeFileSync(to, (await call("artifacts.get", { id, version: null })).text);
+      console.log(`  made: ${to}`);
+    }
     if (status !== "completed") said.push(`it ended as ${status || "nothing: too slow"}`);
     let from = 0;
     for (const [tool, given] of t.calls) {

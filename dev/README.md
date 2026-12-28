@@ -64,7 +64,7 @@ It looks at the words of the message (`backend/src/test/fakeClaudeCli.mjs`). Any
 | `nested agents`, also `nested agents, also in api-server`; `40 agents` | agents that start others for a minute (the real ones can't), with api-server added; so many, a few at a time |
 | `both repos` in a chat on web-app, also `three repos` | a change there and one in api-server, by the same agent; one in billing too |
 | `demo` | one of everything the chat can show |
-| `make a dashboard`, `write a document`, `draw a diagram`, `make a table`, `a picture`, `some code`, `plain page`, `broken page` | an artifact (`world/artifacts.json`) |
+| `high level design`, `low level design`, `make a dashboard`, `write a document`, `draw a diagram`, `make a table`, `a picture`, `some code`, `plain page`, `broken page` | an artifact (`world/artifacts.json`) |
 | on Databases, after "Let it read": anything; `delete` or `remove`; `(no answer)` | two statements and an answer; one that is refused and then written down; none, to press Stop |
 | `do: accept all and commit`, `do: accept all except the csv and commit`, `do: open a pull request into main`, `do: merge 277 when green`, `do: make an automation`, `do: add mcp`, `do: move ticket APP-133 to In Review`, `do: start a chat in api-server about X`, `do: rename to X`, `do: remember that X`, `do: show limits`, or steps as JSON: `do: [{"do":"push"}]` | a card that really runs when pressed; small ones run at once |
 | `do: look changes` (or another name of its list) | what the app tells Claude |

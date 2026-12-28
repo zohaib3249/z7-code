@@ -574,6 +574,18 @@ on/off, Run now, Edit (what it does, where, when to stop), recent runs, and "Add
   answering each other; bots; edited or deleted comments; computer asleep, then many events; rate limits; 3 failed tries
   then ask; turned off while running; same event for two automations; a stranger's comment telling the agent what to do.
 
+### 16b. Workflows (asked for by the user on 28 Dec)
+Second tab of Automations (`/automations/workflows/repo/run`, `frontend/src/ui/workflows/`, `backend/src/workflows/`): a repo's `.github/workflows`, run by
+the app itself. No `act`, no Docker, nothing downloaded for it.
+- **Found by themselves**, with what starts them, the last result, which jobs can't run here and why, and the names of keys they would want.
+- **Run:** one or several at once, on any branch, with the fields a workflow asks for. A branch that is open in a folder runs as it is there, with what is
+  not committed; else its last commit. "After each commit" starts one by itself; a newer commit stops the older run.
+- **A run:** jobs with their combinations, steps that open, what they write while they do it, Stop, Run again, "Fix in a chat", kept files (Download), the summary.
+- **History:** the newest 50 per repo. Failed ones that started by themselves count at the icon in the left bar until they are looked at.
+- **In a chat:** the tab Pull request shows them for its branch, beside the checks of GitHub. Agents have a tool to list, run, read and stop them.
+- Not here: jobs that want a container, a service beside them or Windows. They are said and left out; the rest runs. So are ready-made actions of others that send something out or are not built in. Node, Python and so on are those of this
+  computer; the step says when it is another version. macOS is not Linux: `apt-get` is left out with a warning.
+
 ### 17. Artifacts (asked for by the user on 22 Dec, not in the pictures)
 Like Claude's artifacts, but on this computer: an agent can make a page, report, document, diagram, chart, table or small
 working tool at any time, in every mode, also a helper or a chat that started by itself. It asks nobody first: it is not a

@@ -1,0 +1,44 @@
+name: Check
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        part: [totals, page]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Look around
+        run: |
+          echo "::group::What is here"
+          ls -la
+          echo "::endgroup::"
+          for i in 1 2 3 4 5 6; do echo "part ${{ matrix.part }}: $i of 6"; sleep 1; done
+      - name: Tests
+        run: npm test
+  report:
+    name: Report
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          mkdir -p out && wc -l src/*.ts > out/lines.txt
+          printf '## Lines of code\n\n| File | Lines |\n|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
+          for f in src/*.ts; do echo "| $f | $(wc -l < "$f") |" >> "$GITHUB_STEP_SUMMARY"; done
+      - uses: actions/upload-artifact@v5
+        with:
+          name: lines
+          path: out
+  image:
+    name: Image
+    runs-on: ubuntu-latest
+    container: node:24
+    steps:
+      - run: echo build

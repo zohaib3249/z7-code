@@ -1,0 +1,27 @@
+name: Release notes
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: For example 1.4.0
+        required: true
+      kind:
+        description: How big it is
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      quiet:
+        description: Leave out small changes
+        type: boolean
+        default: false
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    env:
+      TOKEN: ${{ secrets.RELEASE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: echo "Notes for ${{ inputs.version }} (${{ inputs.kind }}, quiet ${{ inputs.quiet }})"
+      - name: Send them
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::error::There is no key to send them with."; exit 1; fi

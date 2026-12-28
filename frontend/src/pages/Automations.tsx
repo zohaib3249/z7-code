@@ -3,21 +3,52 @@ import type { RepoName } from "../../../shared/protocol.ts";
 import { allRows, firstRow, inRepo, needCount, needText, onCount, repoLabel, repoValue } from "../logic/automations.ts";
 import type { ChatDraft } from "../logic/newChat.ts";
 import { readSpot, toReview } from "../logic/reviews.ts";
-import { watchedHref } from "../logic/route.ts";
+import { watchedHref, workflowsHref } from "../logic/route.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { AddOwn } from "../ui/automations/AddOwn.tsx";
 import { AutomationCard, Edit } from "../ui/automations/AutomationCard.tsx";
 import { Connected } from "../ui/automations/Connected.tsx";
 import { PullCard, Room } from "../ui/automations/PullCard.tsx";
 import { Runs } from "../ui/automations/Runs.tsx";
-import { Blank, Button, Dialog, ErrorText, PageHead, Pill } from "../ui/bits.tsx";
+import { Blank, Button, Dialog, ErrorText, Link, PageHead, Pill } from "../ui/bits.tsx";
 import { Select } from "../ui/Select.tsx";
 import { goTo, useAnswer, useConnection, useQuery } from "../ui/hooks.ts";
 import { Icon } from "../ui/icons.tsx";
 import { TicketCard } from "../ui/jira/TicketCard.tsx";
+import { Workflows } from "../ui/workflows/Workflows.tsx";
+
+type Props = { client: WsClient; rest: string[]; draftOf: (about: string) => ChatDraft };
+
+/** Two pages under one name: what agents do by themselves, and the workflows of the repos. */
+export function Automations(props: Props) {
+  const flows = props.rest[0] === "workflows";
+  const counts = useAnswer(props.client, "workflows.counts", {}, ["workflows"]).data;
+  const mark = counts?.failed ? { words: `${counts.failed} failed`, tone: "text-bad" } : counts?.running ? { words: `${counts.running} running`, tone: "text-accent" } : null;
+  const tab = (on: boolean) => `flex min-h-10 items-center gap-2 border-b-2 px-1 ${on ? "border-accent font-medium" : "border-transparent text-quiet hover:text-ink"}`;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <nav aria-label="Automations and workflows" className="flex shrink-0 gap-5 border-b border-line px-5">
+        <Link href={watchedHref(null)} aria-current={flows ? undefined : "page"} className={tab(!flows)}>
+          Automations
+        </Link>
+        <Link href={workflowsHref()} aria-current={flows ? "page" : undefined} className={tab(flows)}>
+          Workflows
+          {mark && <span className={`text-xs font-normal ${mark.tone}`}>{mark.words}</span>}
+        </Link>
+      </nav>
+      {flows ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <Workflows client={props.client} rest={props.rest.slice(1)} draftOf={props.draftOf} />
+        </div>
+      ) : (
+        <Own {...props} />
+      )}
+    </div>
+  );
+}
 
 /** Everything the user is part of, and the work agents start because of it. */
-export function Automations({ client, rest, draftOf }: { client: WsClient; rest: string[]; draftOf: (about: string) => ChatDraft }) {
+function Own({ client, rest, draftOf }: Props) {
   const list = useAnswer(client, "automations.list", {}, ["automations", "decisions"]);
   const tree = useAnswer(client, "automations.connected", {}, ["automations", "decisions", "jira", "tickets", "repos"]);
   const repoList = useAnswer(client, "repos.list", {}, ["repos"]);

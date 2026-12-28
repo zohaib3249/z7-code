@@ -46,7 +46,7 @@ import { registerTeamMethods, type Team } from "./team.ts";
 import { registerPage } from "./page.ts";
 import { registerFileRoutes } from "./workspace/files.ts";
 import { registerAccountMethods } from "./accounts/methods.ts";
-import { registerWorkflowMethods } from "./workflows/methods.ts";
+import { registerWorkflowMethods, registerWorkflowRoutes } from "./workflows/methods.ts";
 import type { Workflows } from "./workflows/workflows.ts";
 import { registerWorkMethods } from "./workspace/methods.ts";
 import type { Work } from "./workspace/work.ts";
@@ -125,6 +125,7 @@ export function startServer(deps: ServerDeps, opts: ServerOptions): Promise<Runn
   });
   registerAttachmentRoutes(app, deps.work.attachments);
   registerFileRoutes(app, deps.work.files);
+  if (deps.workflows) registerWorkflowRoutes(app, deps.workflows);
   registerGoogleRoute(app, deps.team.google);
   registerArtifactRoutes(app, deps.team.artifacts);
   const methods = new MethodRegistry();

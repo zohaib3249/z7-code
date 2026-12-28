@@ -50,6 +50,8 @@ export function readRoute(path: string): Route {
     }
     // "reviews" and "jira" were pages of their own; links from then still work.
     case "automations":
+      if (second === "workflows") return { page: "automations", rest: parts.slice(1) };
+    // falls through
     case "reviews":
       return { page: "automations", rest: second === undefined ? [] : [watchedKey(second)] };
     case "jira":
@@ -74,6 +76,8 @@ export const chatHref = (threadId: string) => `/chat/${encodeURIComponent(thread
 export const messageHref = (threadId: string, itemId: string) => `${chatHref(threadId)}?msg=${encodeURIComponent(itemId)}`;
 /** A ticket or pull request in Automations: "ticket:APP-133" or "pull:host/owner/name#9". Null = none is open. */
 export const watchedHref = (key: string | null) => (key === null ? HREF.automations : `${HREF.automations}/${encodeURIComponent(watchedKey(key))}`);
+/** The workflows of a repo, or one run of them. */
+export const workflowsHref = (projectId?: string | null, runId?: string) => [HREF.automations, "workflows", ...[projectId, runId].flatMap((p) => (p ? [encodeURIComponent(p)] : []))].join("/");
 export const ticketHref = (number: string) => watchedHref(`ticket:${number}`);
 /** Names on GitHub and numbers in Jira are the same in capitals and without. */
 const watchedKey = (key: string) => (key.startsWith("ticket:") ? `ticket:${key.slice(7).trim().toUpperCase()}` : key.toLowerCase());

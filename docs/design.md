@@ -280,6 +280,19 @@ Not covered: opened by hand with `--remote-debugging-port` it can be steered fro
 - Agents can't read the folder (it has the chats of all repos), nor make or restore a backup. A linked phone sees the list only.
 - Not in them: files of repos, attachments and artifacts' folders, saved sign-ins. What the user deletes stays in the backups until newer ones have replaced them.
 
+## Workflows: how they run here
+Code in `backend/src/workflows/`: `read.ts` and `expr.ts` understand the file, `graph.ts` the order, `job.ts` runs one job, `actions.ts` has the common
+`uses:` built in and runs those of the repo itself (`./…`). Actions of others are never fetched: the step is left out and says why.
+
+| Rule | How |
+|---|---|
+| The user's folder is never touched | each run has a clone of its own in the temporary folder, deleted afterwards |
+| A workflow is code of the repo, so not trusted | the lock, tighter than for agents: writes only in its own folder, knows no sign-in, keys (`secrets.…`) are empty. Files called like secrets inside the clone are the repo's own samples (`Fence.sample`) |
+| A step can stop what an earlier one started | one process per job behind one lock starts all its steps; macOS lets nobody signal across two locks |
+| Nothing goes on after Stop | the whole tree of processes ends with the job |
+| Logs are large | one file per job, read on from a place in it; at most 40 MB |
+| Taking files out | links stay links in the zip |
+
 ## Databases: what keeps data and passwords safe
 Code in `backend/src/database/`. Only the page can call it (`onlyPage`): no agent, tool or automation.
 

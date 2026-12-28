@@ -132,6 +132,12 @@ export class Workflows {
     return { ...rowOf(row), jobs: live?.rows ?? (JSON.parse(row.jobs_json) as FlowJob[]), files, folder, summary: live?.summary ?? row.summary };
   }
 
+  /** The folder of something it kept. Null = there is no such thing. */
+  kept(id: string, name: string): string | null {
+    const { files, folder } = this.run(id);
+    return files.some((f) => f.name === name) ? join(folder, name) : null;
+  }
+
   log(id: string, job: string, from: number): WorkflowMethods["workflows.log"]["result"] {
     this.row(id);
     return readLog(this.logAt(id, job), from);
@@ -197,7 +203,14 @@ export class Workflows {
           const wanted = this.autoOf(projectId);
           const here = this.filesOf(top).filter((f) => wanted.has(f));
           for (const r of this.deps.db.prepare(`SELECT id, file FROM workflow_runs WHERE project_id = ? AND branch = ? AND by_whom = 'auto' AND state IN ${OPEN}`).all(projectId, branch) as { id: string; file: string }[]) if (here.includes(r.file)) this.stopRun(r.id, "Stopped, as there is a newer commit.");
-          if (here.length > 0) this.begin({ projectId, files: here, branch, event: null, inputs: {} }, "auto");
+          // Each for itself: one that can't start holds up no other.
+          for (const file of here) {
+            try {
+              this.begin({ projectId, files: [file], branch, event: null, inputs: {} }, "auto");
+            } catch (err) {
+              console.error(`could not start the workflow ${file} after a commit`, err);
+            }
+          }
         }
       }
     } catch (err) {

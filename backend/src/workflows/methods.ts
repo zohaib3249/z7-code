@@ -1,3 +1,6 @@
+import { spawn } from "node:child_process";
+import { Readable } from "node:stream";
+import type { Hono } from "hono";
 import { AppError } from "../lib/errors.ts";
 import { fields, reload, textOf } from "../skills/methods.ts";
 import type { MethodRegistry } from "../ws/methods.ts";
@@ -34,4 +37,22 @@ export function registerWorkflowMethods(registry: MethodRegistry, flows: Workflo
   registry.register("workflows.stop", (p) => (flows.stopRun(id(fields(p).id)), {}), { pageOnly: true });
   registry.register("workflows.auto", (p) => (flows.setAuto(id(fields(p).projectId), textOf(fields(p).file, 250), fields(p).on === true), {}), { pageOnly: true });
   registry.register("workflows.counts", () => flows.counts());
+}
+
+/** What a run kept, as one zip. Links in it stay links, so nothing from outside comes along. */
+export function registerWorkflowRoutes(app: Hono, flows: Workflows): void {
+  app.get("/api/workflow-files", (c) => {
+    const name = c.req.query("name") ?? "";
+    let folder: string | null = null;
+    try {
+      folder = flows.kept(c.req.query("run") ?? "", name);
+    } catch {
+      // the run is not kept any more
+    }
+    if (folder === null) return c.text("These files are not kept any more.", 404);
+    const zip = spawn("/usr/bin/zip", ["-qry", "-", "."], { cwd: folder, stdio: ["ignore", "pipe", "ignore"] });
+    zip.on("error", (err) => zip.stdout.destroy(err));
+    c.req.raw.signal.addEventListener("abort", () => zip.kill());
+    return c.body(Readable.toWeb(zip.stdout) as ReadableStream, 200, { "content-type": "application/zip", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}.zip`, "x-content-type-options": "nosniff", "cache-control": "private, no-store" });
+  });
 }

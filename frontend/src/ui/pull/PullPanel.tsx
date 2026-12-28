@@ -18,6 +18,7 @@ import { Icon } from "../icons.tsx";
 import { Outside } from "../inbox/DecisionView.tsx";
 import { useKept } from "../inbox/kept.ts";
 import { Touches } from "../chat/Changes.tsx";
+import { HereChecks } from "../workflows/HereChecks.tsx";
 import { AllPulls } from "./AllPulls.tsx";
 import { ReviewLine } from "./AskMenu.tsx";
 import { GoAlong } from "./GoAlong.tsx";
@@ -294,6 +295,7 @@ function Own({ client, data, connected, early = null, repo, answer, waits, draft
       {(!pull || pull.state === "closed") && view.problem === null && <NewPull {...part} view={view} working={working} />}
       {view.here && view.here.commits > 0 && pull?.state !== "merged" && <Reach client={client} threadId={threadId} />}
       {pull && pull.state === "open" && <Checks {...part} pull={pull} working={working} />}
+      {repo === "" && data.thread.branch !== null && pull?.state !== "merged" && <HereChecks client={client} projectId={data.thread.projectId} branch={data.thread.branch} connected={connected} draft={draft} toChat={part.toChat} />}
       {pull && <Comments {...part} pull={pull} comments={view.comments} />}
       {(!pull || pull.state === "open") && <Notes client={client} threadId={threadId} connected={connected} />}
     </div>

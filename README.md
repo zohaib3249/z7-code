@@ -105,6 +105,12 @@ What you are part of in Jira and on GitHub, as one tree. Pick a ticket or pull r
   add your own in plain words. Some act without asking: the ones for failed checks and for comments push to your pull request
   or answer in your name. "Stop for me" changes that.
 
+### Workflows
+
+The second tab runs a repo's GitHub workflows on this computer: several at once, with live logs, history, results and the files they
+keep. They are found by themselves. No Docker and nothing to install; jobs that need a container or Windows are left out, and it says so.
+They get none of your keys, so nothing is pushed or deployed. A chat shows them in **Pull request**, and agents can run them too.
+
 ## Slack and meetings
 
 **Add context** in the message box adds a Slack thread or a meeting transcript to your message. A transcript can be a file or

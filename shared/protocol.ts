@@ -34,6 +34,7 @@ export type * from "./link.ts";
 export type * from "./team.ts";
 export type * from "./version.ts";
 export type * from "./work.ts";
+export type * from "./workflows.ts";
 export type {
   ApprovalPayload,
   ChatEvent as DomainEvent,

@@ -136,7 +136,7 @@ export function useOnce() {
 }
 
 /** What is around a chat: the last answer shows at once while a new one is asked for. Never for what is filled in or confirmed from it. */
-const AGAIN: ReadonlySet<MethodName> = new Set<MethodName>(["agents.list", "artifacts.list", "auto.get", "automations.needs", "checklist.counts", "checklist.get", "clone.get", "comments.list", "helpers.list", "limits.get", "providers.list", "pull.get", "pull.list", "pull.one", "repos.list", "thread.has", "thread.money", "thread.usage", "ticket.chats", "ticket.of"]);
+const AGAIN: ReadonlySet<MethodName> = new Set<MethodName>(["agents.list", "artifacts.list", "auto.get", "automations.needs", "checklist.counts", "checklist.get", "clone.get", "comments.list", "helpers.list", "limits.get", "providers.list", "pull.get", "pull.list", "pull.one", "repos.list", "thread.has", "thread.money", "thread.usage", "ticket.chats", "ticket.of", "workflows.counts", "workflows.get", "workflows.run", "workflows.runs"]);
 const answers = new Map<string, unknown>();
 
 /**

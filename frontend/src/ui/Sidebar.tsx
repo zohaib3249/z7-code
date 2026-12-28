@@ -59,6 +59,7 @@ export function Sidebar({ client, shell, route, places, onOpenRepo, hasTeam, onC
   const counts = useAnswer(client, "team.counts", {}, ["automations"]);
   const stopped = useAnswer(client, "limits.chat", { threadId: null }, ["limits", "settings"]).data?.hold != null;
   const needs = useAnswer(client, "automations.needs", {}, ["decisions", "automations", "jira"]).data;
+  const flowsFailed = useAnswer(client, "workflows.counts", {}, ["workflows"]).data?.failed ?? 0;
   const began = useAnswer(client, "automations.began", {}, ["automations"]).data?.chats;
   const tickets = useAnswer(client, "ticket.chats", {}, ["tickets"]).data?.chats;
   const lists = useAnswer(client, "checklist.counts", {}, ["checklist"]).data?.chats;
@@ -181,7 +182,7 @@ export function Sidebar({ client, shell, route, places, onOpenRepo, hasTeam, onC
           <PageLink href={HREF.settings} icon="gear" here={false} name="Settings" />
           <PageLink href={HREF.limits} icon="gauge" here={false} name="Limits" note={stopped ? "agents are stopped" : null} mark={stopped ? "!" : null} />
           <PageLink href={HREF.inbox} icon="inbox" here={route.page === "inbox"} name="Inbox" note={needs?.inbox ? needText(needs.inbox) : null} mark={needs?.inbox ?? null} />
-          <PageLink href={HREF.automations} icon="flows" here={route.page === "automations"} name="Automations" note={needs?.count ? needText(needs.count) : counts.data?.automations ? `${counts.data.automations} on` : null} mark={needs?.count ?? null} />
+          <PageLink href={HREF.automations} icon="flows" here={route.page === "automations"} name="Automations" note={[needs?.count ? needText(needs.count) : null, flowsFailed > 0 ? `${flowsFailed} workflow ${flowsFailed === 1 ? "run" : "runs"} failed` : null].filter(Boolean).join(", ") || (counts.data?.automations ? `${counts.data.automations} on` : null)} mark={(needs?.count ?? 0) + flowsFailed || null} />
           <PageLink href={HREF.artifacts} icon="artifact" here={route.page === "artifacts"} name="Artifacts" />
           <PageLink href={HREF.databases} icon="database" here={route.page === "databases"} name="Databases" />
           <PageLink href={HREF.agents} icon="book" here={route.page === "agents" || route.page === "rules" || route.page === "guardrails"} name="Agents and rules" />

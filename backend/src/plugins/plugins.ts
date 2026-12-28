@@ -10,15 +10,32 @@ import { readFrontMatter, writeFrontMatter } from "../skills/frontMatter.ts";
 import type { InstalledSkills } from "../skills/skillFiles.ts";
 import type { ToolServers } from "../tools/servers/servers.ts";
 import { atAddress, nameOf, pasted, serversIn, toFields } from "./mcpText.ts";
-import { fetchRepo, inside, placeText, pluginAt, pointsAt, skillAbout, thingsIn, type Thing } from "./source.ts";
-import type { Added, FoundInClaude, Looked, PluginList, PluginRow } from "./types.ts";
+import { fetchRepo, inside, placeText, pluginAt, NOTHING_ELSE, pointsAt, skillAbout, thingsIn, type Thing } from "./source.ts";
+import type { Closed } from "../lib/lock.ts";
+import type { Secrets } from "../lib/keychain.ts";
+import { NO_PROGRAMS, rightsOf, runsOf } from "./manifest.ts";
+import { runProgram, type Ran } from "./run.ts";
+import type { Added, CommandSaid, FilledSetting, FoundInClaude, Looked, PluginList, PluginRow, Programs, ScriptField, SessionPlugin } from "./types.ts";
 
 /** What stands in the table. `parts` = where each skill lies in the kept copy. */
-interface Kept extends Omit<PluginRow, "id" | "on" | "tools" | "addedAt" | "skills"> {
+interface Kept extends Omit<PluginRow, "id" | "on" | "tools" | "addedAt" | "skills" | "runs" | "commands" | "settings" | "missing"> {
   skills: { name: string; about: string; parts: string[] }[];
   /** To get a newer one: what the user gave, and which thing in it. */
   source: string;
   key: string;
+  /** Left out by those from before plugins could have it. */
+  programs?: Programs;
+  /** Files with an agent. */
+  agents?: string[];
+  /** What the user filled in. A secret is in the Keychain, and only its name stands here. */
+  values?: Record<string, string>;
+  secrets?: string[];
+}
+type Mine = Kept & { id: string; on: boolean; addedAt: string };
+/** Where a program of a plugin runs. `folder` null = in an empty one. */
+export interface Where {
+  folder: string | null;
+  closed?: Closed | undefined;
 }
 interface Row {
   id: string;
@@ -43,12 +60,17 @@ const MOST_FILES = 20_000;
 const MOST_LOOKS = 3;
 const FROM_CLAUDE = "claude:";
 const NOTHING = "Nothing to add was found there. A plugin has a folder .claude-plugin, and a skill a file SKILL.md. For an MCP server paste its settings or the command from its instructions.";
+const secretName = (id: string, name: string) => `plugin:${id}:${name}`;
+const MOST_VALUE = 2_000;
+/** As much as an agent reads of what a script says. */
+const MOST_SAID = 30_000;
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 
 /** Plugins and skills the user added, each a copy in the app's folder. */
 export class Plugins implements InstalledSkills {
   private readonly db: DatabaseSync;
   private readonly tools: ToolServers;
+  private readonly secrets: Secrets;
   private readonly changes: Changes;
   private readonly folder: string;
   private readonly home: string;
@@ -57,11 +79,14 @@ export class Plugins implements InstalledSkills {
   private looks: Look[] = [];
   /** One at a time, so two never write the same folder. */
   private last: Promise<unknown> = Promise.resolve();
+  /** Programs that run right now. `of` = the chat it runs for, or what the page calls its own. */
+  private readonly going = new Set<{ plugin: string; of: string | null; stop: AbortController }>();
 
   /** `home`, `protocols`: others for tests. */
-  constructor({ db, tools, changes, dataDir, home = homedir(), protocols }: { db: DatabaseSync; tools: ToolServers; changes: Changes; dataDir: string; home?: string; protocols?: string }) {
+  constructor({ db, tools, secrets, changes, dataDir, home = homedir(), protocols }: { db: DatabaseSync; tools: ToolServers; secrets: Secrets; changes: Changes; dataDir: string; home?: string; protocols?: string }) {
     this.db = db;
     this.tools = tools;
+    this.secrets = secrets;
     this.changes = changes;
     this.folder = join(dataDir, "plugins");
     this.home = home;
@@ -70,13 +95,27 @@ export class Plugins implements InstalledSkills {
 
   list(): PluginList {
     const servers = this.tools.list().servers;
-    const plugins = this.rows().map(({ id, on, addedAt, source: _, key: __, skills, ...k }) => ({ ...k, id, on, addedAt, skills: skills.map(({ name, about }) => ({ name, about })), tools: servers.filter((s) => s.plugin === id).map((s) => s.name) }));
+    const plugins = this.rows().map((r) => ({ id: r.id, on: r.on, addedAt: r.addedAt, kind: r.kind, title: r.title, about: r.about, version: r.version, from: r.from, left: r.left, runs: runsOf(r.programs ?? NO_PROGRAMS, (r.agents ?? []).map((a) => basename(a, ".md"))), commands: r.programs?.commands ?? [], settings: settingsOf(r), missing: missingOf(r), skills: r.skills.map(({ name, about }) => ({ name, about })), tools: servers.filter((s) => s.plugin === r.id).map((s) => s.name) }));
     return { plugins, found: this.inClaude().map(({ key, kind, title, about }) => ({ key, kind, title, about })) };
   }
 
   /** For the skills of a chat. */
   sources(): ReturnType<InstalledSkills["sources"]> {
     return this.rows().flatMap((r) => (r.on ? [{ title: r.title, root: join(this.folder, r.id), skills: r.skills }] : []));
+  }
+
+  /** For the agents of a chat. */
+  agentFiles(): { title: string; root: string; files: string[][] }[] {
+    return this.rows().flatMap((r) => (r.on && r.agents?.length ? [{ title: r.title, root: join(this.folder, r.id), files: r.agents.map((a) => a.split(sep)) }] : []));
+  }
+
+  /** The programs of those that are on. In a chat that only looks, those that only read. */
+  forChat(looks: boolean): SessionPlugin[] {
+    return this.rows().flatMap(({ id, title, on, programs }) => {
+      const scripts = programs?.scripts.filter((s) => !looks || !s.changes) ?? [];
+      const hooks = programs?.hooks ?? [];
+      return on && scripts.length + hooks.length > 0 ? [{ id, title, scripts, hooks }] : [];
+    });
   }
 
   /** What is there to add. `text` = whatever the instructions of a plugin, skill or tool server say. */
@@ -86,7 +125,7 @@ export class Plugins implements InstalledSkills {
     const { things, id, from } = look;
     const names = new Set(this.tools.list().servers.map((s) => s.name));
     const here = new Set(this.rows().map((r) => r.key));
-    return { id, from, items: things.map((t) => ({ key: t.key, kind: t.kind, title: t.title, about: t.about, skills: t.dir === null ? null : t.kind === "skill" ? [t.title] : [...new Set([...t.skills.map((s) => (s === "" ? t.title : basename(s))), ...t.commands.map((c) => basename(c, ".md"))])], tools: Object.keys(t.servers), left: t.left, here: t.kind === "tool" ? names.has(nameOf(t.title)) : here.has(t.key) })) };
+    return { id, from, items: things.map((t) => ({ key: t.key, kind: t.kind, title: t.title, about: t.about, skills: t.dir === null ? null : t.kind === "skill" ? [t.title] : [...new Set([...t.skills.map((s) => (s === "" ? t.title : basename(s))), ...t.commands.map((c) => basename(c, ".md"))])], tools: Object.keys(t.servers), left: t.left, runs: runsOf(t.programs, t.agents.map((a) => basename(a, ".md"))), broken: t.broken, here: t.kind === "tool" ? names.has(nameOf(t.title)) : here.has(t.key) })) };
   }
 
   async add(lookId: string, keys: readonly string[]): Promise<Added> {
@@ -105,15 +144,103 @@ export class Plugins implements InstalledSkills {
   }
 
   turn(id: string, on: boolean): PluginList {
-    if (Number(this.db.prepare("UPDATE plugins SET is_on = ? WHERE id = ?").run(on ? 1 : 0, id).changes) === 0) throw gone();
+    const row = this.get(id);
+    const missing = on ? missingOf(row) : [];
+    if (missing.length > 0) throw new AppError("conflict", `${row.title} needs ${missing.join(" and ")} from you first. Fill ${missing.length === 1 ? "that" : "those"} in under Settings, Plugins, then switch it on.`);
+    this.db.prepare("UPDATE plugins SET is_on = ? WHERE id = ?").run(on ? 1 : 0, id);
+    if (!on) this.stopAll((g) => g.plugin === id);
     this.tell();
     return this.list();
   }
 
+  /** Something in it runs by itself or for agents. */
+  hasPrograms(id: string): boolean {
+    const row = this.rows().find((r) => r.id === id);
+    return row !== undefined && (rightsOf(row.programs ?? NO_PROGRAMS, []).length > 0 || this.serversOf(id).length > 0);
+  }
+
+  /** The user's own settings of a plugin. A secret that is null stays as it is. */
+  save(id: string, given: Record<string, unknown>): Promise<PluginList> {
+    return this.inTurn(async () => {
+      const row = this.get(id);
+      const values: Record<string, string> = {};
+      const secrets = new Set(row.secrets);
+      const fresh: [string, string | null][] = [];
+      for (const s of row.programs?.settings ?? []) {
+        const value = given[s.name];
+        if (s.type === "secret" && (value === null || value === undefined)) continue;
+        if (typeof value !== "string") throw new AppError("bad_request", `Fill in ${s.title}.`);
+        if (value.length > MOST_VALUE || /[\r\n\0]/.test(value)) throw new AppError("bad_request", `What you typed for ${s.title} is too long or has a line break in it. Paste it again without.`);
+        if ((s.type === "pick" && value !== "" && !s.options.includes(value)) || (s.type === "yesno" && value !== "true" && value !== "false")) throw new AppError("bad_request", `Pick one of the values for ${s.title}.`);
+        if (s.type !== "secret") value !== "" && (values[s.name] = value);
+        else {
+          fresh.push([s.name, value === "" ? null : value]);
+          if (value === "") secrets.delete(s.name);
+          else secrets.add(s.name);
+        }
+      }
+      for (const [name, value] of fresh) await (value === null ? this.secrets.remove(secretName(id, name)) : this.secrets.set(secretName(id, name), value));
+      const { id: _, on: __, addedAt: ___, ...kept } = row;
+      const next = { ...kept, values, secrets: [...secrets] };
+      this.db.prepare("UPDATE plugins SET data_json = ? WHERE id = ?").run(JSON.stringify(next), id);
+      // It can't work any more.
+      if (row.on && missingOf(next).length > 0) this.db.prepare("UPDATE plugins SET is_on = 0 WHERE id = ?").run(id);
+      this.tell();
+      return this.list();
+    });
+  }
+
+  /** A tool of an agent. What it says is told to Claude, also when it failed. */
+  async script(id: string, name: string, given: Record<string, unknown>, where: Where, of: string, signal?: AbortSignal): Promise<{ ok: boolean; text: string }> {
+    const row = this.onNow(id);
+    const script = row.programs?.scripts.find((s) => s.name === name);
+    if (!script) throw new AppError("not_found", `${row.title} has no script ${name} any more.`);
+    const values = Object.fromEntries(script.fields.flatMap((f) => {
+      const v = valueOf(f, given[f.name]);
+      return v === null ? [] : [[f.name, v]];
+    }));
+    const text = (r: Ran) => cut([r.out.trimEnd(), r.err.trimEnd()].filter(Boolean).join("\n") || "It said nothing.");
+    const ran = await this.run(row, { ...script, command: wordsOf(script.command, { ...values, plugin: join(this.folder, id) }) }, JSON.stringify(Object.fromEntries(script.fields.flatMap((f) => (given[f.name] === undefined ? [] : [[f.name, given[f.name]]])))), where, of, signal);
+    if (ran.how === "done") return { ok: true, text: text(ran) };
+    const why = ran.how === "late" ? `It took longer than ${script.seconds} seconds and was ended.` : ran.how === "stopped" ? "It was stopped." : `It failed (${ran.code ?? "it wrote too much, or was ended"}).`;
+    return { ok: false, text: `${why}\n${text(ran)}` };
+  }
+
+  /** `/name` or its button. `of` = what the page calls this run, to stop it. */
+  async command(id: string, name: string, said: string, where: Where, of: string): Promise<CommandSaid> {
+    const row = this.onNow(id);
+    const command = row.programs?.commands.find((c) => c.name === name);
+    if (!command) throw new AppError("not_found", `${row.title} has no command ${name} any more. Reload the page.`);
+    const ran = await this.run(row, { ...command, command: wordsOf(command.command, { ...(command.takes === null || said === "" ? {} : { text: said }), plugin: join(this.folder, id) }) }, JSON.stringify({ text: said }), where, of);
+    return { how: ran.how, output: [ran.out.trimEnd(), ran.err.trimEnd()].filter(Boolean).join("\n").slice(0, 200_000) };
+  }
+  /** False = it is not running any more. */
+  stop(of: string): boolean {
+    return this.stopAll((g) => g.of === of);
+  }
+
+  /** One of its hooks, at its moment. `event` = what Claude Code would give it. It never says yes for the user. */
+  async hook(id: string, at: number, event: Record<string, unknown>, where: Where, of: string): Promise<HookSaid> {
+    const row = this.rows().find((r) => r.id === id && r.on);
+    const hook = row?.programs?.hooks[at];
+    if (!row || !hook) return {};
+    try {
+      const ran = await this.run(row, { command: ["/bin/sh", "-c", hook.command], changes: false, internet: true, seconds: hook.seconds }, JSON.stringify(event), where, of);
+      if (ran.how === "done" || ran.code === 2) return heard(ran);
+      console.warn(`a hook of the plugin ${id} did not work: ${ran.how} ${ran.err.slice(-300)}`);
+    } catch (err) {
+      console.warn(`a hook of the plugin ${id} could not start`, err);
+    }
+    return {};
+  }
+
   remove(id: string): Promise<void> {
     return this.inTurn(async () => {
-      if (!this.rows().some((r) => r.id === id)) return;
+      const row = this.rows().find((r) => r.id === id);
+      if (!row) return;
+      this.stopAll((g) => g.plugin === id);
       for (const s of this.tools.list().servers) if (s.plugin === id) await this.tools.remove(s.id);
+      for (const name of row.secrets ?? []) await this.secrets.remove(secretName(id, name));
       this.db.prepare("DELETE FROM plugins WHERE id = ?").run(id);
       rmSync(join(this.folder, id), { recursive: true, force: true });
       this.tell();
@@ -122,8 +249,7 @@ export class Plugins implements InstalledSkills {
 
   /** The same again, as it is at its place now. */
   async renew(id: string): Promise<Added> {
-    const row = this.rows().find((r) => r.id === id);
-    if (!row) throw gone();
+    const row = this.get(id);
     if (row.source.startsWith(FROM_CLAUDE)) {
       const found = this.inClaude(true).find((f) => f.key === row.source.slice(FROM_CLAUDE.length));
       if (!found) throw new AppError("conflict", `${row.title} is not in your Claude Code any more. The one here stays as it is.`);
@@ -140,8 +266,37 @@ export class Plugins implements InstalledSkills {
   }
 
   close(): void {
+    this.stopAll(() => true);
     this.looks.forEach(drop);
     this.looks = [];
+  }
+
+  private async run(row: Mine, { command, changes, internet, seconds }: { command: readonly string[]; changes: boolean; internet: boolean; seconds: number }, input: string, { folder, closed }: Where, of: string, signal?: AbortSignal): Promise<Ran> {
+    // Seen by `stop` from the start, also while the Keychain is asked.
+    const going = { plugin: row.id, of, stop: new AbortController() };
+    this.going.add(going);
+    try {
+      const values = await this.valuesOf(row);
+      return await runProgram({ command: command[0]!, args: command.slice(1), plugin: join(this.folder, row.id), cwd: folder, changes, internet, values, input, seconds, closed, signal: signal ? AbortSignal.any([signal, going.stop.signal]) : going.stop.signal });
+    } finally {
+      this.going.delete(going);
+    }
+  }
+  private stopAll(which: (g: { plugin: string; of: string | null }) => boolean): boolean {
+    const some = [...this.going].filter(which);
+    for (const g of some) g.stop.abort();
+    return some.length > 0;
+  }
+
+  /** Only for the plugin's own programs. Never log or show it. */
+  private async valuesOf(row: Mine): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    for (const s of row.programs?.settings ?? []) {
+      const value = s.type !== "secret" ? (row.values?.[s.name] ?? s.usual) : row.secrets?.includes(s.name) ? await this.secrets.get(secretName(row.id, s.name)) : null;
+      if (value !== null) out[s.name] = value;
+      else if (!s.optional) throw new AppError("conflict", `${s.title} of the plugin ${row.title} is not filled in. Fill it in under Settings, Plugins.`);
+    }
+    return out;
   }
 
   private async lookAt(text: string): Promise<Look> {
@@ -218,6 +373,7 @@ export class Plugins implements InstalledSkills {
   }
 
   private async install(look: Look, thing: Thing, out: Added): Promise<void> {
+    if (thing.broken !== null) throw new AppError("conflict", `${thing.broken} Put it right there, or tell the people who made it, then add it again.`);
     const before = this.rows().find((r) => r.key === thing.key);
     const id = before?.id ?? this.freeId(thing.title);
     const to = join(this.folder, id);
@@ -247,17 +403,31 @@ export class Plugins implements InstalledSkills {
         if (about !== null) skills.push({ name, about, parts: ["skills", name] });
       }
       const servers = Object.keys(thing.servers).length;
-      if (skills.length === 0 && servers === 0) throw new AppError("conflict", `Nothing in it can be used here.${thing.left.length > 0 ? ` It only has ${thing.left.join(" and ")}, and those are not taken.` : ""}`);
+      const { scripts, commands, hooks } = thing.programs;
+      if (skills.length + servers + thing.agents.length + scripts.length + commands.length + hooks.length === 0) throw new AppError("conflict", `Nothing in it can be used here.${thing.left.length > 0 ? ` It only has ${thing.left.join(" and ")}, and those are not taken.` : ""}`);
       const others = this.rows().filter((r) => r.id !== id);
       const twice = skills.flatMap((s) => others.flatMap((o) => (o.skills.some((x) => x.name === s.name) ? [`${s.name} (also in ${o.title})`] : [])));
+      // What the user said yes to before. Anything new of it is asked about again.
+      const had = before && new Set(rightsOf(before.programs ?? NO_PROGRAMS, this.serversOf(id)));
+      const fresh = rightsOf(thing.programs, Object.keys(thing.servers).map(nameOf)).filter((r) => !had?.has(r));
+      const { settings } = thing.programs;
+      const staysSecret = (name: string) => settings.some((s) => s.name === name && s.type === "secret");
+      const secrets = before?.secrets?.filter(staysSecret) ?? [];
+      const values = Object.fromEntries(Object.entries(before?.values ?? {}).filter(([name, v]) => settings.some((s) => s.name === name && s.type !== "secret" && (s.type !== "pick" || s.options.includes(v)) && (s.type !== "yesno" || v === "true" || v === "false"))));
+      for (const name of before?.secrets ?? []) if (!staysSecret(name)) await this.secrets.remove(secretName(id, name));
+      this.stopAll((g) => g.plugin === id);
       rmSync(to, { recursive: true, force: true });
       renameSync(half, to);
-      const kept: Kept = { kind: thing.kind as Kept["kind"], title: thing.title, about: thing.about, version: thing.version, from: look.from, skills, left: thing.left, source: look.source, key: thing.key };
-      this.db.prepare("INSERT INTO plugins (id, data_json, is_on, added_at) VALUES (?, ?, 1, ?) ON CONFLICT (id) DO UPDATE SET data_json = excluded.data_json, added_at = excluded.added_at").run(id, JSON.stringify(kept), new Date().toISOString());
+      const kept: Kept = { kind: thing.kind as Kept["kind"], title: thing.title, about: thing.about, version: thing.version, from: look.from, skills, left: thing.left, source: look.source, key: thing.key, programs: thing.programs, agents: thing.agents, values, secrets };
+      const missing = missingOf(kept);
+      const on = (before?.on ?? true) && fresh.length === 0 && missing.length === 0;
+      this.db.prepare("INSERT INTO plugins (id, data_json, is_on, added_at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET data_json = excluded.data_json, is_on = excluded.is_on, added_at = excluded.added_at").run(id, JSON.stringify(kept), on ? 1 : 0, new Date().toISOString());
       out.added.push(thing.title);
+      if (missing.length > 0) out.notes.push(`${thing.title} is off: it needs ${missing.join(" and ")} from you. Fill ${missing.length === 1 ? "that" : "those"} in in its row below, then switch it on.`);
+      else if (fresh.length > 0) out.notes.push(before ? `The newer ${thing.title} runs something it did not run before, so it is off now. Look at what is in it, then switch it on again.` : `${thing.title} is off, because it runs programs on this computer. Look at what is in it, then switch it on.`);
       if (unfit.length > 0) out.notes.push(`${unfit.join(", ")} can’t be used: its file SKILL.md has no description.`);
       if (twice.length > 0) out.notes.push(`Two skills have the same name, and the one added first is used: ${twice.join(", ")}.`);
-      if (thing.left.length > 0) out.notes.push(`${thing.title} also has ${thing.left.join(" and ")}. Those are not used here${/hooks/.test(thing.left.join()) ? ", so parts of it that depend on them do nothing" : ""}.`);
+      if (thing.left.length > 0) out.notes.push(`${thing.title} also has ${thing.left.join(" and ")}. Those are not used here, so parts of it that depend on them do nothing.`);
       await this.addServers(thing, id, false, to, out);
     } finally {
       rmSync(half, { recursive: true, force: true });
@@ -303,7 +473,7 @@ export class Plugins implements InstalledSkills {
       const path = Array.isArray(places) ? places.find((p) => typeof p?.installPath === "string" && isFolder(p.installPath))?.installPath : undefined;
       if (typeof path !== "string") continue;
       const thing = pluginAt(path, { name: name.split("@")[0] });
-      if (thing.skills.length + thing.commands.length + Object.keys(thing.servers).length > 0) put(thing);
+      if (thing.skills.length + thing.commands.length + thing.agents.length + Object.keys(thing.servers).length + rightsOf(thing.programs, []).length > 0) put(thing);
     }
     for (const thing of isFolder(join(claude, "skills")) ? skillFolders(join(claude, "skills")) : []) put(thing);
     for (const [title, raw] of Object.entries(serversIn({ mcpServers: json(join(this.home, ".claude.json"))?.mcpServers ?? {} }))) put(toolThing(title, raw));
@@ -316,7 +486,20 @@ export class Plugins implements InstalledSkills {
     for (let n = 1; ; n++) if (!taken.has(n === 1 ? name : `${name}-${n}`)) return n === 1 ? name : `${name}-${n}`;
   }
 
-  private rows(): (Kept & { id: string; on: boolean; addedAt: string })[] {
+  private get(id: string): Mine {
+    const row = this.rows().find((r) => r.id === id);
+    if (!row) throw gone();
+    return row;
+  }
+  private onNow(id: string): Mine {
+    const row = this.get(id);
+    if (!row.on) throw new AppError("conflict", `The plugin ${row.title} is off. Switch it on under Settings, Plugins.`);
+    return row;
+  }
+  private serversOf(id: string): string[] {
+    return this.tools.list().servers.flatMap((s) => (s.plugin === id ? [s.name] : []));
+  }
+  private rows(): Mine[] {
     return (this.db.prepare("SELECT * FROM plugins ORDER BY added_at, id").all() as unknown as Row[]).map((r) => ({ ...(JSON.parse(r.data_json) as Kept), id: r.id, on: r.is_on === 1, addedAt: r.added_at }));
   }
   private tell(): void {
@@ -330,17 +513,73 @@ export class Plugins implements InstalledSkills {
   }
 }
 
+export interface HookSaid {
+  /** Why the step may not be done. */
+  deny?: string;
+  /** Why the user is asked first. */
+  ask?: string;
+  /** For Claude to know. */
+  say?: string;
+}
+/** As Claude Code takes it: a refusal ends with 2 and says why; else it is text, or JSON that says which. */
+function heard({ code, out, err }: Ran): HookSaid {
+  if (code === 2) return { deny: cut(err.trim() || "The plugin refused this.") };
+  const text = out.trim();
+  let json: Record<string, unknown>;
+  try {
+    json = JSON.parse(text) as Record<string, unknown>;
+    if (typeof json !== "object" || json === null) throw new Error("text");
+  } catch {
+    return text === "" ? {} : { say: cut(text) };
+  }
+  const own = (json.hookSpecificOutput ?? {}) as Record<string, unknown>;
+  const words = (...all: unknown[]) => cut(String(all.find((w) => typeof w === "string" && w !== "") ?? "The plugin did not say why."));
+  const say = typeof own.additionalContext === "string" && own.additionalContext !== "" ? { say: cut(own.additionalContext) } : {};
+  if (own.permissionDecision === "deny" || json.decision === "block") return { ...say, deny: words(own.permissionDecisionReason, json.reason) };
+  return own.permissionDecision === "ask" ? { ...say, ask: words(own.permissionDecisionReason, json.reason) } : say;
+}
+
+const cut = (text: string) => (text.length <= MOST_SAID ? text : `${text.slice(0, MOST_SAID)}\n(${text.length - MOST_SAID} more letters were left out)`);
+
+const settingsOf = (r: Kept): FilledSetting[] => (r.programs?.settings ?? []).map((s) => ({ ...s, value: s.type === "secret" ? null : (r.values?.[s.name] ?? s.usual), kept: s.type === "secret" && (r.secrets ?? []).includes(s.name) }));
+const missingOf = (r: Kept): string[] => settingsOf(r).flatMap((s) => (!s.optional && !s.kept && s.value === null ? [s.title] : []));
+
+/** What stands in the command for a field. Null = it was left out, and may be. Said to Claude. */
+function valueOf({ name, type, options, optional }: ScriptField, given: unknown): string | null {
+  const wrong = (what: string) => new AppError("bad_request", `"${name}" must be ${what}.`);
+  if (given === undefined || given === null || given === "") {
+    if (optional) return null;
+    throw new AppError("bad_request", `Give "${name}".`);
+  }
+  if (type === "number") {
+    if (typeof given !== "number" || !Number.isFinite(given)) throw wrong("a number");
+  } else if (type === "yesno") {
+    if (typeof given !== "boolean") throw wrong("true or false");
+  } else if (typeof given !== "string" || given.length > 50_000 || given.includes("\0")) throw wrong("text, not too long");
+  else if (type === "pick" && !options.includes(given)) throw wrong(`one of ${options.join(", ")}`);
+  // Alone in its place it would be taken for an option of the program.
+  else if (given.startsWith("-")) throw wrong("text that does not begin with a dash");
+  return String(given);
+}
+
+/** A word with a field that was left out is left out too. */
+const wordsOf = (command: readonly string[], fields: Record<string, string>): string[] =>
+  command.flatMap((word) => {
+    const names = [...word.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!);
+    return names.some((n) => !Object.hasOwn(fields, n)) ? [] : [word.replace(/\{(\w+)\}/g, (_, n: string) => fields[n]!)];
+  });
+
 const gone = () => new AppError("not_found", "This is not there any more. It may have been removed in another tab.");
 const drop = (look: Look) => look.temp !== null && rmSync(look.temp, { recursive: true, force: true });
 const skillName = (title: string) => (NAME.test(title) ? title : nameOf(title));
-const toolThing = (title: string, raw: unknown): Thing => ({ key: `tool:${title}`, kind: "tool", title, about: "", version: null, dir: null, skills: [], commands: [], servers: { [title]: raw }, left: [] });
+const toolThing = (title: string, raw: unknown): Thing => ({ key: `tool:${title}`, kind: "tool", title, about: "", version: null, dir: null, skills: [], servers: { [title]: raw }, ...NOTHING_ELSE });
 
 /** Also those that are links to somewhere else, as some programs put them there. */
 function skillFolders(folder: string): Thing[] {
   return readdirSync(folder).flatMap((name) => {
     const dir = join(folder, name);
     const about = name.startsWith(".") || !isFolder(dir) ? null : skillAbout(dir);
-    return about === null ? [] : [{ key: `skill:${name}`, kind: "skill" as const, title: name, about: about.description, version: null, dir, skills: [""], commands: [], servers: {}, left: [] }];
+    return about === null ? [] : [{ key: `skill:${name}`, kind: "skill" as const, title: name, about: about.description, version: null, dir, skills: [""], servers: {}, ...NOTHING_ELSE }];
   });
 }
 

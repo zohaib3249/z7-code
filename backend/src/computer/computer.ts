@@ -2,10 +2,12 @@ import type { DatabaseSync } from "node:sqlite";
 import { clock } from "../../../shared/clock.ts";
 import { type ComputerView, gigabytes, SOON_MINUTES } from "../../../shared/computer.ts";
 import type { Changes } from "../lib/changes.ts";
+import { AppError } from "../lib/errors.ts";
 import type { OutsideStop, Stops } from "../limits/stops.ts";
 import type { RunManager } from "../runs/RunManager.ts";
 import type { SettingsStore } from "../settings/store.ts";
 import { Awake, type StartHolder } from "./awake.ts";
+import type { Lid } from "./lid.ts";
 import { Network } from "./network.ts";
 import { placesOf, type Power, type Senses } from "./senses.ts";
 
@@ -45,6 +47,8 @@ export interface ComputerDeps {
   senses: Senses;
   /** Null = the Mac is never kept awake here. */
   startHolder: StartHolder | null;
+  /** Null = it can't work with the lid closed here. */
+  lid?: Lid | null;
   /** What Claude Code gets, so it is looked where Claude really is. */
   env: NodeJS.ProcessEnv;
   /** Where data and the agents' copies are. */
@@ -62,6 +66,8 @@ export class Computer {
   private readonly now: () => number;
   readonly network: Network;
   private readonly awake: Awake;
+  private readonly lid: Lid | null;
+  private readonly lidAwake: Awake;
   private timer: NodeJS.Timeout | undefined;
   private off: (() => void) | undefined;
   private closed = false;
@@ -92,6 +98,8 @@ export class Computer {
     const { claude, other } = placesOf(deps.env);
     this.network = new Network({ senses: deps.senses, claude, other, now: this.now, changed: () => this.networkChanged() });
     this.awake = new Awake(deps.startHolder, this.now, () => this.tell());
+    this.lid = deps.lid ?? null;
+    this.lidAwake = new Awake(this.lid?.hold ?? null, this.now, () => this.tell(), "This doesn’t work right now, so closing the lid puts the Mac to sleep. Switch it off and on again to give the permission anew.");
     // Stopped before a restart: it goes on only when the battery is clearly above the mark.
     this.batteryLow = deps.db.prepare("SELECT 1 FROM limit_stops WHERE why = 'battery'").get() !== undefined;
   }
@@ -99,7 +107,8 @@ export class Computer {
   /** Before the chats go on, so none starts that has to stop at once. Never takes long. */
   async start(): Promise<void> {
     let late: NodeJS.Timeout | undefined;
-    await Promise.race([this.tick(), new Promise<void>((r) => (late = setTimeout(r, START_MS)))]);
+    const tidy = this.deps.settings.get().lidToo ? this.lid?.tidy() : undefined;
+    await Promise.race([Promise.all([this.tick(), tidy]), new Promise<void>((r) => (late = setTimeout(r, START_MS)))]);
     clearTimeout(late);
     this.started = true;
     this.off = this.deps.changes.listen((what) => {
@@ -117,6 +126,7 @@ export class Computer {
     clearInterval(this.timer);
     this.off?.();
     this.awake.set(false, false);
+    this.lidAwake.set(false, false);
   }
 
   // ---------- what others ask ----------
@@ -159,6 +169,18 @@ export class Computer {
   view(): ComputerView {
     if (this.started && !this.closed && this.now() - Math.min(this.read.power, this.read.memory, this.read.disk) > PAGE_MS) void this.tick(true);
     return this.picture();
+  }
+  /** Work on with the lid closed. Switching it on asks for the permission if it is not there, switching it off gives it back. */
+  async setLid(on: boolean): Promise<void> {
+    const { lid } = this;
+    if (lid === null) throw new AppError("conflict", "The app can do this only on a Mac.");
+    if (on && !lid.allowed()) await lid.ask();
+    this.deps.settings.update({ lidToo: on });
+    this.decide();
+    if (on) return;
+    // It needs the permission to let the Mac sleep again.
+    await this.lidAwake.ended();
+    await lid.giveBack().finally(() => this.tell());
   }
   goOnWithShortMemory(): void {
     this.startAnyway = true;
@@ -247,9 +269,15 @@ export class Computer {
     else if (this.lastWork !== null && this.now() - this.lastWork >= LINGER_MS) this.lastWork = null;
     this.why = work;
     const lasts = power === null || power.onPower || (!this.batteryLow && power.percent >= (mark ?? LOWEST));
-    this.awake.set(lasts && (stayAwake === "always" || (stayAwake === "work" && this.lastWork !== null)), displayToo);
+    const stays = lasts && (stayAwake === "always" || (stayAwake === "work" && this.lastWork !== null));
+    this.awake.set(stays, displayToo);
+    this.lidAwake.set(stays && this.lidOn(), false);
     this.tell();
     if (this.told !== few) runs().startWaiting();
+  }
+
+  private lidOn(): boolean {
+    return this.deps.settings.get().lidToo && this.lid?.allowed() === true;
   }
 
   private networkChanged(): void {
@@ -299,7 +327,7 @@ export class Computer {
     const { state, since, until } = this.network.view();
     const iso = (at: number | null) => (at === null ? null : new Date(at).toISOString());
     return {
-      awake: { on: this.awake.on, why: this.why, problem: this.awake.problem },
+      awake: { on: this.awake.on, why: this.why, problem: this.awake.problem, lid: this.lid && { on: this.lidOn(), problem: this.lidAwake.problem } },
       battery: this.power && { percent: this.power.percent, onPower: this.power.onPower, lowPower: this.power.lowPower },
       network: { state, since: iso(since), until: iso(until) },
       disk: this.free === null ? null : { free: Math.round(this.free / 1e8) * 1e8, level: this.disk },

@@ -136,6 +136,8 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   const pullWords = usePullWords(client, hasCode ? threadId : null);
   const changes = useAnswer(client, "changes.get", hasCode && here ? { threadId: here.threadId } : null, ["files"]);
   const page = useAnswer(client, "preview.has", data !== null && !plain ? { threadId } : null, ["preview", "files"]).data?.page;
+  const flowsOf = here && hasGit(here) ? (here.part?.projectId ?? projectId) : undefined;
+  const flows = useAnswer(client, "workflows.get", flowsOf === undefined ? null : { projectId: flowsOf, ...(here?.branch ? { branch: here.branch } : {}) }, ["workflows", "files"]).data;
   const has = useAnswer(client, "thread.has", { threadId }, ["plans", "checklist", "artifacts", "writing", "tickets", "decisions"]);
   // What it was given and what was settled comes with the messages.
   const said = useMemo(() => data && `${data.runs.length} ${settledStamp(data)}`, [data]);
@@ -259,7 +261,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
     pull: places.some((p) => p.part !== null && hasGit(p)) || pullWords !== null,
     artifacts: has.data?.artifacts ?? false,
   };
-  const { tabs, more } = sideTabs({ plain, parts: parts.length > 0, noGit: changes.data?.state === "plain", page: page === true, filled, opened, asked: place.tab });
+  const { tabs, more } = sideTabs({ plain, parts: parts.length > 0, noGit: changes.data?.state === "plain", page: page === true, flows: (flows?.workflows.length ?? 0) > 0 || places.filter(hasGit).length > 1, filled, opened, asked: place.tab });
   const tab = openTab({ tabs, filled, asked: place.tab, was: wasTab.current, first: plain && thread.mode !== "plan" ? "agents" : firstTab(thread.mode, round !== null) });
   const allKnown = [has, agents, autoAnswer, ...(hasCode ? [changes] : [])].every((a) => a.data !== null || a.error !== null);
   if (place.tab === null && allKnown) wasTab.current = tab !== null && filled[tab] ? tab : null;

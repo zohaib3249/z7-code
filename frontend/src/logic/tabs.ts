@@ -16,7 +16,7 @@ export function shownWords<T extends { id: string; text: string; /** It has a cr
 }
 
 /** In the order they stand. */
-export const TABS: readonly SideTab[] = ["steps", "checklist", "agents", "resources", "plan", "decisions", "changes", "preview", "pull", "artifacts"];
+export const TABS: readonly SideTab[] = ["steps", "checklist", "agents", "resources", "plan", "decisions", "changes", "preview", "pull", "workflows", "artifacts"];
 /** What is looked at first when the way of working says nothing better. */
 const FIRST: readonly SideTab[] = ["steps", "changes", "plan", "artifacts", "agents", "checklist", "decisions", "pull", "resources"];
 export type Filled = Partial<Readonly<Record<SideTab, boolean>>>;
@@ -30,6 +30,8 @@ export interface InChat {
   noGit: boolean;
   /** The repo has a page that can be started. */
   page: boolean;
+  /** The repo has workflows. */
+  flows: boolean;
   /** Where this chat has something. */
   filled: Filled;
   /** What the user opened with "+". */
@@ -39,9 +41,9 @@ export interface InChat {
 }
 
 /** The tabs beside a chat, and what "+" offers. `closes` = it is only there because it was opened. */
-export function sideTabs({ plain, parts, noGit, page, filled, opened, asked }: InChat): { tabs: { id: SideTab; closes: boolean }[]; more: SideTab[] } {
-  const can = (id: SideTab) => (id === "steps" ? filled.steps === true : plain ? PLAIN_TABS.includes(id) || (parts && (id === "changes" || id === "pull")) : id !== "pull" || !noGit);
-  const stays = (id: SideTab) => filled[id] === true || id === "changes" || (id === "preview" && page);
+export function sideTabs({ plain, parts, noGit, page, flows, filled, opened, asked }: InChat): { tabs: { id: SideTab; closes: boolean }[]; more: SideTab[] } {
+  const can = (id: SideTab) => (id === "steps" ? filled.steps === true : id === "workflows" ? flows : plain ? PLAIN_TABS.includes(id) || (parts && (id === "changes" || id === "pull")) : id !== "pull" || !noGit);
+  const stays = (id: SideTab) => filled[id] === true || id === "changes" || id === "workflows" || (id === "preview" && page);
   const all = TABS.filter(can);
   const shown = all.filter((id) => stays(id) || opened.includes(id) || asked === id);
   return { tabs: shown.map((id) => ({ id, closes: !stays(id) })), more: all.filter((id) => !shown.includes(id)) };

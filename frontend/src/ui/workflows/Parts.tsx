@@ -19,13 +19,13 @@ export const FlowSign = ({ state, size = 15 }: { state: FlowState; size?: number
 export const FlowPill = ({ state }: { state: FlowState }) => <Pill tone={FLOW[state].tone}>{flowWords(state)}</Pill>;
 
 /** One run in a list; a press opens it. `named` = the list is about more than one workflow. */
-export function RunRow({ client, r, named = true, connected, end }: { client: WsClient; r: FlowRunRow; named?: boolean; connected: boolean; end?: ReactNode }) {
+export function RunRow({ client, r, named = true, connected, end, href = workflowsHref(r.projectId, r.id) }: { client: WsClient; r: FlowRunRow; named?: boolean; connected: boolean; end?: ReactNode; href?: string }) {
   const going = isGoing(r);
   const now = useNow(going ? 1_000 : 30_000);
   const stop = useAction({ again: true });
   return (
     <li className="flex flex-wrap items-center gap-x-1">
-      <Link href={workflowsHref(r.projectId, r.id)} className="-ml-4 flex min-h-11 min-w-0 flex-1 items-center gap-3 py-2 pl-4 hover:bg-hover">
+      <Link href={href} className="-ml-4 flex min-h-11 min-w-0 flex-1 items-center gap-3 py-2 pl-4 hover:bg-hover">
         <FlowSign state={r.state} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="[overflow-wrap:anywhere]">

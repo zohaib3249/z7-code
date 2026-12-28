@@ -43,8 +43,8 @@ a refresh button that says how old the list is; Inbox count, automations on, Ski
 - **Settled** (24 Dec): merged, quiet for 12 hours, or settled by the user. One line each, below the cards, foldable. A new
   message brings a chat back up. One that works, waits or needs the user never settles by itself (`isSettled` in `logic/sidebar.ts`).
 - Archive has the same cards, with "Bring back" and "Delete".
-- A press on a repo starts a chat there. All pages stand as a row of icons at the bottom, with a number where something needs the user. In Settings and
-  Limits the bar becomes the list of their sections (`frontend/src/logic/settingsPages.ts`), with search and "Back".
+- A press on a repo starts a chat there. Five icons stand at the bottom (Settings, Inbox, Automations, Databases, Servers), with a number where something needs
+  the user. Limits, Agents and rules, Artifacts and Skills repo are in the list of Settings. There the bar becomes the list of its pages (`frontend/src/logic/settingsPages.ts`), with search and "Back".
 - A page that can't be drawn says so in its place; the bar and the rest stay (`frontend/src/ui/Fence.tsx`).
 - **In messages** (28 Dec): from two letters the search also looks in what the user and agents wrote, all chats, one hit per chat (`backend/src/chats/search.ts`).
   A press opens the chat at that message (`?msg=`, `frontend/src/ui/chat/jump.ts`), also when it is older than what is loaded or in a folded part.
@@ -221,6 +221,9 @@ chat / No, Stop.
   in every mode and without asking, has `chat_notes`. It lists the decisions, the plan, the added files and the ticket of its chat, and
   reads one of them as a whole. A part from before in another repo and the chat that leads it see each other's decisions and plan. With a search
   word it finds decisions of other chats in the same repo, at most 20, marked as maybe outdated; never those of another repo or a deleted chat.
+  **Decisions are kept by the agent** (asked for by the user on 28 Dec; `workspace/agreed.ts`): in every mode it notes what the user says in
+  own words and what it chooses itself, with who decided and why. It can't change one of the user's: it has to ask. Noting one shows it those
+  that share words with it, to check them too, and a message of the user comes with the ones of its chat about the same (at most 5).
   One line with how many decisions there are and how the plan stands is given to a helper when it starts, and to Claude when Claude Code
   shortened a long chat, also in the middle of an answer. Without decisions and plan nothing is said. The start text never changes for it.
 - **More than one repo or folder in one chat** (asked for by the user on 23 Dec, made simple on 24 Dec; `workspace/folders.ts`): a chat has
@@ -466,6 +469,10 @@ Claude Code settings, pull requests only, Jira. Where all agents stop, minutes p
   - Keep awake: while agents work (the start), always, never; the display too (off). At most one `caffeinate`, bound to the app's
     process, so none is left when the app dies. It ends a minute after the last work. Work = chats, their programs, questions to
     Claude, and what is planned within 30 minutes. Waiting for the user is no work. Not on a battery below the mark.
+  - Lid closed (off): `caffeinate` can't help there, only `pmset disablesleep`, and that needs an administrator. Switching it on lets macOS
+    ask for the password once; allowed is then only this switch and removing the permission, in one file for `sudo`. It is on only while the
+    Mac is kept awake. A small program holds it and puts sleep back when the app ends, also after a crash; a power cut is tidied at the next
+    start. Afterwards a Mac with its lid closed goes to sleep. Switching it off gives the permission back. Only on the computer itself.
   - Battery: below a mark (15%, can be off) all agents stop through Limits, with a notice 5 points before. They go on on power, or
     5 points above it. At most 2 agents within 10 points of the mark, or while the Mac saves power. No battery: not shown.
   - Internet: nobody is asked while all works. After a failure, or with no network for 12 seconds, it is looked every 20 seconds, later
@@ -575,14 +582,16 @@ on/off, Run now, Edit (what it does, where, when to stop), recent runs, and "Add
   then ask; turned off while running; same event for two automations; a stranger's comment telling the agent what to do.
 
 ### 16b. Workflows (asked for by the user on 28 Dec)
-Second tab of Automations (`/automations/workflows/repo/run`, `frontend/src/ui/workflows/`, `backend/src/workflows/`): a repo's `.github/workflows`, run by
+In a chat the tab **Workflows** (`ui/workflows/ChatFlows.tsx`), as soon as the repo has some: they run with the code of that chat's own copy, also what is not
+committed and a workflow that is new there. Results open in the same place, "Let Claude fix it" writes into the same chat. All branches and "After each
+commit": second tab of Automations (`/automations/workflows/repo/run`, `frontend/src/ui/workflows/`, `backend/src/workflows/`): a repo's `.github/workflows`, run by
 the app itself. No `act`, no Docker, nothing downloaded for it.
 - **Found by themselves**, with what starts them, the last result, which jobs can't run here and why, and the names of keys they would want.
 - **Run:** one or several at once, on any branch, with the fields a workflow asks for. A branch that is open in a folder runs as it is there, with what is
   not committed; else its last commit. "After each commit" starts one by itself; a newer commit stops the older run.
 - **A run:** jobs with their combinations, steps that open, what they write while they do it, Stop, Run again, "Fix in a chat", kept files (Download), the summary.
 - **History:** the newest 50 per repo. Failed ones that started by themselves count at the icon in the left bar until they are looked at.
-- **In a chat:** the tab Pull request shows them for its branch, beside the checks of GitHub. Agents have a tool to list, run, read and stop them.
+- **Agents** have a tool to list, run, read and stop them.
 - Not here: jobs that want a container, a service beside them or Windows. They are said and left out; the rest runs. So are ready-made actions of others that send something out or are not built in. Node, Python and so on are those of this
   computer; the step says when it is another version. macOS is not Linux: `apt-get` is left out with a warning.
 
@@ -601,7 +610,7 @@ file of the repo and changes nothing there.
   elements have this look by themselves (`backend/src/artifacts/frame/plain.css`), in the app's colours. Wide tables scroll
   in their own frame, words and paths break only at good places. A flow too wide for its place runs down; a click opens a
   diagram large. Markdown answers in chats have the same tables and code (`frontend/src/artifacts.css`).
-- **Own page "Artifacts" in the left bar:** all of them with small pictures, search, by repo and chat, pin, rename, delete
+- **Own page "Artifacts", in the list of Settings:** all of them with small pictures, search, by repo and chat, pin, rename, delete
   (can be brought back for 30 days). Full window with its own address.
 - **Versions:** every change is a version; look back, compare, go back to one.
 - **Changing:** say it in the chat, mark a spot and comment on it (goes to Claude), or edit text and code by hand. Changed
@@ -791,6 +800,36 @@ How much of Claude is used, the percent where all agents stop once, and what goe
   stricter limit, never a looser one; the user's yes on the card sets it.
 - Edge: restart or sleep over the reset, another window's end told a minute different, Claude's own limit hit before the mark,
   a new percent while all are stopped, both reached at once, a question open while all stop (it waits for the answer).
+
+### 24. Servers (asked for by the user on 28 Dec, not in the pictures)
+Connect to servers over ssh and to Kubernetes clusters, look at them, work on them, and let agents do so where the user says yes.
+- **Saved servers:** name, group, address, port, user; sign-in by password, by a key file, or like in the user's terminal. A key too open for
+  ssh is said, with a button that makes it private. "Try it" before saving. A password goes to the Keychain, of a key only its place is kept.
+- **Connecting:** the first time the server's fingerprint is shown and asked about; a changed one blocks and says why. Several at once, each with
+  its state, Disconnect and Connect again. `~/.ssh` is never written.
+- **A connected server** opens on Overview (system, load, memory, disks), then Apps and services (services, containers, pm2, processes), Ports,
+  Files, Terminal, Commands. What the server doesn't have isn't shown. It is read again only while somebody looks. The terminal also opens below any of them.
+  - Start, stop, restart, start at boot, end: each asks first and names the server and the thing; what carries our own connection is warned about.
+    When the server wants a password for that, it is asked once and forgotten with the connection.
+  - Ports: who holds each, open to others or only inside, and "Open here" (a port on this computer, listed and closable).
+  - Files: sort, search, hidden ones, new, rename, copy, move, delete, rights, upload and download with progress and Stop. Text opens in the
+    editor; saving stops when somebody changed the file meanwhile. Large and binary files are only downloaded.
+- **Docker** (`backend/src/servers/docker.ts`, `frontend/src/ui/servers/Docker.tsx`): of this computer, and as a tab on every server; Podman too. Containers with their
+  compose project, CPU and memory, images, volumes, networks. Start, stop, restart (also a whole project), log, shell, remove, and "Clear up" with the room it takes.
+  Stopping and removing ask first. Volumes are only removed one by one, never by clearing up. When Docker is set to work on another computer, the page says so.
+  Agents use it with the tool `servers`: on a server by the switch of that server, on this computer by its own. Until the user picks something there, they look, and ask
+  before each change with that tool; `docker` in Bash goes by the guardrails of the chat. Once the user picked, that also holds for `docker` in Bash.
+- **The list** has three parts that fold up and stay so: Servers (VPS), Kubernetes (EKS), Docker. A search looks into folded ones too.
+- **Commands:** saved ones with fields like `{{service}}`, on one or several servers, output per server.
+- **Clusters:** those in the user's Kubernetes settings, grouped by AWS account and region. "Add" by profile, region and name writes into a file of the app.
+  A sign-in that ended shows the command to run; the others keep working. Cluster and namespace pairs stay as tabs.
+  - Kinds: Overview (what isn't healthy first), workloads, network, config, storage, nodes, events, and the cluster's own. Search, filter, sort, pause.
+  - Details at the right: summary, what belongs to it, events, YAML; logs of one container or all pods; shell; port to this computer.
+  - Restart, scale, delete, pause, go back, run now, cordon, drain, change YAML (difference first). Each names account, cluster, namespace and thing.
+  - Values of secrets are never asked from the cluster, so they are nowhere to be seen.
+- **Agents:** off at first for each place. "Let agents use this" picks look only, ask before changes or everything, for this chat, an hour or until switched
+  off; for a cluster also only some namespaces. An agent can ask for it on a card, never give it to itself. "Stop agents here" ends all at once.
+- **History:** place, who, chat, command, result. What is typed in a terminal is not in it, and the page says so.
 
 ## Planned, but not on a screen
 

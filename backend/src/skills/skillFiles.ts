@@ -74,14 +74,30 @@ export class SkillFiles {
     if (inside.length === 0) return [];
     return this.used(projectId).filter((s) => !part || s.place === "repo" || s.place === "teamRepo").flatMap((s) => {
       const { values, body } = readFrontMatter(s.text);
-      const files = FILES.flatMap((k) => values.get(k) ?? []).flatMap((v) => v.split(",")).map((v) => v.trim()).filter(Boolean);
+      const files = filesOf(values);
       const sure = inside.some((p) => ruleMatches({ when: "files", files }, p));
       // One from a plugin was not written for this repo: a name in it is an example.
       if (!sure && (s.root !== undefined || linesAbout(body, inside).length === 0)) return [];
       const path = join(s.folder, SKILL_FILE);
       const open = part ? path : `the skill ${calledAs(s, byItself)} with the Skill tool`;
-      return [{ name: s.name, key: `skill:${s.name}|${s.text}`, opened: part ? path : `skill:${s.name}`, title: titleOf(s.name), text: sure ? `There is a skill for changing this file. Open ${open} and follow it: ${s.description}` : `A skill names this file. If your change is of that kind, open ${open} first: ${s.description}` }];
+      return [{ name: s.name, key: `skill:${s.name}|${s.text}`, opened: part ? path : `skill:${s.name}`, title: titleOf(s.name), text: sure ? `There is a skill for changing this file. Open ${open} and follow it: ${s.description}` : `A skill names this file. If your change is of that kind, open ${open} first: ${s.description}`, ...(sure ? { must: { name: s.name, open, path } } : {}) }];
     });
+  }
+
+  /** The skills a task is about, going by its words: their own name is in it, or a file they are for. The likeliest first. */
+  forTask(projectId: string | null, text: string): { name: string; description: string; why: string }[] {
+    const said = wordsOf(text);
+    const files = text.match(/[\w.@-]+(?:\/[\w.@[\]-]+)*\.\w{1,8}\b/g) ?? [];
+    return this.used(projectId)
+      .flatMap((s) => {
+        const file = files.find((f) => ruleMatches({ when: "files", files: filesOf(readFrontMatter(s.text).values) }, f));
+        const name = wordsOf(s.name);
+        if (file === undefined && (name.length === 0 || !name.every((w) => said.some((o) => sameWord(w, o))))) return [];
+        return [{ name: s.name, description: s.description, why: file === undefined ? `the task speaks of “${s.name.replace(/[-_]+/g, " ")}”` : `it is for files like ${file}`, sure: file === undefined ? name.length : 100 }];
+      })
+      .sort((a, b) => b.sure - a.sure)
+      .slice(0, MOST_NAMED)
+      .map(({ sure: _, ...s }) => s);
   }
 
   /**
@@ -183,6 +199,15 @@ export class SkillFiles {
     return { place, name, description, used: true, listed: null, file: tilde(join(folder, SKILL_FILE)), problems, folder, text, files: files ?? [] };
   }
 }
+
+const filesOf = (values: ReadonlyMap<string, string | string[]>) => FILES.flatMap((k) => values.get(k) ?? []).flatMap((v) => v.split(",")).map((v) => v.trim()).filter(Boolean);
+
+/** More than a few names would be a list again. */
+const MOST_NAMED = 3;
+const SMALL = new Set(["a", "an", "the", "to", "of", "in", "on", "for", "and", "or", "with", "our", "how", "my"]);
+const wordsOf = (text: string) => [...new Set(text.toLowerCase().split(/[^\p{L}\p{N}]+/u))].filter((w) => w.length > 1 && !SMALL.has(w));
+/** "columns" and "column", "adding" and "add". */
+const sameWord = (a: string, b: string) => a === b || ["s", "es", "ed", "ing"].some((end) => a + end === b || b + end === a);
 
 /** Its name for the Skill tool. */
 export const calledAs = ({ name, claude }: Pick<Skill, "name" | "claude">, byItself: boolean): string => (claude && byItself ? name : `${SKILLS_AS}:${name}`);

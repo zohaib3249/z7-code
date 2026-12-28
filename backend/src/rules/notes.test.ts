@@ -107,3 +107,39 @@ test("with its first commit an agent is asked for a note on what the next one ha
   assert.match(check("Read", read, "reviewer", "plan").note!, /TEST-RULE/);
   assert.equal(check("Read", read, null, "plan").note, undefined);
 });
+
+const HANDLER = "rewards/src/handlers/x.py";
+test("files changed without the skill made for them: said once at the end, to whoever changed them, and shown to the user", (t) => {
+  const { call, notes, thread, store } = setup(t);
+  const run = store.sendMessage({ commandId: "m", threadId: thread.id, text: "go", status: "queued" }).run;
+  store.setRunStatus(run.id, "running", {});
+  assert.equal(notes.unread(thread.id), null, "nothing was changed");
+  assert.match(call(null, "Edit", edit(HANDLER)).stop!, /add-campaign-handler/);
+  assert.equal(notes.unread(thread.id), null, "that one was stopped");
+  assert.equal(call(null, "Edit", edit(HANDLER)).stop, null);
+  assert.match(notes.unread(thread.id)!, /rewards\/src\/handlers\/x\.py: open the skill z7:add-campaign-handler/);
+  assert.equal(notes.unread(thread.id), null, "never a second time");
+  const said = store.getItem(`skill:${run.id}::add-campaign-handler`);
+  assert.match(said!.text!, /^Claude changed rewards\/src\/handlers\/x\.py without reading the skill/);
+
+  for (let i = 0; i < 2; i++) call("coder", "Edit", edit(HANDLER));
+  assert.equal(notes.unread(thread.id), null, "not the main agent's");
+  assert.match(notes.unread(thread.id, "coder", "Coder")!, /add-campaign-handler/);
+  for (let i = 0; i < 2; i++) call("coder", "Edit", edit(HANDLER), "second");
+  call("coder", "Skill", { skill: "z7:add-campaign-handler" }, "second");
+  assert.equal(notes.unread(thread.id, "second", "Coder"), null, "it was read after all");
+});
+
+test("a skill whose name or files a task speaks of is named with why, once; for a helper with its first call", (t) => {
+  const { notes, thread, team } = setup(t);
+  const open = team.skillsFor(thread).openSkill;
+  const named = notes.named(thread.id, "Please add handlers for the spring campaign", open);
+  assert.match(named, /- add-campaign-handler, because the task speaks of “add campaign handler”: open the skill z7:add-campaign-handler/);
+  assert.equal(notes.named(thread.id, "Add a campaign handler", open), "");
+  const task = (call: Partial<ToolCall>) => notes.task(thread.id, { tool: "Read", input: {}, cwd: "/", helper: null, ...call }, null, open);
+  assert.equal(task({ tool: "Agent", input: { prompt: "Change rewards/src/handlers/x.py" }, callId: "a" }), "");
+  const first = { helper: "coder", helperId: "h", startedBy: "a", callId: "b" };
+  assert.match(task(first), /add-campaign-handler, because it is for files like rewards\/src\/handlers\/x\.py/);
+  assert.equal(task(first), "");
+  assert.equal(notes.named(thread.id, "What does the campaign page show?", open, "x"), "", "one word of its name is not enough");
+});

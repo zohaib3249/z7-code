@@ -5,6 +5,7 @@ import { readNotHere } from "../../shared/notHere.ts";
 import { Artifacts } from "./artifacts/artifacts.ts";
 import { longTextsOf } from "./chats/attachments.ts";
 import { CHECKLIST_TEXT, OWN_LIST_TEXT } from "./checklist/checklist.ts";
+import { DECISIONS_TEXT } from "./workspace/agreed.ts";
 import type { ChatStore } from "./chats/store.ts";
 import type { Thread } from "./chats/types.ts";
 import type { RepoName } from "../../shared/work.ts";
@@ -23,6 +24,7 @@ import { Changes } from "./lib/changes.ts";
 import { PROGRAMS_LINE } from "./later/programTools.ts";
 import { APP_LINE, REMEMBER_LINE, APP_LOOK_LINE } from "./doing/names.ts";
 import { WORKFLOWS_LINE } from "./workflows/tool.ts";
+import { SERVERS_LINE } from "./servers/tool.ts";
 import { LATER_LINE } from "./later/tool.ts";
 import { AppError } from "./lib/errors.ts";
 import { MemorySecrets, type Secrets } from "./lib/keychain.ts";
@@ -62,7 +64,8 @@ import { WITHOUT_REPO } from "../../shared/withoutRepo.ts";
 import type { AgentSnapshot } from "./skills/types.ts";
 import { Slack } from "./slack/slack.ts";
 import { registerPluginMethods } from "./plugins/methods.ts";
-import { Plugins } from "./plugins/plugins.ts";
+import { Plugins, type Where } from "./plugins/plugins.ts";
+import { changingOf, scriptLines, scriptsFor } from "./plugins/scripts.ts";
 import { registerToolServerMethods } from "./tools/servers/methods.ts";
 import { mayUseRepoSettings } from "./tools/repoSettings.ts";
 import { ToolServers } from "./tools/servers/servers.ts";
@@ -104,6 +107,8 @@ export interface Team {
   tools: ToolServers;
   /** Plugins and skills the user added. */
   plugins: Plugins;
+  /** Where a command the user starts beside a chat runs. */
+  whereOf(threadId: string): Where;
   /** What Claude does for a page outside of any chat. */
   jobs: Jobs;
   agentDrafts: AgentDrafts;
@@ -147,8 +152,12 @@ export interface Team {
   touches(projectId: string, files: readonly ChangedFile[]): Touch[];
   /** The rules, pages and skills that were handed to an agent with a call, by name. `stopped` = before it could change the file. */
   rulesGiven(callId: string): RulesGiven | null;
+  /** The skills a message seems to be about, for Claude. Empty = none. */
+  skillsNamed(threadId: string, text: string, open: SessionSkills["openSkill"]): string;
+  /** The main agent wants to end, and changed files without the skill for them. Once for each. */
+  skillsUnread(threadId: string): string | null;
   /** Told by the parts of the app that are made later. */
-  has: { workflows(projectId: string): boolean };
+  has: { workflows(projectId: string): boolean; servers(): boolean };
   /** Claude has a chat no longer in full view. */
   shortened(threadId: string): void;
   /** Before every tool call of every chat. */
@@ -200,7 +209,8 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
   const google = new Google(db, secrets, changes, googleBase);
   const tools = new ToolServers(db, secrets, settings, changes);
   const repoMap = new RepoMap(places);
-  const plugins = new Plugins({ db, tools, changes, dataDir });
+  const plugins = new Plugins({ db, tools, secrets, changes, dataDir });
+  agents.ofPlugins = () => plugins.agentFiles();
   const skillFiles = new SkillFiles(places, repoMap, plugins);
   const notes = new RuleNotes(rules, skillFiles, store);
   const jobs = new Jobs(db, changes, guard.limits, ask);
@@ -273,7 +283,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
   };
   const updates = new RepoUpdates({ jobs, copy: rulesCopy, map: repoMap, notes: repoNotes, folderOf: (repo) => otherRepos.folderOf(repo) });
   agents.draftOf = (id) => agentDrafts.jobResult(id);
-  const has: Team["has"] = { workflows: () => false };
+  const has: Team["has"] = { workflows: () => false, servers: () => false };
   return {
     jobs,
     agentDrafts,
@@ -323,6 +333,14 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
     google,
     tools,
     plugins,
+    whereOf: (threadId) => {
+      const thread = store.getThread(threadId);
+      if (!thread) throw new AppError("not_found", "This chat is not there any more.");
+      if (thread.projectId === WITHOUT_REPO) return { folder: null };
+      const folder = thread.worktreePath ?? (thread.workspaceKind === "new" ? null : (store.getProject(thread.projectId)?.rootPath ?? null));
+      if (folder === null || !existsSync(folder)) throw new AppError("conflict", "The folder of this chat is not there yet. Send a message first, then try again.");
+      return { folder, closed: guard.closed(thread, null) };
+    },
     changes,
     settings,
     decisions,
@@ -349,6 +367,8 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       const toolsOf = (agent: string) => tools.forChat(thread.projectId, agent);
       // The process holds the tools of the chat's agent and of its helpers; each only gets to use its own.
       const all = [...new Map([snapshot, ...snapshot.helpers].flatMap((a) => toolsOf(a.name)).map((s) => [s.id, s])).values()];
+      const extras = plugins.forChat(thread.interactionMode === "plan");
+      const usesOf = (name: string) => [snapshot, ...snapshot.helpers].find((a) => a.name === name)?.uses ?? [];
       // Only where there are pages to put them in, and only for an agent that commits.
       const takesNotes = thread.interactionMode !== "plan" && snapshot.uses.includes("commands") && places.all(projectId).some((p) => p.place === "teamRepo");
       const { neighbours } = repoMap.of(projectId);
@@ -382,12 +402,14 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         place: noRepo ? null : thread.workspaceKind === "existing" ? "own" : "copy",
         changing: thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "",
         ...(gives ? { gives: { text: foldersText(list), helpers: watched } } : {}),
-        lead: [CHECKLIST_TEXT, known ? lookItUpText(team.root, team.start, fetches) : ""].filter(Boolean).join("\n\n"),
-        readTools: fetches ? [GET_REPO_LINE] : [],
-        leadTools: [...((store.startedBy(thread.id) ?? "user") === "user" ? [APP_LINE, REMEMBER_LINE, LATER_LINE, ...(!noRepo && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [PROGRAMS_LINE] : [])] : [APP_LOOK_LINE]), ...(noRepo ? [OFFER_REPO_LINE] : snapshot.uses.includes("commands") && has.workflows(thread.projectId) ? [WORKFLOWS_LINE] : [])],
+        lead: [DECISIONS_TEXT, CHECKLIST_TEXT, known ? lookItUpText(team.root, team.start, fetches) : ""].filter(Boolean).join("\n\n"),
+        // In a repo it stands with the folders already.
+        readTools: fetches && noRepo ? [GET_REPO_LINE] : [],
+        leadTools: [...((store.startedBy(thread.id) ?? "user") === "user" ? [APP_LINE, REMEMBER_LINE, LATER_LINE, ...(!noRepo && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [PROGRAMS_LINE] : [])] : [APP_LOOK_LINE]), ...(noRepo ? [OFFER_REPO_LINE] : snapshot.uses.includes("commands") && has.workflows(thread.projectId) ? [WORKFLOWS_LINE] : []), ...((noRepo || snapshot.uses.includes("commands")) && has.servers() ? [SERVERS_LINE] : [])],
+        helperTools: (uses) => (noRepo ? [] : [...(uses.includes("read") ? [APP_LOOK_LINE] : []), ...(uses.includes("commands") && thread.interactionMode !== "plan" && has.workflows(thread.projectId) ? [WORKFLOWS_LINE] : []), ...(uses.includes("commands") && has.servers() ? [SERVERS_LINE] : [])]),
         notes: takesNotes,
-        toolLines: (name) => toolsOf(name).map(toolLine),
-        toolsOf: (name) => toolsOf(name).map((s) => s.name),
+        toolLines: (name) => [...toolsOf(name).map(toolLine), ...scriptLines(extras, usesOf(name))],
+        toolsOf: (name) => [...toolsOf(name).map((s) => s.name), ...scriptsFor(extras, usesOf(name))],
         skills: usable,
         byItself,
       });
@@ -395,7 +417,8 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       const closed = { ...held, rules: [...held.rules, ...theirs] };
       return {
         ...agent,
-        ...(known ? { agent: { ...agent.agent!, repos: team.code } } : {}),
+        agent: { ...agent.agent!, ...(noRepo ? { servers: true } : {}), ...(known ? { repos: team.code } : {}), ...(changingOf(extras).length > 0 ? { changing: changingOf(extras) } : {}) },
+        ...(extras.length > 0 ? { plugins: extras } : {}),
         plugin,
         ...(settings.get().shortenAt === null ? {} : { shortenAt: settings.get().shortenAt! }),
         // Also where they really are: Claude Code follows links before it looks if it may read something.
@@ -403,7 +426,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         openSkill: Object.fromEntries(usable.map((s) => [s.name, `open the skill ${calledAs(s, byItself)} with the Skill tool`])),
         ownSettings: settings.get().ownClaudeSettings,
         tools: all,
-        jira: jira.connected(),
+        jira: jira.connected() && [snapshot, ...snapshot.helpers].some((a) => a.uses.includes("jira")),
         ...(closed.rules.length === 0 ? {} : { closed }),
         notes: takesNotes,
         worksIn: gives,
@@ -413,17 +436,24 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       };
     },
     rulesGiven: (callId) => notes.handed(callId),
+    skillsNamed: (threadId, text, open) => notes.named(threadId, text, open),
+    skillsUnread: (threadId) => notes.unread(threadId),
     has,
     shortened: (threadId) => notes.forget(threadId),
     check: (opts, call) => {
       const verdict = guard.forProvider(opts.threadId, call, opts.skills?.agent ?? null);
-      if (verdict.decision === "block" || providerOf(opts.model.model) !== "claude" || (opts.interactionMode === "plan" && call.helper !== "reviewer")) return verdict;
-      const given = notes.before(opts.threadId, call, opts.skills?.agent ?? null);
-      if (given !== null && "decision" in given) return given;
+      if (verdict.decision === "block" || providerOf(opts.model.model) !== "claude") return verdict;
+      const agent = opts.skills?.agent ?? null;
+      const fits = notes.task(opts.threadId, call, agent, opts.skills?.openSkill);
+      if (opts.interactionMode === "plan" && call.helper !== "reviewer") return fits === "" ? verdict : { ...verdict, note: fits };
+      const unread = call.tool === "SubagentHandback" && call.helperId !== undefined ? notes.unread(opts.threadId, call.helperId, agent?.helpers.find((h) => h.name === call.helper)?.title) : null;
+      if (unread !== null) return { decision: "block", reason: unread };
+      const given = notes.before(opts.threadId, call, agent);
+      if (given !== null && "decision" in given) return fits === "" ? given : { ...given, reason: `${given.reason}\n\n${fits}` };
       // Said with the command that needs it, not to everybody from the start.
       const packages = call.tool === "Bash" && INSTALLS_PYTHON.test(String(call.input.command ?? "")) && opts.skills?.instructions.includes(PACKAGES_LINE) ? PACKAGES_TEXT : null;
       const pages = opts.skills?.notes && call.tool === "Bash" && COMMITS.test(String(call.input.command ?? "")) && !repoNotes.hasFrom(opts.threadId) && notes.first(opts.threadId, call, "commit") ? NOTE_AT_COMMIT : null;
-      const note = [given?.note, packages, pages].filter(Boolean).join("\n\n");
+      const note = [fits, given?.note, packages, pages].filter(Boolean).join("\n\n");
       return note === "" ? verdict : { ...verdict, note };
     },
     recover: () => {
@@ -467,7 +497,7 @@ export function registerTeamMethods(registry: MethodRegistry, team: Team): void 
   registerTerminalMethods(registry, team.terminal, team.changes);
   registerJiraMethods(registry, team.jira);
   registerToolServerMethods(registry, team.tools);
-  registerPluginMethods(registry, team.plugins);
+  registerPluginMethods(registry, team.plugins, team.whereOf);
   registry.register("notices.list", () => ({ notices: team.notices() }));
   // An agent in a chat can run commands; what the user decides must come from the page.
   registry.onlyPage("decision.answer", "settings.update", "guardrails.save", "guardrails.remove", "agents.save", "rules.save", "tools.save", "tools.turn", "jira.connect", "automations.turn", "automations.save", "automations.run", "repos.update", "repos.sendUpdate", "chat.connect", "chat.disconnect");

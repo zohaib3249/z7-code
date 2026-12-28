@@ -27,15 +27,27 @@ On the page Databases: "Shop (SQLite)", "Shop" (asks before a change) and "Shop 
 through Kubernetes there is the made-up cluster `shop-dev` (`cluster/cluster.json`): namespace `shop`, deployment `api` or
 service `postgres`. The real `kubectl` is never started.
 
+On the page Servers: `staging` can be connected (the made-up server is this Mac's own sshd on port 4322, with throw-away keys and made-up answers of
+Linux programs, `sshd.ts`); the others can't be reached. Its terminal is a real shell of yours: what you type there really happens. The password
+for its rights is in `backend/src/servers/test/fakeLinux.ts`. The clusters come from `backend/src/servers/test/fakeClusters.ts`.
+
 This Mac's battery, network and disk are not read either, and it is not kept awake. To see such a state, write
 `computer.json` into the data folder; it counts within a minute (offline: 12 seconds):
 `{"power": {"percent": 12, "onPower": false, "lowPower": true}, "pressure": 1, "free": 84000000000, "addresses": "", "reach": false}`.
 `addresses` empty = no network, `pressure` 4 = really short of memory (1 is fine), `free` in bytes.
 
+A plugin to add under Settings, Plugins: the folder `dev/world/acme/word-tools`, with a script for agents, `/words` and a setting
+(`docs/plugins.md`).
+
 There is always a newer version to get (9.0.0, not a real one).
 
 A new chat in `web-app` has seven sessions of Claude Code from the terminal to go on with (`sessions.ts`): one with a picture
 and a helper, a long one, and one whose folder is gone.
+
+## A real Claude on made-up servers
+
+`node dev/realAgent.ts` lets a real Claude work with a server, a cluster, Docker and a repo's workflows, all of them made up and thrown away
+afterwards, and says what went wrong. One alone: `docker`, `server`, `cluster` or `workflows`. It uses your own sign-in and some of its limit.
 
 ## What the made-up Claude does
 
@@ -56,6 +68,10 @@ It looks at the words of the message (`backend/src/test/fakeClaudeCli.mjs`). Any
 | on Databases, after "Let it read": anything; `delete` or `remove`; `(no answer)` | two statements and an answer; one that is refused and then written down; none, to press Stop |
 | `do: accept all and commit`, `do: accept all except the csv and commit`, `do: open a pull request into main`, `do: merge 277 when green`, `do: make an automation`, `do: add mcp`, `do: move ticket APP-133 to In Review`, `do: start a chat in api-server about X`, `do: rename to X`, `do: remember that X`, `do: show limits`, or steps as JSON: `do: [{"do":"push"}]` | a card that really runs when pressed; small ones run at once |
 | `do: look changes` (or another name of its list) | what the app tells Claude |
+| `what were you given` | all of it as JSON: instructions, helpers, tools, and what each may use. `node dev/check.ts` does this for every kind of chat and prints tables; it ends with 1 when something is not connected |
+| `may I: [{"tool":"Bash","input":{"command":"git push origin main"},"agent":"coder"}]` | what the guardrails say to it; nothing is done. Without `agent` the main one asks |
+| `mcp: notes search_notes {"query":"x"}` | a real call of a tool of an MCP server you added. Two to try: `node` with `backend/src/test/fakeToolServer.mjs`, or that file with `http 4391` for `http://127.0.0.1:4391/mcp` with `Authorization: Bearer good` |
+| `own: agree {"question":"Which rows?","answer":"All","by":"you","why":"It is what the page shows"}` | a real call of one of the app's own tools, by its name; this one is in Decisions then |
 | `slow one two three`, `hang`, `die`, `used up`, `too expensive` | a slow answer, none, a crash, the usage limit, stopped for using far more than usual |
 
 On the page Limits 38% of the 5-hour limit and 61% of the week are used. For other numbers start the backend with

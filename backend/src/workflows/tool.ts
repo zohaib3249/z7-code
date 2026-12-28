@@ -11,7 +11,7 @@ export const WORKFLOWS_LINE = `${WORKFLOWS}: run this repo's own checks (.github
 const WAIT_MS = 4 * 60_000;
 const TAIL = 60;
 const LONG_TAIL = 400;
-const HOW = `Runs the workflows of this repo on this computer, in a copy of this chat's folder with what is not committed. Nothing is pushed, published or deployed, and your folder is not touched. The user sees each run on the page Workflows.
+const HOW = `Runs the workflows of this repo on this computer, in a copy of this chat's folder with what is not committed. Nothing is pushed, published or deployed, and your folder is not touched. The user sees each run in the tab Workflows beside this chat.
 - Nothing at all: the list, and the last runs.
 - \`run\`: file names of the list. It waits up to 4 minutes and says how it went, with the end of what failed.
 - \`result\`: the number of a run: how it stands now; waits when it is not over. With \`job\` more of what that job wrote.
@@ -63,11 +63,11 @@ export function workflowsTool(flows: Workflows, { projectId, branch }: { project
           const on = await branch();
           if (on === null) throw new OwnToolError("This folder is on no branch, so there is nothing to run them on.");
           const inputs = Object.fromEntries(Object.entries(g.inputs ?? {}).map(([k, v]) => [k, String(v)]));
-          const ids = flows.begin({ projectId, files, branch: on, event: Object.keys(inputs).length > 0 ? "workflow_dispatch" : null, inputs }, "agent");
+          const ids = await flows.begin({ projectId, files, branch: on, event: Object.keys(inputs).length > 0 ? "workflow_dispatch" : null, inputs }, "agent");
           await flows.wait(ids, WAIT_MS);
           return ids.map((id) => told(flows.run(id))).join("\n\n");
         }
-        const { workflows } = await flows.get(projectId);
+        const { workflows } = await flows.get(projectId, (await branch()) ?? undefined);
         if (workflows.length === 0) return "This repo has no workflows.";
         const list = workflows.map((w) => `- ${w.file} (${w.name}): ${w.problem ?? (w.events.length === 0 ? "only used by others" : w.jobs.map((j) => `${j.name}${j.notHere ? " (not here)" : ""}`).join(", "))}${w.inputs.length > 0 ? `. Asks for: ${w.inputs.map((i) => `${i.name}${i.needed ? "" : "?"}${i.options.length > 0 ? ` (${i.options.join(" | ")})` : ""}`).join(", ")}` : ""}`);
         const last = flows.runs(projectId).runs.slice(0, 8).map(line);

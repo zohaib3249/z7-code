@@ -12,7 +12,7 @@ export const IS_ARTIFACT_TOOL = new RegExp(`^mcp__${ARTIFACTS_SERVER}__`);
 const T = (name: string) => `mcp__${ARTIFACTS_SERVER}__${name}`;
 
 /** The rest is in the tool itself, which Claude looks up before it makes one. */
-export const ARTIFACTS_LINE = `${T(CREATE)}: something the user sees better than reads: a comparison, report, mock-up, diagram, table, small tool. It opens beside the chat, in every mode. Also when they say "artifact", "page" or "document".`;
+export const ARTIFACTS_LINE = `${T(CREATE)}: what the user sees better than reads: a comparison, report, mock-up, diagram, small tool. Also when they say "artifact", "page" or "document". It opens beside the chat, in every mode.`;
 const HOW = `Makes something for the user to look at, use or keep: an explanation, comparison, report, mock-up, small tool. It opens beside the chat and is kept in the app. It is no file of the repo and changes nothing there, so you may make one in every mode without asking.
 - Make one when it is better seen or tried than read. Not for a short answer, not for code that belongs in the repo, not twice for the same thing. A plan for work in the repo belongs in the plan of the chat.
 - The kind is "component" unless the user asks for another. "document" (Markdown) is for a text to keep.

@@ -13,7 +13,7 @@ import { StepList } from "./State.tsx";
 import { FoundList, PickFolder } from "./Found.tsx";
 
 /** One line of the form: the words left, the control right; on a phone below each other. */
-const Line = ({ label, children, hint, bad }: { label: string; children: ReactNode; hint?: ReactNode; bad?: string | false }) => (
+export const Line = ({ label, children, hint, bad }: { label: string; children: ReactNode; hint?: ReactNode; bad?: string | false }) => (
   <div role="group" aria-label={label} className="grid gap-x-4 gap-y-1 sm:grid-cols-[120px_minmax(0,1fr)]">
     <span aria-hidden className="pt-1.5 text-sm text-quiet">
       {label}
@@ -25,7 +25,7 @@ const Line = ({ label, children, hint, bad }: { label: string; children: ReactNo
     </div>
   </div>
 );
-function Segments<V extends string>({ label, value, all, onPick }: { label: string; value: V; all: Record<V, string>; onPick: (v: V) => void }) {
+export function Segments<V extends string>({ label, value, all, onPick }: { label: string; value: V; all: Record<V, string>; onPick: (v: V) => void }) {
   return (
     <div role="group" aria-label={label} className="segments max-w-full self-start overflow-x-auto">
       {(Object.keys(all) as V[]).map((v) => (

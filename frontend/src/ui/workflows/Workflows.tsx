@@ -2,8 +2,8 @@ import { useState, type ReactNode } from "react";
 import type { FlowRunRow, Workflow } from "../../../../shared/workflows.ts";
 import { isOver } from "../../../../shared/flowWords.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
-import { workflowsHref } from "../../logic/route.ts";
-import { limitText, mayFollow, mayRun, startsText, usual } from "../../logic/workflows.ts";
+import { newChatHref, workflowsHref } from "../../logic/route.ts";
+import { fixFrom, limitText, mayFollow, mayRun, startsText, usual } from "../../logic/workflows.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Blank, Button, ErrorText, Link, PageHead, Pill, Switch } from "../bits.tsx";
 import { goTo, useAction, useAnswer, useConnection, useShell } from "../hooks.ts";
@@ -40,7 +40,17 @@ export function Workflows({ client, rest, draftOf }: { client: WsClient; /** The
   return (
     <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-6 px-4 pt-5 pb-10 md:px-8 md:pt-7">
       {run !== undefined ? (
-        <RunView key={run} client={client} id={run} projectId={projectId} places={all.data?.places ?? null} connected={connected} draftOf={draftOf} />
+        <RunView key={run} client={client} id={run} hrefOf={(id) => workflowsHref(projectId, id ?? undefined)}
+          connected={connected}
+          fix={{
+            words: "Fix in a chat",
+            go: (text, r) => {
+              const draft = draftOf(r.projectId);
+              if (!draft.getState().text.includes(text)) draft.putBack({ text, files: [], mode: "debug", agent: null, from: fixFrom(r.branch, all.data?.places ?? []) });
+              goTo(newChatHref(r.projectId));
+            },
+          }}
+        />
       ) : (
         <Overview
           key={projectId}

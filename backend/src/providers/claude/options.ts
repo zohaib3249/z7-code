@@ -1,13 +1,17 @@
 import { CHAT_TOOLS } from "../../tools/chatTools.ts";
 import { CHAT_NOTES } from "../../workspace/chatNotes.ts";
 import { ADD_FOLDER } from "../../workspace/folders.ts";
-import type { AgentDefinition, CanUseTool, HookCallback, Options } from "@anthropic-ai/claude-agent-sdk";
+import type { AgentDefinition, CanUseTool, HookCallback, HookJSONOutput, Options } from "@anthropic-ai/claude-agent-sdk";
 import { ARTIFACTS_SERVER, IS_ARTIFACT_TOOL } from "../../artifacts/tool.ts";
 import { NOTES_SERVER } from "../../automations/tool.ts";
 import { PROGRAM } from "../../later/programTools.ts";
 import { LATER } from "../../later/tool.ts";
 import { APP_DO, APP_LOOK } from "../../doing/names.ts";
 import { WORKFLOWS } from "../../workflows/tool.ts";
+import { SERVERS } from "../../servers/agents.ts";
+import { scriptOf } from "../../plugins/scripts.ts";
+import type { HookSaid } from "../../plugins/plugins.ts";
+import type { HookMoment } from "../../plugins/types.ts";
 import { readOnly } from "../../runs/readOnly.ts";
 import { USER_MAY_WRITE } from "../../runs/userWrites.ts";
 import { toolsFor } from "../../skills/forClaude.ts";
@@ -32,12 +36,17 @@ export interface QueryDeps {
   endCommand?: (taskId: string) => void;
   reminder?: Reminder;
   ending?: Ending;
+  /** Runs a program of a plugin at its moment. */
+  pluginHook?: PluginHookRun;
   spawn: NonNullable<Options["spawnClaudeCodeProcess"]>;
   /** What it starts is closed off from the app (`lib/lock.ts`). */
   locked?: boolean;
   /** Continue the stored conversation from this message instead of its end. */
   resumeAt?: string;
 }
+
+/** `at` = which one of the plugin. */
+export type PluginHookRun = (opts: SessionOptions, plugin: string, at: number, event: Record<string, unknown>) => Promise<HookSaid>;
 
 /** Removed from Claude in every mode, full access included. */
 const DISALLOWED_TOOLS = [
@@ -61,10 +70,10 @@ const DISALLOWED_TOOLS = [
 const CHECK_SECONDS = 15 * 60;
 
 /** So Claude doesn't try what is refused anyway. */
-const ONLY_LOOK = "In this chat you only look: no file, no commit and nothing else is changed, by you or by a helper. Tools and commands that could change something are refused, scripts too. Read with Read, Grep, Glob and commands that only read. The user switches the chat to Auto when you should change something.";
+const ONLY_LOOK = "In this chat you only look: nothing is changed, by you or by a helper. What could change something is refused, scripts too. Read with Read, Grep, Glob and commands that only read. The user switches the chat to Auto when something should change.";
 
 /** So Claude knows why, and doesn't look for a way around. */
-const CLOSED_OFF = `Your commands are closed off from Z7 Code, the app this chat runs in; "Operation not permitted" is most often that. They can't reach the app or write in its folder, start programs outside of themselves (open, osascript, launchctl, crontab, sudo), stop what you did not start, or change what a shell reads when it starts. Don't look for a way around it: say what the user should do. A browser for a test needs --no-sandbox.`;
+const CLOSED_OFF = `Your commands are closed off from Z7 Code, the app this chat runs in; "Operation not permitted" is most often that. They can't reach the app or its folder, start programs outside of themselves (open, osascript, launchctl, crontab, sudo), stop what you did not start, or change what a shell reads when it starts. Don't look for a way around: say what the user should do. A browser for a test needs --no-sandbox.`;
 
 /** Pure: a chat's session options → Agent SDK options. */
 export function buildQueryOptions(opts: SessionOptions, deps: QueryDeps): Options {
@@ -92,7 +101,7 @@ export function buildQueryOptions(opts: SessionOptions, deps: QueryDeps): Option
     // The skills of the rules repo and the repo, as real skills; tools and hooks in there are left out (`SkillFiles.plugin`).
     ...(plugin === null ? {} : { plugins: [{ type: "local" as const, path: plugin, skipMcpDiscovery: true }] }),
     // Runs before every tool call, full access included. If the check itself breaks, the call is refused.
-    hooks: { PreToolUse: [{ hooks: [checkHook(opts, deps.check ?? builtInCheck)], onFailure: "block", timeout: CHECK_SECONDS }], PostToolUse: [...(deps.helperBack === undefined ? [] : [{ matcher: "Agent|Task|SendMessage", hooks: [backHook(opts, deps.helperBack)] }]), ...(deps.endCommand === undefined ? [] : [{ matcher: "Bash", hooks: [timeUpHook(deps.endCommand)] }])], ...(deps.helperDone === undefined ? {} : { SubagentStop: [{ hooks: [doneHook(deps.helperDone)] }] }), ...(deps.reminder === undefined ? {} : { SessionStart: [{ matcher: "compact", hooks: [remindHook(opts, deps.reminder)] }], SubagentStart: [{ hooks: [remindHook(opts, deps.reminder)] }] }), ...(deps.ending === undefined ? {} : { Stop: [{ hooks: [endHook(opts, deps.ending)] }] }) },
+    hooks: withPlugins({ PreToolUse: [{ hooks: [checkHook(opts, deps.check ?? builtInCheck)], onFailure: "block", timeout: CHECK_SECONDS }], PostToolUse: [...(deps.helperBack === undefined ? [] : [{ matcher: "Agent|Task|SendMessage", hooks: [backHook(opts, deps.helperBack)] }]), ...(deps.endCommand === undefined ? [] : [{ matcher: "Bash", hooks: [timeUpHook(deps.endCommand)] }])], ...(deps.helperDone === undefined ? {} : { SubagentStop: [{ hooks: [doneHook(deps.helperDone)] }] }), ...(deps.reminder === undefined ? {} : { SessionStart: [{ matcher: "compact", hooks: [remindHook(opts, deps.reminder)] }], SubagentStart: [{ hooks: [remindHook(opts, deps.reminder)] }] }), ...(deps.ending === undefined ? {} : { Stop: [{ hooks: [endHook(opts, deps.ending)] }] }) }, opts, deps.pluginHook),
     // Claude refuses to start with this flag when a managed MCP file exists (that file already excludes others).
     // With their own settings the user also wants their own connected tools.
     ...(deps.managedMcp || ownSettings ? {} : { strictMcpConfig: true }),
@@ -135,7 +144,8 @@ function checkHook(opts: SessionOptions, check: ToolCheck): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse") return {};
     const helper = input.agent_id === undefined ? null : (input.agent_type ?? "unknown");
-    const looks = opts.interactionMode === "plan" ? readOnly(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>) : null;
+    const script = scriptOf(opts.skills?.plugins, input.tool_name);
+    const looks = opts.interactionMode === "plan" && script?.changes !== false ? readOnly(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>) : null;
     const given = (input.tool_input ?? {}) as Record<string, unknown>;
     if (input.tool_name === "Bash" && given.run_in_background === true) return refused(IN_BACKGROUND);
     if (helper !== null && input.tool_name === "TaskStop") return refused("Blocked: only the main agent ends another one.");
@@ -143,7 +153,7 @@ function checkHook(opts: SessionOptions, check: ToolCheck): HookCallback {
     const checked = await check(opts, { tool: input.tool_name, input: (input.tool_input ?? {}) as Record<string, unknown>, cwd: input.cwd || opts.cwd, helper, callId: input.tool_use_id, ...(input.agent_id === undefined ? {} : { helperId: input.agent_id }) });
     const { decision, reason, note } = looks !== null && checked.decision !== "block" ? { ...checked, ...looks } : checked;
     // It changes nothing of the user's, so nobody is asked, in no mode.
-    if (decision === "allow" && (input.tool_name === CHAT_NOTES || input.tool_name === ASK_MAIN || input.tool_name === LATER || input.tool_name === PROGRAM || input.tool_name === APP_LOOK || input.tool_name === APP_DO || input.tool_name === WORKFLOWS || IS_ARTIFACT_TOOL.test(input.tool_name))) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...(note === undefined ? {} : { additionalContext: note }) } };
+    if (decision === "allow" && (script?.changes === false || input.tool_name === CHAT_NOTES || input.tool_name === ASK_MAIN || input.tool_name === LATER || input.tool_name === PROGRAM || input.tool_name === APP_LOOK || input.tool_name === APP_DO || input.tool_name === WORKFLOWS || input.tool_name === SERVERS || IS_ARTIFACT_TOOL.test(input.tool_name))) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...(note === undefined ? {} : { additionalContext: note }) } };
     // The main agent never waits inside a call for one it started, or it could not answer it.
     const beside = decision !== "block" && helper === null && /^(Agent|Task)$/.test(input.tool_name) && given.run_in_background === false ? { updatedInput: { ...given, run_in_background: true } } : {};
     if (decision === "allow" && note === undefined && !("updatedInput" in beside)) return {};
@@ -185,6 +195,28 @@ const backHook = ({ threadId }: SessionOptions, back: HelperBack): HookCallback 
   const said = input.hook_event_name === "PostToolUse" ? back(threadId, input.tool_use_id) : null;
   return said === null ? {} : { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: said } };
 };
+
+/** The hooks of plugins beside ours. They can refuse, ask the user first, or say something; never allow what the chat doesn't. */
+function withPlugins(ours: NonNullable<Options["hooks"]>, opts: SessionOptions, run: PluginHookRun | undefined): NonNullable<Options["hooks"]> {
+  const all = { ...ours };
+  if (run === undefined) return all;
+  for (const p of opts.skills?.plugins ?? [])
+    for (const [i, h] of p.hooks.entries())
+      all[h.at] = [...(all[h.at] ?? []), { ...(h.only === "" ? {} : { matcher: h.only }), timeout: h.seconds + 5, hooks: [async (input) => saidAt(h.at, await run(opts, p.id, i, eventOf(input as unknown as Record<string, unknown>)))] }];
+  return all;
+}
+/** What a hook is told: what happens, and nothing of where the app or Claude Code keep their own files. */
+const eventOf = (input: Record<string, unknown>) => Object.fromEntries(["hook_event_name", "tool_name", "tool_input", "tool_response", "prompt", "source", "cwd", "session_id", "agent_type"].flatMap((k) => (input[k] === undefined ? [] : [[k, input[k]]])));
+function saidAt(at: HookMoment, { deny, ask, say }: HookSaid): HookJSONOutput {
+  if (at === "PreToolUse") {
+    const says = say === undefined ? {} : { additionalContext: say };
+    if (deny === undefined && ask === undefined) return say === undefined ? {} : { hookSpecificOutput: { hookEventName: at, ...says } };
+    return { hookSpecificOutput: { hookEventName: at, permissionDecision: deny === undefined ? "ask" : "deny", permissionDecisionReason: (deny ?? ask)!, ...says } };
+  }
+  // It is done already, or it is the user's own message: a refusal is only something to know.
+  const words = [deny, say].filter(Boolean).join("\n\n");
+  return words === "" ? {} : { hookSpecificOutput: { hookEventName: at, additionalContext: words } };
+}
 
 /** Also in the middle of an answer: Claude hears it before it goes on. */
 const remindHook = ({ threadId }: SessionOptions, reminder: Reminder): HookCallback => async (input) => {

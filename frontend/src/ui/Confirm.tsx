@@ -8,7 +8,7 @@ export function Confirm({ title, yes, work, then, onClose, look = "bad", disable
   return (
     <Dialog title={title} onClose={onClose}>
       <div className="flex flex-col gap-4 overflow-y-auto p-4">
-        <p className="[overflow-wrap:anywhere]">{children}</p>
+        <div className="[overflow-wrap:anywhere]">{children}</div>
         <ErrorText>{action.error}</ErrorText>
         <div className="flex flex-wrap justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>

@@ -300,7 +300,7 @@ export class OtherPrograms implements Provider {
 }
 
 /** Where a chat may read and write. In a repo that is its folder and git's data for it, but not what git runs. */
-function reachOf(cwd: string, { mayChange, tmp, reads }: { mayChange: boolean; tmp: string; reads: readonly string[] }): Fence {
+export function reachOf(cwd: string, { mayChange, tmp, reads }: { mayChange: boolean; tmp: string; reads: readonly string[] }): Fence {
   const git = existsSync(join(cwd, ".git")) ? gitDataOf(cwd) : null;
   const writes = [realPath(tmp), ...(mayChange ? [cwd, ...(git === null ? [] : [git])] : [])];
   return { writes, but: git === null ? [] : ["hooks", "config", "config.worktree"].map((f) => join(git, f)), reads: [cwd, ...(git === null ? [] : [git]), ...reads] };

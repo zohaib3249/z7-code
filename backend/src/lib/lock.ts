@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { withInstalled } from "../providers/install.ts";
@@ -7,7 +8,7 @@ import { DEFAULT_PORT, DEVICES_PORT, readConfig } from "../config.ts";
 import { OLD_DB, OLD_NAME } from "./oldName.ts";
 import type { Closes } from "../guardrails/rules.ts";
 import { VITE_DEV_PORT } from "../ws/origin.ts";
-import { DATABASE_PORTS } from "./databasePorts.ts";
+import { DATABASE_PORTS, SERVER_PORTS } from "./databasePorts.ts";
 import { realPath } from "./realPath.ts";
 
 // What an agent starts runs closed off from the app: Claude, the commands it runs, the page of a repo, and git (a
@@ -28,6 +29,14 @@ const BUNDLE = bundleOf(import.meta.dirname);
 const WINDOW = "window";
 /** Who the app is in the private network of the user (`link/helper.ts`). */
 export const NETWORK_FOLDER = "tailscale";
+/**
+ * Sockets of the user's open connections to servers (servers/ssh.ts): whoever reaches one is signed in there. A socket's
+ * path has 104 letters at most, and ssh adds 17 while it makes one.
+ */
+export function sshFolderOf(dataDir: string): string {
+  const at = join(realPath(dataDir), "ssh");
+  return at.length <= 70 ? at : join(realPath("/tmp"), `z7-ssh-${createHash("sha256").update(at).digest("hex").slice(0, 16)}`);
+}
 /** Copies of the file with all chats (db/backups.ts). */
 export const BACKUPS_FOLDER = "backups";
 /** They open ports of this computer to others. Our own is made from `remote/`. */
@@ -64,6 +73,8 @@ export interface Fence {
   sample?: readonly string[];
   /** Programs it needs for its own sign-in, though they are closed for others. */
   needs?: readonly string[];
+  /** It reaches no other computer, also not by asking for its name. */
+  offline?: boolean;
 }
 
 export const LOCK_NOTICE = "Agents are not closed off from Z7 Code, because it was started with Z7_WITHOUT_LOCK. A command of an agent could press your buttons here.";
@@ -141,7 +152,7 @@ function profileFor(open: readonly string[], closed?: Closed, fence?: Fence): st
   const key = JSON.stringify([open, closed, fence]);
   let found = known.find((k) => k.key === key);
   if (!found) {
-    found = { key, profile: lockProfile({ dataDir: place().dataDir, ports: [...appPorts(), ...DATABASE_PORTS], open }) };
+    found = { key, profile: lockProfile({ dataDir: place().dataDir, ports: [...appPorts(), ...DATABASE_PORTS, ...SERVER_PORTS], open }) };
     // Not tried first like the guardrails below: if macOS doesn't take it, nothing starts.
     if (fence !== undefined) found.profile += `\n${fenceProfile(fence, { dataDir: place().dataDir })}`;
     const more = closed === undefined ? "" : closedProfile(closed);
@@ -165,7 +176,8 @@ export function lockProfile({ dataDir, ports, open, home = homedir(), path = pro
   const files = [...SHELL_FILES.map((f) => join(home, f)), ...withInstalled({ PATH: path }, home).split(delimiter).filter((d) => isAbsolute(d) && !/^\/(usr\/s?bin|s?bin|System|var|Library\/Apple)(\/|$)/.test(d)).flatMap((d) => STARTED_BY_NAME.map((name) => join(d, name)))].flatMap((f) => [join(realPath(dirname(f)), basename(f)), realPath(f)]);
   // Moving a folder further up would take what is in it out from under these rules.
   const above = [...folders, ...files].flatMap(parents);
-  const mine = open.map(realPath).filter((f) => f.startsWith(data + sep));
+  const servers = sshFolderOf(dataDir);
+  const mine = open.map(realPath).filter((f) => f.startsWith(data + sep) || f === servers);
   const accounts = realPath(accountsOf(dataDir));
   const account = open.map(realPath).filter((f) => isIn(f, accounts));
   const each = (kind: "literal" | "subpath", paths: readonly string[]) => [...new Set(paths)].map((p) => `(${kind} ${JSON.stringify(p)})`).join(" ");
@@ -196,6 +208,7 @@ export function lockProfile({ dataDir, ports, open, home = homedir(), path = pro
     // Its folder is not to be moved: a link in its place would lead the app to other files.
     ...(account.length === 0 ? [] : [`(allow file-write* ${each("subpath", account)})`, `(deny file-write-unlink ${each("literal", account.flatMap((f) => [f, join(f, ".gemini"), join(f, "opencode")]))})`]),
     `(deny file-read* ${each("literal", PRIVATE.map((f) => join(data, f)))} ${each("subpath", [join(data, WINDOW), join(data, NETWORK_FOLDER), join(data, BACKUPS_FOLDER)])})`,
+    ...(mine.includes(servers) ? [] : [`(deny file-read* file-write* (subpath ${JSON.stringify(servers)}))`, `(deny network-outbound (remote unix-socket (subpath ${JSON.stringify(servers)})))`]),
     `(deny process-exec* (regex #"${OPENS_WAYS}"))`,
     ...(mine.length === 0 ? [] : [`(allow file-write* ${each("subpath", mine)})`]),
   ].join("\n");
@@ -259,7 +272,7 @@ const SOCKETS = ["/private/var/run/mDNSResponder", "/private/var/run/syslog"];
 
 const anyCase = (regex: string) => regex.replace(/[a-z]/g, (ch) => `[${ch}${ch.toUpperCase()}]`);
 
-export function fenceProfile({ writes, but, reads, sample = [], needs = [] }: Fence, { dataDir, home = homedir(), path = process.env.PATH ?? "" }: { dataDir: string; home?: string; path?: string }): string {
+export function fenceProfile({ writes, but, reads, sample = [], needs = [], offline = false }: Fence, { dataDir, home = homedir(), path = process.env.PATH ?? "" }: { dataDir: string; home?: string; path?: string }): string {
   const each = (paths: readonly string[]) => [...new Set(paths.map(realPath))].map((p) => `(subpath ${JSON.stringify(p)})`).join(" ");
   const at = realPath(home);
   const any = (...parts: string[]) => `(require-any ${parts.filter(Boolean).join(" ")})`;
@@ -278,6 +291,7 @@ export function fenceProfile({ writes, but, reads, sample = [], needs = [] }: Fe
     `(deny file-read-data file-write* (require-all ${any(each([at, dataDir, ...writes, ...reads]))}${sample.length === 0 ? "" : ` (require-not ${any(each(sample))})`} ${secret}))`,
     `(deny process-exec* (regex #"/(${anyCase(runs)})$"))`,
     `(deny network-outbound (require-all (remote unix-socket) (require-not (require-any ${[...writes.map(realPath).map((p) => `(remote unix-socket (subpath ${JSON.stringify(p)}))`), ...SOCKETS.map((p) => `(remote unix-socket (path-literal ${JSON.stringify(p)}))`)].join(" ")}))))`,
+    ...(offline ? ["(deny network*)"] : []),
   ].join("\n");
 }
 

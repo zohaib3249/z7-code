@@ -11,7 +11,7 @@ import { SkillFiles } from "../skills/skillFiles.ts";
 import { pickedText } from "../skills/picked.ts";
 import { soloSkills } from "../skills/solo.ts";
 import { ToolServers } from "../tools/servers/servers.ts";
-import { pasted, toFields, toolsIn } from "./mcpText.ts";
+import { nameOf, pasted, toFields, toolsIn } from "./mcpText.ts";
 import { Plugins } from "./plugins.ts";
 import { pointsAt } from "./source.ts";
 
@@ -24,7 +24,7 @@ function setup(t: TestContext) {
   const dataDir = join(home.dir, "data");
   mkdirSync(dataDir, { recursive: true });
   const tools = new ToolServers(home.db, secrets, home.settings, changes);
-  const plugins = new Plugins({ db: home.db, tools, changes, dataDir, home: join(home.dir, "me"), protocols: "file" });
+  const plugins = new Plugins({ db: home.db, tools, secrets, changes, dataDir, home: join(home.dir, "me"), protocols: "file" });
   t.after(() => plugins.close());
   const skills = new SkillFiles(home.places, new RepoMap(home.places), plugins);
   home.put("from/kit/.claude-plugin/plugin.json", JSON.stringify({ name: "kit", description: "A kit", version: "1.2.0", hooks: "./hooks.json" }));
@@ -47,6 +47,9 @@ test("a plugin from a folder: its skills, commands and tools are here, what star
   const said = await plugins.add(look.id, ["plugin:kit"]);
   assert.deepEqual(said.added, ["kit"]);
   assert.match(said.notes.join(" "), /BOARDS_KEY from you/);
+  assert.match(said.notes.join(" "), /kit is off, because it runs programs/);
+  assert.deepEqual([plugins.list().plugins[0]!.on, skills.used(null).length, tools.forChat("any", null).length], [false, 0, 0], "nothing of it runs before the user says so");
+  plugins.turn("kit", true);
   const root = join(dataDir, "plugins/kit");
   assert.equal(readFileSync(join(root, "skills/draw/data/list.txt"), "utf8"), "one", "a link inside the plugin comes along");
   assert.equal(existsSync(join(root, "skills/draw/away")), false, "one that leads out does not");
@@ -165,4 +168,8 @@ test("several plugins in one folder: each has only the skills its list names", a
   put("list/.claude-plugin/marketplace.json", JSON.stringify({ plugins: [{ name: "a", source: "./", strict: false, skills: ["./skills/one", "./skills/two"] }, { name: "b", source: "./", strict: false, skills: ["./skills/three"] }] }));
   const { items } = await plugins.look(join(dir, "list"));
   assert.deepEqual(items.filter((i) => i.kind === "plugin").map((i) => [i.title, i.skills]), [["a", ["one", "two"]], ["b", ["three"]]]);
+});
+
+test("a tool never gets a name that belongs to the scripts of plugins", () => {
+  assert.deepEqual(["plugin-notes", "Plugin: plugin notes", "plugin", "9 lives"].map(nameOf), ["notes", "notes", "plugin", "lives"]);
 });

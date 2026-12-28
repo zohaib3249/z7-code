@@ -1,10 +1,11 @@
 import { looksOnly, MODE_NAMES } from "../../../shared/modes.ts";
 import type { ChatMode } from "../../../shared/work.ts";
 import { REPORT } from "../auto/words.ts";
-import { APP_DO, APP_LOOK } from "../doing/names.ts";
+import { APP_DO } from "../doing/names.ts";
 import { PROGRAM } from "../later/programTools.ts";
 import { START_PROGRAM } from "../later/running.ts";
 import { LATER } from "../later/tool.ts";
+import { OFFER_REPO } from "../rules/mapTool.ts";
 import { USER_SERVER } from "./askUser.ts";
 import { OwnToolError, type OwnTool } from "./ownServer.ts";
 import { PLAN_TOOL } from "./planTool.ts";
@@ -14,37 +15,17 @@ export { AGREE, LEAVE_OUT } from "./ways.ts";
 /** On Auto: how it goes on. */
 export const WAY = `mcp__${USER_SERVER}__way`;
 /** For the chat itself; its helpers don't get them. */
-export const CHAT_TOOLS: readonly string[] = [AGREE, LEAVE_OUT, PLAN, WAY, REPORT, LATER, START_PROGRAM, PROGRAM, APP_LOOK, APP_DO, `mcp__${USER_SERVER}__agents`];
-
-/** What they are called with stays in the chat's history; "Decisions" beside the chat is made from it. */
-const NOTING: readonly OwnTool[] = [
-  {
-    name: "agree",
-    about: "Note something that is settled now and was not asked with AskUserQuestion: the user wrote it, or left it to you and you picked. The user sees it in a list beside the chat, and the plan is written from that list. The same question again replaces the answer from before.",
-    always: true,
-    takes: { question: "What was open, as a short question, for example: Which rows?", answer: "What it is now, in one short sentence" },
-    run: async () => "Noted.",
-  },
-  {
-    name: "leave_out",
-    about: "Note what is not part of this work, once that is clear, so nobody expects it.",
-    always: true,
-    takes: { what: "In a few words, one per line" },
-    run: async () => "Noted.",
-  },
-];
+export const CHAT_TOOLS: readonly string[] = [AGREE, LEAVE_OUT, PLAN, WAY, REPORT, LATER, START_PROGRAM, PROGRAM, APP_DO, OFFER_REPO, `mcp__${USER_SERVER}__agents`];
 
 /** `alone` = nobody waits for it: an automation started it, or it does a part for another chat. */
 export function chatTools(mode: ChatMode | null, alone = false, /** Told once a way is picked; what it returns is added to the answer. */ took?: (way: string, send?: string) => Promise<string>): readonly OwnTool[] {
   switch (mode) {
     case "auto":
-      return alone ? [wayTool(["investigate", "debug", "code", "ui"], took)] : [wayTool(["brainstorm", "ask", "plan", "investigate", "debug", "code", "ui"], took), ...NOTING, PLAN_TOOL];
-    case "brainstorm":
-      return NOTING;
+      return alone ? [wayTool(["investigate", "debug", "code", "ui"], took)] : [wayTool(["brainstorm", "ask", "plan", "investigate", "debug", "code", "ui"], took), PLAN_TOOL];
     case "plan":
-      return [...NOTING, PLAN_TOOL];
+      return [PLAN_TOOL];
     case null:
-      return [wayTool(["brainstorm", "investigate"]), ...NOTING];
+      return [wayTool(["brainstorm", "investigate"])];
     default:
       return [];
   }

@@ -17,7 +17,7 @@ test("names that begin with it come first, then parts of names, then what they a
 });
 
 test("a long list to add from is searched by every word", () => {
-  const item = (title: string, about: string) => ({ key: title, kind: "plugin" as const, title, about, skills: null, tools: [], left: [], here: false });
+  const item = (title: string, about: string) => ({ key: title, kind: "plugin" as const, title, about, skills: null, tools: [], left: [], runs: { scripts: [], commands: [], hooks: [], settings: [], agents: [] }, broken: null, here: false });
   const all = [item("a", "Works with stripe payments"), item("stripe", "Payments"), item("b", "Else")];
   assert.deepEqual(searchItems(all, "Stripe pay").map((i) => i.title), ["a", "stripe"].sort((x) => (x === "stripe" ? 1 : -1)));
   assert.deepEqual(searchItems(all, "stripe").map((i) => i.title), ["stripe", "a"]);

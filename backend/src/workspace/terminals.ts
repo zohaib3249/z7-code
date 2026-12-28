@@ -97,6 +97,14 @@ export class Terminals {
     return { id: t.id, ended: t.ended.then(() => t.code ?? null) };
   }
 
+  /** A program of the app's own with its arguments, several under one name: a shell on a server. */
+  async start(name: string, { command, args, env = {}, cols, rows }: { command: string; args: string[]; env?: NodeJS.ProcessEnv; cols: number; rows: number }): Promise<{ id: string }> {
+    if (this.list(name).length >= MAX_PER_CHAT) throw new AppError("conflict", `${MAX_PER_CHAT} terminals are open here. Close one first.`);
+    const given = Object.entries(env).filter((e): e is [string, string] => e[1] !== undefined);
+    const t = await this.begin(name, homedir(), command, args, { ...cleanEnv(), ...Object.fromEntries(given), TERM: "xterm-256color" }, cols, rows, null);
+    return { id: t.id };
+  }
+
   private async begin(threadId: string, folder: string, command: string, args: string[], env: Record<string, string>, cols: number, rows: number, first: string | null): Promise<Terminal> {
     const { changes } = this.deps;
     let pty: IPty;

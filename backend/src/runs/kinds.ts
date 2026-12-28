@@ -51,6 +51,9 @@ export function kindOf(tool: string, input: Record<string, unknown>, cwd: string
       const url = URL.parse(String(input.url));
       return url && /^https?:$/.test(url.protocol) ? { key: `${tool} ${url.host}`, words: `opening pages of ${url.host}` } : exact("exactly this page");
     }
+    // What it does stands in what it is given, so a yes is never for more than this one.
+    case "mcp__user__servers":
+      return exact("exactly this");
     case "mcp__user__get_repo":
       return { key: `${tool} ${String(input.repo).trim().toLowerCase()}`, words: `reading ${String(input.repo).trim()} from GitHub` };
     case "mcp__user__add_folder":

@@ -6,6 +6,7 @@ import type { ProviderId } from "../../../shared/providers.ts";
 import type { ChatMode } from "../../../shared/work.ts";
 import type { Closed } from "../lib/lock.ts";
 import type { AgentUse } from "../skills/types.ts";
+import type { SessionPlugin } from "../plugins/types.ts";
 import type { SessionTool } from "../tools/servers/types.ts";
 
 /** Claude's permission level for a chat; stored on the thread. */
@@ -55,6 +56,10 @@ export interface SessionAgent {
   helpers: SessionHelper[];
   /** Its helpers may put folders on the chat's list too. */
   addsFolders?: boolean;
+  /** It may use the user's servers although it runs no commands: a chat without a repo. */
+  servers?: boolean;
+  /** Tools of plugins that change things: not for a helper that another helper started. */
+  changing?: string[];
   /** Repos it may look in from a chat that has none: their guardrails count there. */
   repos?: string[];
 }
@@ -76,6 +81,8 @@ export interface SessionSkills {
   ownSettings: boolean;
   /** The user's own tool servers that are on here. */
   tools: SessionTool[];
+  /** Programs of the plugins that are on: as tools, and at moments of the chat. */
+  plugins?: SessionPlugin[];
   /** Jira is connected, so it can be read. */
   jira: boolean;
   /** It may write down what the next agent should know. */

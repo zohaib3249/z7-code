@@ -1,12 +1,10 @@
 import { useState } from "react";
-import type { FlowPlace, FlowRun } from "../../../../shared/workflows.ts";
+import type { FlowRun } from "../../../../shared/workflows.ts";
 import { eventWords } from "../../../../shared/flowWords.ts";
 import { sizeText } from "../../logic/artifacts.ts";
 import { timeText } from "../../logic/automations.ts";
-import type { ChatDraft } from "../../logic/newChat.ts";
-import { newChatHref, workflowsHref } from "../../logic/route.ts";
 import { visible } from "../../logic/tools.ts";
-import { byText, firstJob, fixFrom, fixText, isGoing, lasted, shortSha } from "../../logic/workflows.ts";
+import { byText, firstJob, fixText, isGoing, lasted, shortSha } from "../../logic/workflows.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Blank, Button, ErrorText, Link } from "../bits.tsx";
 import { Reply } from "../chat/Rows.tsx";
@@ -15,12 +13,12 @@ import { Icon } from "../icons.tsx";
 import { JobLog } from "./Log.tsx";
 import { FlowPill, FlowSign } from "./Parts.tsx";
 
-/** One run: its jobs, what they write while they do, and what it left. */
-export function RunView({ client, id, projectId, places, connected, draftOf }: { client: WsClient; id: string; projectId: string; places: readonly FlowPlace[] | null; connected: boolean; draftOf: (about: string) => ChatDraft }) {
+/** One run: its jobs, what they write while they do, and what it left. `hrefOf` null = the list it is in. */
+export function RunView({ client, id, hrefOf, connected, fix }: { client: WsClient; id: string; hrefOf: (id: string | null) => string; connected: boolean; fix: { words: string; go: (text: string, run: FlowRun) => void } }) {
   const { data: run, error, refresh } = useAnswer(client, "workflows.run", { id }, ["workflows"]);
   const [picked, setPicked] = useState<string | null>(null);
   const back = (
-    <Link href={workflowsHref(projectId)} className="flex min-h-8 items-center gap-1.5 self-start px-1 text-sm text-quiet hover:text-ink">
+    <Link href={hrefOf(null)} className="flex min-h-8 items-center gap-1.5 self-start px-1 text-sm text-quiet hover:text-ink">
       <Icon name="back" size={14} /> All workflows
     </Link>
   );
@@ -36,20 +34,20 @@ export function RunView({ client, id, projectId, places, connected, draftOf }: {
     );
   const job = run.jobs.find((j) => j.key === picked) ?? firstJob(run.jobs);
   return (
-    <>
+    <div className="@container flex flex-col gap-6">
       {back}
-      <Head client={client} run={run} places={places} connected={connected} draftOf={draftOf} />
+      <Head client={client} run={run} hrefOf={hrefOf} connected={connected} fix={fix} />
       {run.note && <p className="rows px-4 py-3">{run.note}</p>}
       {run.jobs.length > 0 && job && (
-        <div className="flex items-start gap-5 max-lg:flex-col max-lg:items-stretch">
-          <nav aria-label="Jobs" className="flex shrink-0 flex-col gap-0.5 lg:sticky lg:top-4 lg:w-56">
+        <div className="flex flex-col items-stretch gap-5 @3xl:flex-row @3xl:items-start">
+          <nav aria-label="Jobs" className="flex shrink-0 flex-col gap-0.5 @3xl:sticky @3xl:top-4 @3xl:w-56">
             <h2 className="px-2 pb-1 text-sm font-medium">Jobs</h2>
             {run.jobs.map((j) => (
               <JobButton key={j.key} job={j} on={j.key === job.key} onPick={() => setPicked(j.key)} />
             ))}
           </nav>
           <section aria-label={job.name} className="min-w-0 flex-1">
-            <h2 className="flex min-h-7 items-center gap-2 px-1 pb-1.5 font-medium lg:hidden">{job.name}</h2>
+            <h2 className="flex min-h-7 items-center gap-2 px-1 pb-1.5 font-medium @3xl:hidden">{job.name}</h2>
             <div className="overflow-clip rounded-lg border border-line bg-card">
               <JobLog key={job.key} client={client} id={run.id} job={job} />
             </div>
@@ -65,7 +63,7 @@ export function RunView({ client, id, projectId, places, connected, draftOf }: {
           </div>
         </section>
       )}
-    </>
+    </div>
   );
 }
 
@@ -80,17 +78,11 @@ function JobButton({ job, on, onPick }: { job: FlowRun["jobs"][number]; on: bool
   );
 }
 
-function Head({ client, run, places, connected, draftOf }: { client: WsClient; run: FlowRun; places: readonly FlowPlace[] | null; connected: boolean; draftOf: (about: string) => ChatDraft }) {
+function Head({ client, run, hrefOf, connected, fix }: { client: WsClient; run: FlowRun; hrefOf: (id: string | null) => string; connected: boolean; fix: { words: string; go: (text: string, run: FlowRun) => void } }) {
   const going = isGoing(run);
   const now = useNow(going ? 1_000 : 30_000);
   const stop = useAction({ again: true });
   const again = useOnce();
-  const fix = () => {
-    const draft = draftOf(run.projectId);
-    const text = fixText(run);
-    if (!draft.getState().text.includes(text)) draft.putBack({ text, files: [], mode: "debug", agent: null, from: fixFrom(run.branch, places ?? []) });
-    goTo(newChatHref(run.projectId));
-  };
   const about = [`Run ${run.number}`, `on ${run.branch}`, run.sha && `at ${shortSha(run.sha)}`, run.unsaved > 0 && `with ${run.unsaved} ${run.unsaved === 1 ? "file" : "files"} not committed`].filter(Boolean).join(" ");
   return (
     <header className="flex flex-wrap items-start gap-x-4 gap-y-3 px-1">
@@ -114,8 +106,8 @@ function Head({ client, run, places, connected, draftOf }: { client: WsClient; r
           </Button>
         ) : (
           <>
-            {run.state === "failed" && <Button onClick={fix}>Fix in a chat</Button>}
-            <Button look="main" disabled={again.busy || !connected} onClick={() => again.run(async (commandId) => goTo(workflowsHref(run.projectId, (await client.request("workflows.again", { id: run.id, commandId })).id)))}>
+            {run.state === "failed" && <Button onClick={() => fix.go(fixText(run), run)}>{fix.words}</Button>}
+            <Button look="main" disabled={again.busy || !connected} onClick={() => again.run(async (commandId) => goTo(hrefOf((await client.request("workflows.again", { id: run.id, commandId })).id)))}>
               <Icon name="refresh" size={13} />
               {again.busy ? "Starting…" : "Run again"}
             </Button>

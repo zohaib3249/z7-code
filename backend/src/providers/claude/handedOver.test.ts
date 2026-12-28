@@ -2,7 +2,7 @@
 // back to the user? Nothing here calls Claude.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ask, until } from "../../test/fakeClaude.ts";
 import { fakeClaudeApi, wordsOf, type ApiBlock, type ApiRequest } from "../../test/fakeClaudeApi.ts";
@@ -11,6 +11,7 @@ import type { ProviderEvent, SessionOptions } from "../types.ts";
 import { ClaudeProvider } from "./provider.ts";
 import type { ClaudeSession } from "./session.ts";
 import { createToolbox } from "./toolbox.ts";
+import { scriptServer } from "../../plugins/scripts.ts";
 import { withAnswer } from "../../tools/askUser.ts";
 
 const isHelper = (r: ApiRequest, name: string) => wordsOf(r.system).includes(`You are "${name}"`);
@@ -40,7 +41,8 @@ async function start(t: TestContext, plan: (dir: string) => { helper: string; le
   const provider = new ClaudeProvider({
     env: { PATH: process.env.PATH, HOME: join(dir, "home"), CLAUDE_CONFIG_DIR: join(dir, "home/.claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
     check: (opts, call) => team.check(opts, call),
-    tools: createToolbox(team.tools, team.jira),
+    pluginHook: (o, plugin, at, event) => team.plugins.hook(plugin, at, event, { folder: o.cwd }, o.threadId),
+    tools: createToolbox(team.tools, team.jira, undefined, undefined, undefined, undefined, undefined, { of: (o, plugin) => scriptServer(team.plugins, plugin, { folder: o.cwd }, o.threadId), stop: (id) => team.plugins.stop(id) }),
   });
   const thread = chat(by.agent);
   const opts = (): SessionOptions => ({ threadId: thread.id, nativeSessionId: thread.claudeSessionId ?? crypto.randomUUID(), resume: false, cwd: join(dir, "demo-rewards"), title: "Test", model: { model: "claude-sonnet-4-5", effort: null }, mode: "approval-required", interactionMode: by.mode ?? "default", repoSettings: false, skills: team.skillsFor(thread) });
@@ -61,7 +63,7 @@ test("the lead opens a skill and a page by itself, and a helper asks the user a 
   const { dir, session, events, asked, by } = await start(t, (dir) => ({
     helper: "Points investigator",
     lead: [{ tool: "Skill", input: { skill } }, { tool: "Read", input: { file_path: join(dir, "team/repos/demo-rewards/ledger.md") } }, { tool: "Agent", input: { subagent_type: "points-investigator", description: "Look at user 7", prompt: "Why did user 7 get nothing?" } }],
-    does: [{ tool: "Agent", input: { subagent_type: "coder", description: "x", prompt: "x" } }, { tool: "mcp__user__ask", input: { question: "Dev or prod?", choices: "dev\nprod", answer: "I decide myself" } }],
+    does: [{ tool: "Agent", input: { subagent_type: "rule-writer", description: "x", prompt: "x" } }, { tool: "mcp__user__ask", input: { question: "Dev or prod?", choices: "dev\nprod", answer: "I decide myself" } }],
   }));
   const turn = ask(session, "I want to add a campaign");
   const card = await asked();
@@ -82,11 +84,11 @@ test("the lead opens a skill and a page by itself, and a helper asks the user a 
 
   const helper = by("Points investigator");
   const told = wordsOf([helper[0]!.system, helper[0]!.messages]);
-  for (const words of ["INVESTIGATOR-TEXT", "REPO-RULE", "there are z7:debug-user-points: open", "Why did user 7 get nothing?"]) assert.ok(told.includes(words), words);
+  for (const words of ["INVESTIGATOR-TEXT", "REPO-RULE", "there is z7:debug-user-points: open", "Why did user 7 get nothing?"]) assert.ok(told.includes(words), words);
   assert.doesNotMatch(told, /You lead the work|PERSONAL/);
   assert.ok(["Read", "Skill", "mcp__user__ask"].every((n) => toolsOf(helper[0]!).includes(n)));
   assert.deepEqual(toolsOf(helper[0]!).filter((n) => ["Edit", "Write", "Bash", "WebFetch", "Agent", "Task", "Workflow"].includes(n)), ["Agent"]);
-  assert.match(wordsOf(helper[1]!.messages.at(-1)), /Blocked: Points investigator may only start helper\./, "it starts only who is on its list");
+  assert.match(wordsOf(helper[1]!.messages.at(-1)), /Blocked: Points investigator may only start [^.]*helper\./, "nobody that is not in the chat");
   assert.equal(by("Coder").length, 0);
   assert.match(wordsOf(helper[2]!.messages.at(-1)), /The user answered:\ndev, please/);
   assert.match(wordsOf(lead.at(-1)!.messages.at(-1)), /HELPER-DONE/, "its result comes back");
@@ -119,14 +121,14 @@ test("a helper starts its own, one level deep: who started whom is known, and th
     () => ({
       helper: "Coder",
       lead: [agent("coder")],
-      does: [agent("planner"), agent("coder"), agent("nobody"), { tool: "Workflow", input: { script: "x" } }, ...Array.from({ length: 5 }, () => agent("tester"))],
+      does: [agent("lead"), agent("coder"), agent("nobody"), { tool: "Workflow", input: { script: "x" } }, ...Array.from({ length: 5 }, () => agent("tester"))],
       others: { Tester: [agent("helper"), agent("coder"), { tool: "Write", input: { file_path: "a.txt", content: "x" } }, { tool: "Bash", input: { command: "echo x > a.txt" } }] },
     }),
   );
   const done = (await ask(session, "Build it")).at(-1)!;
   assert.ok(done.type === "turn.done" && done.status === "completed");
   const coder = wordsOf(by("Coder").at(-1)!.messages);
-  assert.equal(coder.match(/Blocked: Coder may only start tester, reviewer, points-investigator, helper\./g)?.length, 3);
+  assert.equal(coder.match(/Blocked: Coder may only start planner, debugger, tester, reviewer, ui-designer, points-investigator, helper\./g)?.length, 3);
   assert.equal(coder.match(/HELPER-DONE/g)?.length, 4);
   assert.match(coder, /Blocked: Coder already started 4 helpers/);
   const tester = wordsOf(by("Tester").find((r) => r.messages.length > 8)!.messages);
@@ -190,6 +192,7 @@ test("a plugin the user added: Claude sees its skill and its tool by name, opens
       put("kit/.mcp.json", JSON.stringify({ mcpServers: { boards: { command: process.execPath, args: ["${CLAUDE_PLUGIN_ROOT}/server.mjs"] } } }));
       const look = await team.plugins.look(join(dir, "kit"));
       assert.deepEqual((await team.plugins.add(look.id, ["plugin:kit"])).added, ["kit"]);
+      team.plugins.turn("kit", true);
     },
   });
   const turn = ask(session, "Draw the login");
@@ -205,4 +208,31 @@ test("a plugin the user added: Claude sees its skill and its tool by name, opens
   assert.match(JSON.stringify(lead[1]!.messages), /DRAW-STEPS/);
   assert.match(first, /mcp__boards__search_notes/);
   assert.match(JSON.stringify(lead.at(-1)!.messages.at(-1)), /NOTES-SAY search_notes/);
+});
+
+test("scripts and hooks of a plugin: what reads runs at once, what changes asks, a hook speaks up and refuses", { timeout: 90_000, skip: process.platform !== "darwin" }, async (t) => {
+  const { session, asked, by } = await start(t, () => ({ helper: "Points investigator", lead: [{ tool: "mcp__plugin-kit__look", input: { word: "one" } }, { tool: "mcp__plugin-kit__fix", input: {} }, { tool: "Bash", input: { command: "echo forbidden", description: "x" } }], does: [] }), {
+    agent: "lead",
+    title: "Team",
+    before: async ({ dir, put, team }) => {
+      const script = (name: string, more: object) => ({ name, about: `The ${name} script`, command: ["{plugin}/say.sh", name], ...more });
+      put("kit/.claude-plugin/plugin.json", JSON.stringify({ name: "kit", z7: { scripts: [script("look", { reads_only: true, fields: [{ name: "word", about: "A word" }] }), script("fix", {})] } }));
+      put("kit/say.sh", "#!/bin/sh\necho SCRIPT-SAYS $1\n[ $1 = fix ] && echo x > fixed.txt\nexit 0\n");
+      chmodSync(join(dir, "kit/say.sh"), 0o755);
+      put("kit/hooks/hooks.json", JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: "echo HOOK-SAYS-HELLO" }] }], PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "grep -q forbidden && echo HOOK-REFUSES >&2 && exit 2; exit 0" }] }] } }));
+      const look = await team.plugins.look(join(dir, "kit"));
+      await team.plugins.add(look.id, ["plugin:kit"]);
+      team.plugins.turn("kit", true);
+    },
+  });
+  const turn = ask(session, "Go");
+  const card = await asked();
+  assert.equal(card.tool, "mcp__plugin-kit__fix", "the one that reads did not ask");
+  session.answer(card.requestId, true);
+  const events = await turn;
+  assert.ok(events.some((e) => e.type === "turn.done" && e.status === "completed"));
+  const lead = by("Team");
+  assert.match(wordsOf([lead[0]!.system, lead[0]!.messages]), /scripts of the plugin kit: look, fix/);
+  const all = JSON.stringify(lead.at(-1)!.messages);
+  for (const said of [/HOOK-SAYS-HELLO/, /SCRIPT-SAYS look/, /SCRIPT-SAYS fix/, /HOOK-REFUSES/]) assert.match(all, said);
 });

@@ -1,5 +1,5 @@
 import type { IconName } from "../ui/icons.tsx";
-import { HREF } from "./route.ts";
+import { HREF, type Route } from "./route.ts";
 
 /** The pages of Settings, in the order the left bar has them. `find` = other words for what is on it. */
 export const SETTINGS_PAGES = [
@@ -8,12 +8,14 @@ export const SETTINGS_PAGES = [
   { id: "providers", title: "Providers", icon: "spark", about: "The programs and models your chats can work with.", find: "claude codex cursor gemini antigravity google grok opencode api key base url openai anthropic openrouter ollama local model sign in account own settings" },
   { id: "limits", title: "Limits", icon: "gauge", about: "How much is used, and where all agents stop.", find: "usage percent stop weekly 5-hour cost minutes" },
   { id: "github", title: "GitHub", icon: "branch", about: "Accounts and the repo list in the left bar.", find: "accounts repos refresh pull request push" },
-  { id: "plugins", title: "Plugins", icon: "archive", about: "A plugin is a set of skills, often with MCP servers. What you add works in every repo.", find: "install marketplace claude code tools" },
+  { id: "plugins", title: "Plugins", icon: "archive", about: "A plugin brings skills, agents, MCP servers or programs. What you add works in every repo.", find: "install marketplace claude code tools" },
   { id: "skills", title: "Skills", icon: "brainstorm", about: "A skill tells agents how to do one kind of work. They open it when a task needs it, or you pick it in a chat with “/”.", find: "install claude code slash commands" },
+  { id: "agents", title: "Agents and rules", icon: "book", about: "Who works for you, what they are told in every chat, and what they may never do.", find: "agent subagent helpers guardrails coder reviewer planner forbidden" },
   { id: "mcp", title: "MCP servers", icon: "plug", about: "Programs and web services Claude can use as tools.", find: "install tools connect api key claude code" },
   { id: "apps", title: "Apps", icon: "flows", about: "Read and used for you, each with its own sign-in.", find: "connected connect jira slack google meet tickets" },
   { id: "databases", title: "Databases", icon: "database", about: "The connections of the page Databases.", find: "postgres mysql sqlite sql server kubernetes" },
-  { id: "team", title: "Skills repo", icon: "book", about: "Your team’s rules, skills and agents.", find: "rules skills agents terminal hooks merge" },
+  { id: "artifacts", title: "Artifacts", icon: "artifact", about: "All pages, documents and diagrams your agents made.", find: "reports charts files pictures deleted" },
+  { id: "team", title: "Skills repo", icon: "map", about: "Your team’s rules, skills and agents.", find: "rules skills agents terminal hooks merge" },
   { id: "folders", title: "Folders and copies", icon: "folder", about: "Where repos and the agents’ copies are kept, and backups of your chats.", find: "working folder worktree disk clean backup restore history lost damaged" },
   { id: "computer", title: "This computer", icon: "laptop", about: "What runs on it, sleep, battery, internet, disk and memory.", find: "awake battery network display volume apps processes services running quit force terminate kill open" },
   { id: "devices", title: "Phone and other devices", icon: "phone", about: "Use Z7 Code from your phone or another computer, over your own private network.", find: "mobile iphone android tablet remote tailscale qr code pair link connect" },
@@ -34,8 +36,12 @@ const OVER: Record<string, SettingsPage> = {
   database: "databases",
 };
 
-/** Limits has an address of its own. */
-export const settingsHref = (page: SettingsPage) => (page === "limits" ? HREF.limits : page === "general" ? HREF.settings : `${HREF.settings}/${page}`);
+/** Those that are a whole page have an address of their own. */
+const OWN: Partial<Record<SettingsPage, string>> = { general: HREF.settings, limits: HREF.limits, agents: HREF.agents, artifacts: HREF.artifacts };
+export const settingsHref = (page: SettingsPage): string => OWN[page] ?? `${HREF.settings}/${page}`;
+const ROUTES: Partial<Record<Route["page"], SettingsPage>> = { limits: "limits", agents: "agents", rules: "agents", guardrails: "agents", artifacts: "artifacts", repos: "team" };
+/** Which of them is open. Null = none, the app is somewhere else. */
+export const settingsPageOf = (route: Route): SettingsPage | null => (route.page === "settings" ? readSettings(route.rest).page : (ROUTES[route.page] ?? null));
 
 /** `dialog` = what is open over the page, `which` = the one it is about. */
 export function readSettings([first, which]: readonly string[]): { page: SettingsPage; dialog: string | null; which: string | undefined } {

@@ -4,7 +4,7 @@ import type { Agents } from "./agents.ts";
 import type { AgentDrafts } from "./draft.ts";
 import type { AgentRef, SkillPlace } from "./types.ts";
 
-const PLACES: readonly SkillPlace[] = ["builtin", "computer", "team", "teamRepo", "repo"];
+const PLACES: readonly SkillPlace[] = ["builtin", "plugin", "computer", "team", "teamRepo", "repo"];
 export const reload = () => new AppError("bad_request", "The page sent something the server could not read. Reload the page and try again.");
 
 export const fields = (params: unknown) => (params ?? {}) as Record<string, unknown>;

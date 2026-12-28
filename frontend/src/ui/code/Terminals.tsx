@@ -146,13 +146,13 @@ export function Terminals({ client, threadId, shown, where, alone, asked, locked
 }
 
 /** One of them. `threadId` can also be the key of a program that is set up. */
-export function Shell({ threadId, id, shown, gone, onEnd, over = "This terminal has ended. You can still read it; close it when you are done." }: { threadId: string; id: string; shown: boolean; gone: () => void; onEnd: () => void; /** What it says when it has ended. */ over?: string }) {
+export function Shell({ threadId, id, shown, gone, onEnd, onSelect, over = "This terminal has ended. You can still read it; close it when you are done." }: { threadId: string; id: string; shown: boolean; gone: () => void; onEnd: () => void; /** The text that is marked in it. */ onSelect?: (text: string) => void; /** What it says when it has ended. */ over?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const fit = useRef<(() => void) | null>(null);
   const focus = useRef<(() => void) | null>(null);
   const [state, setState] = useState<{ line: LineState; code: number | null }>({ line: "connecting", code: null });
-  const tell = useRef({ gone, onEnd });
-  tell.current = { gone, onEnd };
+  const tell = useRef({ gone, onEnd, onSelect });
+  tell.current = { gone, onEnd, onSelect };
 
   useEffect(() => {
     // Its own element: it takes over what is in it.
@@ -178,6 +178,7 @@ export function Shell({ threadId, id, shown, gone, onEnd, over = "This terminal 
       () => new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/terminal?${new URLSearchParams({ chat: threadId, id })}`) as unknown as Socket,
     );
     term.onData((data) => line.type(data));
+    term.onSelectionChange(() => tell.current.onSelect?.(term.getSelection()));
     term.attachCustomKeyEventHandler((e) => {
       if (e.type === "keydown" && e.metaKey && e.key.toLowerCase() === "k") {
         e.preventDefault();

@@ -242,8 +242,17 @@ A server of the user on this computer that takes orders (an own `opencode serve`
   times at most (`later/laters.ts`); without a time the agent goes on in rounds until it is done.
 - **Plugins, Skills, MCP servers and Apps** (like Jira) are four pages of Settings, each with its own way to add (`backend/src/plugins/`,
   `tools/servers/`). An MCP server is pasted as its instructions say, or filled in by hand; what it still needs is asked for right away. Agents get names and one line about each, and open the
-  rest themselves. Rules are still given in full, because a rule nobody opened is not followed. Hooks and agents of a plugin are not taken.
+  rest themselves. Rules are still given in full, because a rule nobody opened is not followed. Agents of a plugin come along, below all others.
   With `strict: false` a plugin has only the skills its list names. A tool that needs a key stays off until it is filled in.
+- **Agents and each other**: every agent may hand work to all others unless its file names some or `none`; one started by an agent may do that
+  once more and no deeper. A helper gets no more rights than who starts it, except a pair the user named by hand. (`Agents.helpersOf`, `asStarted`)
+- **Skills are followed**: those that fit the message, a helper's task or a touched file are named with why (`RuleNotes`, `SkillFiles.forTask`).
+  Who changed files without opening one their `files:` line asks for is told once when it wants to end, and the user sees a line. Never twice.
+- **Programs of a plugin** (`plugins/manifest.ts`, `run.ts`, `scripts.ts`; how to make one: `docs/plugins.md`): scripts as tools for agents,
+  commands for the user, hooks as Claude Code has them. With one of these, or an MCP server, a plugin is off until the user switches it on and
+  has seen what it may do; a newer version that runs something new is off again. They run in the fence below, in the chat's folder, with
+  the plugin's own settings and no other environment. "Only reads" is held by the fence, not taken on trust, so those run without asking.
+  Hooks only read too, and never say yes for the user. Claude Code doesn't start them itself: there they would have its sign-in.
 - **Limits** (`limits/others.ts`, `providers/others/usage.ts`): each program is asked by its own command, in percent only; the app never takes
   its sign-in. Codex: app-server. Grok: `grok usage --json`. OpenCode: a private server, and only its Go plan and budgets have numbers.
   Cursor: `/usage` on a screen the app gives it (`cursorScreen.ts`), as `cursor-agent usage` would go to a model as a message in versions
@@ -323,3 +332,23 @@ Not covered:
 - After the yes Claude can read every table the login can, not only the ones on the screen.
 - An agent can still reach a database with what it finds on this computer (`kubectl`, `psql`, `.env`). Guardrails are for that.
 - SQL Server was only tested against a stand-in, never a real one.
+
+## Servers and clusters: what keeps them safe
+Code in `backend/src/servers/`. The computer's own `ssh`, `sftp` and `kubectl`, arguments as lists, no new dependency.
+
+| Rule | How |
+|---|---|
+| Passwords | in the Keychain; given to `ssh` through a program that asks us over a socket good for one answer. Not in arguments, environment or files |
+| Rights on the server | that password is only in memory for the connection and goes over stdin |
+| A server is the one it was | its key is kept in the app's database; another one blocks |
+| Shared connections | sockets in a folder of their own that agents can't open (`lock.ts`) |
+| Ports opened here | our own listener on ports closed to agents; without the lock they stay closed |
+| Agents (`access.ts`, `safe.ts`, `agents.ts`) | decided in the backend at each call: level, end, namespaces. Reading commands stand on a short list and every part of a line must be on it; the rest is a change |
+| Always asked | what destroys, drain, scale to 0, deleting namespaces, volumes and nodes, YAML about roles |
+| A yes | is good for exactly the call it was asked for |
+| Secrets | masked in all an agent gets; `.env`, private keys and secrets of a cluster are refused |
+| Around it | an agent's own `ssh`, `scp`, `kubectl`, … to a saved server or a cluster with a chosen level is refused |
+
+Not covered:
+- A script that hides the call, or another name for a server from the user's ssh settings. Clusters nobody chose a level for are as before.
+- A secret that doesn't look like one, printed by a command the user allowed.

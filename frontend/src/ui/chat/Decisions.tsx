@@ -29,7 +29,7 @@ export function Decisions({ client, data, connected }: { client: WsClient; data:
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="region" aria-label="Decisions">
       <div className="flex flex-col gap-3 px-5 py-4">
-        <p className="text-quiet">{rows.length === 0 && leftOut.length === 0 ? "Nothing is settled yet. What you answer here in the chat is listed, and the plan is written from it. In Brainstorm you are asked first." : `What you and ${who} agreed so far. The plan is written from this.`}</p>
+        <p className="text-quiet">{rows.length === 0 && leftOut.length === 0 ? `Nothing is decided yet. What you decide, in an answer or in your own words, is listed here, and so is what ${who} decides for this work.` : `What you and ${who} decided so far. ${who} keeps this list, and gets what fits each of your messages. The plan is written from it.`}</p>
         <dl className={rows.length > 0 ? "rows" : ""}>
           {rows.map((r) => {
             const key = `${r.itemId}:${r.questionId}`;
@@ -48,6 +48,12 @@ export function Decisions({ client, data, connected }: { client: WsClient; data:
                         Change
                       </Button>
                     )}
+                  </dd>
+                )}
+                {changing !== key && r.answer !== null && !r.left && r.by !== null && (
+                  <dd className="text-xs text-quiet [overflow-wrap:anywhere]">
+                    {r.by === "user" ? "You decided" : `${who} decided`}
+                    {r.why !== null && `: ${r.why}`}
                   </dd>
                 )}
               </div>

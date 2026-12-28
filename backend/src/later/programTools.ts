@@ -6,7 +6,7 @@ import { type OwnTool, OwnToolError } from "../tools/ownServer.ts";
 import { nameFrom, type Running, START_PROGRAM, type Wake } from "./running.ts";
 
 export const PROGRAM = `mcp__${USER_SERVER}__program`;
-export const PROGRAMS_LINE = `${START_PROGRAM}: start a script or program that goes on after your answer, and be woken when it is over; ${PROGRAM} reads what it writes. Only for what takes longer than an answer or has to keep running.`;
+export const PROGRAMS_LINE = `${START_PROGRAM}: a script or program that goes on after your answer; you are woken when it is over, and ${PROGRAM} reads what it writes. Only for what takes longer than an answer or has to keep running.`;
 
 const START = `Starts a program (python, node, bash, anything) that goes on after your answer, with the right packages of its folder. For what takes longer than an answer or has to keep running; everything else is Bash. Never use nohup or & instead.
 It ends after \`minutes\`, ${PROGRAM_MINUTES} at the most; the user can let it run longer. At most ${PROGRAMS_PER_CHAT} in a chat. The user sees it above the message field with a stop button.

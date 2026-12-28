@@ -32,6 +32,7 @@ async function setup(t: TestContext, patch: Partial<Settings> = {}, power: Power
   let moved = 0;
   const now = () => Date.now() + moved;
   const mac = { power, pressure: 1 as number | null, free: 100e9 as number | null, addresses: "10.0.0.2", up: true, broken: false, reads: 0, holds: 0, started: 0 };
+  const lid = { allowed: false, refuses: false, holds: 0, tidied: 0 };
   const read = <T>(what: T): Promise<T> => ((mac.reads += 1), mac.broken ? Promise.reject(new Error("broken")) : Promise.resolve(what));
   const open = async () => {
     const provider = new FakeProvider();
@@ -50,6 +51,24 @@ async function setup(t: TestContext, patch: Partial<Settings> = {}, power: Power
         let end = () => {};
         const gone = new Promise<void>((r) => (end = () => ((mac.holds -= 1), (end = () => {}), r())));
         return { end: () => end(), gone };
+      },
+      lid: {
+        allowed: () => lid.allowed,
+        ask: async () => {
+          if (lid.refuses) throw new Error("no");
+          lid.allowed = true;
+        },
+        giveBack: async () => {
+          assert.equal(lid.holds, 0, "it still needs the permission");
+          lid.allowed = false;
+        },
+        tidy: async () => void (lid.tidied += 1),
+        hold: () => {
+          lid.holds += 1;
+          let end = () => {};
+          const gone = new Promise<void>((r) => (end = () => ((lid.holds -= 1), (end = () => {}), r())));
+          return { end: () => setImmediate(() => end()), gone };
+        },
       },
       stops: () => stops,
       runs: () => runs,
@@ -79,6 +98,7 @@ async function setup(t: TestContext, patch: Partial<Settings> = {}, power: Power
     open,
     settings,
     mac,
+    lid,
     now,
     /** Time goes by, a look every few seconds. */
     pass: async (seconds: number, on = app) => {
@@ -283,6 +303,32 @@ test("the Mac stays awake while something works and a minute longer, never two a
   h.mac.power = battery(14);
   await h.pass(65);
   assert.equal(h.mac.holds, 0, "not on a low battery");
+});
+
+test("with the lid closed too: only with the permission, only while it is kept awake, and given back at the end", async (t) => {
+  const h = await setup(t, { stayAwake: "always" });
+  const { computer } = h.app;
+  h.lid.refuses = true;
+  await assert.rejects(computer.setLid(true));
+  assert.deepEqual([h.settings.get().lidToo, h.lid.holds, computer.view().awake.lid?.on], [false, 0, false]);
+  h.lid.refuses = false;
+  await computer.setLid(true);
+  assert.deepEqual([h.lid.holds, computer.view().awake.lid], [1, { on: true, problem: null }]);
+  h.settings.update({ stayAwake: "never" });
+  await rest();
+  assert.equal(h.lid.holds, 0);
+  h.settings.update({ stayAwake: "always" });
+  await rest();
+  assert.equal(h.lid.holds, 1);
+  h.mac.power = battery(14);
+  await h.pass(65);
+  await rest();
+  assert.equal(h.lid.holds, 0, "not on a low battery");
+  h.mac.power = battery(80);
+  await h.pass(65);
+  assert.equal(h.lid.holds, 1);
+  await computer.setLid(false);
+  assert.deepEqual([h.lid.holds, h.lid.allowed, h.settings.get().lidToo], [0, false, false]);
 });
 
 test("awake for a program of a chat and for what is planned soon, not for what is due later or stuck", async (t) => {

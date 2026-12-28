@@ -13,6 +13,7 @@ import { AppError } from "../lib/errors.ts";
 import { realPath } from "../lib/realPath.ts";
 import type { ProviderEvent, SessionAgent } from "../providers/types.ts";
 import type { Team } from "../team.ts";
+import { SERVERS } from "../servers/agents.ts";
 import { kindOf } from "./kinds.ts";
 import { readOnly } from "./readOnly.ts";
 import { withoutPattern } from "../guardrails/looks.ts";
@@ -83,7 +84,7 @@ export class Asks {
       words: verdict.words,
       why: verdict.limit ? verdict.reason : ([described && !/[.!?]$/.test(described) && (outside || verdict.unsure) ? `${described}.` : described, outside, verdict.unsure].filter(Boolean).join(" ") || null),
       guardrail: verdict.decision === "ask" && !verdict.limit ? verdict.title : null,
-      always: verdict.limit ? null : kind.words,
+      always: verdict.limit || e.tool === SERVERS ? null : kind.words,
       limit: verdict.limit ?? null,
       helper: e.helper === null ? null : (agent?.helpers.find((h) => h.name === e.helper)?.title ?? e.helper),
     };

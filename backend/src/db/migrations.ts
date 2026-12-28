@@ -898,6 +898,52 @@ export const migrations: readonly string[] = [
     PRIMARY KEY (project_id, file)
   );
   `,
+  // Servers and clusters. Passwords are in the Keychain; of a key only its path is here.
+  `
+  CREATE TABLE servers (
+    id TEXT PRIMARY KEY,
+    fields_json TEXT NOT NULL,
+    has_secret INTEGER NOT NULL DEFAULT 0,
+    -- What the user said yes to: "ssh-ed25519 AAAA…".
+    host_key TEXT,
+    created_at TEXT NOT NULL
+  );
+  -- Where agents may in. No row = not at all.
+  CREATE TABLE agent_access (
+    -- "server:<id>" or "cluster:<name>".
+    place TEXT PRIMARY KEY,
+    may TEXT NOT NULL,
+    -- Null = all of them.
+    namespaces_json TEXT,
+    -- Null = every chat, and until the user switches it off.
+    thread_id TEXT,
+    until TEXT
+  );
+  CREATE TABLE server_commands (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    command TEXT NOT NULL,
+    servers_json TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE server_past (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    by TEXT NOT NULL,
+    thread_id TEXT,
+    agent TEXT,
+    -- As in agent_access; the name stays when the server is removed.
+    place TEXT NOT NULL,
+    name TEXT NOT NULL,
+    command TEXT NOT NULL,
+    -- The end of what it wrote, without passwords.
+    result TEXT,
+    how TEXT,
+    code INTEGER,
+    ms INTEGER
+  );
+  CREATE INDEX server_past_place ON server_past (place, id);
+  `,
 ];
 
 /** What this app writes. */

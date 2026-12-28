@@ -5,9 +5,9 @@ export type AgentUse = "read" | "change" | "commands" | "web" | "jira";
 
 /**
  * Where a file lives, the most general first; a later place wins over an earlier one with the same name.
- * `team` = for every repo, in the team rules repo; `teamRepo` = for one repo, also there; `repo` = in the repo itself.
+ * `plugin` = came with a plugin, agents only; `team` = for every repo, in the team rules repo; `teamRepo` = for one repo, also there; `repo` = in the repo itself.
  */
-export type SkillPlace = "builtin" | "computer" | "team" | "teamRepo" | "repo";
+export type SkillPlace = "builtin" | "plugin" | "computer" | "team" | "teamRepo" | "repo";
 
 export interface AgentRef {
   place: SkillPlace;

@@ -5,7 +5,7 @@ export const NEVER: Record<string, readonly (MethodName | `${string}.*`)[]> = {
   "says yes for the user": ["decision.answer", "plans.start", "plans.refuse", "auto.goOn", "auto.stopFor", "auto.pause"],
   "makes the lock, guardrails or permissions looser": ["guardrails.save", "guardrails.remove", "guardrails.test", "allowances.remove", "thread.set", "project.useSettings"],
   "devices": ["devices.*"],
-  "accounts, sign-ins and secrets": ["accounts.*", "signIn.*", "api.*", "jira.connect", "jira.disconnect", "slack.connect", "slack.disconnect", "google.start", "google.disconnect", "thread.account", "providers.*", "tools.save", "limits.letGo", "limits.goOn", "limits.stopAll"],
+  "accounts, sign-ins and secrets": ["accounts.*", "signIn.*", "api.*", "jira.connect", "jira.disconnect", "slack.connect", "slack.disconnect", "google.start", "google.disconnect", "thread.account", "providers.*", "tools.save", "plugins.save", "limits.letGo", "limits.goOn", "limits.stopAll"],
   "data of others": ["db.*"],
   "takes back what happened in all chats": ["backups.*"],
   "the user's own terminal and editor": ["terminal.*", "code.save", "code.create", "code.move", "code.trash", "code.duplicate", "code.replace", "code.replaceBack", "code.stage", "code.discard", "code.who"],
@@ -35,14 +35,17 @@ export const NOT_HERE: Record<string, readonly MethodName[]> = {
     "helpers.tell", "helpers.stop", "checklist.goOn", "waiting.change", "waiting.now", "waiting.remove", "comments.save", "comments.remove", "artifacts.comment", "thread.takeBack", "thread.tryAgain", "changes.undo",
     "pull.answer", "pull.change", "pull.fix", "pull.leave", "reviews.fix", "reviews.write", "reviews.remove", "reviews.reword", "computer.startAnyway",
   ],
+  "agents have the tool servers for it, with its own guardrails; the rest there is the user's own": [
+    "servers.save", "servers.remove", "servers.try", "servers.connect", "servers.trust", "servers.disconnect", "servers.fixKey", "servers.stopAgents", "servers.keyFiles", "servers.terminal", "servers.overview", "servers.about", "servers.act", "servers.logs", "servers.readLog", "servers.endLog", "servers.tunnels", "servers.openPort", "servers.closePort", "servers.folder", "servers.readFile", "servers.writeFile", "servers.files", "servers.transfers", "servers.download", "servers.beginUpload", "servers.endUpload", "servers.stopTransfer", "servers.clearTransfers", "servers.commands", "servers.keepCommand", "servers.forgetCommand", "servers.run", "servers.watchRun", "servers.stopRun", "servers.past", "servers.clearPast", "docker.look", "docker.usage", "docker.space", "docker.act", "docker.clean", "docker.about", "docker.logs", "docker.shell", "docker.open", "cluster.profiles", "cluster.add", "cluster.forget", "cluster.overview", "cluster.rows", "cluster.kinds", "cluster.detail", "cluster.text", "cluster.act", "cluster.apply", "cluster.logs", "cluster.shell", "cluster.openPort",
+  ],
   "a second way to what is on the list": ["code.commitFiles", "pull.open", "pull.take", "pull.putAway", "reviews.reply", "reviews.sendOne", "reviews.open", "reviews.stop", "automations.reply", "automations.stop", "plugins.addFound"],
   "what agents are told or may do in every chat is changed on its own page, where Claude helps to write it": [
     "agents.save", "agents.remove", "agents.write", "agents.written", "rules.remove", "rules.add", "rules.ask", "rules.talk", "rules.getNewest", "docs.write", "docs.send", "repos.update", "repos.sendUpdate", "setup.rulesRepo", "plugins.renew",
   ],
   "brings what others wrote or said into the chat: the user picks it": ["contexts.attach", "contexts.sum", "contexts.rename", "contexts.remove", "google.read", "meeting.read", "slack.read", "slack.search", "pull.attach"],
   "needs a look or a pick on the page": [
-    "workflows.auto",
-    "mac.volume", "mac.rest",
+    "workflows.auto", "plugins.run", "plugins.stop",
+    "mac.volume", "mac.rest", "computer.lid",
     "preview.command", "preview.python", "preview.start", "preview.step", "preview.stop", "project.open", "project.moved", "sessions.bring", "sessions.copy", "sessions.open", "sessions.stop", "thread.fork", "thread.model",
     "artifacts.pin", "artifacts.goBack", "artifacts.bringBack", "code.rejectBack", "tools.test", "jobs.stop", "jobs.forget", "automations.written", "pull.written",
   ],

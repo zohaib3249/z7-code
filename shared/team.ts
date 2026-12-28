@@ -23,8 +23,8 @@ export type { ArtifactFile, ArtifactKind, ArtifactPage, ArtifactRow, ArtifactSav
 export type { CheckState, MergeStyle, Pull, PullCheck } from "../backend/src/github/pullTypes.ts";
 export type { BranchState, CommentWork, InnerPull, CommitLine, FreeBranch, NewFrom, OnePull, OpenPull, OwnGoAlong, PartChanges, PullCommit, PullPart, PullTalk, PullTask, PullView, PullWords, PutAway, RepoPulls, Revision, Revisions } from "../backend/src/pull/types.ts";
 import type { Notice } from "../backend/src/notices/types.ts";
-import type { Added, Looked, PluginList } from "../backend/src/plugins/types.ts";
-export type { Added, AddKind, FoundInClaude, Looked, LookItem, PluginList, PluginRow } from "../backend/src/plugins/types.ts";
+import type { Added, CommandSaid, Looked, PluginList } from "../backend/src/plugins/types.ts";
+export type { Added, AddKind, CommandSaid, FilledSetting, FoundInClaude, PluginCommand, Runs, Looked, LookItem, PluginList, PluginRow } from "../backend/src/plugins/types.ts";
 import type { ToolServer, ToolServerFields, ToolServerList } from "../backend/src/tools/servers/types.ts";
 
 export type { Guardrail, GuardLevel, GuardrailList, GuardScope, GuardVerdict, StoppedAction } from "../backend/src/guardrails/types.ts";
@@ -119,6 +119,11 @@ export interface TeamMethods extends DatabaseMethods {
   /** The same again, as it is at its place now. */
   "plugins.renew": { params: { id: string }; result: Added };
   "plugins.turn": { params: { id: string; on: boolean }; result: PluginList };
+  /** `values` by the name of the setting; a secret that is null stays as it is, an empty one is taken away. */
+  "plugins.save": { params: { id: string; values: Record<string, string | null> }; result: PluginList };
+  /** Answers when it ended. `threadId` null = in an empty folder. `run` = an id of the page, to stop it with. */
+  "plugins.run": { params: { id: string; command: string; text: string; threadId: string | null; run: string }; result: CommandSaid };
+  "plugins.stop": { params: { run: string }; result: Record<string, never> };
   "plugins.remove": { params: { id: string }; result: Record<string, never> };
   /** `projectId` null = only the agents for every repo. In a picker show the ones with `used` and `pick`. */
   "agents.list": { params: { projectId: string | null }; result: AgentList };

@@ -4,6 +4,7 @@ import { type Do, fact, type Look, str, wrong } from "./kinds.ts";
 import { LOOKS } from "./looks.ts";
 import { rememberRule } from "./remember.ts";
 import { REST } from "./rest.ts";
+import { SERVER_STEPS } from "./servers.ts";
 
 /** Pages Claude can put a link to into the chat. */
 const PAGES: Record<string, readonly [string, string]> = {
@@ -16,14 +17,20 @@ const PAGES: Record<string, readonly [string, string]> = {
   guardrails: ["/skills/guardrails", "Guardrails"],
   artifacts: ["/artifacts", "Artifacts"],
   databases: ["/databases", "Databases"],
+  servers: ["/servers", "Servers"],
   limits: ["/limits", "Limits"],
   settings: ["/settings", "Settings"],
   providers: ["/settings/providers", "Settings, Providers"],
   github: ["/settings/github", "Settings, GitHub"],
   plugins: ["/settings/plugins", "Settings, Plugins"],
+  skills: ["/settings/skills", "Settings, Skills"],
   mcp_servers: ["/settings/mcp", "Settings, MCP servers"],
   apps: ["/settings/apps", "Settings, Apps"],
   folders: ["/settings/folders", "Settings, Folders and copies"],
+  appearance: ["/settings/appearance", "Settings, Appearance"],
+  database_connections: ["/settings/databases", "Settings, Databases"],
+  skills_repo: ["/settings/team", "Settings, Skills repo"],
+  this_computer: ["/settings/computer", "Settings, This computer"],
   devices: ["/settings/devices", "Settings, Phone and other devices"],
 };
 const TABS = { changes: "Changes", pull_request: "Pull request", preview: "Preview", plan: "Plan", agents_here: "Agents" } as const;
@@ -47,10 +54,10 @@ const showPage: Do = {
 };
 
 /** All that can be asked for in a chat. What the app can do and is not here stands in `coverage.ts`. */
-export const LIST: readonly (Look | Do)[] = [...LOOKS, ...CODE, ...REST, rememberRule, showPage];
+export const LIST: readonly (Look | Do)[] = [...LOOKS, ...CODE, ...REST, ...SERVER_STEPS, rememberRule, showPage];
 
 /** Asked while a card is made. They look and change nothing of the user's. */
-export const READS: ReadonlySet<MethodName> = new Set<MethodName>([...LOOKS.map((l) => l.method), "pull.from", "reviews.about", "ticket.of", "thread.leftover", "tools.read", "plugins.look", "rules.list", "rules.get"]);
+export const READS: ReadonlySet<MethodName> = new Set<MethodName>([...LOOKS.map((l) => l.method), "pull.from", "reviews.about", "ticket.of", "thread.leftover", "tools.read", "plugins.look", "rules.list", "rules.get", "servers.list", "cluster.list", "docker.agents"]);
 
 /** Told to Claude, so it can tell the user. */
 export const BY_HAND = `Only the user does these, by hand; say where:
@@ -59,6 +66,7 @@ export const BY_HAND = `Only the user does these, by hand; say where:
 - Accounts and sign-ins, keys and passwords: Settings, under Providers, GitHub, Apps or MCP servers.
 - Pair or remove a phone or computer: Settings, Phone and other devices.
 - Databases and what agents may read there: the page Databases.
+- Servers and clusters, their passwords, and letting agents do everything there: the page Servers.
 - Let everything go on after a stop: the page Limits.
 - Another way of working, another model or account for a chat: below its message field.
 - Folders, models, own Claude Code settings: the page Settings. Raising a limit or taking it away: the page Limits.

@@ -17,6 +17,7 @@ import type { ContextMethods } from "./context.ts";
 import type { LimitMethods } from "./limits.ts";
 import type { DeviceMethods } from "./link.ts";
 import type { BackupMethods } from "./backups.ts";
+import type { ServerMethods } from "./servers.ts";
 import type { TeamChanged, TeamMethods } from "./team.ts";
 import type { VersionMethods } from "./version.ts";
 import type { WorkChanged, WorkMethods } from "./work.ts";
@@ -101,7 +102,7 @@ export type ServerMsg =
   | { t: "pong"; at: number }
   | { t: "hb" }; // server idle heartbeat
 
-export type ChangedWhat = TeamChanged | WorkChanged | "auto" | "checklist" | "helpers" | "later" | "limits" | "computer" | "providers" | "devices" | "backups" | "version" | "workflows";
+export type ChangedWhat = TeamChanged | WorkChanged | "auto" | "checklist" | "helpers" | "later" | "limits" | "computer" | "providers" | "devices" | "backups" | "version" | "workflows" | "servers";
 
 export interface WireError {
   /** `disconnected` is made by the client when the socket drops before a reply. */
@@ -115,7 +116,7 @@ export type { ModelOption, ProviderId, ProviderView };
 // Other areas add entries here when their handlers land; the socket layer does not care what they mean.
 // A method whose params have a `commandId` is safe to repeat: the client sends it again after a lost
 // connection and the server handles it once. The others fail with `disconnected`.
-export interface Methods extends AccountMethods, ApiModelMethods, AutoMethods, BackupMethods, ChecklistMethods, ComputerMethods, ContextMethods, DeviceMethods, DoMethods, HelperMethods, LimitMethods, LaterMethods, ProgramMethods, TeamMethods, VersionMethods, WorkMethods, WorkflowMethods {
+export interface Methods extends AccountMethods, ApiModelMethods, AutoMethods, BackupMethods, ChecklistMethods, ComputerMethods, ContextMethods, DeviceMethods, DoMethods, HelperMethods, LimitMethods, LaterMethods, ProgramMethods, ServerMethods, TeamMethods, VersionMethods, WorkMethods, WorkflowMethods {
   /** Round-trip check for the socket layer (sockets-plan step 4). */
   "debug.echo": { params: { text: string }; result: { text: string } };
   /** Send a message to a chat. It is answered now or waits behind the current answer; the reply comes over the chat's subscription. */

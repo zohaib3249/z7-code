@@ -1,6 +1,6 @@
 import { useState } from "react";
-import type { Added, AddKind, FoundInClaude, PluginRow } from "../../../../shared/protocol.ts";
-import { countOf } from "../../logic/library.ts";
+import type { Added, AddKind, FoundInClaude, PluginCommand, PluginRow } from "../../../../shared/protocol.ts";
+import { countOf, startsPrograms } from "../../logic/library.ts";
 import { recentProject } from "../../logic/sidebar.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, ErrorText, Menu, Switch } from "../bits.tsx";
@@ -9,6 +9,7 @@ import { useAction, useAnswer, useShell } from "../hooks.ts";
 import { Select } from "../Select.tsx";
 import { Row, Section } from "./bits.tsx";
 import { AddDialog, LISTS } from "../skills/AddDialog.tsx";
+import { MayDo, PluginSettings, RunCommand } from "../skills/PluginParts.tsx";
 import { Says } from "../skills/frame.tsx";
 import { RepoSkills } from "../skills/RepoSkills.tsx";
 
@@ -79,7 +80,7 @@ export function SaidNow({ said }: { said: Added | null }) {
   if (!said || said.added.length + said.notes.length === 0) return null;
   return (
     <div role="status" className="flex flex-col gap-1 rounded-lg border border-line px-4 py-3">
-      {said.added.length > 0 && <p className="text-good [overflow-wrap:anywhere]">Added {said.added.join(", ")}. Agents have it from your next message on.</p>}
+      {said.added.length > 0 && <p className="text-good [overflow-wrap:anywhere]">Added {said.added.join(", ")}.{said.notes.length === 0 && " Agents have it from your next message on."}</p>}
       <Says notes={said.notes} />
     </div>
   );
@@ -100,6 +101,10 @@ function AddFound({ client, at, title, onSaid }: { client: WsClient; at: string;
 function PluginLine({ client, plugin: p, onSaid }: { client: WsClient; plugin: PluginRow; onSaid: (said: Added) => void }) {
   const work = useAction({ again: true });
   const [removing, setRemoving] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [filling, setFilling] = useState(false);
+  const [running, setRunning] = useState<PluginCommand | null>(null);
+  const runs = startsPrograms(p);
   const single = p.kind === "skill";
   return (
     <Row
@@ -115,11 +120,27 @@ function PluginLine({ client, plugin: p, onSaid }: { client: WsClient; plugin: P
       below={
         <>
           <ErrorText>{work.error}</ErrorText>
-          {!single && p.skills.length > 0 && (
+          {!p.on && p.missing.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-2">
+              <p className="text-sm text-ask">It needs {p.missing.join(" and ")} from you before it can be on.</p>
+              <Button onClick={() => setFilling(true)}>Fill in</Button>
+            </div>
+          )}
+          {p.on && p.commands.length > 0 && (
+            <div className="flex flex-wrap gap-2 pt-2">
+              {p.commands.map((c) => (
+                <Button key={c.name} title={c.about} onClick={() => setRunning(c)}>
+                  Run /{c.name}
+                </Button>
+              ))}
+            </div>
+          )}
+          {!single && (p.skills.length > 0 || runs || p.runs.agents.length > 0) && (
             <details className="pt-1 text-sm">
               <summary className="w-fit cursor-pointer text-quiet hover:text-ink">What is in it</summary>
+              {runs && <MayDo of={p} className="py-1.5" />}
               <ul className="flex flex-col gap-1 py-1.5">
-                {p.skills.map((s) => (
+                {[...p.runs.scripts, ...p.runs.commands.map((c) => ({ ...c, name: `/${c.name}` })), ...p.runs.agents.map((name) => ({ name, about: "An agent" })), ...p.skills].map((s) => (
                   <li key={s.name} className="[overflow-wrap:anywhere]">
                     {s.name} <span className="text-quiet">{s.about}</span>
                   </li>
@@ -128,18 +149,27 @@ function PluginLine({ client, plugin: p, onSaid }: { client: WsClient; plugin: P
               {p.left.length > 0 && <p className="pb-1 text-quiet">Not used here: {p.left.join(" and ")}.</p>}
             </details>
           )}
+          {filling && <PluginSettings client={client} plugin={p} onClose={() => setFilling(false)} />}
+          {running && <RunCommand client={client} plugin={p} command={running} chat={null} start={null} onClose={() => setRunning(null)} />}
+          {asking && (
+            <Confirm title={`Switch on ${p.title}?`} yes="Switch on" look="main" work={() => client.request("plugins.turn", { id: p.id, on: true })} onClose={() => setAsking(false)}>
+              <span className="mb-2 block">It runs programs on this computer. Only switch it on if you trust who made it.</span>
+              <MayDo of={p} />
+            </Confirm>
+          )}
           {removing && (
             <Confirm title={`Remove ${p.title}?`} yes="Remove" work={() => client.request("plugins.remove", { id: p.id })} onClose={() => setRemoving(false)}>
-              {p.tools.length > 0 ? `Agents lose its skills and its MCP servers (${p.tools.join(", ")}), with the keys you filled in for them.` : "Agents can no longer use it."} You can add it again later.
+              {p.tools.length > 0 ? `Agents lose all of it, also its MCP servers (${p.tools.join(", ")}), with the keys you filled in for them.` : p.settings.length > 0 ? "Agents can no longer use it, and what you filled in for it is gone." : "Agents can no longer use it."} You can add it again later.
             </Confirm>
           )}
         </>
       }
     >
-      <Switch on={p.on} label={`Use ${p.title} in chats`} disabled={work.phase !== "ready"} onChange={(on) => void work.run(() => client.request("plugins.turn", { id: p.id, on }))} />
+      <Switch on={p.on} label={`Use ${p.title} in chats`} disabled={work.phase !== "ready"} onChange={(on) => (on && p.missing.length > 0 ? setFilling(true) : on && runs ? setAsking(true) : void work.run(() => client.request("plugins.turn", { id: p.id, on })))} />
       <Menu
         label={`More for ${p.title}`}
         items={[
+          ...(p.settings.length > 0 ? [{ text: "Settings", onPick: () => setFilling(true) }] : []),
           { text: work.phase === "ready" ? "Get the newest" : "Getting it…", onPick: () => void work.run(async () => onSaid(await client.request("plugins.renew", { id: p.id }))) },
           { text: "Remove", tone: "bad", onPick: () => setRemoving(true) },
         ]}

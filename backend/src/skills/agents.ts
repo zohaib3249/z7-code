@@ -6,7 +6,7 @@ import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import { readRule, RuleError } from "../guardrails/rules.ts";
 import { CLAUDE_MODELS } from "../providers/claude/models.ts";
-import { BUILTIN_AGENTS, EVERY, LEAD, OF_REPO, RULE_WRITER, STARTS } from "./builtin.ts";
+import { BUILTIN_AGENTS, EVERY, LEAD, OF_REPO, RULE_WRITER } from "./builtin.ts";
 import { namesIn, isFolder, pagesBelow, pathInside, readText, secretNote, UnreadableFile, versionOf, writeText } from "./files.ts";
 import { FrontMatterError, readFrontMatter, writeFrontMatter } from "./frontMatter.ts";
 import { tilde, type Place, type Places } from "./places.ts";
@@ -49,6 +49,8 @@ interface Found extends AgentRef {
   parts: readonly string[];
   /** One of Claude Code: a file of its own, below the repo. Only read here. */
   file?: readonly string[];
+  /** Of a plugin: which one, in words. */
+  from?: string;
 }
 /** Where Claude Code keeps the agents of a repo. */
 const CLAUDES = [".claude", "agents"];
@@ -60,6 +62,8 @@ export class Agents {
   draftOf: (id: string) => AgentDraft | null = () => null;
   /** Names of the skills that can be used in a repo. */
   skillsIn: (projectId: string) => string[] = () => [];
+  /** Files of the plugins that are on, below `root`. */
+  ofPlugins: () => { title: string; root: string; files: string[][] }[] = () => [];
 
   constructor(places: Places, changes: Changes) {
     this.places = places;
@@ -74,8 +78,10 @@ export class Agents {
       try {
         const agent = this.load(found);
         if (!agent) continue;
-        for (const row of rows) if (row.name === agent.name) row.used = false;
-        rows.push({ place: agent.place, name: agent.name, title: agent.title, description: agent.description, used: true, pick: agent.name !== RULE_WRITER, model: agent.model });
+        // One from a plugin takes nobody's place.
+        const used = found.place !== "plugin" || !rows.some((r) => r.name === agent.name);
+        if (used) for (const row of rows) if (row.name === agent.name) row.used = false;
+        rows.push({ place: agent.place, name: agent.name, title: agent.title, description: agent.description, used, pick: agent.name !== RULE_WRITER, model: agent.model });
       } catch (err) {
         broken.push({ place: found.place, path: tilde(join(found.root, ...(found.file ?? [...found.parts, AGENT_FILE]))), why: whyBroken(err) });
       }
@@ -110,20 +116,21 @@ export class Agents {
 
   /**
    * Write an agent. `version` = what the page had opened, null = a new one. A changed file is never written over:
-   * the caller gets the newer one instead. A built-in agent is saved as a copy for every repo.
+   * the caller gets the newer one instead. One that is built in or came with a plugin is saved as a copy for every repo.
    */
   async save(projectId: string | null, ref: AgentRef, given: unknown, version: string | null): Promise<AgentSaved> {
     if (!NAME.test(ref.name)) throw new AppError("bad_request", "Use a name with letters and numbers, for example Report expert.");
     if (ref.name === EVERY || ref.name === OF_REPO) throw new AppError("bad_request", `An agent can't be called "${ref.name}". Pick another name.`);
-    if (version !== null) this.notClaudes(projectId, ref);
+    if (version !== null && ref.place !== "plugin") this.notClaudes(projectId, ref);
     const fields = checkFields(given);
-    const place = ref.place === "builtin" ? this.places.everyRepo() : this.places.get(projectId, ref.place);
+    const comes = ref.place === "builtin" || ref.place === "plugin";
+    const place = comes ? this.places.everyRepo() : this.places.get(projectId, ref.place as Place["place"]);
     const target: Found = { place: place.place, name: ref.name, root: place.root, parts: [...homeOf(place), ref.name] };
-    const isNew = version === null || ref.place === "builtin";
+    const isNew = version === null || comes;
     const path = pathInside(target.root, [...target.parts, AGENT_FILE]);
     const now = this.loadOrNull(target);
     if (isNew ? existsSync(path) : now?.version !== version) {
-      if (isNew && ref.place !== "builtin") throw new AppError("conflict", `There is already an agent called ${titleOf(ref.name)} there. Pick another name.`);
+      if (isNew && !comes) throw new AppError("conflict", `There is already an agent called ${titleOf(ref.name)} there. Pick another name.`);
       return { saved: false, theirs: now };
     }
     const folder = pathInside(target.root, target.parts);
@@ -146,6 +153,7 @@ export class Agents {
   /** Takes away the agent's own files, nothing else that lies in its folder. */
   remove(projectId: string | null, ref: AgentRef, version: string): { removed: boolean; theirs: Agent | null } {
     if (ref.place === "builtin") throw new AppError("bad_request", "This agent comes with Z7 Code and can't be removed.");
+    if (ref.place === "plugin") throw new AppError("bad_request", "This agent comes with a plugin. Turn the plugin off or remove it under Settings, Plugins.");
     this.notClaudes(projectId, ref);
     const agent = this.get(projectId, ref);
     if (agent.version !== version) return { removed: false, theirs: agent };
@@ -179,9 +187,7 @@ export class Agents {
       throw new AppError("not_found", why ? `The agent ${titleOf(name)} can't be used: ${why}` : `The agent ${titleOf(name)} is not there any more. Pick another one.`);
     }
     const agent = this.get(projectId, row);
-    // The user's own file in place of a built-in one, that says nothing about helpers, has the same as the built-in one.
-    const helpers = agent.helpers.length > 0 || agent.alone ? agent.helpers : (BUILTIN_AGENTS.find((a) => a.name === name)?.helpers ?? []);
-    return { ...copyOf(agent), helpers: this.helpersOf(projectId, name, { ...agent, helpers }, used) };
+    return { ...copyOf(agent), helpers: this.helpersOf(projectId, name, agent, used) };
   }
 
   private helpersOf(projectId: string | null, self: string, { helpers, uses }: Pick<AgentFields, "helpers" | "uses">, used: readonly AgentRow[]): HelperSnapshot[] {
@@ -195,16 +201,17 @@ export class Agents {
         const byRepo = general && helpers.includes(OF_REPO) && ofRepo(row);
         if (!named && !byRepo && !(general && helpers.includes(EVERY))) return [];
         const copy = copyOf(a);
-        // Nobody picked this pair by hand, so one that only reads doesn't get to change files through a helper.
-        const starts = a.place === "builtin" || (a.helpers.length === 0 && !a.alone) ? (STARTS[a.name] ?? []) : a.helpers;
-        return [{ row, starts, copy: !named && byRepo && !uses.includes("change") ? { ...copy, uses: copy.uses.filter((u) => u !== "change") } : copy }];
+        // Nobody picked this pair by hand, so it gets no more rights through a helper than it has.
+        const less = named ? copy : { ...copy, uses: copy.uses.filter((u) => uses.includes(u)) };
+        return less.uses.length === 0 && copy.uses.length > 0 ? [] : [{ row, starts: a.helpers, copy: less }];
       });
     // Only those that are in this chat.
     return all.map(({ row, starts, copy }) => ({ ...copy, ...(ofRepo(row) ? { ofRepo: true } : {}), starts: all.filter((o) => o.row.name !== row.name && (starts.includes(o.row.name) || starts.includes(EVERY) || (starts.includes(OF_REPO) && ofRepo(o.row)))).map((o) => o.row.name) }));
   }
 
   private find(projectId: string | null): Found[] {
-    return this.places.all(projectId).flatMap((place) => {
+    const plugins = this.ofPlugins().flatMap(({ title, root, files }) => files.map((file): Found => ({ place: "plugin", name: claudeName(join(root, ...file)) ?? file.at(-1)!.replace(/\.md$/, ""), root, parts: file.slice(0, -1), file, from: `The plugin ${title}` })));
+    const own = this.places.all(projectId).flatMap((place) => {
       const seen = new Set<string>();
       const own = FOLDERS[place.place].flatMap((parts) =>
         namesIn(join(place.root, ...parts), "folders").flatMap((name) => {
@@ -223,6 +230,7 @@ export class Agents {
       });
       return [...own, ...claudes];
     });
+    return [...plugins, ...own];
   }
 
   private loadOrNull(at: Found): Agent | null {
@@ -242,7 +250,7 @@ export class Agents {
     pathInside(at.root, file); // a link to somewhere else is not this repo's agent
     if (!NAME.test(at.name)) throw new UnreadableFile(at.file ? "It needs a name with small letters, numbers and dashes, like report-expert." : "Its folder needs a name with small letters, numbers and dashes, like report-expert.");
     const { values, body } = readFrontMatter(text);
-    const problems: string[] = at.file ? ["This agent is written for Claude Code. Change it in your editor, it can't be saved here."] : [];
+    const problems: string[] = at.from ? [] : at.file ? ["This agent is written for Claude Code. Change it in your editor, it can't be saved here."] : [];
     const one = (key: string) => {
       const v = values.get(key);
       return v === undefined ? undefined : Array.isArray(v) ? v.join(", ") : v;
@@ -301,12 +309,13 @@ export class Agents {
       }
     }
     for (const name of always) if (!context.some((c) => c.name === name)) problems.push(`context/${name} should always be read, but it is not there.`);
-    const helpers = many("helpers").filter((h) => h !== "none");
+    // A file that says nothing about helpers may start every agent; none of them may more than it does itself.
+    const helpers = values.has("helpers") ? many("helpers").filter((h) => h !== "none") : at.name === RULE_WRITER ? [] : [EVERY];
     return {
       place: at.place,
       name: at.name,
       title: titleOf(at.name),
-      folder: tilde(at.file ? join(at.root, ...at.file) : folder),
+      folder: at.from ?? tilde(at.file ? join(at.root, ...at.file) : folder),
       version: versionOf(text, ...context.flatMap((c) => [c.name, c.text])),
       description,
       instructions: body.trimEnd(),
@@ -352,15 +361,13 @@ const copyOf = ({ name, title, folder, description, instructions, uses, model, c
 
 function agentText(before: string, name: string, f: AgentFields): string {
   const always = f.context.filter((c) => c.always).map((c) => `context/${c.name}`);
-  // "None" stays what the file says; without the line it would get the general helper.
-  const none = ["", "none"].includes([readFrontMatter(before).values.get("helpers") ?? "all"].flat().join());
   return writeFrontMatter(
     before,
     {
       name,
       description: f.description,
       tools: f.uses.flatMap((u) => USE_TOOLS[u]),
-      helpers: f.helpers.length > 0 ? f.helpers : none ? [] : null,
+      helpers: f.helpers,
       model: f.model,
       never: f.never.length > 0 ? f.never : null,
       ask: f.ask.length > 0 ? f.ask : null,

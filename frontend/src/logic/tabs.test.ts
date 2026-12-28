@@ -11,7 +11,7 @@ test("tabs of one word: as many as fit, the open one always", () => {
   assert.equal(at("Plan", 10), "Plan");
 });
 
-const NOTHING: InChat = { plain: false, parts: false, noGit: false, page: false, filled: {}, opened: [], asked: null };
+const NOTHING: InChat = { plain: false, parts: false, noGit: false, page: false, flows: false, filled: {}, opened: [], asked: null };
 const tabs = (chat: Partial<InChat>) => sideTabs({ ...NOTHING, ...chat }).tabs.map((t) => t.id + (t.closes ? " x" : "")).join();
 const more = (chat: Partial<InChat>) => sideTabs({ ...NOTHING, ...chat }).more.join();
 
@@ -23,6 +23,7 @@ test("beside a chat stands only what has something in it, the rest is behind the
   assert.equal(more({ plain: true }), "checklist,agents,resources,plan,decisions,artifacts");
   assert.equal(tabs({ plain: true, parts: true, filled: { agents: true, pull: true } }), "agents,changes,pull");
   assert.ok(!more({ noGit: true }).includes("pull"));
+  assert.equal(tabs({ flows: true }), "changes,workflows", "as soon as the repo has some");
 });
 
 test("one that was opened by hand or by its address is there and can be closed, until it has something", () => {

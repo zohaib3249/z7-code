@@ -43,7 +43,7 @@ test("a chat in demo-rewards is told its rules, pages, skills, helpers and conne
 test("the agent of a chat has its own skills named first and keeps ../ paths", (t) => {
   const { team, start } = setup(t);
   const { instructions } = team.skillsFor(start("points-investigator"));
-  assert.match(instructions, /INVESTIGATOR-TEXT[\s\S]*For your kind of work there are z7:debug-user-points: open/);
+  assert.match(instructions, /INVESTIGATOR-TEXT[\s\S]*For your kind of work there is z7:debug-user-points: open/);
   assert.doesNotMatch(instructions, /DEBUG-STEPS/);
   assert.match(instructions, /AskUserQuestion/);
 });
@@ -108,7 +108,7 @@ test("every built-in agent, and a chat where nobody was picked, can call the rep
   assert.deepEqual(team.givenFor(project.id, null), team.givenFor(project.id, "lead"));
   assert.deepEqual([uses("lead"), uses("coder"), uses("planner"), uses("reviewer")], [["read", "change"], ["read", "change"], ["read"], ["read"]], "one that only reads changes nothing through a helper");
   const callsOf = (agent: string) => team.skillsFor(start(agent)).agent!.helpers.map((h) => `${h.name}: ${h.uses}`);
-  assert.deepEqual(callsOf("points-investigator"), ["helper: read"], "an agent of your own calls who its file names, and the one that only looks things up");
+  assert.deepEqual(callsOf("points-investigator").sort(), ["coder: read", "debugger: read", "fixer: read", "helper: read", "planner: read", "reviewer: read", "tester: read", "ui-designer: read"], "an agent whose file names nobody calls everybody, and none of them may more than it");
   assert.ok(callsOf("lead").includes("helper: read,web,jira"));
   for (const none of ["[]", "none"]) {
     put("team/repos/demo-rewards/agents/fixer/agent.md", `---\nname: fixer\ndescription: Repairs points.\ntools: [Read, Edit]\nhelpers: ${none}\n---\nFix.\n`);

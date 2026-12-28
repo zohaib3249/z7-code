@@ -8,7 +8,7 @@ export const CONNECTIONS = `mcp__${USER_SERVER}__connections`;
 export const GET_REPO = `mcp__${USER_SERVER}__get_repo`;
 
 /** For every agent of a chat where the team says how its repos hang together. What to do with the answer stands in the answer. */
-export const MAP_TEXT = `${CONNECTIONS}: which repo sends, reads or stores what, in which files, and where the folders and branches of each repo are. Ask it with \`uses\` (a stream, table, bucket or API, or a part of its name) before you search code for that, and before you plan or change something shared, also when it is only a name, a field or what a field means.`;
+export const MAP_TEXT = `Ask ${CONNECTIONS} with \`uses\` (a stream, table, bucket or API, or a part of its name) which repo does what with it: before you search code for that, and before you plan or change something shared, also when it is only a field or what it means.`;
 
 /** What an agent sees of the connected repos, whoever wrote its own instructions. */
 export const connectedText = (repos: readonly Neighbour[]) => `# Connected repos\nThey use the same data as this repo: ${repos.map((n) => n.name).join(", ")}.\n${MAP_TEXT}`;
@@ -24,7 +24,7 @@ export function dutyText({ name, uses }: { name: string; uses: readonly string[]
         : uses.includes("change")
           ? "Before you change something shared, know who uses it, keep it working for them, and edit another repo only in a folder on this chat's list."
           : "";
-  return duty && `# What you owe the other repos\n${duty} Ask ${CONNECTIONS} with \`uses\`; its answer says what to do.`;
+  return duty && `# What you owe the other repos\n${duty} The answer of ${CONNECTIONS} says how.`;
 }
 
 /** The end of an answer that names several repos: that is when it is needed. */

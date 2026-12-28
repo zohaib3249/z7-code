@@ -8,8 +8,10 @@ import { AppError } from "../../lib/errors.ts";
 import { type AskMain, userServer, USER_SERVER } from "../../tools/askUser.ts";
 import type { OwnTool } from "../../tools/ownServer.ts";
 import { chatTools } from "../../tools/chatTools.ts";
+import type { SessionPlugin } from "../../plugins/types.ts";
 import { ToolServerError } from "../../tools/servers/client.ts";
 import type { ToolServers } from "../../tools/servers/servers.ts";
+import { serverOf } from "../../plugins/scripts.ts";
 import type { ProviderEvent, SessionOptions, SessionSkills } from "../types.ts";
 
 /** The tool servers of a chat, looked up at the last moment so their secrets are nowhere else. */
@@ -21,9 +23,10 @@ export interface Toolbox {
   heard?(threadId: string, event: ProviderEvent | "exit"): void;
 }
 
-export function createToolbox(tools: ToolServers, jira: Jira, notes?: NoteTaker, maker?: ArtifactMaker, /** What else the chat itself can do. */ moreFor: (threadId: string, skills: SessionSkills | undefined) => readonly OwnTool[] = () => [], /** The chat on Auto picked how it goes on. */ took?: (threadId: string, way: string, send?: string) => Promise<string>, /** A helper asks the main agent. */ askMain?: (threadId: string) => AskMain): Toolbox {
+export function createToolbox(tools: ToolServers, jira: Jira, notes?: NoteTaker, maker?: ArtifactMaker, /** What else the chat itself can do. */ moreFor: (threadId: string, skills: SessionSkills | undefined) => readonly OwnTool[] = () => [], /** The chat on Auto picked how it goes on. */ took?: (threadId: string, way: string, send?: string) => Promise<string>, /** A helper asks the main agent. */ askMain?: (threadId: string) => AskMain, /** Programs of plugins, as tools. */ scripts?: { of(opts: SessionOptions, plugin: SessionPlugin): McpServerConfig; stop(threadId: string): void }): Toolbox {
   return {
-    async open({ skills, threadId }) {
+    async open(opts) {
+      const { skills, threadId } = opts;
       const ask = (skills?.agent?.helpers.length ?? 0) > 0;
       const more = [...chatTools(skills?.mode ?? null, skills?.alone, took && ((way, send) => took(threadId, way, send))), ...moreFor(threadId, skills)];
       const servers: Record<string, McpServerConfig> = {
@@ -32,6 +35,7 @@ export function createToolbox(tools: ToolServers, jira: Jira, notes?: NoteTaker,
         ...(maker ? { [ARTIFACTS_SERVER]: artifactsServer(maker, threadId) } : {}),
         ...(ask || more.length > 0 ? { [USER_SERVER]: userServer({ ask, more, askMain: askMain?.(threadId) }) } : {}),
       };
+      for (const p of scripts ? (skills?.plugins ?? []) : []) if (p.scripts.length > 0) servers[serverOf(p.id)] = scripts!.of(opts, p);
       const failed: { name: string; why: string }[] = [];
       for (const { id, name } of skills?.tools ?? []) {
         try {
@@ -45,6 +49,7 @@ export function createToolbox(tools: ToolServers, jira: Jira, notes?: NoteTaker,
       return { servers, failed };
     },
     heard(threadId, event) {
+      if (event === "exit" || (event.type === "turn.done" && event.status === "interrupted")) scripts?.stop(threadId);
       if (!maker) return;
       const { artifacts } = maker;
       if (event === "exit" || event.type === "turn.done") artifacts.answerEnded(threadId);

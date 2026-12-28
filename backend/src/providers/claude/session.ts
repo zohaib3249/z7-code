@@ -12,7 +12,7 @@ import { startFailure, STOPPED_EARLY_MESSAGE } from "./errors.ts";
 import { Lineage } from "./lineage.ts";
 import { MessageMapper } from "./mapMessages.ts";
 import { Wakes } from "./wakes.ts";
-import { builtInCheck, buildQueryOptions, sessionKey } from "./options.ts";
+import { builtInCheck, buildQueryOptions, type PluginHookRun, sessionKey } from "./options.ts";
 import { isLocked, LOCK_NOTICE, lockProblem } from "../../lib/lock.ts";
 import { ownSandboxNotice } from "./ownSandbox.ts";
 import { spawnClaude, type ClaudeProcess } from "./spawn.ts";
@@ -40,6 +40,7 @@ export interface ClaudeSessionDeps {
   helperOf?: HelperOf;
   reminder?: Reminder;
   ending?: Ending;
+  pluginHook?: PluginHookRun;
   /** Told how much of Claude's own limits is used, each time Claude says so. */
   usage?: (info: SDKRateLimitInfo) => void;
   /** Told whether Claude was reached: false at each try that got no answer, true when it says something. */
@@ -139,6 +140,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
       endCommand: (id) => void this.query.stopTask(id).catch(() => {}),
       ...(deps.reminder === undefined ? {} : { reminder: deps.reminder }),
       ...(deps.ending === undefined ? {} : { ending: deps.ending }),
+      ...(deps.pluginHook === undefined ? {} : { pluginHook: deps.pluginHook }),
       ...(deps.resumeAt === undefined ? {} : { resumeAt: deps.resumeAt }),
       spawn: (o) => {
         const { closed } = opts.skills ?? {};

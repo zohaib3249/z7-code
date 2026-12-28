@@ -43,10 +43,10 @@ const AGENT = (tools: string, more = "") => `---\nname: x\ndescription: Does a p
 const AGENTS: Record<string, string> = {
   boss: AGENT("Read, Edit, Write, Bash", 'helpers: [looker, maker, reader, knower]\nnever: ["run chflags"]\n'),
   chief: AGENT("Read", "helpers: [maker]\n"),
-  looker: AGENT("Read, Grep, Glob, Bash"),
-  maker: AGENT("Read, Edit, Write, Bash", 'never: ["run mktemp"]\nask: ["run cksum"]\n'),
-  reader: AGENT("Read"),
-  knower: AGENT("Read, Jira"),
+  looker: AGENT("Read, Grep, Glob, Bash", "helpers: none\n"),
+  maker: AGENT("Read, Edit, Write, Bash", 'helpers: none\nnever: ["run mktemp"]\nask: ["run cksum"]\n'),
+  reader: AGENT("Read", "helpers: none\n"),
+  knower: AGENT("Read, Jira", "helpers: none\n"),
 };
 
 /** What each tries, for the main agent as for a helper. `site` = a server on this computer. */

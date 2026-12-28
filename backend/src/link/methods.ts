@@ -13,7 +13,7 @@ const ONLY_HERE: MethodName[] = [
   "accounts.add", "accounts.bringOver", "accounts.putBack", "accounts.remove", "providers.setUp",
   "api.save", "api.remove",
   "jira.connect", "jira.disconnect", "slack.connect", "slack.disconnect", "google.start", "google.disconnect",
-  "tools.save", "tools.remove", "plugins.add", "plugins.addFound", "plugins.renew", "plugins.remove",
+  "tools.save", "tools.remove", "plugins.add", "plugins.addFound", "plugins.renew", "plugins.save", "plugins.remove",
   "guardrails.save", "guardrails.remove",
 ];
 

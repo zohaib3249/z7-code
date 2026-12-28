@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import type { ChatStore } from "../chats/store.ts";
 import { mayUseRepoSettings } from "../tools/repoSettings.ts";
 import { innerOf } from "../git/inner.ts";
@@ -13,6 +13,8 @@ import type { ForFiles, Rules } from "./rules.ts";
 /** Claude makes several calls at once. One so soon after a stopped one was written before it could read why. */
 const AT_ONCE_MS = 1000;
 const MOST_CALLS = 500;
+/** Of a long message; what it is about stands at the top. */
+const MOST_TEXT = 4_000;
 /** Commands that write the files they name. Of others, like a test run, it is not known. */
 const WRITERS = new Set(["cp", "mv", "tee", "touch", "sed", "perl", "install", "ln", "patch"]);
 
@@ -28,6 +30,10 @@ interface Known {
   had: Set<string>;
   /** By agent and rule: when a change was stopped for it. */
   stopped: Map<string, number>;
+  /** By agent and skill: files were changed that it is for, and it was not opened. */
+  owed: Map<string, { who: string; name: string; open: string; path: string; file: string; asked: boolean }>;
+  /** What the main agent wrote to the ones it starts, by its call. */
+  tasks: Map<string, string>;
 }
 
 /**
@@ -73,9 +79,46 @@ export class RuleNotes {
     return !had.has(key) && had.add(key) !== null;
   }
 
+  /** The skills a message or a task is about, by name and with why, so that nobody has to find them in a long list. Each once. */
+  named(threadId: string, text: string, open: Readonly<Record<string, string>> | undefined, who = ""): string {
+    const project = this.store.getThread(threadId)?.projectId;
+    if (project === undefined || !open) return "";
+    const { had } = this.known(threadId);
+    const fits = this.skills.forTask(this.store.getProject(project) ? project : null, text.slice(0, MOST_TEXT)).filter((s) => Object.hasOwn(open, s.name) && !text.includes(`/${s.name}`) && !had.has(`${who}|skill:${s.name}`) && !had.has(`${who}|named:${s.name}`));
+    for (const s of fits) had.add(`${who}|named:${s.name}`);
+    return fits.length === 0 ? "" : `Skills that seem to fit this task. Before you look at code or change anything ${fits.length === 1 ? "open it" : "open those that do"}, and follow it; is one about something else, leave it:\n${fits.map((s) => `- ${s.name}, because ${s.why}: ${open[s.name]}. ${s.description}`).join("\n")}`;
+  }
+
+  /** The same for one that was started: with its first call, from the task it was given. */
+  task(threadId: string, { tool, input, helper, helperId, callId, startedBy }: ToolCall, agent: SessionAgent | null, open: Readonly<Record<string, string>> | undefined): string {
+    const { tasks, had } = this.known(threadId);
+    if ((tool === "Agent" || tool === "Task") && callId !== undefined && typeof input.prompt === "string") tasks.set(callId, input.prompt);
+    if (helperId === undefined || startedBy === undefined || had.has(`${helperId}|task`)) return "";
+    had.add(`${helperId}|task`);
+    const text = tasks.get(startedBy);
+    tasks.delete(startedBy);
+    // One of another repo has skills of its own.
+    return text === undefined || agent?.helpers.find((h) => h.name === helper)?.repo !== undefined ? "" : this.named(threadId, text, open, helperId);
+  }
+
+  /**
+   * Files were changed, and the skill made for them was never opened. Said once for each agent and skill, when it wants to
+   * end: after that it may end. The user sees it too. Null = nothing is owed.
+   */
+  unread(threadId: string, who = "", title = "Claude"): string | null {
+    const known = this.chats.get(threadId);
+    if (!known) return null;
+    const open = [...known.owed.values()].filter((o) => o.who === who && !o.asked && !known.had.has(`${who}|skill:${o.name}`) && !known.had.has(`${who}|${o.path}`));
+    if (open.length === 0) return null;
+    for (const o of open) o.asked = true;
+    const run = this.store.runNow(threadId);
+    if (run) for (const o of open) this.store.upsertItem({ id: `skill:${run.id}:${who}:${o.name}`, threadId, runId: run.id, type: "notice", status: "completed", text: `${title} changed ${o.file} without reading the skill ${o.name}, which is for such files. It was told to read it now and check its change.`, payload: {} });
+    return `From Z7 Code: before you end, you changed files that a skill is made for, and you did not open it:\n${open.map((o) => `- ${o.file}: open ${o.open}`).join("\n")}\nOpen it, hold your change against it, and put right what doesn't fit. Then end with your answer. You are told this once.`;
+  }
+
   private known(threadId: string): Known {
     let known = this.chats.get(threadId);
-    if (!known) this.chats.set(threadId, (known = { session: this.store.getThread(threadId)?.claudeSessionId ?? null, had: new Set(), stopped: new Map() }));
+    if (!known) this.chats.set(threadId, (known = { session: this.store.getThread(threadId)?.claudeSessionId ?? null, had: new Set(), stopped: new Map(), owed: new Map(), tasks: new Map() }));
     return known;
   }
 
@@ -84,7 +127,7 @@ export class RuleNotes {
     const thread = this.store.getThread(threadId);
     const project = thread && this.store.getProject(thread.projectId);
     if (!thread || !project) return null;
-    const { had, stopped } = this.known(threadId);
+    const { had, stopped, owed } = this.known(threadId);
     const as = (key: string) => `${helperId ?? helper ?? ""}|${key}`;
     const me = helper === null ? agent : agent?.helpers.find((h) => h.name === helper);
     if (tool === "Skill" && typeof input.skill === "string") had.add(as(`skill:${input.skill.split(":").at(-1)}`));
@@ -114,6 +157,9 @@ export class RuleNotes {
     const now = this.now();
     const stops = changes && (line === null || writes(line) || (line.hidden && WRITES_IN_SCRIPT.test(String(input.command))));
     const fresh = all.filter((r) => !had.has(as(r.opened)) && (!had.has(as(r.key)) || (stops && now - (stopped.get(as(r.key)) ?? -Infinity) < AT_ONCE_MS)));
+    // Counted when the change goes through, not when it is stopped to be told about it.
+    if (changes && !(stops && fresh.length > 0))
+      for (const { must, opened } of all) if (must && !had.has(as(opened)) && !had.has(as(must.path)) && !owed.has(as(must.name))) owed.set(as(must.name), { ...must, who: as("").slice(0, -1), file: relative(base, about[0]!), asked: false });
     if (fresh.length === 0) return null;
     for (const r of fresh) {
       had.add(as(r.key));

@@ -1,11 +1,12 @@
 import { useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Hold } from "../../../../shared/limits.ts";
 import { pageOf, readPicked } from "../../../../shared/pageComment.ts";
+import { JOBS } from "../../../../shared/commands.ts";
 import { SHORTEN } from "../../../../shared/context.ts";
 import { openQuestion } from "../../../../shared/openQuestion.ts";
 import { WITHOUT_REPO } from "../../../../shared/withoutRepo.ts";
 import { planOf } from "../../../../shared/plan.ts";
-import type { AgentSnapshot, Allowance, ChatMode, LineComment, Run, When } from "../../../../shared/protocol.ts";
+import type { AgentSnapshot, Allowance, ChatMode, LineComment, PluginCommand, PluginRow, Run, When } from "../../../../shared/protocol.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
 import { onlyClaude, programOf } from "../../logic/models.ts";
 import { type Doing, heldText } from "../../logic/limits.ts";
@@ -21,6 +22,7 @@ import { AddContext, SlackOffers } from "../context/AddContext.tsx";
 import { goTo, useAction, useAnswer } from "../hooks.ts";
 import { OpenElsewhere, useOpenIn } from "./Elsewhere.tsx";
 import { UsageLine } from "./Usage.tsx";
+import { RunCommand } from "../skills/PluginParts.tsx";
 import { GivenDialog } from "../skills/GivenDialog.tsx";
 import { LaterRows, SendLater } from "./Later.tsx";
 import { ProgramRows } from "./Programs.tsx";
@@ -58,6 +60,10 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
     { name: "new", about: plain ? "Start another chat" : "Start another chat in this repo", run: () => goTo(newChatHref(thread.projectId)) },
     { name: "fork", about: "A second chat that knows everything up to here", run: () => void way.run(async () => goTo(chatHref((await client.request("thread.fork", { threadId: thread.id, runId: null })).threadId))) },
   ];
+  const plugins = useAnswer(client, "plugins.list", {}, ["agents", "tools"]).data?.plugins.filter((p) => p.on);
+  const [ofPlugin, setOfPlugin] = useState<{ plugin: PluginRow; command: PluginCommand; start: string | null } | null>(null);
+  const taken = new Set([...commands, ...JOBS, ...(skills ?? [])].map((c) => c.name));
+  const ofPlugins = (plugins ?? []).flatMap((plugin) => plugin.commands.filter((c) => !taken.has(c.name)).map((command) => ({ plugin, command })));
   // What is written while Claude itself asks is the answer.
   const question = openQuestion(items);
   const sendLater = (when: When) =>
@@ -68,7 +74,13 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
       },
       [...comments.map((c) => c.id), JSON.stringify(when)],
     );
-  const send = () =>
+  const send = () => {
+    const [, name, rest = ""] = /^\/([\w-]+)(?:\s+([\s\S]*))?$/.exec(s.text.trim()) ?? [];
+    const own = question || s.files.length + comments.length > 0 ? undefined : ofPlugins.find((c) => c.command.name === name);
+    if (own) {
+      draft.change({ text: "" });
+      return setOfPlugin({ ...own, start: rest });
+    }
     void draft.send(
       { mode: thread.mode ?? "auto", agent: thread.agentType },
       async ({ commandId, text, attachments }) => {
@@ -76,6 +88,7 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
       },
       comments.map((c) => c.id),
     );
+  };
   const archived = thread.archivedAt !== null;
   const last = runs.findLast((r) => r.status !== "queued");
   const hold = useAnswer(client, "limits.chat", { threadId: thread.id }, ["limits", "settings"]).data?.hold ?? null;
@@ -139,10 +152,11 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
           findFiles={plain ? undefined : findFiles}
           saved={saved}
           skills={skills}
-          commands={commands}
+          commands={[...commands, ...ofPlugins.map(({ plugin, command }) => ({ name: command.name, about: `${command.about} (${plugin.title})`, run: () => setOfPlugin({ plugin, command, start: null }) }))]}
         />
         </>
       )}
+      {ofPlugin && <RunCommand client={client} plugin={ofPlugin.plugin} command={ofPlugin.command} chat={thread.id} start={ofPlugin.start} onUse={(output) => draft.change({ text: [draft.getState().text.trimEnd(), output].filter(Boolean).join("\n\n") })} onClose={() => setOfPlugin(null)} />}
       <div className="flex min-h-5 flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-quiet">
         {s.sending && !connected && <span className="text-ask">This is sent as soon as the connection is back.</span>}
         <UsageLine client={client} data={data} />

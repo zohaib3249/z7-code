@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { accessSync, constants, realpathSync } from "node:fs";
+import { accessSync, constants, existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { exec, type ExecResult } from "../../lib/exec.ts";
 import { locked, lockProblem } from "../../lib/lock.ts";
 import { killTrees } from "../../lib/processTree.ts";
@@ -33,13 +33,17 @@ export class Kubectl {
   private readonly over = new AbortController();
   private readonly running = new Set<Running>();
 
-  constructor({ program = "kubectl", env }: { program?: string | undefined; env?: NodeJS.ProcessEnv } = {}) {
+  /** Settings of the app beside the user's own (servers/clusters.ts). */
+  private readonly more: string | undefined;
+
+  constructor({ program = "kubectl", env, more }: { program?: string | undefined; env?: NodeJS.ProcessEnv; more?: string } = {}) {
     this.program = program;
     this.given = env;
+    this.more = more;
   }
 
   /** Runs to its end. A failing one is a result; not found, too slow and stopped are thrown. */
-  async run(args: readonly string[], place: Place | null, { signal, timeoutMs = GET_MS }: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<ExecResult> {
+  async run(args: readonly string[], place: Place | null, { signal, timeoutMs = GET_MS, input, open = [] }: { signal?: AbortSignal; timeoutMs?: number; input?: string; /** A folder of the app it may write in. */ open?: string[] } = {}): Promise<ExecResult> {
     const stop = signal === undefined ? this.over.signal : AbortSignal.any([signal, this.over.signal]);
     const env = await this.env();
     if (stop.aborted) throw stopped();
@@ -50,7 +54,7 @@ export class Kubectl {
       said = (said + text).slice(-4_096);
       if (place !== null && WAITS.test(said)) waits.abort();
     };
-    const r = await exec(...behind(await this.which(env), [...flags(place), ...args], env), { env, signal: AbortSignal.any([stop, waits.signal]), timeoutMs, maxBytes: MAX_BYTES, apart: true, onStderr });
+    const r = await exec(...behind(await this.which(env), [...flags(place), ...args], env, [...this.opened(), ...open]), { env, signal: AbortSignal.any([stop, waits.signal]), timeoutMs, maxBytes: MAX_BYTES, apart: true, onStderr, ...(input !== undefined && { input }) });
     if (stop.aborted) throw stopped();
     if (waits.signal.aborted) throw await this.signIn(place!, signal);
     if (r.missing) throw missing();
@@ -82,11 +86,18 @@ export class Kubectl {
     return JSON.parse(await this.ask(["get", "--request-timeout=20s", ...args, "--output=json"], place, signal)) as T;
   }
 
+  /** For one that runs in a terminal of the page. */
+  async line(args: readonly string[], place: Place): Promise<{ command: string; args: string[]; env: NodeJS.ProcessEnv }> {
+    const env = await this.env();
+    const [command, all] = behind(await this.which(env), [...flags(place), ...args], env, this.opened());
+    return { command, args: all, env };
+  }
+
   /** One that runs until it is ended. */
   async start(args: readonly string[], place: Place): Promise<Running> {
     const env = await this.env();
     if (this.over.signal.aborted) throw stopped();
-    const child = spawn(...behind(await this.which(env), [...flags(place), ...args], env), { env, stdio: ["pipe", "pipe", "pipe"], detached: true });
+    const child = spawn(...behind(await this.which(env), [...flags(place), ...args], env, this.opened()), { env, stdio: ["pipe", "pipe", "pipe"], detached: true });
     const running = new Running(child);
     this.running.add(running);
     void running.gone.then(() => this.running.delete(running));
@@ -103,8 +114,18 @@ export class Kubectl {
     return (this.newest ??= newestOf(this.program, env));
   }
 
-  private env(): Promise<NodeJS.ProcessEnv> {
+  /** Also for the program of AWS, which finds its settings the same way. */
+  environment(): Promise<NodeJS.ProcessEnv> {
     return (this.found ??= this.given === undefined ? usersEnv() : Promise.resolve(this.given));
+  }
+  /** Agents can't read what is in the folder of the app; kubectl has to. */
+  private opened(): string[] {
+    return this.more !== undefined && existsSync(this.more) ? [dirname(this.more)] : [];
+  }
+  private async env(): Promise<NodeJS.ProcessEnv> {
+    const env = await this.environment();
+    if (this.more === undefined || !existsSync(this.more)) return env;
+    return { ...env, KUBECONFIG: `${env.KUBECONFIG || join(homedir(), ".kube/config")}:${this.more}` };
   }
 }
 
@@ -189,7 +210,7 @@ export class Running {
  * The user's Kubernetes settings name programs that sign in, and an agent can write there: behind the lock such a program
  * gets no further than the agent itself. Without a working lock no agent runs either.
  */
-const behind = (program: string, args: string[], env: NodeJS.ProcessEnv): [string, string[]] => (lockProblem("kubectl") === null ? locked(program, args, { env }) : [program, args]);
+const behind = (program: string, args: string[], env: NodeJS.ProcessEnv, open: string[] = []): [string, string[]] => (lockProblem("kubectl") === null ? locked(program, args, { env, open }) : [program, args]);
 const missing = () => new KubeError("missing", "The program kubectl was not found on this computer. Install it, start Z7 Code again, then try again.");
 const flags = (place: Place | null) => (place === null ? [] : [`--context=${place.context}`, ...(place.namespace === undefined ? [] : [`--namespace=${place.namespace}`])]);
 

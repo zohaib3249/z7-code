@@ -3,7 +3,7 @@ import type { Provider, ProviderSession, SessionOptions, ToolCheck, HelperBack, 
 import { claudeAs } from "../../accounts/homes.ts";
 import { MAIN_ACCOUNT } from "../../../../shared/accounts.ts";
 import { claudeEnv, MANAGED_MCP_FILE } from "./env.ts";
-import { sessionKey } from "./options.ts";
+import { type PluginHookRun, sessionKey } from "./options.ts";
 import { findResumePoint } from "./resume.ts";
 import { ClaudeSession, type ClaudeSessionDeps, ToolsStuck } from "./session.ts";
 import type { Toolbox } from "./toolbox.ts";
@@ -19,6 +19,7 @@ export interface ClaudeProviderOptions {
   helperOf?: HelperOf;
   reminder?: Reminder;
   ending?: Ending;
+  pluginHook?: PluginHookRun;
   usage?: (info: Parameters<NonNullable<ClaudeSessionDeps["usage"]>>[0], account: string) => void;
   /** Which account a chat uses. Left out = the one of this computer. */
   accounts?: { of(threadId: string): string; vars(id: string): Record<string, string>; ready(id: string): Promise<void>; began(threadId: string, id: string): void };
@@ -47,7 +48,7 @@ export class ClaudeProvider implements Provider {
   }
 
   async openSession(opts: SessionOptions, signal?: AbortSignal): Promise<ProviderSession> {
-    const { env = process.env, executable, check, open: mayGet, helperBack, helperOf, reminder, ending, usage, reached, tools, toolsTimeoutMs } = this.options;
+    const { env = process.env, executable, check, open: mayGet, helperBack, helperOf, reminder, ending, pluginHook, usage, reached, tools, toolsTimeoutMs } = this.options;
     const resumeAt = opts.resumeAt !== undefined ? opts.resumeAt : opts.resume || opts.copyOf ? await findResumePoint(opts.copyOf ?? opts.nativeSessionId, env) : undefined;
     const account = this.accountOf(opts);
     const key = this.sessionKey(opts);
@@ -64,6 +65,7 @@ export class ClaudeProvider implements Provider {
         ...(helperOf === undefined ? {} : { helperOf }),
         ...(reminder === undefined ? {} : { reminder }),
         ...(ending === undefined ? {} : { ending }),
+        ...(pluginHook === undefined ? {} : { pluginHook }),
         ...(usage === undefined ? {} : { usage: (info) => usage(info, account) }),
         ...(reached === undefined ? {} : { reached }),
         ...(toolbox === undefined ? {} : { tools: toolbox }),

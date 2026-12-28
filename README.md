@@ -107,9 +107,15 @@ What you are part of in Jira and on GitHub, as one tree. Pick a ticket or pull r
 
 ### Workflows
 
-The second tab runs a repo's GitHub workflows on this computer: several at once, with live logs, history, results and the files they
+Beside a chat the tab **Workflows** runs the repo's GitHub workflows on this computer, with the code of that chat: several at once, with live logs, history, results and the files they
 keep. They are found by themselves. No Docker and nothing to install; jobs that need a container or Windows are left out, and it says so.
-They get none of your keys, so nothing is pushed or deployed. A chat shows them in **Pull request**, and agents can run them too.
+They get none of your keys, so nothing is pushed or deployed. Agents can run them too.
+The second tab of Automations has the runs of all branches, and starts one after each commit if you switch that on.
+
+## Servers
+
+Your servers over ssh (overview, services, ports, files, terminal, saved commands), your Kubernetes clusters (pods, logs, shell, changes) and Docker, here or on a server.
+Agents can use one only after you press **Let agents use this** there. Clusters need `kubectl`, and for AWS also `aws`, on this computer.
 
 ## Slack and meetings
 

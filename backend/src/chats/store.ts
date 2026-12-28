@@ -666,6 +666,12 @@ export class ChatStore {
     return row ? runFromRow(row) : null;
   }
 
+  /** The answer that is being written. */
+  runNow(threadId: string): Run | null {
+    const row = this.db.prepare("SELECT * FROM runs WHERE thread_id = ? AND status IN ('starting', 'running', 'waiting') ORDER BY ordinal DESC LIMIT 1").get(threadId) as Row | undefined;
+    return row ? runFromRow(row) : null;
+  }
+
   /** The answer before this one that Claude gave in the same conversation of its own. One that was taken out (`flagged.ts`) is not in it any more. */
   lastAnswerIn(sessionId: string, { threadId, ordinal }: Pick<Run, "threadId" | "ordinal">): Run | null {
     const row = this.db.prepare("SELECT * FROM runs WHERE thread_id = ? AND claude_session_id = ? AND ordinal < ? AND started_at IS NOT NULL AND source <> 'terminal' AND NOT EXISTS (SELECT 1 FROM items i WHERE i.id = runs.user_item_id AND i.type = 'notice') ORDER BY ordinal DESC LIMIT 1").get(threadId, sessionId, ordinal) as Row | undefined;

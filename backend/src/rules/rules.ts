@@ -290,6 +290,8 @@ export interface ForFiles {
   text: string;
   /** Claude Code hands it over with the file when it is read. */
   byItself?: boolean;
+  /** A skill made for changing exactly such files: whoever changes one has to have opened it. `path` = its file. */
+  must?: { name: string; open: string; path: string };
 }
 
 /** Begins a list of pages that are only named. */

@@ -7,6 +7,7 @@ import { LIST, READS } from "./list.ts";
 import { appTools } from "./tools.ts";
 import { BY_HAND_ONLY, SETTINGS } from "./settings.ts";
 import type { Doing } from "./doing.ts";
+import { HREF, readRoute } from "../../../frontend/src/logic/route.ts";
 
 const src = join(import.meta.dirname, "..");
 const files = globSync("**/*.ts", { cwd: src }).filter((f) => !f.endsWith(".test.ts") && !f.startsWith("test/")).map((f) => readFileSync(join(src, f), "utf8"));
@@ -53,6 +54,17 @@ test("every method of the app is decided about, once: a new one fails here until
   const rest = Object.values(NOT_HERE).flat();
   assert.deepEqual(rest.filter((m) => !known.has(m)), [], "these are no methods any more");
   assert.deepEqual(rest.filter((m, i) => rest.indexOf(m) !== i || onList.has(m) || isNever(m)), [], "decided twice");
+});
+
+test("every page of the app can be linked to from a chat, and each link leads to one", async () => {
+  const show = LIST.find((e) => e.name === "show_page")!;
+  assert.ok(show.kind === "now");
+  const names = show.takes.page!.replace("One of: ", "").split(", ");
+  const ids = [...readFileSync(join(src, "../../frontend/src/logic/settingsPages.ts"), "utf8").matchAll(/^  \{ id: "(\w+)"/gm)].map((m) => m[1]!);
+  assert.ok(ids.length > 10);
+  const links = await Promise.all(names.map(async (page) => String((await show.prepare({ page }, { threadId: "t" } as never, null as never)).with.href)));
+  for (const at of links) assert.notEqual(readRoute(at.split("?")[0]!).page, "unknown", at);
+  for (const at of [...Object.entries(HREF).flatMap(([name, at]) => (name === "home" || name === "setup" ? [] : [at])), ...ids.map((id) => (id === "general" ? HREF.settings : (HREF as Record<string, string>)[id] ?? `/settings/${id}`))]) assert.ok(links.includes(at), `${at} is missing`);
 });
 
 test("settings: each is decided about, and none that gives agents more can be changed from a chat", () => {

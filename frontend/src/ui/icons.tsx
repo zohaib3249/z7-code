@@ -128,6 +128,13 @@ const SHAPES = {
     </>
   ),
   gauge: <path d="M3.2 12.5a6 6 0 1 1 9.6 0M8 9l2.8-3.2M8 9h.01" />,
+  server: (
+    <>
+      <rect x="2.5" y="2.5" width="11" height="4.75" rx="1" />
+      <rect x="2.5" y="8.75" width="11" height="4.75" rx="1" />
+      <path d="M5 4.9h.01M5 11.1h.01M8 4.9h3M8 11.1h3" />
+    </>
+  ),
   database: (
     <>
       <ellipse cx="8" cy="4" rx="5" ry="1.8" />

@@ -149,6 +149,29 @@ test("decisions: answers, what Claude noted, what is left out; the last word on 
   assert.deepEqual(s.store.getSnapshot(s.threadId)!.runs.map((r) => r.mode), ["brainstorm", "brainstorm", "plan"]);
 });
 
+test("decisions: who decided and why; an agent can't change the user's, and is shown what hangs together", async (t) => {
+  const s = await setup(t);
+  const claude = await s.start();
+  const [agree] = s.work.agreed.tools(s.threadId);
+  uses(claude, "t1", "agree", { question: "Which columns?", answer: "Name and date", by: "user" });
+  uses(claude, "t2", "agree", { question: "How is the file written?", answer: "Row by row as a stream", by: "you", why: "Big exports ran out of memory" });
+  assert.deepEqual(s.work.agreed.get(s.threadId).rows.map((r) => [r.answer, r.by, r.why]), [["Name and date", "user", null], ["Row by row as a stream", "agent", "Big exports ran out of memory"]]);
+  await assert.rejects(async () => agree!.run({ question: "which columns", answer: "Only the name", by: "you" }), /The user decided this: "Name and date"/);
+  assert.equal(await agree!.run({ question: "Which columns?", answer: "Only the name", by: "user" }), "Noted.");
+  assert.match(String(await agree!.run({ question: "Is there a header?", answer: "Yes, with the name of each column", by: "you" })), /hang together[^]*- Which columns\? Name and date \(the user decided\)$/);
+  await assert.rejects(async () => agree!.run({ question: "Which columns?", answer: "x" }), /`by` is/);
+
+  assert.match(s.work.agreed.note(s.threadId, "Please add the city to the columns"), /Already decided[^]*Which columns\? Name and date[^]*note it again/);
+  assert.equal(s.work.agreed.note(s.threadId, "Thanks, what else is open?"), "", "nothing to do with one of them");
+  claude.complete("ok");
+  await until(() => s.thread().runState === "finished", "the end");
+  const row = s.work.agreed.get(s.threadId).rows[1]!;
+  await s.work.agreed.change(s.threadId, "c", { itemId: row.itemId, questionId: null, answer: "All at once" });
+  assert.ok(s.messages().at(-1)!.startsWith("I decided this differently."));
+  assert.deepEqual(s.work.agreed.get(s.threadId).rows[1]!.by, "user", "now it is the user's");
+  assert.equal(s.work.agreed.get(s.threadId).rows[1]!.why, null);
+});
+
 test("the team works in every mode; an agent the user picked stays", async (t) => {
   const s = await setup(t);
   s.work.chats.set(s.threadId, "auto", "lead");

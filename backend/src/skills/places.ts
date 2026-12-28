@@ -12,7 +12,7 @@ import { isFolder, namesIn } from "./files.ts";
 import type { SkillPlace } from "./types.ts";
 
 export interface Place {
-  place: Exclude<SkillPlace, "builtin">;
+  place: Exclude<SkillPlace, "builtin" | "plugin">;
   /** Everything written for this place stays below it. */
   root: string;
   /** The user said no to the files for Claude in `.claude` of this repo. */

@@ -36,7 +36,7 @@ test("a repo by name gets a folder of its own on the same branch name; the agent
   const h = await setup(t);
   const skills = h.team.skillsFor(h.store.getThread(h.threadId)!);
   assert.equal(skills.worksIn, true);
-  assert.match(skills.instructions, /# Folders of this chat[^]*mcp__user__add_folder/);
+  assert.match(skills.instructions, /To change another repo or branch: mcp__user__add_folder/);
   for (const helper of [null, "coder"]) assert.equal(agentRefusal(skills.agent, { tool: ADD_FOLDER, input: {}, helper }), null);
   assert.equal(h.asks({ folder: "web-api" }), null, "a repo of the list needs no question");
 

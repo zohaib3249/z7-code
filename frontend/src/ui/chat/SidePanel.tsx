@@ -2,7 +2,7 @@ import { Fragment, useState, type ReactNode } from "react";
 import type { MethodResult } from "../../../../shared/protocol.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
 import { hasGit, type Place, placeText, tooEarly, wholePull } from "../../logic/parts.ts";
-import { toPart, type ChatView, type SideTab } from "../../logic/route.ts";
+import { chatViewHref, toPart, type ChatView, type SideTab } from "../../logic/route.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
 import type { AutoView } from "../../../../shared/auto.ts";
@@ -21,9 +21,10 @@ import { Decisions } from "./Decisions.tsx";
 import { PlanPanel } from "./PlanPanel.tsx";
 import { PreviewPanel } from "./PreviewPanel.tsx";
 import { PullCount, PullList, PullPanel, type Pulls } from "../pull/PullPanel.tsx";
+import { ChatFlows } from "../workflows/ChatFlows.tsx";
 import { OfPart, showIn } from "./Parts.tsx";
 
-const WORDS: Record<SideTab, string> = { steps: "Steps", checklist: "Checklist", agents: "Agents", resources: "Resources", plan: "Plan", decisions: "Decisions", changes: "Changes", preview: "Preview", pull: "Pull request", artifacts: "Artifacts" };
+const WORDS: Record<SideTab, string> = { steps: "Steps", checklist: "Checklist", agents: "Agents", resources: "Resources", plan: "Plan", decisions: "Decisions", changes: "Changes", preview: "Preview", pull: "Pull request", workflows: "Workflows", artifacts: "Artifacts" };
 /** What is not there yet needs a word more. */
 const OFFER: Record<SideTab, string> = {
   steps: "Steps",
@@ -35,6 +36,7 @@ const OFFER: Record<SideTab, string> = {
   changes: "Changes: what is different in the files",
   preview: "Preview: this repo's page, live",
   pull: "Pull request",
+  workflows: "Workflows: this repo's checks, run here",
   artifacts: "Artifacts: pages and documents",
 };
 
@@ -67,7 +69,7 @@ export function SidePanel({ client, data, connected, place, side: { tabs, more, 
     tab ?? "",
     useWidth(bar) - 40 - 38 - (more.length > 0 ? 34 : 0) - (whole ? 24 : 0),
   );
-  const pick = (id: SideTab) => show({ tab: id, ...(id === "agents" && tab === id ? { agent: null } : id === "pull" && many ? toPart(null) : {}) });
+  const pick = (id: SideTab) => show({ tab: id, ...(id === "agents" && tab === id ? { agent: null } : id === "workflows" && tab === id ? { flow: null } : id === "pull" && many ? toPart(null) : {}) });
   const shut = (id: SideTab) => {
     close(id);
     requestAnimationFrame(() => bar?.querySelector("button")?.focus());
@@ -140,6 +142,8 @@ export function SidePanel({ client, data, connected, place, side: { tabs, more, 
             )}
           </>
         )
+      ) : tab === "workflows" && at ? (
+        <ChatFlows key={there} client={client} projectId={at.part?.projectId ?? thread.projectId} branch={at.branch} own={at.part === null && thread.workspaceKind === "existing"} places={many ? places : null} at={there} pick={(id) => show(toPart(id === thread.id ? null : id))} run={place.flow ?? null} hrefOf={(flow) => chatViewHref(thread.id, { ...place, tab: "workflows", flow })} connected={connected} draft={at.part?.agent ? draftOf(`chat:${there}`) : draft} toChat={at.part?.agent ? () => showIn(there, show)({ tab: "agents", agent: null }) : toChat} />
       ) : tab === "artifacts" ? <ArtifactsPanel client={client} data={data} connected={connected} place={place} show={show} toChat={toChat} /> : <ResourcesPanel client={client} data={data} draft={draft} places={all} connect={connect} />}
     </>
   );

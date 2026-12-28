@@ -327,7 +327,7 @@ function unframed(given: string): string {
 }
 
 /** One line for a helper's row. */
-function doing(tool: string, text: string | null): string {
+export function doing(tool: string, text: string | null): string {
   const short = text === null ? "" : (text.split("\n")[0] ?? "").slice(0, 120);
   const name = short.split("/").at(-1) ?? "";
   switch (tool) {
@@ -359,8 +359,6 @@ function doing(tool: string, text: string | null): string {
       return "Asks the main agent something";
     case "mcp__user__add_folder":
       return "Adds a folder to this chat";
-    case "mcp__user__work_in":
-      return "Gives another repo its part";
     case "mcp__user__connections":
       return "Looks up which repos use it";
     case "mcp__user__chat_notes":
@@ -377,10 +375,23 @@ function doing(tool: string, text: string | null): string {
       return "Looks something up in the app";
     case "mcp__user__app_do":
       return "Prepares something for you";
+    case "mcp__user__servers":
+      return "Works with a server or cluster";
     case "mcp__user__workflows":
       return "Runs or looks at workflows";
     case "mcp__user__look":
       return "Looks at the page";
+    case "mcp__Artifacts__create":
+    case "mcp__Artifacts__update":
+      return "Makes an artifact";
+    case "mcp__Artifacts__read":
+    case "mcp__Artifacts__list":
+      return "Looks at artifacts";
+    case "mcp__Notes__add":
+      return "Writes a note for the next agent";
+    case "mcp__jira__ticket":
+    case "mcp__jira__my_tickets":
+      return "Looks in Jira";
     default:
       return "Uses a tool";
   }

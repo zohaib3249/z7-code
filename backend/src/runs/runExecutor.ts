@@ -138,6 +138,10 @@ export interface ExecutorDeps {
   skillsFor?: ((thread: Thread) => SessionSkills) | undefined;
   /** What a rule or page of the team is called, when Claude opens it. */
   pageOf?: ((thread: Thread, path: string) => string | null) | undefined;
+  /** What the chat decided about the same thing. */
+  decided?: ((threadId: string, text: string) => string) | undefined;
+  /** The skills a message seems to be about, for Claude. Empty = none. */
+  skillsNamed?: ((threadId: string, text: string, open: SessionSkills["openSkill"]) => string) | undefined;
   /** What the app put in front of an agent with a call. */
   rulesGiven?: ((callId: string) => RulesGiven | null) | undefined;
   /** Makes sure the chat's folder is there. `notes` = for the user. An AppError says why it can't be. */
@@ -257,7 +261,7 @@ function forgetConversation(run: Run, store: ChatStore): void {
 }
 
 /** Null = the server is shutting down, "again" = a limit came before Claude got it. */
-async function answer(begun: Run, handle: RunHandle, timeline: Timeline, { store, sessions, signal, skillsFor, pageOf, rulesGiven, folderFor, filesFor, asks, snapshots, plans, checklist, autoNote, flagged, tooLong, stopGraceMs = STOP_GRACE_MS, stepMs = STEP_MS }: ExecutorDeps): Promise<RunEnd | "again" | null> {
+async function answer(begun: Run, handle: RunHandle, timeline: Timeline, { store, sessions, signal, skillsFor, pageOf, skillsNamed, decided, rulesGiven, folderFor, filesFor, asks, snapshots, plans, checklist, autoNote, flagged, tooLong, stopGraceMs = STOP_GRACE_MS, stepMs = STEP_MS }: ExecutorDeps): Promise<RunEnd | "again" | null> {
   const thread = store.getThread(begun.threadId);
   const message = store.getItem(begun.userItemId);
   if (!thread || !message || message.text === null) throw new Error("the chat or its message is gone");
@@ -318,7 +322,7 @@ async function answer(begun: Run, handle: RunHandle, timeline: Timeline, { store
   if (!started) plans?.began(run);
   // What belongs to the app's own tools, which only Claude has.
   const withTools = providerOf(run.model) === "claude";
-  const notes = [cutOffNote(run, store), snapshots?.undoneNote(run), await snapshots?.changedNote(run, folder), ...(withTools ? [await plans?.note(run, started, folder), autoNote?.(run, started !== undefined)] : [])].flatMap((n) => (n ? [`${n}\n\n`] : [])).join("");
+  const notes = [cutOffNote(run, store), snapshots?.undoneNote(run), await snapshots?.changedNote(run, folder), ...(withTools ? [await plans?.note(run, started, folder), autoNote?.(run, started !== undefined), shorten ? null : skillsNamed?.(run.threadId, text, skills?.openSkill), shorten ? null : decided?.(run.threadId, text)] : [])].flatMap((n) => (n ? [`${n}\n\n`] : [])).join("");
   if (signal.aborted) return null;
   if (handle.stopped.aborted) return STOPPED;
   if (handle.paused) return "again";

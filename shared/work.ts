@@ -256,6 +256,9 @@ export interface AgreedRow {
   answer: string | null;
   /** The user left it to Claude, and Claude has not said yet what it picked. */
   left: boolean;
+  /** Who decided it. Null = noted before that was kept. */
+  by: "user" | "agent" | null;
+  why: string | null;
 }
 export interface Agreed {
   rows: AgreedRow[];

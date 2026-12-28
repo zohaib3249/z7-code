@@ -1,7 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { Settings } from "../../../../shared/protocol.ts";
 import { sizeText } from "../../logic/artifacts.ts";
-import { ASLEEP, AWAKE, awakeText, batteryText, biggest, diskText, memoryText, networkText } from "../../logic/computer.ts";
+import { asleep, AWAKE, awakeText, batteryText, biggest, diskText, LID_CLOSED, lidText, memoryText, networkText } from "../../logic/computer.ts";
+import { plainError } from "../../logic/errors.ts";
 import { choices } from "../../logic/pick.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, ErrorText, Switch } from "../bits.tsx";
@@ -34,13 +35,14 @@ export function ComputerSection({ client, settings, onCopies }: { client: WsClie
             below={
               <>
                 {awake.says}
-                <p className="mt-1.5 max-w-[62ch] text-sm text-quiet">{ASLEEP}</p>
+                <p className="mt-1.5 max-w-[62ch] text-sm text-quiet">{asleep(v.awake.lid?.on === true)}</p>
               </>
             }
           >
             <Select aria-label="Keep this Mac awake" className="text-sm" value={settings.stayAwake} disabled={awake.busy} onPick={(stayAwake) => void awake.save({ stayAwake })} options={choices(AWAKE)} />
           </Row>
           {settings.stayAwake !== "never" && <CheckRow title="Keep the display on too" about="Off: it goes dark as set in System Settings, and agents work on" on={settings.displayToo} saver={display} onChange={(displayToo) => void display.save({ displayToo })} />}
+          {settings.stayAwake !== "never" && v.battery && v.awake.lid && <LidRow client={client} lid={v.awake.lid} />}
           {v.battery && (
             <NumberRow
               title="On battery, stop agents below"
@@ -71,6 +73,29 @@ export function ComputerSection({ client, settings, onCopies }: { client: WsClie
         </>
       )}
     </Section>
+  );
+}
+
+function LidRow({ client, lid }: { client: WsClient; lid: { on: boolean; problem: string | null } }) {
+  const [state, setState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  const turn = async (on: boolean) => {
+    setState({ busy: true, error: null });
+    const error = await client.request("computer.lid", { on }).then(() => null, plainError);
+    setState({ busy: false, error });
+  };
+  return (
+    <Row
+      title="Keep working with the lid closed"
+      about={<Said text={state.busy && !lid.on ? "macOS asks for your password in a window on this Mac" : lidText(lid)} bad={lid.problem !== null} />}
+      below={
+        <>
+          <ErrorText>{state.error}</ErrorText>
+          {lid.on && <p className="mt-1.5 max-w-[62ch] text-sm text-quiet">{LID_CLOSED}</p>}
+        </>
+      }
+    >
+      <Switch on={lid.on} label="Keep working with the lid closed" disabled={state.busy} onChange={(on) => void turn(on)} />
+    </Row>
   );
 }
 

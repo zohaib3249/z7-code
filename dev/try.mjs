@@ -30,11 +30,17 @@ const env = {
   Z7_GH_PATH: join(FAKES, "fakeGh.mjs"),
   FAKE_GH: join(TRY, "gh.json"),
   Z7_CLAUDE_PATH: join(FAKES, "fakeClaudeCli.mjs"),
+  // The made-up Claude really asks the MCP servers of a chat.
+  FAKE_CLAUDE_CONNECTS: "1",
   FAKE_ARTIFACTS: join(TRY, "artifacts.json"),
   Z7_KEYCHAIN_PATH: join(FAKES, "fakeSecurity.mjs"),
   FAKE_KEYCHAIN: join(TRY, "keychain.json"),
   Z7_KUBECTL_PATH: join(BACKEND, "src/database/kube/test/fakeKubectl.mjs"),
   FAKE_KUBECTL: join(TRY, "cluster/cluster.json"),
+  Z7_AWS_PATH: join(BACKEND, "src/servers/test/fakeAws.mjs"),
+  Z7_DOCKER_BIN: join(BACKEND, "src/servers/test/docker"),
+  FAKE_DOCKER: join(TRY, "docker.json"),
+  Z7_DOWNLOADS_PATH: join(TRY, "home/Downloads"),
   Z7_TRASH_PATH: join(FAKES, "fakeTrash.mjs"),
   FAKE_TRASH: join(TRY, "trash"),
   Z7_COMPUTER_FILE: join(TRY, "computer.json"),
@@ -49,6 +55,7 @@ const PARTS = [
   { name: "slack", port: 4778, cwd: BACKEND, args: [join(FAKES, "fakeSlack.ts"), "4778"] },
   { name: "google", port: 4779, cwd: BACKEND, args: [join(FAKES, "fakeGoogle.ts"), "4779"] },
   { name: "git", port: 4395, cwd: BACKEND, args: [join(import.meta.dirname, "hub.mjs"), join(TRY, "hub"), "4395"] },
+  { name: "sshd", port: 4322, cwd: BACKEND, args: [join(import.meta.dirname, "sshd.ts"), join(TRY, "servers"), "4322"] },
   { name: "backend", port: 4310, cwd: BACKEND, args: [join(BACKEND, "src/index.ts")] },
   { name: "page", port: 5310, cwd: join(REPO, "frontend"), args: [join(REPO, "frontend/node_modules/vite/bin/vite.js"), "--strictPort"] },
 ];
@@ -98,6 +105,7 @@ async function start(parts) {
     if (part.name === "backend") {
       addDatabases(pids);
       addSessions();
+      addServers();
       buildCluster(join(TRY, "cluster"), Number(POSTGRES.port));
     }
     if (await answers(part.port)) throw new Error(`Port ${part.port} is used by another program, so "${part.name}" can't start. See which one with: lsof -nP -iTCP:${part.port} -sTCP:LISTEN`);
@@ -127,6 +135,14 @@ function addSessions() {
   const done = join(TRY, "sessions");
   if (existsSync(done)) return;
   execFileSync(process.execPath, [join(import.meta.dirname, "sessions.ts"), join(TRY, "home")], { cwd: BACKEND, env, stdio: ["ignore", "inherit", "inherit"] });
+  writeFileSync(done, new Date().toISOString());
+}
+
+/** The same for the page "Servers": they are all the one made-up server. */
+function addServers() {
+  const done = join(TRY, "servers/saved");
+  if (existsSync(done)) return;
+  execFileSync(process.execPath, [join(import.meta.dirname, "servers.ts"), join(TRY, "servers"), "4322"], { cwd: BACKEND, env, stdio: ["ignore", "inherit", "inherit"] });
   writeFileSync(done, new Date().toISOString());
 }
 
@@ -178,7 +194,7 @@ try {
   else {
     if (what !== "start") await stop(chosen);
     // The backend comes with its Postgres, also in a try from before there was one.
-    if (what !== "stop") await start(only === "backend" ? PARTS.filter((p) => p.name === "postgres" || p.name === "backend") : chosen);
+    if (what !== "stop") await start(only === "backend" ? PARTS.filter((p) => p.name === "postgres" || p.name === "sshd" || p.name === "backend") : chosen);
   }
   console.log(what === "stop" ? "Stopped." : `Ready: ${PAGE}   (data and logs: ${TRY})`);
 } catch (err) {

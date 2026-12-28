@@ -8,7 +8,7 @@ const MODES = ["brainstorm", "plan", "investigate", "debug"] as const;
 
 test("on Auto Claude picks the way and is told only about that one, with the same words as the mode of that name", async () => {
   const [way, ...others] = chatTools("auto");
-  assert.deepEqual([way!.name, ...others.map((t) => t.name)], ["way", "agree", "leave_out", "plan"]);
+  assert.deepEqual([way!.name, ...others.map((t) => t.name)], ["way", "plan"]);
   for (const mode of MODES) {
     assert.ok(String(await way!.run({ way: mode })).startsWith(WAYS[mode]), mode);
     assert.ok(modeStart(mode).includes(WAYS[mode]), mode);

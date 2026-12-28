@@ -25,8 +25,7 @@ import type { Elsewhere, Found } from "./elsewhere.ts";
 export const ADD_FOLDER = `mcp__${USER_SERVER}__add_folder`;
 
 /** For every agent that may change files. `list` = what is on it besides the chat's own folder. */
-export const foldersText = (list: readonly string[]) => `# Folders of this chat
-When the work needs another repo, another branch or any other folder, put it on this chat's list with ${ADD_FOLDER} (find it with ToolSearch if you don't see it) and work there yourself, with your normal tools and full paths. Do it as soon as you know what has to change there: don't ask whether you may, and don't leave it to the user. Test and commit in each repo by itself.${list.length === 0 ? "" : `\nOn the list now, besides your own folder:\n${list.map((l) => `- ${l}`).join("\n")}`}`;
+export const foldersText = (list: readonly string[]) => (list.length === 0 ? "" : `# Folders of this chat\nBesides your own these are on this chat's list, and you work in them too:\n${list.map((l) => `- ${l}`).join("\n")}`);
 
 const APP = join(import.meta.dirname, "../../..");
 const SYSTEM = ["/System", "/Library", "/Applications", "/usr", "/bin", "/sbin", "/opt", "/dev", "/private/etc", "/private/var/db", "/private/var/root"];

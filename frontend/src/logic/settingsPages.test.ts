@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readRoute } from "./route.ts";
-import { findSettings, readSettings, SETTINGS_PAGES, settingsHref } from "./settingsPages.ts";
+import { findSettings, readSettings, SETTINGS_PAGES, settingsHref, settingsPageOf } from "./settingsPages.ts";
 
 test("each page of Settings has an address that leads back to it; dialogs open over theirs", () => {
   for (const { id } of SETTINGS_PAGES) {
     const route = readRoute(settingsHref(id));
-    if (id === "limits") assert.equal(route.page, "limits");
-    else assert.deepEqual("rest" in route && readSettings(route.rest), { page: id, dialog: null, which: undefined });
+    assert.equal(settingsPageOf(route), id);
   }
+  assert.deepEqual([settingsPageOf(readRoute("/skills/rules")), settingsPageOf(readRoute("/repos")), settingsPageOf(readRoute("/inbox"))], ["agents", "team", null]);
   assert.deepEqual(readSettings(["jira"]), { page: "apps", dialog: "jira", which: undefined });
   assert.deepEqual(readSettings(["database", "7"]), { page: "databases", dialog: "database", which: "7" });
   assert.deepEqual(readSettings(["database", "new"]), { page: "databases", dialog: "database", which: "new" });

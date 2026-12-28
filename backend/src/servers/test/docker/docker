@@ -1,0 +1,99 @@
+#!/usr/bin/env node
+// A made-up `docker` for trying things out: it keeps what there is in the file FAKE_DOCKER and never talks to a real one.
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+
+const file = process.env.FAKE_DOCKER ?? "/dev/null";
+const box = (c) => c.repeat(64);
+const shop = { "com.docker.compose.project": "shop" };
+const first = () => ({
+  containers: [
+    { ID: box("a"), Names: "metrics", Image: "grafana/grafana:12.3", up: true, ago: "3 days", Ports: "0.0.0.0:3000->3000/tcp, [::]:3000->3000/tcp", labels: {}, boot: "unless-stopped" },
+    { ID: box("b"), Names: "search", Image: "getmeili/meilisearch:v1.18", up: true, ago: "3 days", Ports: "127.0.0.1:7700->7700/tcp", labels: {}, boot: "always" },
+    { ID: box("c"), Names: "old-shop", Image: "registry.example.com/shop/web:2025-11", up: false, ago: "3 weeks", Ports: "", labels: {}, boot: "no" },
+    { ID: box("d"), Names: "shop-db-1", Image: "postgres:18", up: true, ago: "5 hours", Ports: "127.0.0.1:55432->5432/tcp", labels: shop, boot: "no" },
+    { ID: box("e"), Names: "shop-web-1", Image: "shop-web", up: true, ago: "5 hours", Ports: "0.0.0.0:8080->80/tcp, 443/tcp", labels: shop, boot: "no" },
+    { ID: box("f"), Names: "shop-worker-1", Image: "shop-web", up: false, ago: "2 hours", Ports: "", labels: shop, boot: "no" },
+  ],
+  images: [
+    ["1", "grafana/grafana", "12.3", "733MB"], ["2", "getmeili/meilisearch", "v1.18", "198MB"], ["3", "registry.example.com/shop/web", "2025-11", "412MB"],
+    ["4", "postgres", "18", "456MB"], ["5", "shop-web", "latest", "389MB"], ["6", "node", "24-slim", "231MB"], ["7", "<none>", "<none>", "388MB"],
+  ].map(([c, Repository, Tag, Size]) => ({ ID: `sha256:${box(c)}`, Repository, Tag, Size, CreatedSince: "2 weeks ago" })),
+  volumes: [["shop_db-data", shop, true], ["shop_uploads", shop, true], ["old-cache", {}, false]].map(([Name, labels, used]) => ({ Name, Driver: "local", labels, used })),
+  networks: [["7", "bridge", "bridge", {}], ["8", "host", "host", {}], ["9", "none", "null", {}], ["a1", "shop_default", "bridge", shop]].map(([c, Name, Driver, labels]) => ({ ID: c.repeat(64).slice(0, 64), Name, Driver, labels })),
+});
+const all = existsSync(file) && file !== "/dev/null" ? JSON.parse(readFileSync(file, "utf8")) : first();
+const save = () => writeFileSync(file, JSON.stringify(all));
+const args = process.argv.slice(2);
+const has = (...names) => names.some((n) => args.includes(n));
+const format = args[args.indexOf("--format") + 1] ?? "";
+const last = args.at(-1);
+const fail = (text) => {
+  process.stderr.write(`Error response from daemon: ${text}\n`);
+  process.exit(1);
+};
+const render = (row) => console.log(format.replace(/\{\{range.*?\{\{end\}\}/g, "").replace(/\{\{join[^}]*\}\}/g, "").replace(/\{\{\.Label "([^"]+)"\}\}/g, (_, l) => row.labels?.[l] ?? "").replace(/\{\{\.([\w.]+)\}\}/g, (_, k) => row[k] ?? ""));
+const seen = (c) => ({ ...c, State: c.up ? "running" : "exited", Status: c.up ? `Up ${c.ago}` : `Exited (${c.code ?? 1}) ${c.ago} ago`, Ports: c.up ? c.Ports : "" });
+const find = (id) => all.containers.find((c) => c.ID === id || c.Names === id || c.ID.startsWith(id)) ?? fail(`No such container: ${id}`);
+const inUse = (i) => all.containers.find((c) => c.Image === `${i.Repository}:${i.Tag}` || (i.Tag === "latest" && c.Image === i.Repository));
+
+if (all.off) {
+  process.stderr.write("failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running\n");
+  process.exit(1);
+}
+const [what, sub] = args;
+const each = (from, work) => args.slice(from).filter((a) => !a.startsWith("-")).forEach(work);
+if (what === "--version") console.log("Docker version 29.1.3");
+else if (what === "version") console.log("29.1.3");
+else if (what === "context") console.log(all.host ?? "unix:///var/run/docker.sock");
+else if (what === "ps") {
+  const rows = all.containers.filter((c) => c.up || has("-a", "-aq"));
+  if (has("-q", "-aq")) rows.forEach((c) => console.log(c.ID.slice(0, 12)));
+  else rows.map(seen).forEach(render);
+} else if (what === "inspect") each(3, (id) => {
+  const c = find(id);
+  render({ ...c, Id: c.ID, Name: `/${c.Names}`, "Config.Image": c.Image, "State.Status": c.up ? "running" : "exited", "State.ExitCode": c.up ? 0 : (c.code ?? 1), "State.StartedAt": "2026-12-28T08:00:00Z", "HostConfig.RestartPolicy.Name": c.boot, Path: "/run" });
+});
+else if (what === "stats") all.containers.filter((c) => c.up).forEach((c, i) => render({ ...c, CPUPerc: `${(i * 3.4 + 0.2).toFixed(2)}%`, MemUsage: `${i * 80 + 24}.5MiB / 7.75GiB` }));
+else if (what === "images") all.images.forEach(render);
+else if (what === "system") [["Images", 7, "2.8GB", "619MB (22%)"], ["Containers", all.containers.length, "61.2MB", "12.4MB (20%)"], ["Local Volumes", all.volumes.length, "1.2GB", "88MB (7%)"], ["Build Cache", 41, "3.1GB", "3.1GB"]].forEach(([Type, TotalCount, Size, Reclaimable]) => render({ Type, TotalCount, Size, Reclaimable }));
+else if (what === "volume" && sub === "ls") all.volumes.filter((v) => !args.includes("dangling=true") || !v.used).forEach((v) => (has("-q", "-qf") ? console.log(v.Name) : render(v)));
+else if (what === "network" && sub === "ls") all.networks.forEach(render);
+else if (what === "start" || what === "restart" || what === "stop") {
+  each(1, (id) => (Object.assign(find(id), { up: what !== "stop", code: 0, ago: "2 seconds" }), console.log(id)));
+  save();
+} else if (what === "update") (find(last).boot = args[2]), save();
+else if (what === "rm") {
+  each(1, (id) => {
+    const c = find(id);
+    if (c.up && !has("-f")) fail(`cannot remove container "/${c.Names}": container is running: stop the container before removing or force remove`);
+    all.containers = all.containers.filter((x) => x !== c);
+  });
+  save();
+} else if (what === "rmi") {
+  each(1, (id) => {
+    const i = all.images.find((x) => x.ID === id || `${x.Repository}:${x.Tag}` === id) ?? fail(`No such image: ${id}`);
+    const c = inUse(i);
+    if (c) fail(`conflict: unable to remove repository reference "${id}" (must force) - container ${c.ID.slice(0, 12)} is using its referenced image`);
+    all.images = all.images.filter((x) => x !== i);
+  });
+  save();
+} else if (what === "volume" && sub === "rm") {
+  const v = all.volumes.find((x) => x.Name === last) ?? fail(`get ${last}: no such volume`);
+  if (v.used) fail(`remove ${last}: volume is in use - [${box("d")}]`);
+  all.volumes = all.volumes.filter((x) => x !== v);
+  save();
+} else if (what === "network" && sub === "rm") {
+  if (all.containers.some((c) => c.up && c.labels["com.docker.compose.project"] === "shop")) fail(`error while removing network: network ${last} has active endpoints (name:"shop-web-1")`);
+  all.networks = all.networks.filter((n) => n.ID !== last);
+  save();
+} else if (sub === "prune") {
+  if (what === "container") all.containers = all.containers.filter((c) => c.up);
+  if (what === "image") all.images = all.images.filter(inUse);
+  save();
+  console.log(what === "builder" ? "ID\tRECLAIMABLE\nTotal:\t3.1GB" : "Total reclaimed space: 619MB");
+} else if (what === "logs") {
+  const line = (n) => console.log(`logger=http level=info msg="request done" status=200 n=${n}`);
+  for (let i = 1; i <= 12; i++) line(i);
+  if (has("--follow")) setInterval(() => line("new"), 2_000);
+} else if (what === "exec") console.log("a shell in the container");
+else fail(`unknown command: docker ${what}`);

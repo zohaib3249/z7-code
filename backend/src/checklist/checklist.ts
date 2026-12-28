@@ -12,7 +12,7 @@ import { APP_SAYS, USER_WRITES } from "../runs/userWrites.ts";
 
 /** For the chat's own agent, from the start. */
 export const CHECKLIST_TEXT = `# Checklist
-Whatever you build or change in three or more steps, or in several repos, gets a list before the first change; smaller work gets none. Load the tools for it once: ToolSearch with "select:TaskCreate,TaskUpdate". One point per step the user would recognise, with the check at the end as its own point. Set a point to in_progress when you start it and to completed as soon as it is done, not all at the end. The user sees it and may change it or comment on a point. End by saying which points are still open.`;
+A change in three or more steps, or in several repos, gets a list before the first one; smaller work gets none. Load its tools once: ToolSearch with "select:TaskCreate,TaskUpdate". One point per step the user would recognise, the check at the end as its own. Set a point to in_progress when you start it and to completed as soon as it is done. The user sees it and may change it. End by saying which points are still open.`;
 
 /** For another program than Claude, which has a list tool of its own or none. */
 export const OWN_LIST_TEXT = `# Checklist

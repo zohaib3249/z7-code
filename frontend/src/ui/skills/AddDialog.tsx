@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Added, Looked, LookItem } from "../../../../shared/protocol.ts";
-import { countOf, searchItems } from "../../logic/library.ts";
+import { countOf, searchItems, startsPrograms } from "../../logic/library.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, Dialog, ErrorText, TextField } from "../bits.tsx";
 import { useAction } from "../hooks.ts";
+import { MayDo } from "./PluginParts.tsx";
 
 export const LISTS = {
   plugin: { text: "anthropics/claude-plugins-official", label: "Browse plugins picked by Anthropic" },
@@ -28,7 +29,7 @@ export function AddDialog({ client, kind, start, onAdded, onClose }: { client: W
     void look.run(async () => {
       const found = await client.request("plugins.look", { text: what });
       setLooked(found);
-      const free = found.items.filter((i) => i.kind === kind && !i.here);
+      const free = found.items.filter((i) => i.kind === kind && !i.here && i.broken === null);
       setPicked(free.length === 1 ? [free[0]!.key] : []);
     });
   };
@@ -120,14 +121,22 @@ export function AddDialog({ client, kind, start, onAdded, onClose }: { client: W
 }
 
 function Item({ item, on, onChange }: { item: LookItem; on: boolean; onChange: (on: boolean) => void }) {
-  const has = item.kind !== "plugin" ? null : item.skills === null ? null : countOf({ skills: item.skills, tools: item.tools });
+  const has = item.kind !== "plugin" ? null : item.skills === null ? null : countOf({ ...item, skills: item.skills });
+  const closed = item.here || item.broken !== null;
   return (
-    <label className={`flex items-start gap-3 rounded-md px-2 py-2 ${item.here ? "opacity-60" : "cursor-pointer hover:bg-hover"}`}>
-      <input type="checkbox" className="mt-1" checked={on} disabled={item.here} onChange={(e) => onChange(e.target.checked)} />
+    <label className={`flex items-start gap-3 rounded-md px-2 py-2 ${closed ? "opacity-60" : "cursor-pointer hover:bg-hover"}`}>
+      <input type="checkbox" className="mt-1" checked={on} disabled={closed} onChange={(e) => onChange(e.target.checked)} />
       <span className="flex min-w-0 flex-1 flex-col [overflow-wrap:anywhere]">
         <span>{item.title}</span>
         {item.about && <span className="line-clamp-2 text-sm text-quiet">{item.about}</span>}
         {(item.here || has) && <span className="text-xs text-quiet">{item.here ? "Added already" : `${has}${item.left.length > 0 ? `. Not used here: ${item.left.join(" and ")}` : ""}`}</span>}
+        {item.broken && <span className="text-sm text-bad">{item.broken} Tell the people who made it.</span>}
+        {on && startsPrograms(item) && (
+          <span className="mt-1.5 flex flex-col gap-1 text-sm">
+            It runs programs on this computer, and stays off until you switch it on:
+            <MayDo of={item} className="text-quiet" />
+          </span>
+        )}
       </span>
     </label>
   );

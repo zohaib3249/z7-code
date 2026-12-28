@@ -2,7 +2,7 @@ import { STOPS, whenText } from "../../../shared/automationText.ts";
 import { AGENT_OF, isMode, MODE_NAMES } from "../../../shared/modes.ts";
 import { notHere } from "../../../shared/notHere.ts";
 import type { FoundChat } from "../../../shared/doing.ts";
-import type { AutomationFields, ToolServerFields } from "../../../shared/team.ts";
+import type { AutomationFields, Runs, ToolServerFields } from "../../../shared/team.ts";
 import type { ChatFrom, ChatMode, RepoName } from "../../../shared/work.ts";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import { checkReady, readFields } from "../automations/fields.ts";
@@ -590,6 +590,18 @@ function add(page: string): Do["run"] {
     return { said: [`Added: ${added.join(", ")}.`, ...notes, fill.length > 0 ? "A value is still missing. Fill it in under MCP servers, then it is on." : ""].filter(Boolean).join(" "), href: fill.length > 0 ? MCP_PAGE : page };
   };
 }
+const startsPrograms = (r: Runs) => r.scripts.length + r.commands.length + r.hooks.length > 0;
+/** What it may do on this computer, for the card. */
+const runs = (r: Runs): Ready["facts"] => {
+  const named = (all: Runs["scripts"]) => all.map((s) => `${s.name}: ${s.about} ${s.changes ? "May change files of the chat." : "Only reads."}`);
+  return [
+    ...(r.agents.length > 0 ? [listed("Agents", r.agents)] : []),
+    ...(r.scripts.length > 0 ? [listed("Programs agents may run", named(r.scripts))] : []),
+    ...(r.commands.length > 0 ? [listed("Programs you can run", named(r.commands))] : []),
+    ...(r.hooks.length > 0 ? [listed("Starts programs by itself", r.hooks)] : []),
+    ...(r.settings.length > 0 ? [listed("Asks you for", r.settings)] : []),
+  ];
+};
 const addPlugin: Do = {
   kind: "ask",
   name: "add_plugin",
@@ -602,6 +614,8 @@ const addPlugin: Do = {
     if (look.items.some((i) => i.kind === "tool")) throw wrong("This is an MCP server. Use `add_mcp_server`.");
     const names = words(given, "names");
     if (names.length === 0 && look.items.length > 1) throw wrong(`There are ${look.items.length} things in it. Ask the user which, then give \`names\`:\n${quoted(look.items.slice(0, 80).map((i) => `- ${i.title}${i.here ? " (added already)" : ""}: ${i.about.slice(0, 200)}`).join("\n"))}`);
+    const bad = (names.length === 0 ? look.items : look.items.filter((i) => names.includes(i.title))).find((i) => i.broken !== null);
+    if (bad) throw wrong(`${bad.title} can't be added. ${bad.broken}`);
     const items = names.length === 0 ? look.items : names.map((n) => theOne(look.items, n, "plugin or skill", (i) => [i.key, i.title]));
     return {
       words: `Add ${items.map((i) => `the ${i.kind} ${i.title}`).join(", ")}`,
@@ -613,11 +627,12 @@ const addPlugin: Do = {
           ...(i.about ? [fact("It says about itself", i.about)] : []),
           i.skills === null ? fact("Skills", "Known once it is added") : listed(many(i.skills.length, "Skill"), i.skills),
           ...(i.tools.length > 0 ? [listed("MCP servers, which run programs", i.tools)] : []),
+          ...runs(i.runs),
           ...(i.left.length > 0 ? [fact("Not used here", i.left.join(", "))] : []),
           ...(i.here ? [fact("Replaces", "The one you added before")] : []),
         ]),
       ],
-      careful: ["Agents in every repo follow what stands in it. Only add it if you trust who made it."],
+      careful: [...(items.some((i) => i.tools.length > 0 || startsPrograms(i.runs)) ? ["It runs programs on this computer, so it stays off until you switch it on in Settings under Plugins."] : []), "Agents in every repo follow what stands in it. Only add it if you trust who made it."],
       with: { look: look.id, keys: items.map((i) => i.key) },
     };
   },
@@ -663,7 +678,7 @@ const removeOf = (name: string, about: string, list: string, find: Parameters<ty
 });
 const plugin: Parameters<typeof turnOf>[3] = async (given, ctx) => {
   const p = theOne((await ctx.read("plugins.list", {})).plugins, str(given, "name"), "plugin or skill", (x) => [x.id, x.title]);
-  return { id: p.id, title: `the ${p.kind} ${p.title}`, on: p.on, facts: [exact("From", p.from), listed(many(p.skills.length, "Skill"), p.skills.map((s) => s.name)), ...(p.tools.length > 0 ? [listed("MCP servers", p.tools)] : [])] };
+  return { id: p.id, title: `the ${p.kind} ${p.title}`, on: p.on, facts: [exact("From", p.from), listed(many(p.skills.length, "Skill"), p.skills.map((s) => s.name)), ...(p.tools.length > 0 ? [listed("MCP servers", p.tools)] : []), ...runs(p.runs)] };
 };
 const server: Parameters<typeof turnOf>[3] = async (given, ctx) => {
   const s = theOne((await ctx.read("tools.list", {})).servers, str(given, "name"), "MCP server", (x) => [x.id, x.name]);

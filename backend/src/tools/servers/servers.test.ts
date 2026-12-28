@@ -112,6 +112,7 @@ test("fields that can't work, or would show a secret, are refused with what to d
   const no = (patch: Record<string, unknown>, why: RegExp) => assert.rejects(servers.save(null, { ...program(), ...patch }), why);
   await no({ name: "9" }, /short name/);
   await no({ name: "jira" }, /already used by the app/);
+  await no({ name: "plugin-notes" }, /can't start with plugin-/);
   await no({ command: "npx notes" }, /only the program/);
   await no({ command: "" }, /program to start/);
   await no({ args: ["--key", `sk-${"a1".repeat(15)}`] }, /looks like a password or key/);

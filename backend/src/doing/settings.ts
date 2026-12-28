@@ -50,6 +50,7 @@ export const BY_HAND_ONLY = {
   copiesFolder: "a folder is picked on its page",
   savedMessages: "the user's own words",
   setupDone: "of the app itself",
+  lidToo: "macOS asks for the password",
   notices: "the browser asks for it",
 } as const satisfies Partial<Record<Key, string>>;
 

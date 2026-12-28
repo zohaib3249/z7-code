@@ -40,12 +40,13 @@ export interface Tunnel {
 
 const USUAL: Record<DbKind, number> = { postgres: 5432, mysql: 3306, sqlserver: 1433, sqlite: 0 };
 
-/** Everything the app does with Kubernetes. It only reads, forwards a port, and runs our helper in a pod while connected; nothing in a cluster is changed. */
+/** What the databases need of Kubernetes. It only reads, forwards a port, and runs our helper in a pod while connected; nothing in a cluster is changed. */
 export class Kube {
-  private readonly kubectl: Kubectl;
+  /** Also for the page Servers (servers/clusters.ts). */
+  readonly kubectl: Kubectl;
   private readonly tunnels = new Set<Tunnel>();
 
-  constructor(options: { program?: string | undefined; env?: NodeJS.ProcessEnv } = {}) {
+  constructor(options: { program?: string | undefined; env?: NodeJS.ProcessEnv; more?: string } = {}) {
     this.kubectl = new Kubectl(options);
   }
 

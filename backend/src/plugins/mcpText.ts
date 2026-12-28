@@ -43,8 +43,9 @@ function valueOf(name: string, value: string, known: boolean | "plain", env: Nod
   return { name, value, secret };
 }
 
+/** Without "plugin-" in front: that name is kept for the scripts of plugins. */
 export const nameOf = (title: string): string => {
-  const name = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^[^a-z]+|-+$/g, "").slice(0, 40);
+  const name = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^(?:[^a-z]+|plugin-(?=.))+|-+$/g, "").slice(0, 40);
   return name === "" ? "tool" : name;
 };
 

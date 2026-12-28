@@ -88,7 +88,7 @@ test("another repo goes on the list of the chat, also one that is only on GitHub
   assert.deepEqual([part.partOf, part.branch, part.runState], [s.threadId, "send-total", "idle"]);
   assert.deepEqual(s.parts().map((p) => [p.repo, p.branch, p.given]), [["api", "send-total", []]]);
   assert.deepEqual(await s.connect(part.projectId, { branch: "send-total" }), got, "twice is once");
-  assert.match(s.team.skillsFor(s.thread()).instructions, /On the list now[^]*api \(branch send-total\): /);
+  assert.match(s.team.skillsFor(s.thread()).instructions, /# Folders of this chat[^]*api \(branch send-total\): /);
   assert.match(String(await s.connect(s.web.project.id, { new: "x" }, got.threadId)), /part of another chat/);
 
   // What is written beside it goes to the chat's own agent, once the repo is here.

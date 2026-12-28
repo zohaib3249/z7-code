@@ -57,7 +57,7 @@ test("a chat that began with an older main agent gets the team of now; another p
   assert.ok(team.skillsFor(old).agent!.helpers.some((h) => h.name === "new-one"));
   const kept = team.skillsFor(picked);
   assert.match(kept.instructions, /INVESTIGATOR-TEXT/);
-  assert.deepEqual(kept.agent!.helpers.map((h) => h.name), ["helper"]);
+  assert.ok(!kept.agent!.helpers.some((h) => h.name === "new-one"));
 });
 
 test("a broken agent of a connected repo, or no rules repo, doesn't stop the chat", (t) => {
@@ -96,7 +96,7 @@ test("what an agent owes the other repos reaches the user's own coder, tester an
   const thread = start(null);
   const prompts = () => Object.fromEntries(team.skillsFor(thread).agent!.helpers.map((h) => [h.name, h.prompt]));
   const now = prompts();
-  for (const name of ["coder", "tester", "reviewer"]) assert.match(now[name]!, new RegExp(`OUR-OWN-${name}[^]*What you owe the other repos[^]*connections with \`uses\``), name);
+  for (const name of ["coder", "tester", "reviewer"]) assert.match(now[name]!, new RegExp(`OUR-OWN-${name}[^]*What you owe the other repos[^]*connections says how`), name);
   assert.match(now.coder!, /keep it working for them[^]*edit another repo only in a folder on this chat's list/);
   assert.match(now.planner!, /OUR-OWN-planner[^]*Name every repo that uses it/);
   assert.doesNotMatch(now[NAME]!, /What you owe/);
@@ -108,7 +108,7 @@ test("what an agent owes the other repos reaches the user's own coder, tester an
   // What only it can do is not told to helpers.
   assert.match(instructions, /add_folder/);
   for (const name of ["coder", "planner", NAME]) assert.doesNotMatch(now[name]!, /offer_repo|start_program/, name);
-  for (const name of ["coder", "planner"]) assert.match(now[name]!, /# Folders of this chat[^]*add_folder/, name);
+  for (const name of ["coder", "tester"]) assert.match(now[name]!, /To change another repo or branch: mcp__user__add_folder/, name);
 
   // The ticket goes to all, with its folder open for them.
   team.tickets.keep(thread.id, { key: "APP-1", title: "TICKET-TITLE", status: "To Do", type: null, assignee: null, phase: "todo", labels: [], url: "", updatedAt: "", assignedToMe: true, due: null, text: "TICKET-TEXT", reporter: null });

@@ -8,7 +8,7 @@ export type RuleWhen = "always" | "ui" | "tests" | "files" | "needed";
 
 export interface RuleRef {
   /** `also` = read by Claude Code itself, only shown here. */
-  place: Exclude<SkillPlace, "builtin"> | "also";
+  place: Exclude<SkillPlace, "builtin" | "plugin"> | "also";
   /** Below the folder of its place: `code.md`, `rules/ui.md`, `git.md`. */
   path: string;
 }

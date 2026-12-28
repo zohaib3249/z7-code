@@ -11,8 +11,10 @@ export interface OwnTool {
   shape?: Record<string, unknown>;
   /** In view from the start. Else Claude looks it up when it needs it. */
   always?: boolean;
+  /** It changes things, so Claude Code asks as the chat's mode says. */
+  changes?: boolean;
   /** `jpeg` = a picture for Claude, as base64. */
-  run(given: Record<string, string>, /** Claude's id of this call. */ callId?: string): Promise<string | { text: string; jpeg: string }>;
+  run(given: Record<string, string>, /** Claude's id of this call. */ callId?: string, /** It is not wanted any more. */ signal?: AbortSignal): Promise<string | { text: string; jpeg: string }>;
 }
 export class OwnToolError extends Error {}
 
@@ -30,14 +32,15 @@ interface Wire {
 
 /**
  * Tools that run inside the app, in the shape the Agent SDK takes (Model Context Protocol). They only read, so
- * Claude may use them without asking. One per Claude process.
+ * Claude may use them without asking, except those that say otherwise. One per Claude process.
  */
 export function ownServer(name: string, tools: readonly OwnTool[]): McpSdkServerConfigWithInstance {
-  const answer = async ({ method, params = {} }: Message): Promise<unknown> => {
+  const going = new Map<unknown, AbortController>();
+  const answer = async ({ id, method, params = {} }: Message): Promise<unknown> => {
     if (method === "initialize") return { protocolVersion: params.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name, version: "1" } };
     if (method === "ping") return {};
     if (method === "tools/list") {
-      return { tools: tools.map((t) => ({ name: t.name, description: t.about, annotations: { readOnlyHint: true }, ...(t.always ? { _meta: { "anthropic/alwaysLoad": true } } : {}), inputSchema: t.shape ?? { type: "object", properties: Object.fromEntries(Object.entries({ ...t.takes, ...t.mayTake }).map(([key, description]) => [key, { type: "string", description }])), required: Object.keys(t.takes) } })) };
+      return { tools: tools.map((t) => ({ name: t.name, description: t.about, annotations: { readOnlyHint: t.changes !== true }, ...(t.always ? { _meta: { "anthropic/alwaysLoad": true } } : {}), inputSchema: t.shape ?? { type: "object", properties: Object.fromEntries(Object.entries({ ...t.takes, ...t.mayTake }).map(([key, description]) => [key, { type: "string", description }])), required: Object.keys(t.takes) } })) };
     }
     if (method !== "tools/call") return undefined;
     const say = (text: string, isError = false) => ({ content: [{ type: "text", text }], ...(isError ? { isError } : {}) });
@@ -46,13 +49,17 @@ export function ownServer(name: string, tools: readonly OwnTool[]): McpSdkServer
     const given = (params.arguments ?? {}) as Record<string, unknown>;
     const missing = Object.keys(tool.takes).find((key) => typeof given[key] !== "string" || given[key] === "");
     if (missing) return say(`Give "${missing}": ${tool.takes[missing]}`, true);
+    const stop = new AbortController();
+    going.set(id, stop);
     try {
-      const said = await tool.run(given as Record<string, string>, (params._meta as { "claudecode/toolUseId"?: string } | undefined)?.["claudecode/toolUseId"]);
+      const said = await tool.run(given as Record<string, string>, (params._meta as { "claudecode/toolUseId"?: string } | undefined)?.["claudecode/toolUseId"], stop.signal);
       if (typeof said === "string") return say(said);
       return { content: [{ type: "text", text: said.text }, { type: "image", data: said.jpeg, mimeType: "image/jpeg" }] };
     } catch (err) {
       if (!(err instanceof OwnToolError)) console.error(`the tool ${name} ${tool.name} failed`, err);
       return say(err instanceof OwnToolError ? err.message : "This did not work. Go on without it.", true);
+    } finally {
+      going.delete(id);
     }
   };
   let wire: Wire | null = null;
@@ -60,6 +67,7 @@ export function ownServer(name: string, tools: readonly OwnTool[]): McpSdkServer
     async connect(to: Wire) {
       wire = to;
       to.onmessage = (message) => {
+        if (message.method === "notifications/cancelled") return going.get(message.params?.requestId)?.abort();
         if (message.id === undefined || message.method === undefined) return;
         const { id } = message;
         void answer(message).then((result) => to.send(result === undefined ? { jsonrpc: "2.0", id, error: { code: -32601, message: "not known" } } : { jsonrpc: "2.0", id, result })).catch(() => {});

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FlowJob, FlowLine, FlowRun, FlowRunRow, Workflow } from "../../../shared/workflows.ts";
 import { readRoute, workflowsHref } from "./route.ts";
-import { firstJob, fixFrom, fixText, grouped, lasted, limitText, mayFollow, mayRun, newest, placeText, startsText, usual } from "./workflows.ts";
+import { firstJob, fixFrom, fixText, grouped, lasted, limitText, mayFollow, mayRun, asksFirst, placeText, startsText, usual } from "./workflows.ts";
 
 const job = (name: string, state: FlowJob["state"], steps: FlowJob["steps"] = []): FlowJob => ({ key: name, name, state, note: null, needs: [], steps, startedAt: null, endedAt: null });
 const flow = (more: Partial<Workflow> = {}): Workflow => ({ file: "ci.yml", name: "CI", events: ["push", "pull_request"], inputs: [], jobs: [], keys: [], problem: null, auto: false, last: null, ...more });
@@ -60,7 +60,8 @@ test("a chat is told what failed and works where the branch is", () => {
   assert.deepEqual(fixFrom("x", [{ branch: "x", folder: "copy", unsaved: 0 }]), { branch: "x" });
 });
 
-test("of each workflow the newest run", () => {
-  const run = (id: string, file: string) => ({ id, file }) as FlowRunRow;
-  assert.deepEqual(newest([run("3", "a"), run("2", "b"), run("1", "a")]).map((r) => r.id), ["3", "2"]);
+test("one that asks for something first gets the dialog, the others start at once", () => {
+  const input = { name: "to", about: "", kind: "text" as const, options: [], usual: "x", needed: false };
+  assert.equal(asksFirst(flow({ events: ["push"], inputs: [input] })), false);
+  assert.equal(asksFirst(flow({ events: ["workflow_dispatch"], inputs: [input] })), true);
 });

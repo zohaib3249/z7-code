@@ -44,12 +44,14 @@ export class Awake {
   private notBefore = 0;
   private want: { on: boolean; display: boolean } = { on: false, display: false };
   private readonly changed: () => void;
+  private readonly failed: string;
 
   /** `start` null = not on this computer. */
-  constructor(start: StartHolder | null, now: () => number, changed: () => void) {
+  constructor(start: StartHolder | null, now: () => number, changed: () => void, failed = "This Mac can’t be kept awake right now. It is tried again in a few minutes. Until then turn off sleep in System Settings if you need it awake.") {
     this.startHolder = start;
     this.now = now;
     this.changed = changed;
+    this.failed = failed;
   }
 
   get on(): boolean {
@@ -57,7 +59,12 @@ export class Awake {
   }
   get problem(): string | null {
     if (this.startHolder === null) return "The app can do this only on a Mac.";
-    return this.want.on && this.deaths >= TOLD_AFTER ? "This Mac can’t be kept awake right now. It is tried again in a few minutes. Until then turn off sleep in System Settings if you need it awake." : null;
+    return this.want.on && this.deaths >= TOLD_AFTER ? this.failed : null;
+  }
+
+  /** What runs now has ended. */
+  async ended(): Promise<void> {
+    await this.held?.holder.gone;
   }
 
   /** Call it as often as you like. */

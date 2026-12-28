@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import { autoWork, isAuto, Stopped } from "./fakeAuto.mjs";
 import { csvPlan, SMALL_PLAN } from "./fakePlans.ts";
 import { fakeAnswer, fakeFix } from "./fakeAnswers.mjs";
+import { callTool, reaches } from "./fakeMcp.mjs";
 
 /** An account of its own (CLAUDE_CONFIG_DIR): signed in once `auth login` ran there. Its sign-in lies in the stand-in Keychain, as the real one's. */
 const accountFolder = /-accounts\/claude\//.test(process.env.CLAUDE_CONFIG_DIR ?? "") ? process.env.CLAUDE_CONFIG_DIR : undefined;
@@ -294,6 +295,74 @@ async function own(server, name, args) {
   const { result: r, error } = (await reply)?.mcp_response ?? {};
   return { text: r?.content?.map((c) => c.text).join("") ?? error?.message ?? "Stopped", failed: r?.isError === true || !r };
 }
+/** A helper begins, as far as the app has to know. */
+async function starts(agent) {
+  const call = randomUUID();
+  const input = { subagent_type: agent, description: "Look", prompt: "Look" };
+  await before({}, call, "Agent", input);
+  use(call, "Agent", input);
+  out({ type: "system", subtype: "task_started", task_id: `agent-${agent}`, tool_use_id: call, subagent_type: agent });
+  return call;
+}
+/** `may I: [{"tool":"Bash","input":{…},"agent":"coder"}]`: only asks the app, does nothing. */
+async function mayI(steps) {
+  const running = {};
+  const said = [];
+  for (const { tool, input, agent = "" } of steps) {
+    if (agent !== "") running[agent] ??= await starts(agent);
+    const { permissionDecision: how, permissionDecisionReason: why = "" } = await before(agent === "" ? {} : { agent_id: `agent-${agent}`, agent_type: agent }, randomUUID(), tool, input);
+    said.push({ how: how ?? "nothing said", why });
+  }
+  for (const call of Object.values(running)) used(call, "Asked", false);
+  await say([JSON.stringify(said)]);
+}
+/** "what were you given": all the app sent, and the tools that are really there, as JSON. */
+async function given(whole) {
+  const tools = {};
+  for (const [name, { type }] of Object.entries(servers)) {
+    if (type !== "sdk") continue;
+    const request_id = randomUUID();
+    const reply = new Promise((r) => permissionReplies.set(request_id, r));
+    out({ type: "control_request", request_id, request: { subtype: "mcp_message", server_name: name, message: { jsonrpc: "2.0", id: request_id, method: "tools/list" } } });
+    tools[name] = (await reply)?.mcp_response?.result?.tools.map((t) => ({ name: t.name, about: t.description, always: t._meta?.["anthropic/alwaysLoad"] === true })) ?? [];
+  }
+  // The app's own check, for the main agent and each helper: "" = it may.
+  const may = {};
+  for (const agent of ["", ...Object.keys(start.agents ?? {})]) {
+    may[agent] = {};
+    const call = agent === "" ? null : await starts(agent);
+    for (const name of Object.entries(tools).flatMap(([server, all]) => all.map((t) => `mcp__${server}__${t.name}`))) {
+      const said = await before(agent === "" ? {} : { agent_id: `agent-${agent}`, agent_type: agent }, randomUUID(), name, {});
+      may[agent][name] = said.permissionDecision === "deny" ? said.permissionDecisionReason : "";
+    }
+    if (call !== null) used(call, "Looked", false);
+  }
+  await say([JSON.stringify({ message: whole, start, may, words: process.argv.slice(2), tools, others: Object.keys(servers).filter((n) => servers[n].type !== "sdk") })]);
+}
+/** "mcp: notes search_notes {…}": calls a tool of the user's own server for real. False = Stop was pressed. */
+async function callsServer(words) {
+  const [, server, tool, args = "{}"] = /^(\S+) (\S+)\s*([^]*)$/.exec(words) ?? [];
+  const to = servers[server];
+  if (!to) return void (await say([`There is no server ${server} in this chat.`]));
+  const id = `toolu_${randomUUID().slice(0, 12)}`;
+  const input = JSON.parse(args || "{}");
+  const name = `mcp__${server}__${tool}`;
+  const said = await before({}, id, name, input);
+  use(id, name, input);
+  if (said.permissionDecision === "deny") return void used(id, said.permissionDecisionReason, true);
+  if (said.permissionDecision !== "allow") {
+    const request_id = randomUUID();
+    const reply = new Promise((r) => permissionReplies.set(request_id, r));
+    out({ type: "control_request", request_id, request: { subtype: "can_use_tool", tool_name: name, input, tool_use_id: id } });
+    const answer = await reply;
+    if (answer === null) return false;
+    if (answer.behavior !== "allow") return void used(id, answer.message, true);
+  }
+  const { text, failed } = await callTool(to, tool, input).catch((err) => ({ text: err.message, failed: true }));
+  used(id, text, failed);
+  await say([failed ? `The tool did not work: ${text}` : `The tool says: ${text}`]);
+}
+
 /** One call of the artifact tools, its input written bit by bit. False = Stop was pressed. */
 async function artifact(tool, input, pause = 0, parent = null) {
   const id = `toolu_${randomUUID().slice(0, 12)}`;
@@ -451,7 +520,23 @@ async function answer(msg) {
     process.exit(1);
   }
   if (text === "info") await say([JSON.stringify({ pid: process.pid, turns, resumed: resumed ?? null, resumeAt: arg("resume-session-at") ?? null })]);
-  else if (text === "env") await say([JSON.stringify({ parent: process.env.CLAUDECODE ?? null, entry: process.env.CLAUDE_CODE_ENTRYPOINT, key: process.env.ANTHROPIC_API_KEY ?? null, cwd: process.cwd() })]);
+  else if (text.includes("what were you given")) await given(whole);
+  else if (text.startsWith("may I: ")) await mayI(JSON.parse(text.slice(7)));
+  else if (text.startsWith("own: ")) {
+    // "own: agree {…}": one of the app's own tools (server "user"), for real.
+    const [, tool, args = "{}"] = /^(\S+)\s*([^]*)$/.exec(text.slice(5)) ?? [];
+    const id = `toolu_${randomUUID().slice(0, 12)}`;
+    const input = JSON.parse(args || "{}");
+    use(id, `mcp__user__${tool}`, input);
+    const said = await own("user", tool, input);
+    used(id, said.text, said.failed);
+    await say([said.text]);
+  } else if (text.startsWith("mcp: ")) {
+    if ((await callsServer(text.slice(5).trim())) === false) {
+      interrupted = false;
+      return result({ subtype: "error_during_execution", is_error: true, errors: ["Request was aborted."] });
+    }
+  } else if (text === "env") await say([JSON.stringify({ parent: process.env.CLAUDECODE ?? null, entry: process.env.CLAUDE_CODE_ENTRYPOINT, key: process.env.ANTHROPIC_API_KEY ?? null, cwd: process.cwd() })]);
   else if (text === "stray") {
     // A turn Claude started on its own (a timer it set) comes first: a whole answer without any id or origin.
     answering = undefined;
@@ -545,12 +630,15 @@ let onAuto = false;
 let busy = false;
 /** The app's check before each call. */
 let hook;
+/** How the app started this one: instructions, agents, moments it wants to hear of. */
+let start;
 let shortened = false;
 let queue = Promise.resolve();
 createInterface({ input: process.stdin }).on("line", (line) => {
   const msg = JSON.parse(line);
   if (msg.type === "control_request") {
     if (msg.request.subtype === "initialize" && boot === "hang") return;
+    if (msg.request.subtype === "initialize") start = msg.request;
     if (msg.request.subtype === "initialize") hook = msg.request.hooks?.PreToolUse?.[0]?.hookCallbackIds?.[0];
     if (msg.request.subtype === "initialize") planning = JSON.stringify(msg.request).includes("in the mode Detail");
     // Tool servers: one called "broken" can't be reached, "sign-in" wants a sign-in, "stuck" keeps everything waiting.
@@ -558,6 +646,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       servers = msg.request.servers ?? servers;
       const names = Object.keys(servers);
       if (names.includes("stuck")) return;
+      if (msg.request.subtype === "mcp_status" && process.env.FAKE_CLAUDE_CONNECTS === "1") {
+        // The user's own ones are really asked, as the real one does.
+        void Promise.all(names.map(async (name) => ({ name, status: servers[name].type === "sdk" || (await reaches(servers[name])) ? "connected" : "failed" }))).then((mcpServers) => process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: msg.request_id, response: { mcpServers } } })}\n`));
+        return;
+      }
       const response = msg.request.subtype === "mcp_status" ? { mcpServers: names.map((name) => ({ name, status: name === "broken" ? "failed" : name === "sign-in" ? "needs-auth" : "connected" })) } : { added: names, removed: [], errors: names.includes("broken") ? { broken: "secret words of the server" } : {} };
       process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: msg.request_id, response } })}\n`);
       return;

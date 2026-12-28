@@ -108,7 +108,8 @@ export interface FlowStart {
 }
 
 export interface WorkflowMethods {
-  "workflows.get": { params: { projectId: string }; result: { workflows: Workflow[]; places: FlowPlace[] } };
+  /** `branch` = only that one, with the files of the folder it is worked on in. */
+  "workflows.get": { params: { projectId: string; branch?: string }; result: { workflows: Workflow[]; places: FlowPlace[] } };
   "workflows.runs": { params: { projectId: string; file?: string; branch?: string }; result: { runs: FlowRunRow[]; more: number } };
   "workflows.run": { params: { id: string }; result: FlowRun };
   /** `from` = the `next` of the answer before; 0 = from the start. */

@@ -49,7 +49,7 @@ test("the real team rules repo's format is understood, also through a link", (t)
   symlinkSync(join(dir, "team"), join(dir, "link"));
   settings.update({ teamRepo: join(dir, "link") });
   const a = agents.get(null, { place: "team", name: "planner" });
-  assert.deepEqual([a.uses, a.helpers, a.problems, a.model], [["read", "commands"], [], [], null]);
+  assert.deepEqual([a.uses, a.helpers, a.problems, a.model], [["read", "commands"], ["all"], [], null]);
   assert.deepEqual([a.skills, a.stopForOk], [["databricks-deploy", "postgres"], "always, before anyone writes code"]);
   assert.equal(a.description, "Turns a request into a short plan. Does not write code.");
 });
@@ -112,7 +112,8 @@ test("save keeps lines we don't know, and what is saved reads back the same", as
   const without = await agents.save(project.id, ref, { ...next, context: [], helpers: [], model: null }, r.agent.version);
   assert.ok(without.saved);
   assert.equal(existsSync(join(project.rootPath, ".code/agents/reports/context/stack.md")), false);
-  assert.doesNotMatch(read("shop/.code/agents/reports/agent.md"), /helpers|model|always_read/);
+  assert.doesNotMatch(read("shop/.code/agents/reports/agent.md"), /model|always_read/);
+  assert.match(read("shop/.code/agents/reports/agent.md"), /helpers: \[\]/, "nobody was ticked, so it starts nobody");
 });
 
 test("changed on disk while it was open: nothing is written and the newer one comes back", async (t) => {
@@ -244,22 +245,24 @@ test("a file that says it has no helpers still says so after it is saved in the 
     const a = agents.get(project.id, ref);
     await agents.save(project.id, ref, { ...a, instructions: "Work well." }, a.version);
     const saved = agents.get(project.id, ref);
-    assert.deepEqual([saved.instructions, saved.helpers, saved.alone ?? false], ["Work well.", [], alone]);
+    assert.deepEqual([saved.instructions, saved.helpers, saved.alone ?? false], ["Work well.", alone ? [] : ["all"], alone]);
     assert.equal(agents.snapshot(project.id, "alone").alone ?? false, alone);
   }
 });
 
-test("whom a helper may start: by its file, else as the built-in one, and only who is in the chat", (t) => {
+test("whom a helper may start: everybody in the chat but itself, unless its file says whom", (t) => {
   const { agents, project, put, useTeam } = setup(t);
   put("shop/.git/config", '[remote "origin"]\n\turl = git@github.com:acme/shop.git\n');
   useTeam();
   put("team/repos/shop/agents/guide/agent.md", file());
   const of = (name: string) => Object.fromEntries(withHelper(agents.snapshot(project.id, name)).helpers.map((h) => [h.name, h.starts ?? []]));
   const lead = of("lead");
-  assert.deepEqual([lead.coder, lead.planner, lead.tester, lead.reviewer, lead.guide, lead.helper], [["tester", "reviewer", "guide", "helper"], ["guide", "helper"], ["helper"], ["helper"], ["helper"], []]);
-  assert.deepEqual(of("coder").tester, ["helper"], "whoever leads");
+  const all = ["planner", "coder", "debugger", "tester", "reviewer", "ui-designer", "guide", "helper"];
+  const but = (...names: string[]) => all.filter((n) => !names.includes(n));
+  for (const name of all) assert.deepEqual(lead[name], name === "helper" ? [] : but(name), name);
+  assert.deepEqual(of("coder").tester, but("coder", "tester"), "whoever leads");
   put("team/global/skills/agents/coder/agent.md", file("tools: [Read, Edit, Bash]\n"));
-  assert.deepEqual(of("lead").coder, ["tester", "reviewer", "guide", "helper"], "the team's own coder that says nothing about helpers");
+  assert.deepEqual(of("lead").coder!.toSorted(), but("coder").sort(), "the team's own coder that says nothing about helpers");
   put("team/global/skills/agents/coder/agent.md", file("helpers: [coder, reviewer, not-there]\n"));
   assert.deepEqual(of("lead").coder, ["reviewer", "helper"]);
   put("team/global/skills/agents/coder/agent.md", file("helpers: none\n"));

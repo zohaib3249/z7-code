@@ -6,7 +6,9 @@ import { git } from "../git/git.ts";
 import { isFolder, readText } from "../skills/files.ts";
 import { readFrontMatter } from "../skills/frontMatter.ts";
 import { tilde } from "../skills/places.ts";
+import { BrokenManifest, NO_PROGRAMS, programsOf } from "./manifest.ts";
 import { serversIn } from "./mcpText.ts";
+import type { Programs } from "./types.ts";
 
 // What lies in a folder or a repo that can be added: plugins as Claude Code knows them, single skills, tool servers.
 // Nothing in there is run.
@@ -36,11 +38,19 @@ export interface Thing {
   /** Files with a command, below `dir`. */
   commands: string[];
   servers: Record<string, unknown>;
+  /** Files with an agent, below `dir`. */
+  agents: string[];
+  programs: Programs;
   left: string[];
+  /** Why it can't be added. */
+  broken: string | null;
 }
+/** Of a thing that has only skills or tools. */
+export const NOTHING_ELSE = { commands: [], agents: [], programs: NO_PROGRAMS, left: [], broken: null };
 type Json = Record<string, unknown>;
 
 const SKILL_FILE = "SKILL.md";
+const MANIFEST = ".claude-plugin/plugin.json";
 /** Hidden folders where skills lie all the same. */
 const HIDDEN = new Set([".claude", ".agents", ".code"]);
 const NOT_LOOKED = new Set(["node_modules", "dist", "build", "test", "tests", "fixtures"]);
@@ -94,7 +104,7 @@ export function thingsIn(root: string, name: string): Thing[] {
   const entries = Array.isArray(list?.plugins) ? (list.plugins as Json[]) : [];
   const base = String((list?.metadata as Json | undefined)?.pluginRoot ?? "");
   const plugins = entries.flatMap((e) => fromList(root, base, e));
-  if (entries.length === 0 && jsonAt(root, ".claude-plugin/plugin.json")) plugins.push(pluginAt(root, { name }));
+  if (entries.length === 0 && existsSync(join(root, MANIFEST))) plugins.push(pluginAt(root, { name }));
   const servers = plugins.length > 0 ? {} : { ...serversIn(jsonAt(root, ".mcp.json")), ...serversIn(jsonAt(root, "mcp.json")) };
   // In a long list of plugins nobody looks for one skill of one of them.
   const skills = plugins.length > 30 ? [] : skillsBelow(root);
@@ -106,9 +116,9 @@ export function thingsIn(root: string, name: string): Thing[] {
       const title = at === "" ? (about?.name ?? name) : basename(at);
       if (!about || seen.has(title)) return [];
       seen.add(title);
-      return [{ key: `skill:${title}`, kind: "skill" as const, title, about: about.description, version: null, dir: join(root, at), root, skills: [""], commands: [], servers: {}, left: [] }];
+      return [{ key: `skill:${title}`, kind: "skill" as const, title, about: about.description, version: null, dir: join(root, at), root, skills: [""], servers: {}, ...NOTHING_ELSE }];
     }),
-    ...Object.entries(servers).map(([title, raw]) => ({ key: `tool:${title}`, kind: "tool" as const, title, about: "", version: null, dir: root, skills: [], commands: [], servers: { [title]: raw }, left: [] })),
+    ...Object.entries(servers).map(([title, raw]) => ({ key: `tool:${title}`, kind: "tool" as const, title, about: "", version: null, dir: root, skills: [], servers: { [title]: raw }, ...NOTHING_ELSE })),
   ];
 }
 
@@ -124,12 +134,13 @@ function fromList(root: string, base: string, entry: Json): Thing[] {
   // Others are made by a program or come from a package store.
   if (url === null) return [];
   const remote = { url, path: String(s.path ?? ""), ref: typeof s.sha === "string" ? s.sha : typeof s.ref === "string" ? s.ref : null };
-  return [{ key: `plugin:${entry.name}`, kind: "plugin", title: entry.name, about: String(entry.description ?? ""), version: textOr(entry.version), dir: null, remote, entry, skills: [], commands: [], servers: {}, left: [] }];
+  return [{ key: `plugin:${entry.name}`, kind: "plugin", title: entry.name, about: String(entry.description ?? ""), version: textOr(entry.version), dir: null, remote, entry, skills: [], servers: {}, ...NOTHING_ELSE }];
 }
 
 /** `entry` = its line in a list of plugins, which may say more than the plugin does. */
 export function pluginAt(dir: string, entry: Json): Thing {
-  const own = jsonAt(dir, ".claude-plugin/plugin.json") ?? {};
+  const said = jsonAt(dir, MANIFEST);
+  const own = said ?? {};
   // Several plugins can share one folder; then the list says what belongs to which.
   const listed = entry.strict === false;
   const paths = (key: string, usual: string) => [...new Set([...(listed && entry[key] !== undefined ? [] : [usual]), ...[listed ? undefined : own[key], entry[key]].flat().filter((p): p is string => typeof p === "string")])].flatMap((p) => inside(dir, p) ?? []);
@@ -140,14 +151,19 @@ export function pluginAt(dir: string, entry: Json): Thing {
     else for (const name of foldersIn(path)) if (existsSync(join(path, name, SKILL_FILE))) skills.add(below(join(path, name)));
   }
   if (skills.size === 0 && existsSync(join(dir, SKILL_FILE))) skills.add("");
-  const commands = paths("commands", "commands").flatMap((path) => (isFolder(path) ? [path, ...foldersIn(path).map((f) => join(path, f))].flatMap((f) => readdirSync(f).filter((n) => n.endsWith(".md") && n !== "README.md").map((n) => below(join(f, n)))) : path.endsWith(".md") && existsSync(path) ? [below(path)] : []));
+  const pages = (key: string) => [...new Set(paths(key, key).flatMap((path) => (isFolder(path) ? [path, ...foldersIn(path).map((f) => join(path, f))].flatMap((f) => readdirSync(f).filter((n) => n.endsWith(".md") && n !== "README.md").map((n) => below(join(f, n)))) : path.endsWith(".md") && existsSync(path) ? [below(path)] : [])))].sort();
   const servers = [".mcp.json", own.mcpServers, entry.mcpServers].reduce<Record<string, unknown>>((all, from) => ({ ...all, ...serversIn(typeof from === "string" ? jsonAt(dir, from) : from) }), {});
-  const left = [
-    ...(existsSync(join(dir, "hooks")) || own.hooks !== undefined || entry.hooks !== undefined ? ["programs that would start by themselves (hooks)"] : []),
-    ...(foldersOrFiles(join(dir, "agents")) || own.agents !== undefined || entry.agents !== undefined ? ["agents"] : []),
-  ];
   const title = String(entry.name ?? own.name ?? basename(dir));
-  return { key: `plugin:${title}`, kind: "plugin", title, about: String(own.description ?? entry.description ?? ""), version: textOr(own.version) ?? textOr(entry.version), dir, skills: [...skills].sort(), commands: [...new Set(commands)].sort(), servers, left };
+  const thing: Thing = { key: `plugin:${title}`, kind: "plugin", title, about: String(own.description ?? entry.description ?? ""), version: textOr(own.version) ?? textOr(entry.version), dir, skills: [...skills].sort(), commands: pages("commands"), servers, agents: pages("agents"), programs: NO_PROGRAMS, left: [], broken: null };
+  if (said === null && existsSync(join(dir, MANIFEST))) return { ...thing, broken: `Its file ${MANIFEST} can’t be read: a comma, quote or bracket is missing or too much.` };
+  try {
+    // Named twice, the usual file is still one.
+    const hooks = [...new Set([...(existsSync(join(dir, "hooks/hooks.json")) && !listed ? ["hooks/hooks.json"] : []), ...[listed ? undefined : own.hooks, entry.hooks].flat().filter((h) => h !== undefined).map((h) => (typeof h === "string" ? h.replace(/^\.\//, "") : h))])];
+    return { ...thing, ...programsOf(dir, own.z7, hooks.map((h) => (typeof h === "string" ? jsonAt(dir, h) : h))) };
+  } catch (err) {
+    if (!(err instanceof BrokenManifest)) throw err;
+    return { ...thing, broken: `Its file ${MANIFEST} has a mistake. ${err.message}` };
+  }
 }
 
 /** The first lines of a skill. Null = it can't be used. */
@@ -183,7 +199,6 @@ function foldersIn(path: string): string[] {
     return [];
   }
 }
-const foldersOrFiles = (path: string) => isFolder(path) && readdirSync(path).some((n) => !n.startsWith("."));
 
 /** Where `path` really is; null when that is not in `root`. */
 export function inside(root: string, path: string): string | null {

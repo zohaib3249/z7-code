@@ -250,6 +250,8 @@ export function checkFields(given: unknown): ToolServerFields {
   if (typeof f.name !== "string" || typeof f.about !== "string" || typeof f.command !== "string" || typeof f.url !== "string" || !Array.isArray(f.values)) throw unreadable;
   const name = f.name.trim().toLowerCase().replace(/\s+/g, "-");
   if (!NAME.test(name) || name.includes("__")) throw bad("Give it a short name that starts with a letter, with only letters, numbers and dashes, like linear.");
+  // Scripts of plugins are called so, and those that only read run without a question.
+  if (name.startsWith("plugin-")) throw bad("The name can't start with plugin-. Leave that part out.");
   if (TAKEN.has(name)) throw bad(`The name ${name} is already used by the app. Pick another one.`);
   const about = f.about.replace(/\s+/g, " ").trim();
   if (about.length > MAX_ABOUT) throw bad(`Keep the line about when to use it under ${MAX_ABOUT} letters.`);

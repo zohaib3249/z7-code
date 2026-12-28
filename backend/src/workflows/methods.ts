@@ -15,7 +15,7 @@ export function registerWorkflowMethods(registry: MethodRegistry, flows: Workflo
     return text;
   };
   const maybe = (v: unknown) => (v === undefined || v === null ? undefined : textOf(v, 250));
-  registry.register("workflows.get", (p) => flows.get(id(fields(p).projectId)));
+  registry.register("workflows.get", (p) => flows.get(id(fields(p).projectId), maybe(fields(p).branch)));
   registry.register("workflows.runs", (p) => flows.runs(id(fields(p).projectId), { file: maybe(fields(p).file), branch: maybe(fields(p).branch) }));
   registry.register("workflows.run", (p) => flows.run(id(fields(p).id), true));
   registry.register("workflows.log", (p) => {
@@ -23,7 +23,7 @@ export function registerWorkflowMethods(registry: MethodRegistry, flows: Workflo
     if (typeof from !== "number" || !Number.isSafeInteger(from) || from < 0) throw reload();
     return flows.log(id(run), textOf(job, 1_000), from);
   });
-  registry.register("workflows.start", (p) => {
+  registry.register("workflows.start", async (p) => {
     const { commandId, projectId, files, branch, event, inputs } = fields(p);
     if (!Array.isArray(files) || files.length > 50 || typeof inputs !== "object" || inputs === null) throw reload();
     const given = Object.fromEntries(Object.entries(inputs).map(([k, v]) => {
@@ -31,9 +31,9 @@ export function registerWorkflowMethods(registry: MethodRegistry, flows: Workflo
       if (v.length > 20_000) throw new AppError("bad_request", `What you typed for “${k}” is too long.`);
       return [k, v];
     }));
-    return { ids: flows.begin({ projectId: id(projectId), files: files.map((f) => textOf(f, 250)), branch: textOf(branch, 250), event: maybe(event) ?? null, inputs: given }, "you", command(commandId)) };
+    return { ids: await flows.begin({ projectId: id(projectId), files: files.map((f) => textOf(f, 250)), branch: textOf(branch, 250), event: maybe(event) ?? null, inputs: given }, "you", command(commandId)) };
   }, { pageOnly: true });
-  registry.register("workflows.again", (p) => ({ id: flows.again(id(fields(p).id), command(fields(p).commandId)) }), { pageOnly: true });
+  registry.register("workflows.again", async (p) => ({ id: await flows.again(id(fields(p).id), command(fields(p).commandId)) }), { pageOnly: true });
   registry.register("workflows.stop", (p) => (flows.stopRun(id(fields(p).id)), {}), { pageOnly: true });
   registry.register("workflows.auto", (p) => (flows.setAuto(id(fields(p).projectId), textOf(fields(p).file, 250), fields(p).on === true), {}), { pageOnly: true });
   registry.register("workflows.counts", () => flows.counts());

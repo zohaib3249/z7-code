@@ -12,7 +12,8 @@ const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? 
 /** Tools of a connected service are called `mcp__<service>__<tool>`. */
 function toolName(tool: string): string {
   const [, service, name] = /^mcp__(.+?)__(.+)$/.exec(tool) ?? [];
-  return service && name ? `${name} (from ${service})` : tool;
+  const plugin = /^plugin-(.+)$/.exec(service ?? "")?.[1];
+  return service && name ? `${name} (from ${plugin ? `the plugin ${plugin}` : service})` : tool;
 }
 
 /** One line for a finished or running tool. */
@@ -73,6 +74,30 @@ export function toolTitle(tool: string, input: Record<string, unknown>, folder: 
         return about("Plan to look again:", "why") ?? (input.remove === undefined ? "Look up what is planned" : "Take out what was planned");
       case "mcp__user__look":
         return `Look at ${input.page === "/" ? "the page" : (str(input.page) ?? "the page")}${input.width === "phone" ? ", phone width" : ""}`;
+      case "mcp__user__app_look":
+        return about("Look up in this app:", "what") ?? "Look up what this app can do";
+      case "mcp__user__app_do":
+        return about("Prepare a card for you:", "why") ?? "Prepare a card for you";
+      case "mcp__user__plan":
+        return about("Write the plan:", "title") ?? "Write the plan";
+      case "mcp__user__workflows":
+        return Array.isArray(input.run) ? `Run the workflows ${input.run.join(", ")}` : input.stop !== undefined ? "Stop a workflow" : input.result !== undefined ? "Look how a workflow went" : "Look at the workflows of this repo";
+      case "mcp__user__servers":
+        return about("Work with the server or cluster", "place") ?? "Look up the servers and clusters";
+      case "mcp__Artifacts__create":
+        return about("Make the artifact", "title") ?? "Make an artifact";
+      case "mcp__Artifacts__update":
+        return about("Change an artifact:", "note") ?? "Change an artifact";
+      case "mcp__Artifacts__read":
+        return "Read an artifact";
+      case "mcp__Artifacts__list":
+        return "Look up the artifacts of this repo";
+      case "mcp__Notes__add":
+        return about("Note for the next agent:", "note") ?? "Write a note for the next agent";
+      case "mcp__jira__ticket":
+        return about("Read the ticket", "key");
+      case "mcp__jira__my_tickets":
+        return "Look up your open tickets";
       default:
         return null;
     }

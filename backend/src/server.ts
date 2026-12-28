@@ -48,6 +48,8 @@ import { registerFileRoutes } from "./workspace/files.ts";
 import { registerAccountMethods } from "./accounts/methods.ts";
 import { registerWorkflowMethods, registerWorkflowRoutes } from "./workflows/methods.ts";
 import type { Workflows } from "./workflows/workflows.ts";
+import { registerServerMethods, registerServerRoutes } from "./servers/methods.ts";
+import type { Servers } from "./servers/servers.ts";
 import { registerWorkMethods } from "./workspace/methods.ts";
 import type { Work } from "./workspace/work.ts";
 import { MethodRegistry, registerDebugMethods } from "./ws/methods.ts";
@@ -88,6 +90,8 @@ export interface ServerDeps {
   version?: Version;
   /** `.github/workflows`, run here. */
   workflows?: Workflows;
+  /** Servers over ssh, and Kubernetes clusters. */
+  servers?: Servers;
   /** The phone and other devices of the user. */
   devices?: Devices;
   /** Where artifacts are shown from. */
@@ -126,6 +130,7 @@ export function startServer(deps: ServerDeps, opts: ServerOptions): Promise<Runn
   registerAttachmentRoutes(app, deps.work.attachments);
   registerFileRoutes(app, deps.work.files);
   if (deps.workflows) registerWorkflowRoutes(app, deps.workflows);
+  if (deps.servers) registerServerRoutes(app, deps.servers);
   registerGoogleRoute(app, deps.team.google);
   registerArtifactRoutes(app, deps.team.artifacts);
   const methods = new MethodRegistry();
@@ -150,6 +155,7 @@ export function startServer(deps: ServerDeps, opts: ServerOptions): Promise<Runn
   if (deps.devices) registerDeviceMethods(methods, deps.devices);
   if (deps.backups) registerBackupMethods(methods, deps.backups);
   if (deps.workflows) registerWorkflowMethods(methods, deps.workflows);
+  if (deps.servers) registerServerMethods(methods, deps.servers);
   deps.version?.register(methods);
   deps.doing?.register(methods);
   const topics: Topics = {

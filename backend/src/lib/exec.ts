@@ -23,6 +23,8 @@ export interface ExecOptions {
   onStderr?: (text: string) => void;
   /** Runs apart from our terminal, so nothing it starts can ask there, and all of it is ended together. */
   apart?: boolean;
+  /** With `apart`: what it left running is ended with it. */
+  leavesNothing?: boolean;
   /** "latin1" keeps every byte of its output, for what may be no UTF-8. */
   encoding?: "utf8" | "latin1";
 }
@@ -41,7 +43,7 @@ export async function endAll(waitMs = 1000): Promise<void> {
  * Run a program with a list of arguments, never through a shell. A failing program is a result, not an exception.
  * Its output may hold private things: whoever shows or logs it decides what of it.
  */
-export function exec(command: string, args: readonly string[], { cwd, env, timeoutMs = 60_000, maxBytes = 32 * 1024 * 1024, signal, input, onStderr, apart = false, encoding = "utf8" }: ExecOptions = {}): Promise<ExecResult> {
+export function exec(command: string, args: readonly string[], { cwd, env, timeoutMs = 60_000, maxBytes = 32 * 1024 * 1024, signal, input, onStderr, apart = false, leavesNothing = false, encoding = "utf8" }: ExecOptions = {}): Promise<ExecResult> {
   return new Promise((resolve) => {
     if (signal?.aborted) return resolve({ code: null, stdout: "", stderr: "", missing: false, timedOut: false });
     const child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: apart });
@@ -87,6 +89,7 @@ export function exec(command: string, args: readonly string[], { cwd, env, timeo
       // Also raised when `cwd` is gone, which says nothing about the program.
       if (child.pid === undefined) done(null, e.code === "ENOENT" && e.syscall === `spawn ${command}` && cwd === undefined);
     });
+    if (apart && leavesNothing) child.on("exit", kill);
     child.on("close", (code) => done(code, false));
   });
 }

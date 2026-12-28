@@ -42,7 +42,7 @@ function setup(files: Record<string, string>, atOnce = 4) {
   const flows = new Workflows({ db, store, changes: new Changes(), dataDir, atOnce });
   cleanups.push(cleanup, () => flows.stop());
   const go = async (file: string, more: { event?: string; inputs?: Record<string, string>; branch?: string } = {}): Promise<FlowRun> => {
-    const ids = flows.begin({ projectId: project.id, files: [file], branch: more.branch ?? "main", event: more.event ?? null, inputs: more.inputs ?? {} }, "you");
+    const ids = await flows.begin({ projectId: project.id, files: [file], branch: more.branch ?? "main", event: more.event ?? null, inputs: more.inputs ?? {} }, "you");
     await flows.wait(ids, 60_000);
     return flows.run(ids[0]!);
   };
@@ -222,7 +222,7 @@ jobs:
   assert.match(text, /it was 2/);
   assert.throws(() => process.kill(Number(/other=(\d+)/.exec(text)![1]), 0));
 
-  const [id] = s.flows.begin({ projectId: s.project.id, files: ["slow.yml"], branch: "main", event: null, inputs: {} }, "you") as [string];
+  const [id] = await s.flows.begin({ projectId: s.project.id, files: ["slow.yml"], branch: "main", event: null, inputs: {} }, "you") as [string];
   for (let i = 0; i < 100 && !s.flows.run(id).jobs.some((j) => j.state === "running" && j.steps[0]?.state === "running"); i++) await new Promise((r) => setTimeout(r, 50));
   assert.deepEqual(s.flows.run(id).jobs.map((j) => j.state), ["running", "waiting"]);
   s.flows.stopRun(id);
@@ -278,6 +278,21 @@ test("an agent lists them, runs them on its branch and reads what failed", onMac
   await assert.rejects(ask({ stop: 1 }), /over already/);
   await assert.rejects(ask({ run: ["no.yml"] }), /not there any more/);
   assert.equal(s.flows.runs(s.project.id).runs[0]!.by, "agent");
+});
+
+test("a branch in a folder of its own has the workflows that are there, also a new one that is in no commit", onMac, async () => {
+  const s = setup({ "ci.yml": "on: push\njobs:\n  a: { runs-on: x, steps: [{ run: echo old }] }\n" });
+  const copy = join(s.root, "..", "copy");
+  s.git("worktree", "add", "-q", "-b", "feature", copy);
+  s.put("../copy/.github/workflows/new.yml", "on: push\njobs:\n  b: { runs-on: x, steps: [{ run: echo from the copy }] }\n");
+  assert.deepEqual((await s.flows.get(s.project.id)).workflows.map((w) => w.file), ["ci.yml"]);
+  const there = await s.flows.get(s.project.id, "feature");
+  assert.deepEqual([there.workflows.map((w) => w.file), there.places], [["ci.yml", "new.yml"], [{ branch: "feature", folder: "copy", unsaved: 1 }]]);
+  const run = await s.go("new.yml", { branch: "feature" });
+  assert.equal(run.state, "passed");
+  assert.match(s.text(run, "b"), /from the copy/);
+  assert.equal((await s.flows.get(s.project.id, "main")).workflows[0]!.last, null);
+  await assert.rejects(s.go("new.yml"), /not there any more/);
 });
 
 test("a run that was open when the app closed is shown as stopped", onMac, async () => {

@@ -11,7 +11,7 @@ import type { RuleWriter } from "./writer.ts";
 function refOf(value: unknown): RuleRef {
   const { place, path } = fields(value);
   const at = place === "also" ? place : placeOf(place);
-  if (at === "builtin") throw reload();
+  if (at === "builtin" || at === "plugin") throw reload();
   return { place: at, path: textOf(path) };
 }
 

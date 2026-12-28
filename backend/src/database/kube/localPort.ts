@@ -22,7 +22,7 @@ export async function programAt(from: number, port: number): Promise<string | nu
   return null;
 }
 
-/** One fixed port on this computer that leads to the database, for programs of the user like DBeaver or psql. */
+/** One fixed port on this computer that leads to a database or into a server, for programs of the user like DBeaver or the browser. */
 export class LocalPort {
   private readonly server: Server;
   private readonly open = new Set<Socket>();
@@ -42,8 +42,8 @@ export class LocalPort {
   }
 
   /** Takes `wanted`, or the next one that is free. Null = none is. */
-  async listen(wanted: number | null, taken: ReadonlySet<number>): Promise<number | null> {
-    for (const port of [...(wanted === null ? [] : [wanted]), ...DATABASE_PORTS.filter((p) => p !== wanted && !taken.has(p))]) {
+  async listen(wanted: number | null, taken: ReadonlySet<number>, ports: readonly number[] = DATABASE_PORTS): Promise<number | null> {
+    for (const port of [...(wanted === null ? [] : [wanted]), ...ports.filter((p) => p !== wanted && !taken.has(p))]) {
       if (await this.at(port)) return (this.port = port);
     }
     return null;

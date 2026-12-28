@@ -41,11 +41,14 @@ export function readIn(folder: string, path: string): string | null {
   }
 }
 
-/** The branches here, the one of the opened folder first, then as they were last worked on. */
-export async function placesOf(root: string): Promise<FlowPlace[]> {
+/** Where a branch is worked on, else the opened folder. */
+export const folderOf = async (root: string, branch: string): Promise<string> => (await foldersOf(root)).get(branch) ?? root;
+
+/** The branches here, the one of the opened folder first, then as they were last worked on. `only` = nothing but this one. */
+export async function placesOf(root: string, only?: string): Promise<FlowPlace[]> {
   const [refs, folders] = await Promise.all([git(root, ["for-each-ref", "refs/heads", "--sort=-committerdate", `--count=${MAX_BRANCHES}`, "--format=%(refname:short)"]), foldersOf(root)]);
   const names = refs.stdout.split("\n").filter(Boolean);
-  const all = [...folders.keys()].filter((b) => !names.includes(b)).concat(names);
+  const all = [...folders.keys()].filter((b) => !names.includes(b)).concat(names).filter((b) => only === undefined || b === only);
   const places = await Promise.all(all.map(async (branch): Promise<FlowPlace> => {
     const folder = folders.get(branch);
     return { branch, folder: folder === undefined ? null : folder === realPath(root) ? "own" : "copy", unsaved: folder === undefined ? 0 : (await unsavedIn(folder)).length };

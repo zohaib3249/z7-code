@@ -27,7 +27,7 @@ export function lasted({ startedAt, endedAt }: { startedAt: string | null; ended
 const BY: Record<FlowRunRow["by"], string> = { you: "you", auto: "itself after a commit", agent: "an agent" };
 export const byText = ({ by }: Pick<FlowRunRow, "by">): string => `Started by ${BY[by]}`;
 
-export const placeText = ({ folder, unsaved }: FlowPlace): string => [folder === "own" ? "The folder you opened" : folder === "copy" ? "A chat works here" : "The last commit", ...(unsaved > 0 ? [`with ${unsaved} ${unsaved === 1 ? "file" : "files"} not committed yet`] : [])].join(", ");
+export const placeText = (p: FlowPlace): string => (p.folder === "own" ? "The folder you opened" : p.folder === "copy" ? "A chat works here" : "The last commit") + unsavedText(p);
 
 /** What starts it, in a row: "A push, a pull request". */
 export function startsText(w: Workflow): string {
@@ -36,6 +36,9 @@ export function startsText(w: Workflow): string {
   return all.map((e, i) => (i === 0 ? e : e.charAt(0).toLowerCase() + e.slice(1))).join(", ");
 }
 export const mayRun = (w: Workflow): boolean => w.problem === null && w.events.length > 0;
+/** It wants to know something before it starts. */
+export const asksFirst = (w: Workflow): boolean => w.events[0] === "workflow_dispatch" && w.inputs.length > 0;
+export const unsavedText = ({ unsaved }: Pick<FlowPlace, "unsaved">): string => (unsaved === 0 ? "" : `, with ${unsaved} ${unsaved === 1 ? "file" : "files"} not committed yet`);
 /** One that asks for something first can't start by itself. */
 export const mayFollow = (w: Workflow): boolean => mayRun(w) && !(w.events[0] === "workflow_dispatch" && w.inputs.some((i) => i.needed && i.usual === ""));
 /** Those that check code: picked when nothing was picked yet. A release is never. */
@@ -80,10 +83,5 @@ export function fixText(run: FlowRun): string {
 /** The branch it failed on: in the user's own folder when it is open there. */
 export const fixFrom = (branch: string, places: readonly FlowPlace[]): ChatFrom => (places.some((p) => p.branch === branch && p.folder === "own") ? { here: true } : { branch });
 
-/** The newest run of each workflow. */
-export function newest(runs: readonly FlowRunRow[]): FlowRunRow[] {
-  const seen = new Set<string>();
-  return runs.filter((r) => !seen.has(r.file) && seen.add(r.file));
-}
 export const isGoing = (r: { state: FlowState }): boolean => !isOver(r.state);
 export const shortSha = (sha: string): string => sha.slice(0, 7);

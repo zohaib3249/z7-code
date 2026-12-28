@@ -10,7 +10,7 @@ import { leftText } from "../logic/copies.ts";
 import { plainError } from "../logic/errors.ts";
 import { firstChats, wholeMark } from "../logic/parts.ts";
 import { chatHref, HREF, newChatHref, type Route } from "../logic/route.ts";
-import { findSettings, readSettings, settingsHref } from "../logic/settingsPages.ts";
+import { findSettings, settingsHref, settingsPageOf } from "../logic/settingsPages.ts";
 import type { Choice } from "../logic/pick.ts";
 import { age, cards, isSettled, listProblem, OPEN_FOLDER, search, shortAge, tree, type Card, type Hits, type PartChat, type RemoteRow, type RepoRow, type Tone } from "../logic/sidebar.ts";
 import type { ShellState } from "../rpc/shellStore.ts";
@@ -46,7 +46,7 @@ const isBusy = (t: Thread) => t.runState === "running" || t.runState === "waitin
 /** What a dialog over the bar is about. */
 type Doing = { what: "rename" | "fork" | "archive" | "settle" | "delete"; chat: Thread; repo?: undefined; settled?: boolean } | { what: "remove" | "find"; repo: RepoRow };
 
-export function Sidebar({ client, shell, route, places, onOpenRepo, hasTeam, onClose }: { client: WsClient; shell: ShellState; route: Route; /** Where a chat can start. */ places: readonly Choice[]; onOpenRepo: () => void; /** The team's skills and rules repo is set. */ hasTeam: boolean; /** Set when it covers the page. */ onClose: (() => void) | null }) {
+export function Sidebar({ client, shell, route, places, onOpenRepo, onClose }: { client: WsClient; shell: ShellState; route: Route; /** Where a chat can start. */ places: readonly Choice[]; onOpenRepo: () => void; /** Set when it covers the page. */ onClose: (() => void) | null }) {
   const { data } = shell;
   const [query, setQuery] = useState("");
   const [account, setAccount] = useState(() => localStorage.getItem(ACCOUNT_KEY));
@@ -86,7 +86,7 @@ export function Sidebar({ client, shell, route, places, onOpenRepo, hasTeam, onC
     else setDoing(d);
   };
 
-  const inSettings = route.page === "settings" || route.page === "limits";
+  const inSettings = settingsPageOf(route) !== null;
   /** Where "Back" in Settings leads. */
   const before = useRef<string>(HREF.home);
   useEffect(() => {
@@ -179,14 +179,11 @@ export function Sidebar({ client, shell, route, places, onOpenRepo, hasTeam, onC
         </div>
         <AppNews client={client} />
         <div className="-mx-2 flex items-center border-t border-line px-1.5 pt-2">
-          <PageLink href={HREF.settings} icon="gear" here={false} name="Settings" />
-          <PageLink href={HREF.limits} icon="gauge" here={false} name="Limits" note={stopped ? "agents are stopped" : null} mark={stopped ? "!" : null} />
+          <PageLink href={HREF.settings} icon="gear" here={false} name="Settings" note={stopped ? "all agents are stopped, see Limits" : null} mark={stopped ? "!" : null} />
           <PageLink href={HREF.inbox} icon="inbox" here={route.page === "inbox"} name="Inbox" note={needs?.inbox ? needText(needs.inbox) : null} mark={needs?.inbox ?? null} />
           <PageLink href={HREF.automations} icon="flows" here={route.page === "automations"} name="Automations" note={[needs?.count ? needText(needs.count) : null, flowsFailed > 0 ? `${flowsFailed} workflow ${flowsFailed === 1 ? "run" : "runs"} failed` : null].filter(Boolean).join(", ") || (counts.data?.automations ? `${counts.data.automations} on` : null)} mark={(needs?.count ?? 0) + flowsFailed || null} />
-          <PageLink href={HREF.artifacts} icon="artifact" here={route.page === "artifacts"} name="Artifacts" />
           <PageLink href={HREF.databases} icon="database" here={route.page === "databases"} name="Databases" />
-          <PageLink href={HREF.agents} icon="book" here={route.page === "agents" || route.page === "rules" || route.page === "guardrails"} name="Agents and rules" />
-          {hasTeam && <PageLink href={HREF.repos} icon="map" here={route.page === "repos"} name="Skills repo" />}
+          <PageLink href={HREF.servers} icon="server" here={route.page === "servers"} name="Servers" />
         </div>
         {doing && <Doings client={client} doing={doing} route={route} onClose={() => setDoing(null)} />}
       </nav>
@@ -210,7 +207,7 @@ const NewChatButton = ({ places, onOpenRepo }: { places: readonly Choice[]; onOp
 /** While Settings are open their pages stand here. */
 function SettingsBar({ route, onBack, onClose }: { route: Route; onBack: () => void; onClose: (() => void) | null }) {
   const [query, setQuery] = useState("");
-  const here = route.page === "limits" ? "limits" : "rest" in route ? readSettings(route.rest).page : null;
+  const here = settingsPageOf(route);
   const found = findSettings(query);
   return (
     <nav aria-label="Settings" className="flex min-h-0 flex-1 flex-col gap-2.5 px-2 pt-2.5 pb-2">

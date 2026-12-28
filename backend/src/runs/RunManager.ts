@@ -60,6 +60,8 @@ export interface RunManagerDeps {
   /** How many chats may be answered at the same time. One that waits for the user does not count. */
   atOnce?: () => number;
   skillsFor?: ExecutorDeps["skillsFor"];
+  skillsNamed?: ExecutorDeps["skillsNamed"];
+  decided?: ExecutorDeps["decided"];
   rulesGiven?: ExecutorDeps["rulesGiven"];
   pageOf?: ExecutorDeps["pageOf"];
   folderFor?: ExecutorDeps["folderFor"];
@@ -548,9 +550,9 @@ export class RunManager {
   private launch(run: Run): void {
     clearTimeout(this.idleTimers.get(run.threadId));
     this.idleTimers.delete(run.threadId);
-    const { store, stream, retryMs, stopGraceMs, skillsFor, pageOf, rulesGiven, folderFor, filesFor, asks, snapshots, plans, checklist, autoNote, catchUp, flagged, tooLong } = this.deps;
+    const { store, stream, retryMs, stopGraceMs, skillsFor, pageOf, skillsNamed, decided, rulesGiven, folderFor, filesFor, asks, snapshots, plans, checklist, autoNote, catchUp, flagged, tooLong } = this.deps;
     const handle = new RunHandle(run.id, () => this.startWaiting());
-    const ended = executeRun(run, handle, { store, stream, sessions: this.sessions, signal: this.stopping.signal, skillsFor, pageOf, rulesGiven, folderFor, filesFor, asks, snapshots, plans, checklist, autoNote, catchUp, flagged, tooLong, unreachable: (r) => this.unreachable(r), ...(retryMs === undefined ? {} : { retryMs }), ...(stopGraceMs === undefined ? {} : { stopGraceMs }), ...(this.deps.stepMs === undefined ? {} : { stepMs: this.deps.stepMs }) });
+    const ended = executeRun(run, handle, { store, stream, sessions: this.sessions, signal: this.stopping.signal, skillsFor, pageOf, skillsNamed, decided, rulesGiven, folderFor, filesFor, asks, snapshots, plans, checklist, autoNote, catchUp, flagged, tooLong, unreachable: (r) => this.unreachable(r), ...(retryMs === undefined ? {} : { retryMs }), ...(stopGraceMs === undefined ? {} : { stopGraceMs }), ...(this.deps.stepMs === undefined ? {} : { stepMs: this.deps.stepMs }) });
     const done = ended.then((over) => {
       if (!over && !this.stopping.signal.aborted) this.waitForSession(run.threadId);
     });

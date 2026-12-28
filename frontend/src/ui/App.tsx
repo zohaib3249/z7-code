@@ -32,6 +32,7 @@ import { Sidebar } from "./Sidebar.tsx";
 import { Tooltip } from "./Tooltip.tsx";
 
 const Databases = later(() => import("../pages/Databases.tsx").then((m) => m.Databases));
+const Servers = later(() => import("../pages/Servers.tsx").then((m) => m.Servers));
 
 /** Pages that stand on their own. `rest` = the address after the page's own. */
 const PAGES: Record<Extract<Route, { rest: string[] }>["page"], ComponentType<{ client: WsClient; rest: string[]; draftOf: (about: string) => ChatDraft }>> = {
@@ -39,6 +40,7 @@ const PAGES: Record<Extract<Route, { rest: string[] }>["page"], ComponentType<{ 
   automations: Automations,
   artifacts: Artifacts,
   databases: Databases,
+  servers: Servers,
   repos: Repos,
   agents: Agents,
   rules: Rules,
@@ -186,7 +188,7 @@ export function App({ client }: { client: WsClient }) {
       <Notices client={client} data={data} setting={settings?.setupDone ? settings.notices : undefined} />
       <div className="flex min-h-0 flex-1">
         <div className={`${alone ? "hidden" : menu ? "flex" : "hidden md:flex"} w-full shrink-0 flex-col md:w-[272px]`}>
-          <Sidebar client={client} shell={shell} route={route} places={places} onOpenRepo={openRepo} hasTeam={settings !== undefined && settings.teamRepo !== null} onClose={menu ? () => setMenu(false) : null} />
+          <Sidebar client={client} shell={shell} route={route} places={places} onOpenRepo={openRepo} onClose={menu ? () => setMenu(false) : null} />
         </div>
         <main className={`${menu ? "hidden md:flex" : "flex"} min-w-0 flex-1 flex-col bg-page ${alone ? "" : "md:overflow-hidden md:border-l md:border-line"}`}>
           {route.page !== "chat" && top}

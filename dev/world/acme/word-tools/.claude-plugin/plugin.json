@@ -1,0 +1,29 @@
+{
+  "name": "word-tools",
+  "version": "1.0.0",
+  "description": "Counts the words of a file",
+  "z7": {
+    "scripts": [
+      {
+        "name": "count-words",
+        "about": "Counts the words of one file, and says if it is longer than the user wants",
+        "command": ["node", "{plugin}/count.mjs", "{file}"],
+        "reads_only": true,
+        "seconds": 20,
+        "fields": [{ "name": "file", "about": "Path of the file, from the chat's folder" }]
+      }
+    ],
+    "commands": [
+      {
+        "name": "words",
+        "about": "Counts the words of a file.",
+        "command": ["node", "{plugin}/count.mjs", "{text}"],
+        "reads_only": true,
+        "takes": "Which file, for example README.md"
+      }
+    ],
+    "settings": [
+      { "name": "WORDS_MOST", "title": "Longest text you want, in words", "usual": "500" }
+    ]
+  }
+}

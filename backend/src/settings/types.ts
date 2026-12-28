@@ -50,6 +50,8 @@ export interface Settings {
   /** When the Mac is kept from going to sleep, and whether its display is too. */
   stayAwake: StayAwake;
   displayToo: boolean;
+  /** Also with its lid closed. It counts only with the permission, see `computer/lid.ts`. */
+  lidToo: boolean;
   /** On battery everything stops below so many percent. Null = off. */
   stopAtBattery: number | null;
   /** Offered with "/" in the message box, in this order. */

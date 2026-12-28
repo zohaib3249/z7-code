@@ -15,7 +15,12 @@ export function awakeText({ awake, battery }: ComputerView, setting: StayAwake):
 }
 
 /** What keeping it awake can't do. Said where it is set. */
-export const ASLEEP = `Closing the lid still puts it to sleep, unless it is on power with a display connected. Nothing runs while it sleeps. Afterwards a planned message is still sent if it is less than a day late, and a missed automation runs once. The Mac also stays awake from ${SOON_MINUTES} minutes before something planned.`;
+export const asleep = (lidToo: boolean): string => `${lidToo ? "" : "Closing the lid still puts it to sleep, unless it is on power with a display connected. "}Nothing runs while it sleeps. Afterwards a planned message is still sent if it is less than a day late, and a missed automation runs once. The Mac also stays awake from ${SOON_MINUTES} minutes before something planned.`;
+
+/** What working with the lid closed does now. */
+export const lidText = ({ on, problem }: NonNullable<ComputerView["awake"]["lid"]>): string =>
+  problem ?? (on ? "On: it works on as long as it is kept awake, then it sleeps. Switching this off gives the permission back" : "Off: closing the lid stops everything. Switching this on asks for your Mac password once");
+export const LID_CLOSED = "A Mac at work gets warm. Don’t put it in a bag until the work is done. While it works, Sleep in the Apple menu does nothing.";
 
 export function batteryText({ battery, fewer }: Pick<ComputerView, "battery" | "fewer">): string {
   if (!battery) return "";

@@ -65,7 +65,7 @@ export const LOOKS: readonly Look[] = [
     const { ticket: t, steps, chats } = await ctx.read("jira.ticket", { key: str(given, "ticket", 50).toUpperCase() });
     return { key: t.key, title: t.title, status: t.status, can_go_to: steps.map((s) => s.name), chats };
   }),
-  look("plugins", "Plugins, skills and MCP servers", "plugins.list", "Plugins and skills that were added", {}, async (_, ctx) => (await ctx.read("plugins.list", {})).plugins.map((p) => ({ name: p.title, kind: p.kind, on: p.on, from: p.from, skills: p.skills.map((s) => s.name), mcp_servers: p.tools }))),
+  look("plugins", "Plugins, skills and MCP servers", "plugins.list", "Plugins and skills that were added", {}, async (_, ctx) => (await ctx.read("plugins.list", {})).plugins.map((p) => ({ name: p.title, kind: p.kind, on: p.on, from: p.from, skills: p.skills.map((s) => s.name), mcp_servers: p.tools, scripts: p.runs.scripts.map((s) => s.name), commands: p.runs.commands.map((c) => c.name), still_to_fill_in: p.missing }))),
   // Never the values: some are typed in by the user.
   look("mcp_servers", "Plugins, skills and MCP servers", "tools.list", "The MCP servers, on or off, and what is still to be filled in", {}, async (_, ctx) => {
     const { servers, needs } = await ctx.read("tools.list", {});

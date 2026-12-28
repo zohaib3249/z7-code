@@ -15,6 +15,7 @@ export function registerComputerMethods(registry: MethodRegistry, computer: Comp
     },
     { pageOnly: true },
   );
+  registry.register("computer.lid", async (p) => (await computer.setLid(fields(p).on === true), {}), { pageOnly: true, hereOnly: true });
   if (!programs) return;
   const PAGE = { pageOnly: true };
   registry.register("mac.running", () => programs.view(), PAGE);

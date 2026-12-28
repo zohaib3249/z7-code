@@ -9,7 +9,7 @@ export type Route =
   | { page: "new"; projectId: string }
   | { page: "setup" }
   /** `rest` = what comes after the page's own address, for the page to use. */
-  | { page: "inbox" | "automations" | "artifacts" | "databases" | "repos" | "agents" | "rules" | "guardrails" | "limits" | "settings"; rest: string[] }
+  | { page: "inbox" | "automations" | "artifacts" | "databases" | "servers" | "repos" | "agents" | "rules" | "guardrails" | "limits" | "settings"; rest: string[] }
   | { page: "unknown" };
 
 export const HREF = {
@@ -19,6 +19,7 @@ export const HREF = {
   automations: "/automations",
   artifacts: "/artifacts",
   databases: "/databases",
+  servers: "/servers",
   repos: "/repos",
   agents: "/skills/agents",
   rules: "/skills/rules",
@@ -59,6 +60,7 @@ export function readRoute(path: string): Route {
     case "inbox":
     case "artifacts":
     case "databases":
+    case "servers":
     case "repos":
     case "limits":
     case "settings":
@@ -82,7 +84,7 @@ export const ticketHref = (number: string) => watchedHref(`ticket:${number}`);
 /** Names on GitHub and numbers in Jira are the same in capitals and without. */
 const watchedKey = (key: string) => (key.startsWith("ticket:") ? `ticket:${key.slice(7).trim().toUpperCase()}` : key.toLowerCase());
 /** Beside the chat, kept in the address. */
-export const SIDE_TABS = ["steps", "checklist", "agents", "plan", "decisions", "changes", "preview", "pull", "artifacts", "resources"] as const;
+export const SIDE_TABS = ["steps", "checklist", "agents", "plan", "decisions", "changes", "preview", "pull", "workflows", "artifacts", "resources"] as const;
 /** Those of a chat without a repo. */
 export const PLAIN_TABS: readonly string[] = ["checklist", "agents", "resources", "plan", "decisions", "artifacts"];
 export type SideTab = (typeof SIDE_TABS)[number];
@@ -123,6 +125,8 @@ export interface ChatView {
   part: string | null;
   /** What the tab Pull request shows, see `readPullPlace` in logic/pull.ts. Missing = the one of the chat. */
   pr?: string | null;
+  /** The run of a workflow that is open. Missing = the list. */
+  flow?: string | null;
   /** The message to go to, once. */
   msg?: string | null;
 }
@@ -137,9 +141,9 @@ export function readChatView(search: string): ChatView {
   const old = q.get("tab") === "files";
   const open = q.get("open") || null;
   const file = open === null && old ? q.get("file") || null : null;
-  return { page: old || q.get("page") === "code" ? "code" : "agent", open: open ?? file, at: number(file === null ? "at" : "line"), list: CODE_LISTS.find((l) => l === q.get("list")) ?? "files", diff: q.get("diff") || null, term: number("term"), view: view === "chat" || view === "side" || view === "both" ? view : null, tab: SIDE_TABS.find((t) => t === q.get("tab")) ?? null, before: q.has("before"), phone: q.has("phone"), url: q.get("url")?.startsWith("/") ? q.get("url") : null, plan: number("plan"), artifact: q.get("artifact") || null, version: number("version"), agent: q.get("agent") || null, part: q.get("part") || null, ...(q.get("pr") ? { pr: q.get("pr") } : {}), ...(q.get("msg") ? { msg: q.get("msg") } : {}) };
+  return { page: old || q.get("page") === "code" ? "code" : "agent", open: open ?? file, at: number(file === null ? "at" : "line"), list: CODE_LISTS.find((l) => l === q.get("list")) ?? "files", diff: q.get("diff") || null, term: number("term"), view: view === "chat" || view === "side" || view === "both" ? view : null, tab: SIDE_TABS.find((t) => t === q.get("tab")) ?? null, before: q.has("before"), phone: q.has("phone"), url: q.get("url")?.startsWith("/") ? q.get("url") : null, plan: number("plan"), artifact: q.get("artifact") || null, version: number("version"), agent: q.get("agent") || null, part: q.get("part") || null, ...(q.get("pr") ? { pr: q.get("pr") } : {}), ...(q.get("flow") ? { flow: q.get("flow") } : {}), ...(q.get("msg") ? { msg: q.get("msg") } : {}) };
 }
-export function chatViewHref(threadId: string, { page, open, at, list, diff, term, view, tab, before, phone, url, plan, artifact, version, agent, part, pr, msg }: ChatView): string {
+export function chatViewHref(threadId: string, { page, open, at, list, diff, term, view, tab, before, phone, url, plan, artifact, version, agent, part, pr, flow, msg }: ChatView): string {
   const q = new URLSearchParams();
   if (page === "code") q.set("page", page);
   if (open !== null) q.set("open", open);
@@ -158,12 +162,13 @@ export function chatViewHref(threadId: string, { page, open, at, list, diff, ter
   if (agent !== null) q.set("agent", agent);
   if (part !== null) q.set("part", part);
   if (pr) q.set("pr", pr);
+  if (flow) q.set("flow", flow);
   if (msg) q.set("msg", msg);
   return chatHref(threadId) + (q.size === 0 ? "" : `?${q}`);
 }
 
 /** Another repo is looked at: what was open belongs to the one before. An open terminal stays open, there with the shells of that repo. */
-export const toPart = (part: string | null): Partial<ChatView> => ({ part, open: null, at: null, diff: null, pr: null });
+export const toPart = (part: string | null): Partial<ChatView> => ({ part, open: null, at: null, diff: null, pr: null, flow: null });
 
 /**
  * Two versions of a file. `now` = the next commit and the file as it is; `staged` = the last commit and the next one;

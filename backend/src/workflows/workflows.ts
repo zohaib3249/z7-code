@@ -10,7 +10,7 @@ import { cloneAt } from "../lib/clone.ts";
 import { AppError } from "../lib/errors.ts";
 import { lockProblem } from "../lib/lock.ts";
 import { realPath } from "../lib/realPath.ts";
-import { type Code, deepen, getCode, headsOf, placesOf, readIn } from "./code.ts";
+import { type Code, deepen, folderOf, getCode, headsOf, placesOf, readIn } from "./code.ts";
 import type { Value } from "./expr.ts";
 import { runGraph, stateOf } from "./graph.ts";
 import { wordsOf } from "./job.ts";
@@ -102,13 +102,15 @@ export class Workflows {
     }
   }
 
-  async get(projectId: string): Promise<WorkflowMethods["workflows.get"]["result"]> {
+  /** `branch` = as it is there, with the files of the folder it is worked on in. */
+  async get(projectId: string, branch?: string): Promise<WorkflowMethods["workflows.get"]["result"]> {
     const top = this.top(projectId);
     if (top === null) return { workflows: [], places: [] };
     const auto = this.autoOf(projectId);
-    const last = new Map((this.deps.db.prepare("SELECT file, id, state, max(created_at) FROM workflow_runs WHERE project_id = ? GROUP BY file").all(projectId) as { file: string; id: string; state: FlowState }[]).map((r) => [r.file, { id: r.id, state: r.state }]));
-    const workflows = this.filesOf(top).map((file): Workflow => ({ ...aboutFile(file, readIn(top, join(FOLDER, file)) ?? ""), auto: auto.has(file), last: last.get(file) ?? null }));
-    return { workflows, places: await placesOf(top) };
+    const folder = branch === undefined ? top : await folderOf(top, branch);
+    const last = new Map((this.deps.db.prepare("SELECT file, id, state, max(created_at) FROM workflow_runs WHERE project_id = ? AND (? IS NULL OR branch = ?) GROUP BY file").all(projectId, branch ?? null, branch ?? null) as { file: string; id: string; state: FlowState }[]).map((r) => [r.file, { id: r.id, state: r.state }]));
+    const workflows = this.filesOf(folder).map((file): Workflow => ({ ...aboutFile(file, readIn(folder, join(FOLDER, file)) ?? ""), auto: auto.has(file), last: last.get(file) ?? null }));
+    return { workflows, places: await placesOf(top, branch) };
   }
 
   runs(projectId: string, { file, branch }: { file?: string | undefined; branch?: string | undefined } = {}): WorkflowMethods["workflows.runs"]["result"] {
@@ -206,7 +208,7 @@ export class Workflows {
           // Each for itself: one that can't start holds up no other.
           for (const file of here) {
             try {
-              this.begin({ projectId, files: [file], branch, event: null, inputs: {} }, "auto");
+              await this.begin({ projectId, files: [file], branch, event: null, inputs: {} }, "auto");
             } catch (err) {
               console.error(`could not start the workflow ${file} after a commit`, err);
             }
@@ -228,17 +230,18 @@ export class Workflows {
   }
 
   /** `commandId`: pressed twice, it runs once. */
-  begin({ projectId, files, branch, event, inputs }: FlowStart, by: FlowRunRow["by"], commandId: string = randomUUID()): string[] {
+  async begin({ projectId, files, branch, event, inputs }: FlowStart, by: FlowRunRow["by"], commandId: string = randomUUID()): Promise<string[]> {
     const { db } = this.deps;
     const problem = lockProblem("The workflow");
     if (problem) throw new AppError("conflict", problem);
     const top = this.top(projectId);
     if (top === null) throw new AppError("conflict", "This folder is not a Git repo, so there are no workflows in it.");
     if (files.length === 0) throw new AppError("bad_request", "Pick a workflow to run.");
-    const all = this.filesOf(top);
+    const from = await folderOf(top, branch);
+    const all = this.filesOf(from);
     const plans = files.map((file, i) => {
       if (!all.includes(file)) throw new AppError("not_found", `The workflow “${file}” is not there any more.`);
-      const about = aboutFile(file, readIn(top, join(FOLDER, file)) ?? "");
+      const about = aboutFile(file, readIn(from, join(FOLDER, file)) ?? "");
       if (about.problem) throw new AppError("conflict", `“${file}” can’t be read. ${about.problem}`);
       const how = event !== null && about.events.includes(event) ? event : about.events[0];
       if (how === undefined) throw new AppError("conflict", `“${about.name}” is only used by other workflows. Run one of those.`);
@@ -258,9 +261,9 @@ export class Workflows {
     return plans.map((p) => p.id);
   }
 
-  again(id: string, commandId: string): string {
+  async again(id: string, commandId: string): Promise<string> {
     const r = this.row(id);
-    return this.begin({ projectId: r.project_id, files: [r.file], branch: r.branch, event: r.event, inputs: JSON.parse(r.inputs_json) as Record<string, string> }, "you", commandId)[0]!;
+    return (await this.begin({ projectId: r.project_id, files: [r.file], branch: r.branch, event: r.event, inputs: JSON.parse(r.inputs_json) as Record<string, string> }, "you", commandId))[0]!;
   }
 
   /** Until all of these are over, or `ms` are gone. */

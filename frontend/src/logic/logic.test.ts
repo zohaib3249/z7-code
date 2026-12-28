@@ -233,6 +233,9 @@ test("tools are named in words", () => {
   assert.equal(toolTitle("Read", {}), "Tool: Read");
   assert.equal(toolTitle("Read", { file_path: "/x/copy/src/a.ts" }, "/x/copy"), "Read src/a.ts");
   assert.equal(toolTitle("mcp__jira__get_issue", {}), "Tool: get_issue (from jira)");
+  assert.equal(toolTitle("mcp__jira__ticket", { key: "APP-1" }), "Read the ticket APP-1");
+  assert.equal(toolTitle("mcp__user__app_look", {}), "Look up what this app can do");
+  assert.equal(toolTitle("mcp__user__workflows", { run: ["ci.yml", "lint.yml"] }), "Run the workflows ci.yml, lint.yml");
   assert.deepEqual([{}, { read: "step 2" }, { find: "separator" }].map((i) => toolTitle("mcp__user__chat_notes", i)), ["Look up what was decided, planned and added in this chat", "Look again at step 2", "Look in other chats of this repo for separator"]);
 });
 

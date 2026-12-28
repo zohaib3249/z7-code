@@ -1,6 +1,7 @@
 // A made-up Kubernetes cluster for `pnpm try`: a file that backend/src/database/kube/test/fakeKubectl.mjs answers from.
 import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fakeClusters } from "../backend/src/servers/test/fakeClusters.ts";
 
 export function buildCluster(folder, postgres) {
   const bin = join(folder, "bin");
@@ -15,8 +16,12 @@ export function buildCluster(folder, postgres) {
   const database = [{ name: "postgres", ports: [{ containerPort: 5432 }], env: [{ name: "POSTGRES_DB", value: "shop" }, secret("POSTGRES_USER", "user"), secret("POSTGRES_PASSWORD", "password")] }];
   const workload = (name, containers) => ({ metadata: { name }, spec: { selector: { matchLabels: { app: name } }, template: { spec: { containers } } } });
   const pod = (name, app, containers) => ({ metadata: { name, labels: { app }, creationTimestamp: "2026-12-01T00:00:00Z" }, spec: { containers }, status: { phase: "Running", conditions: [{ type: "Ready", status: "True" }] } });
+  // Three more, of two accounts, for the page "Servers".
+  const more = fakeClusters();
+  for (const w of Object.values(more.worlds)) w.bin = bin;
   const world = {
-    contexts: [{ name: "shop-dev", cluster: "shop-dev", namespace: "shop" }, { name: "shop-prod", cluster: "shop-prod" }],
+    worlds: more.worlds,
+    contexts: [...more.contexts, { name: "shop-dev", cluster: "shop-dev", namespace: "shop" }, { name: "shop-prod", cluster: "shop-prod" }],
     current: "shop-dev",
     namespaces: ["default", "shop"],
     deployments: [workload("api", api)],

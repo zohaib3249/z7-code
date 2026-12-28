@@ -50,7 +50,7 @@ export function AgentEditor({ client, repo, at, list, onMoved, firstNotes }: Age
   const gone = opened.error !== null;
   const dirty = !sameFields(f, saved);
   const moved = dirty && changedMeanwhile(edits, agent);
-  const own = at.place !== "builtin";
+  const own = at.place !== "builtin" && at.place !== "plugin";
   const set = (patch: Partial<AgentFields>) => {
     const fields = { ...f, ...patch };
     setEdits(sameFields(fields, saved) ? null : { version: edits?.version ?? agent.version, fields });
@@ -97,7 +97,7 @@ export function AgentEditor({ client, repo, at, list, onMoved, firstNotes }: Age
   const helpers = [...canHelp, ...f.helpers.filter((h) => h !== "all" && h !== "repo" && !canHelp.some((c) => c.name === h)).map((name) => ({ name, title: `${name} (not there)` }))];
   const row = list?.agents.find((a) => a.place === at.place && a.name === at.name);
   const instead = row && !row.used;
-  const place = { builtin: null, computer: "For every repo, only on this computer", team: "For every repo, in the skills repo", teamRepo: `Only in ${repo.name}, in the skills repo`, repo: `Only in ${repo.name}` }[at.place];
+  const place = { builtin: null, plugin: agent.folder, computer: "For every repo, only on this computer", team: "For every repo, in the skills repo", teamRepo: `Only in ${repo.name}, in the skills repo`, repo: `Only in ${repo.name}` }[at.place];
 
   return (
     <div className="flex max-w-[820px] flex-col gap-6 px-4 py-6 md:px-9">
@@ -125,7 +125,7 @@ export function AgentEditor({ client, repo, at, list, onMoved, firstNotes }: Age
         <ErrorText>{error}</ErrorText>
         {gone && <ErrorText>{opened.error} {dirty ? "Your changes are still here: Save writes the file again." : "Save writes it again as you see it here."}</ErrorText>}
         <Says notes={notes} />
-        {!own && dirty && <Hint>This agent comes with the app. Saving makes your own copy of it for every repo.</Hint>}
+        {!own && dirty && <Hint>This agent comes with {at.place === "plugin" ? "a plugin" : "the app"}. Saving makes your own copy of it for every repo.</Hint>}
         {instead && <p className="text-sm text-ask">Not used in {repo.name}: another one with the same name, closer to the repo, takes its place.</p>}
         <Says notes={agent.problems} />
       </div>
@@ -184,7 +184,7 @@ export function AgentEditor({ client, repo, at, list, onMoved, firstNotes }: Age
                 </Check>
               ))}
           </Checks>
-          {!agent.alone && <Hint>When you talk to it in a chat, it can also start helpers that only look things up.</Hint>}
+          <Hint>{f.helpers.length === 0 ? "It works alone and starts no other agent." : everyone ? "It hands parts of its work to them, several at once. None of them may do more than this agent may." : "In a chat it can also start a helper that only looks things up."}</Hint>
           <SkillChecks skills={skills} picked={f.skills} onChange={(next) => set({ skills: next })} />
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}model`}>Model</Label>

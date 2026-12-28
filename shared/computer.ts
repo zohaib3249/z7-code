@@ -18,6 +18,8 @@ export interface ComputerView {
     why: string | null;
     /** It can't be done here. In plain words. */
     problem: string | null;
+    /** Working on with the lid closed: the user wants it and gave the permission. Null = not on this computer. */
+    lid: { on: boolean; problem: string | null } | null;
   };
   /** Null = this computer has none, or it can't be told. */
   battery: { percent: number; onPower: boolean; /** Null = can't be told. */ lowPower: boolean | null } | null;
@@ -68,6 +70,8 @@ export interface ComputerMethods {
   "mac.open": { params: { path: string }; result: { said: string } };
   "mac.volume": { params: { level: number; muted: boolean }; result: Record<string, never> };
   "mac.rest": { params: { what: "display" | "sleep" }; result: Record<string, never> };
+  /** Works on with the lid closed. macOS asks for the password when it is switched on. */
+  "computer.lid": { params: { on: boolean }; result: Record<string, never> };
   "computer.get": { params: Record<string, never>; result: ComputerView };
   /** New agents start although memory is short, until it was better once. */
   "computer.startAnyway": { params: Record<string, never>; result: Record<string, never> };

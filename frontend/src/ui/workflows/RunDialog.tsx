@@ -9,9 +9,9 @@ import { goTo, useOnce } from "../hooks.ts";
 import { Select } from "../Select.tsx";
 
 /** What to run, with which code. `ticked` = those that are picked when it opens. */
-export function RunDialog({ client, projectId, workflows, places, ticked, branch: first, connected, onClose, stay = false }: { client: WsClient; projectId: string; workflows: readonly Workflow[]; places: readonly FlowPlace[]; ticked: readonly string[]; branch?: string | null; connected: boolean; onClose: () => void; /** The page it was opened from shows how it goes. */ stay?: boolean }) {
+export function RunDialog({ client, projectId, workflows, places, ticked, fixed = false, started, connected, onClose }: { client: WsClient; projectId: string; workflows: readonly Workflow[]; places: readonly FlowPlace[]; ticked: readonly string[]; /** The branch is known already. */ fixed?: boolean; /** Instead of opening it. */ started?: (ids: readonly string[]) => void; connected: boolean; onClose: () => void }) {
   const [files, setFiles] = useState<ReadonlySet<string>>(() => new Set(ticked));
-  const [branch, setBranch] = useState(() => (places.find((p) => p.branch === first) ?? places[0])?.branch ?? "");
+  const [branch, setBranch] = useState(places[0]?.branch ?? "");
   const [event, setEvent] = useState("");
   const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
   const start = useOnce();
@@ -31,7 +31,8 @@ export function RunDialog({ client, projectId, workflows, places, ticked, branch
     start.run(async (commandId) => {
       const { ids } = await client.request("workflows.start", { projectId, files: picked.map((w) => w.file), branch, event: how || null, inputs: Object.fromEntries(inputs.map((i) => [i.name, valueOf(i)])), commandId });
       onClose();
-      if (!stay && ids.length === 1) goTo(workflowsHref(projectId, ids[0]));
+      if (started) started(ids);
+      else if (ids.length === 1) goTo(workflowsHref(projectId, ids[0]));
     });
   return (
     <Dialog title="Run workflows" onClose={onClose}>
@@ -70,11 +71,11 @@ export function RunDialog({ client, projectId, workflows, places, ticked, branch
               ))}
             </ul>
           </fieldset>
-          <div className="flex flex-col gap-1">
+          {!fixed && <div className="flex flex-col gap-1">
             <span className="text-sm font-medium">Branch</span>
             <Select aria-label="Branch" value={branch} onPick={(v) => change(() => setBranch(v))} options={places.map((p) => ({ value: p.branch, label: p.branch, note: placeText(p) }))} />
             {places.find((p) => p.branch === branch) && <span className="text-xs text-quiet">{placeText(places.find((p) => p.branch === branch)!)}</span>}
-          </div>
+          </div>}
           {events.length > 1 && (
             <div className="flex flex-col gap-1">
               <span className="text-sm font-medium">As if it was started by</span>

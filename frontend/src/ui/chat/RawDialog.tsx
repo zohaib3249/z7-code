@@ -10,14 +10,14 @@ import { Icon } from "../icons.tsx";
 const COLOR: Record<RawEntry["role"], string> = { system: "text-quiet", user: "text-accent", assistant: "text-good", tool: "text-ask" };
 const NAME: Record<RawEntry["role"], string> = { system: "System", user: "User", assistant: "Assistant", tool: "Tool" };
 
-/** All that the model of a chat has in view now, word for word. Only shown when it is turned on in Settings. */
+/** All of a chat word for word: on top what the model has in view now, on a ground of its own, below what it had before. Only shown when it is turned on in Settings. */
 export function RawDialog({ client, threadId, name, onClose }: { client: WsClient; threadId: string; name: string; onClose: () => void }) {
   const { data, error, refresh } = useAnswer(client, "thread.raw", { threadId }, []);
   const [shows, setShows] = useState<Shows>("all");
   const [words, setWords] = useState("");
-  const all = data?.entries ?? [];
-  const found = all.filter((e) => fits(e, shows, words));
-  const letters = found.reduce((n, e) => n + e.letters, 0);
+  const now = (data?.entries ?? []).filter((e) => fits(e, shows, words));
+  const past = (data?.past ?? []).filter((e) => fits(e, shows, words));
+  const empty = data !== null && data !== undefined && data.entries.length + data.past.length === 0;
   const row = (e: RawEntry) => <Entry key={e.id} client={client} threadId={threadId} e={e} />;
   return (
     <Dialog title="Raw context" onClose={onClose} className="h-[92dvh] w-[min(64rem,96vw)]!">
@@ -29,18 +29,35 @@ export function RawDialog({ client, threadId, name, onClose }: { client: WsClien
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-6">
         <ErrorText>{error}</ErrorText>
         {!data && !error && <p className="text-quiet">Loading…</p>}
-        {data && all.length === 0 && <p className="text-quiet">Nothing yet. Send a message first, then look again.</p>}
-        {data && all.length > 0 && (
-          <p className="pb-2 text-sm text-quiet">
-            {data.from === "sent" ? `All that ${name} has in view now, oldest first.` : `What the app sent ${name} and what came back, oldest first. What ${name} adds itself, like its own instructions, is not known here.`} {found.length} parts, {sizeText(letters)}.
-          </p>
+        {empty && <p className="text-quiet">Nothing yet. Send a message first, then look again.</p>}
+        {data && !empty && now.length + past.length === 0 && <p className="text-quiet">Nothing here has these words. Longer parts are only searched at their beginning.</p>}
+        {data && now.length > 0 && (
+          <Part whole title="In view now" about={data.from === "sent" ? `All that ${name} gets with your next message, oldest first.` : `What the app sent ${name} and what came back, oldest first. What ${name} adds itself, like its own instructions, is not known here.`} entries={now} look="bg-said" words={words} row={row} />
         )}
-        {all.length > 0 && found.length === 0 && <p className="text-quiet">Nothing here has these words. Longer parts are only searched at their beginning.</p>}
-        <ul>
-          {grouped(found).map((g) => ("entries" in g ? <Many key={`${g.entries[0]!.id} ${words !== ""}`} group={g} open={words !== ""} row={row} /> : row(g)))}
-        </ul>
+        {data && past.length > 0 && <Part title="Before, no longer in view" about={`${name} does not see this any more: the chat was made shorter, a message was taken back, or the instructions changed since. Oldest first.`} entries={past} look="border border-line" words={words} row={row} />}
       </div>
     </Dialog>
+  );
+}
+
+/** A very long chat has tens of thousands. */
+const AT_ONCE = 300;
+
+function Part({ title, about, entries, look, words, row, whole = false }: { whole?: boolean; title: string; about: string; entries: readonly RawEntry[]; look: string; words: string; row: (e: RawEntry) => React.ReactNode }) {
+  const [most, setMost] = useState(AT_ONCE);
+  const hidden = whole ? 0 : Math.max(0, entries.length - most);
+  return (
+    <section aria-label={title} className={`mb-4 rounded-lg px-3 pt-2.5 pb-1 ${look}`}>
+      <div className="flex items-baseline gap-2">
+        <h3 className="flex-1 font-medium">{title}</h3>
+        <span className="text-xs text-quiet tabular-nums">{entries.length === 1 ? "1 part" : `${entries.length} parts`}, {sizeText(entries.reduce((n, e) => n + e.letters, 0))}</span>
+      </div>
+      <p className="pb-1.5 text-sm text-quiet">{about}</p>
+      {hidden > 0 && <Button look="quiet" onClick={() => setMost(most + AT_ONCE)}>Show {Math.min(hidden, AT_ONCE)} older ones of {hidden.toLocaleString()}</Button>}
+      <ul>
+        {grouped(entries.slice(hidden)).map((g) => ("entries" in g ? <Many key={`${g.entries[0]!.id} ${words !== ""}`} group={g} open={words !== ""} row={row} /> : row(g)))}
+      </ul>
+    </section>
   );
 }
 

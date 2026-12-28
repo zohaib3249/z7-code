@@ -19,7 +19,8 @@ test("all that Claude has in view, in order: its prompt, tools, notes, messages,
   s.uses("c1", "Bash", { command: "ls\npwd", timeout: 5 });
   s.gets("c1", [{ type: "text", text: "a.ts" }]);
   s.says("One file.");
-  const all = await rawContext(save(s));
+  const { entries: all, past } = await rawContext(save(s));
+  assert.deepEqual(past, []);
   assert.deepEqual(all.map((e) => [e.role, e.what, e.text]), [
     ["system", "General", "You are an agent."],
     ["system", "General", "Rules of the shop."],
@@ -33,7 +34,7 @@ test("all that Claude has in view, in order: its prompt, tools, notes, messages,
   assert.equal(new Set(all.map((e) => e.id)).size, all.length, "each has a name of its own");
 });
 
-test("after it was made shorter, what came before is no longer in view", async () => {
+test("after it was made shorter, what came before stands apart, with what was taken back", async () => {
   const s = new FakeSessionFile("/repo");
   s.asks("Old question");
   s.add({ type: "attachment", attachment: { type: "prompt_snapshot", systemPrompt: ["You are an agent."], tools: [{ name: "Read" }] } });
@@ -41,7 +42,9 @@ test("after it was made shorter, what came before is no longer in view", async (
   s.add({ type: "system", subtype: "compact_boundary" }, null);
   s.add({ type: "user", isCompactSummary: true, message: { role: "user", content: "They asked something old." } });
   s.asks("New question");
-  assert.deepEqual((await rawContext(save(s))).map((e) => [e.what, e.text]), [["General", "You are an agent."], ["Tool Read", "\n\n"], ["Summary of what came before", "They asked something old."], ["You", "New question"]]);
+  const { entries, past } = await rawContext(save(s));
+  assert.deepEqual(past.map((e) => [e.what, e.text]), [["You", "Old question"], ["Says", "Old answer"]]);
+  assert.deepEqual(entries.map((e) => [e.what, e.text]), [["General", "You are an agent."], ["Tool Read", "\n\n"], ["Summary of what came before", "They asked something old."], ["You", "New question"]]);
 });
 
 test("readable: real lines instead of one long one", () => assert.equal(readable({ a: "x\ny", n: 1, o: { b: 2 } }), 'a:\nx\ny\nn: 1\no: {\n  "b": 2\n}'));

@@ -264,7 +264,7 @@ A server of the user on this computer that takes orders (an own `opencode serve`
 ## Chats: folders, `@` and `/`, skills, limits, context
 **What an agent is told** is the app's own prompt (`GROUND` in `providers/claude/options.ts`), not Claude Code's. Claude Code would write down
 the first one and send it for the whole conversation, also after a rule or setting changed; `chats/sentPrompts.ts` lets it do that only while
-nothing changed, and keeps the newest for "Raw context". Tool descriptions come from Claude Code and can't be shortened, only left out.
+nothing changed, and keeps the newest for "Raw context" (on top what is in view now, below it all from before). Tool descriptions come from Claude Code and can't be shortened, only left out.
 Its agent `web-fetch` is refused everywhere: while it may be started, Claude Code leaves out the tool WebFetch.
 
 - **A chat needs a folder, not a repo.** New chat lists every repo and folder used before and opens new ones. Without git there is no own copy

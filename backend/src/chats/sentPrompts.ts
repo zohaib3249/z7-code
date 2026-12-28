@@ -20,8 +20,8 @@ export class SentPrompts {
     return began === prompt;
   }
 
-  /** Null = nothing since the app keeps it. */
-  of(threadId: string, session: string): string | null {
-    return (this.db.prepare("SELECT now FROM sent_prompts WHERE thread_id = ? AND session_id = ?").get(threadId, session) as { now: string } | undefined)?.now ?? null;
+  /** Null = nothing since the app keeps it. `began` = what the conversation started with, when that is known. */
+  of(threadId: string, session: string): { began: string | null; now: string } | null {
+    return (this.db.prepare("SELECT began, now FROM sent_prompts WHERE thread_id = ? AND session_id = ?").get(threadId, session) as { began: string | null; now: string } | undefined) ?? null;
   }
 }

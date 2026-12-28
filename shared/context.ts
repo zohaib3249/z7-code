@@ -44,8 +44,10 @@ export interface RawEntry {
   bad?: boolean;
 }
 export interface RawContext {
-  /** Oldest first. */
+  /** What the model has in view now, oldest first. */
   entries: RawEntry[];
+  /** What was said or sent earlier and is no longer in view: made shorter, taken back, or changed since. Oldest first. */
+  past: RawEntry[];
   /** `sent` = what the program wrote down as sent. `app` = what the app knows of the chat: this program shows no more. */
   from: "sent" | "app";
 }

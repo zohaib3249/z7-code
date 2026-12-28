@@ -13,7 +13,7 @@ test("what Claude Code wrote down only holds while the instructions are those of
   assert.equal(sent.sent(at(false, "s2"), "a"), true);
   assert.equal(sent.sent(at(true, "s2"), "a"), true);
   assert.equal(sent.sent(at(true, "s2"), "b"), false, "a rule changed");
-  assert.equal(sent.of(threadId, "s2"), "b");
+  assert.equal(sent.of(threadId, "s2")?.now, "b");
   assert.equal(sent.sent(at(true, "s2"), "a"), true, "and back");
   assert.equal(sent.sent({ ...at(false, "s3"), copyOf: "s2" }, "a"), false, "a copy goes on with the record of the other one");
 });

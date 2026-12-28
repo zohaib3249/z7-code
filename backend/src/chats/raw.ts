@@ -10,26 +10,34 @@ import type { HelperPayload, Item, ToolPayload } from "./types.ts";
 
 /** So much of each stands in the list; the rest comes when it is opened. */
 const SHORT = 3_000;
+/** The same for what is over, when a chat has very much of it. */
+const VERY_SHORT = 300;
+const MANY = 2_000;
 type Told = (threadId: string) => string;
 
-/** All a chat's model has in view, word for word. */
+/** All a chat's model has in view, word for word, and what it had before. */
 export async function rawOf(store: ChatStore, told: Told, threadId: string): Promise<RawContext> {
   const thread = store.getThread(threadId);
   if (!thread) throw new AppError("not_found", "This chat is gone. Reload the page.");
   if (providerOf(thread.model) === "claude" && thread.claudeSessionId && thread.claudeSessionReady) {
     const file = await findSession(thread.claudeSessionId);
     if (file) {
-      const now = new SentPrompts(store.db).of(threadId, thread.claudeSessionId);
-      const entries = await rawContext(file);
-      return { entries: now === null ? entries : [...toldParts(now), ...entries.filter((e) => !/^(prompt|app):/.test(e.id))], from: "sent" };
+      const told = new SentPrompts(store.db).of(threadId, thread.claudeSessionId);
+      const { entries, past } = await rawContext(file);
+      if (told === null) return { entries, past, from: "sent" };
+      const now = toldParts(told.now);
+      const same = new Set(now.map((e) => e.text));
+      const began = told.began === null ? [] : toldParts(told.began).filter((e) => !same.has(e.text)).map((e) => ({ ...e, id: `began:${e.id}`, what: `${e.what}, as it was at the start` }));
+      return { entries: [...now, ...entries.filter((e) => !/^(prompt|app):/.test(e.id))], past: [...began, ...past], from: "sent" };
     }
   }
   const rows = store.db
-    .prepare("SELECT id FROM items WHERE thread_id = ? AND parent_item_id IS NULL AND position > COALESCE((SELECT MAX(position) FROM items WHERE thread_id = ? AND type = 'notice' AND id LIKE '%:shortened'), -1) ORDER BY position")
-    .all(threadId, threadId) as { id: string }[];
-  const items = rows.flatMap(({ id }) => store.getItem(id) ?? []);
+    .prepare("SELECT id, position > COALESCE((SELECT MAX(position) FROM items WHERE thread_id = ? AND type = 'notice' AND id LIKE '%:shortened'), -1) AS now FROM items WHERE thread_id = ? AND parent_item_id IS NULL ORDER BY position")
+    .all(threadId, threadId) as { id: string; now: number }[];
+  const of = (now: boolean) => rows.filter((r) => (r.now === 1) === now).flatMap(({ id }) => store.getItem(id) ?? []);
+  const items = of(true);
   const rules = items.length === 0 ? "" : told(threadId);
-  return { entries: [...(rules === "" ? [] : [entry("told", "system", "Rules and instructions from the app", rules, null)]), ...items.flatMap(ofItem)], from: "app" };
+  return { entries: [...(rules === "" ? [] : [entry("told", "system", "Rules and instructions from the app", rules, null)]), ...items.flatMap(ofItem)], past: of(false).flatMap(ofItem), from: "app" };
 }
 
 /** Each part of what the app says is a line of its own, by its heading. Rules have headings too: those stay inside. */
@@ -69,12 +77,14 @@ export function registerRawContext(registry: MethodRegistry, store: ChatStore, t
   };
   registry.register("thread.raw", async (params) => {
     const all = await rawOf(store, told, text((params as { threadId?: unknown } | null)?.threadId));
-    return { ...all, entries: all.entries.map((e) => (e.text.length > SHORT ? { ...e, text: e.text.slice(0, SHORT) } : e)) };
+    const short = (some: RawEntry[], most = SHORT) => some.map((e) => (e.text.length > most ? { ...e, text: e.text.slice(0, most) } : e));
+    return { ...all, entries: short(all.entries), past: short(all.past, all.past.length > MANY ? VERY_SHORT : SHORT) };
   });
   registry.register("thread.rawText", async (params) => {
     const { threadId, id } = (params ?? {}) as { threadId?: unknown; id?: unknown };
-    const found = (await rawOf(store, told, text(threadId))).entries.find((e) => e.id === text(id));
-    if (!found) throw new AppError("not_found", "This is no longer in view: the chat was made shorter meanwhile. Look again.");
+    const all = await rawOf(store, told, text(threadId));
+    const found = [...all.entries, ...all.past].find((e) => e.id === text(id));
+    if (!found) throw new AppError("not_found", "This part is not there any more. Press Refresh and open it again.");
     return { text: found.text };
   });
 }

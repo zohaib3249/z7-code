@@ -21,11 +21,11 @@ test("all that Claude has in view, in order: its prompt, tools, notes, messages,
   s.says("One file.");
   const all = await rawContext(save(s));
   assert.deepEqual(all.map((e) => [e.role, e.what, e.text]), [
-    ["system", "System prompt", "You are an agent."],
-    ["system", "System prompt, part 2", "Rules of the shop."],
+    ["system", "General", "You are an agent."],
+    ["system", "General", "Rules of the shop."],
     ["system", "Tool Bash", "Runs a command\n\ntype: object"],
     ["user", "You", "Look at the shop"],
-    ["user", "The date", "Today is Monday."],
+    ["system", "The date", "Today is Monday."],
     ["assistant", "Calls Bash", "command:\nls\npwd\ntimeout: 5"],
     ["tool", "Result of Bash", "a.ts"],
     ["assistant", "Says", "One file."],
@@ -41,7 +41,7 @@ test("after it was made shorter, what came before is no longer in view", async (
   s.add({ type: "system", subtype: "compact_boundary" }, null);
   s.add({ type: "user", isCompactSummary: true, message: { role: "user", content: "They asked something old." } });
   s.asks("New question");
-  assert.deepEqual((await rawContext(save(s))).map((e) => [e.what, e.text]), [["System prompt", "You are an agent."], ["Tool Read", "\n\n"], ["Summary of what came before", "They asked something old."], ["You", "New question"]]);
+  assert.deepEqual((await rawContext(save(s))).map((e) => [e.what, e.text]), [["General", "You are an agent."], ["Tool Read", "\n\n"], ["Summary of what came before", "They asked something old."], ["You", "New question"]]);
 });
 
 test("readable: real lines instead of one long one", () => assert.equal(readable({ a: "x\ny", n: 1, o: { b: 2 } }), 'a:\nx\ny\nn: 1\no: {\n  "b": 2\n}'));

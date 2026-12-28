@@ -174,6 +174,8 @@ Claude's 5-hour or weekly limit where all agents stop once.
 | Agents may do everything | Everything above holds | Nothing is asked or stopped, passwords included. Still held: chats that only look, your limits, and the saved sign-ins and data of Z7 Code itself |
 | Show the raw context in chats | Below a chat you see what it was given at the start | Below a chat you can open all the model has in view, word for word |
 
+With everything allowed, a chat without a repo can change files and run commands too, unless its mode only looks.
+
 While one of the first two is on, it says so below every chat. They can only be turned on at the computer, not from a phone.
 The app knows the passwords in the secret files of the chat's repos, in its own environment, and those that look like a known kind
 of key. Any other password in what an agent reads is not hidden.

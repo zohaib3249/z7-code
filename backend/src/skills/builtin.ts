@@ -69,9 +69,14 @@ You can't change files, make a branch or run commands on this computer yourself;
 A skill may need commands or changes: explain its steps, and say that a chat in the repo can do them.`,
 };
 
+/** The user lets agents do everything: a chat without a repo then is not held to looking either. */
+const OPEN = `This chat is not in one repo, and your own folder is empty. The user lets agents do everything, so here too you may read and change files, run commands and work in any repo on this computer, when that is what the user asks for.
+Answer from what the user writes and adds, from their repos, from what you know, and from the web when it may have changed. When only the user can know something, ask.
+Before you change something in a repo look at \`git status\` and the branch: what is not committed there is the user's.`;
+
 /** Who answers without a repo: the one the user picked, who then only looks things up. The team has nothing to hand out there. */
-export function withoutRepo(picked: AgentSnapshot | null, /** It knows the repos of the team. */ known: boolean): AgentSnapshot {
-  const plain = known ? TEAM_CHAT : PLAIN_CHAT;
+export function withoutRepo(picked: AgentSnapshot | null, /** It knows the repos of the team. */ known: boolean, /** Nothing is held back. */ open = false): AgentSnapshot {
+  const plain: AgentSnapshot = open ? { ...PLAIN_CHAT, uses: [...PLAIN_CHAT.uses, "change", "commands"], instructions: OPEN } : known ? TEAM_CHAT : PLAIN_CHAT;
   if (picked === null || picked.name === LEAD) return withHelper(plain);
   const uses = picked.uses.filter((u) => plain.uses.includes(u));
   return withHelper({ ...picked, uses: uses.length === 0 ? ["read"] : uses, helpers: [], instructions: `${picked.instructions}\n\n# Here there is no repo\nThis goes before what is said above.\n${plain.instructions}` });

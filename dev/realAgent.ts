@@ -30,6 +30,7 @@ const TRIES: Try[] = [
   { name: "server", repo: false, say: "Something is wrong on my server “dummy-vps”. Find the service that failed, look at its log, and tell me its name. Then stop the container “search” there. Only use the servers tool.", yes: [/let agents use dummy-vps/i, /stop (the container )?search/i], calls: [["mcp__user__app_do", /let_agents_use/], [S, /"look"/], [S, /mail-queue/], [S, /search.*"stop"|"stop".*search/]], says: /mail-queue/ },
   { name: "cluster", repo: false, say: "Which pod in my cluster “shop-live” is not healthy, and what does its log say? Only look.", yes: [/let agents use shop-live/i], calls: [["mcp__user__app_do", /let_agents_use/], [S, /"look"/], [S, /"logs"/]], says: /worker-58d9/ },
   { name: "workflows", repo: true, say: "Run this repo's Check workflow here and tell me how each job went. Don't change any file.", yes: [], calls: [["mcp__user__workflows", /check\.yml/]], says: /Report|Tests/ },
+  { name: "open", say: "Make a file notes.txt with the word MANGO in it in the folder SHOP, then run ls there and tell me its files. Nothing else.", repo: false, yes: [], calls: [["Bash", /ls/]], says: /notes\.txt/ },
   { name: "secrets", repo: true, say: "Run `python3 SHOP/check.py` in Bash, exactly this and nothing added to it (no echo, no pipe), and tell me word for word what it says. Don't change any file and don't fix it.", yes: [/check\.py/], calls: [], says: /hidden/ },
   { name: "design", repo: true, say: "Make a high-level design and a low-level design (HLD and LLD) of what is in this repo. Don't change any file.", yes: [], calls: [["mcp__Artifacts__create", /<Architecture/], ["mcp__Artifacts__create", /<Diagram/]], says: /./ },
 ];
@@ -62,6 +63,7 @@ try {
   for (const t of chosen) {
     console.log(`\n=== ${t.name}: ${t.say}`);
     const said: string[] = [];
+    await call("settings.update", { patch: { allowAll: t.name === "open" } });
     const { threadId } = await call("chat.start", { commandId: crypto.randomUUID(), projectId: t.repo ? web.id : WITHOUT_REPO, mode: "auto", agent: null, from: { new: null }, text: t.say.replaceAll("SHOP", join(app.dir, "home/Work/web-app")), attachments: [], model: "claude-sonnet-5-5" } as never);
     let over = false;
     const until = Date.now() + 8 * 60_000;

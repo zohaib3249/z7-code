@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { RawEntry } from "../../../../shared/context.ts";
-import { fits, ROLES, sizeText, type Shows } from "../../logic/rawContext.ts";
+import { fits, grouped, type Group, ROLES, sizeText, type Shows } from "../../logic/rawContext.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, Dialog, ErrorText, TextField } from "../bits.tsx";
 import { Segments } from "../database/ConnectionForm.tsx";
@@ -17,8 +17,6 @@ export function RawDialog({ client, threadId, name, onClose }: { client: WsClien
   const [words, setWords] = useState("");
   const all = data?.entries ?? [];
   const found = all.filter((e) => fits(e, shows, words));
-  const isTool = (e: RawEntry) => e.id.startsWith("tool:");
-  const tools = found.filter(isTool);
   const letters = found.reduce((n, e) => n + e.letters, 0);
   const row = (e: RawEntry) => <Entry key={e.id} client={client} threadId={threadId} e={e} />;
   return (
@@ -39,9 +37,7 @@ export function RawDialog({ client, threadId, name, onClose }: { client: WsClien
         )}
         {all.length > 0 && found.length === 0 && <p className="text-quiet">Nothing here has these words. Longer parts are only searched at their beginning.</p>}
         <ul>
-          {found.filter((e) => e.id.startsWith("prompt:")).map(row)}
-          {tools.length > 0 && <Tools key={words === "" ? "tools" : "found"} open={words !== ""} tools={tools} row={row} />}
-          {found.filter((e) => !isTool(e) && !e.id.startsWith("prompt:")).map(row)}
+          {grouped(found).map((g) => ("entries" in g ? <Many key={`${g.entries[0]!.id} ${words !== ""}`} group={g} open={words !== ""} row={row} /> : row(g)))}
         </ul>
       </div>
     </Dialog>
@@ -57,13 +53,13 @@ const Head = ({ open, onToggle, role, what, side }: { open: boolean; onToggle: (
   </button>
 );
 
-/** There are dozens of them, and they are all alike. */
-function Tools({ tools, row, open: first }: { tools: RawEntry[]; row: (e: RawEntry) => React.ReactNode; open: boolean }) {
+function Many({ group: { name, entries }, row, open: first }: { group: Group; row: (e: RawEntry) => React.ReactNode; open: boolean }) {
   const [open, setOpen] = useState(first);
   return (
-    <li className="border-b border-line">
-      <Head open={open} onToggle={() => setOpen(!open)} role="system" what={`Tools it can use: ${tools.length}`} side={sizeText(tools.reduce((n, t) => n + t.letters, 0))} />
-      {open && <ul className="pl-5">{tools.map(row)}</ul>}
+    <li className="border-b border-line last:border-0">
+      <Head open={open} onToggle={() => setOpen(!open)} role="system" what={`${name}: ${entries.length}`} side={sizeText(entries.reduce((n, e) => n + e.letters, 0))} />
+      {!open && <p className="truncate pb-1.5 pl-[6.5rem] text-sm text-quiet">{[...new Set(entries.map((e) => e.what.replace(/^Tool /, "")))].join(", ")}</p>}
+      {open && <ul className="pl-5">{entries.map(row)}</ul>}
     </li>
   );
 }

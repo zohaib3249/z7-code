@@ -1,3 +1,4 @@
+import { USER_WRITES } from "../../../runs/userWrites.ts";
 import type { SessionFile } from "./files.ts";
 import { linesBackwards, parseRow } from "./files.ts";
 import { besideOf, NOT_A_ROW, type Found } from "./read.ts";
@@ -14,6 +15,8 @@ interface Snapshot {
   tools?: unknown;
 }
 
+/** Claude Code cuts there what it keeps in memory; the model never gets it. */
+const BOUNDARY = "__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__";
 const NOTES: Record<string, string> = {
   environment: "Where it works",
   model: "Which model it is",
@@ -66,7 +69,7 @@ export async function rawContext(file: Pick<SessionFile, "path" | "bytes">): Pro
   const rows = [...line, ...besideOf(line, aside)].sort((a, b) => a.at - b.at).map(({ row }) => row as Sent);
   const called = new Map<string, string>();
   return [
-    ...(prompt ?? []).filter((p) => p.trim() !== "").map((text, i) => entry(`prompt:${i}`, "system", i === 0 ? "System prompt" : `System prompt, part ${i + 1}`, text, null)),
+    ...(prompt ?? []).filter((p) => p.trim() !== "" && p !== BOUNDARY).map((text, i) => (text.includes(USER_WRITES) ? entry(`app:${i}`, "system", "What Z7 Code tells it", text, null) : entry(`prompt:${i}`, "system", /^#+ (.+)/m.exec(text.slice(0, 80))?.[1] ?? "General", text, null))),
     ...(tools ?? []).map((t, i) => entry(`tool:${i}`, "system", `Tool ${String(t.name ?? "without a name")}`, [String(t.description ?? ""), readable(t.schema ?? t.input_schema ?? {})].join("\n\n"), null)),
     ...rows.flatMap((row) => entriesOf(row, called)),
   ];
@@ -78,9 +81,9 @@ function entriesOf(row: Sent, called: Map<string, string>): RawEntry[] {
   const at = row.timestamp ?? null;
   const id = row.uuid!;
   if (row.type === "attachment") {
-    // Without it, it is only a note of Claude Code for itself.
+    // Without it, it is only a note of Claude Code for itself. The user wrote none of them but what waited for its turn.
     const said = blocksOf(row.rendered).map((b) => textIn(b.content)).filter(Boolean).join("\n\n");
-    return said === "" ? [] : [entry(id, row.renderedRole === "user" ? "user" : "system", nameOf(row.attachment?.type ?? ""), said, at)];
+    return said === "" ? [] : [entry(id, row.renderedRole === "user" && row.attachment?.type === "queued_command" ? "user" : "system", nameOf(row.attachment?.type ?? ""), said, at)];
   }
   // "<synthetic>": Claude Code said it on the page, Claude never did.
   if ((row.type !== "user" && row.type !== "assistant") || row.message?.model?.startsWith("<")) return [];

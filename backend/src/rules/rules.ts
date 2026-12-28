@@ -12,6 +12,8 @@ import type { RuleFields, RuleFile, RuleList, RuleRef, RuleRow, RuleSaved, RuleW
 /** In every message's view; longer ones are only named, or they would crowd out the work. */
 export const MAX_ALWAYS = 40_000;
 export const MAX_ALWAYS_TOGETHER = 100_000;
+/** Without a repo nearly every message is no work on code: longer rules are only named there. */
+export const MAX_WITHOUT_REPO = 1_500;
 
 const FILE_NAME = /^[A-Za-z0-9][\w-]{0,60}\.md$/;
 const WHENS: readonly RuleWhen[] = ["always", "ui", "tests", "files", "needed"];
@@ -156,7 +158,7 @@ export class Rules {
   forAgents(projectId: string | null, onlyAlways = false, /** What the repo has for Claude Code. `byItself` = it loads that itself; `base` = the chat's folder. */ claude: { byItself: boolean; base?: string | null } = { byItself: false }): { text: string; readFolders: string[] } {
     const all = this.usable(projectId, claude.base).filter((r) => (!onlyAlways || r.when === "always") && !(claude.byItself && r.place === "also" && r.when === "always"));
     if (all.length === 0) return { text: "", readFolders: [] };
-    const shown = inView(all);
+    const shown = inView(all).filter((r) => !onlyAlways || r.text.length <= MAX_WITHOUT_REPO);
     const line = (r: Loaded, why: string) => `- ${r.full}: ${why}`;
     const first = all.filter((r) => r.when === "always" && !shown.includes(r));
     const files = all.filter((r) => r.when === "ui" || r.when === "tests" || r.when === "files");
@@ -169,7 +171,7 @@ export class Rules {
       for (const r of some) parts.push(`<rules file="${tilde(r.full)}">\n${r.text.trim()}\n</rules>`);
     }
     if (shown.some((r) => r.place === "also" && /(^|\s)@[\w~./-]+\.\w+/m.test(r.text))) parts.push("In CLAUDE.md a name with @ in front is a file that belongs to it, from the folder of that file. Read it before you start.");
-    if (first.length > 0) parts.push(`Read these before you start:\n${first.map((r) => line(r, r.title)).join("\n")}`);
+    if (first.length > 0) parts.push(`${onlyAlways ? "These are for work on code. Read them before you change something in a repo or say how it should be done there, not for anything else:" : "Read these before you start:"}\n${first.map((r) => line(r, r.title)).join("\n")}`);
     if (files.length > 0) parts.push(`Read these before you change such files:\n${files.map((r) => line(r, r.when === "ui" ? "UI files" : r.when === "tests" ? "tests" : r.files.join(", "))).join("\n")}`);
     for (const folder of new Set(later.map((r) => dirname(r.full)))) parts.push(`${PAGES} ${folder}\nNot in view. Open the ones that belong to the task before you plan or change anything, and read them whole:\n${later.filter((r) => dirname(r.full) === folder).map((r) => `- ${basename(r.full)}: ${pageFor(r)}`).join("\n")}`);
     const outside = [...first, ...files, ...later];

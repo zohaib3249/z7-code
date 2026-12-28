@@ -538,7 +538,7 @@ async function openSession(run: Run, thread: Thread, cwd: string, sessions: Sess
       title: thread.title,
       model: { model: run.model, effort: thread.effort },
       mode: thread.runtimeMode,
-      interactionMode: thread.interactionMode,
+      interactionMode: skills?.opens ? "default" : thread.interactionMode,
       repoSettings: project !== null && mayUseRepoSettings(project, cwd),
       ...(skills === undefined ? {} : { skills }),
     },

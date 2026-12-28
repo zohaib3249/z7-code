@@ -41,7 +41,7 @@ import { RepoUpdates } from "./rules/update.ts";
 import { connectedText, GET_REPO_LINE, lookItUpText, OFFER_REPO_LINE, reposText } from "./rules/mapTool.ts";
 import { mapView, type MapView } from "./rules/mapView.ts";
 import { RepoMap } from "./rules/repoMap.ts";
-import { Rules } from "./rules/rules.ts";
+import { MAX_WITHOUT_REPO, Rules } from "./rules/rules.ts";
 import { RuleWriter } from "./rules/writer.ts";
 import { touchesOf, type ChangedFile } from "./rules/touches.ts";
 import type { Given, Touch } from "./rules/types.ts";
@@ -61,6 +61,7 @@ import { OTHER_PROGRAMS } from "./providers/others/programs.ts";
 import { LEAD, withHelper, withoutRepo } from "./skills/builtin.ts";
 import { readText } from "./skills/files.ts";
 import { WITHOUT_REPO } from "../../shared/withoutRepo.ts";
+import { looksOnly } from "../../shared/modes.ts";
 import type { AgentSnapshot } from "./skills/types.ts";
 import { Slack } from "./slack/slack.ts";
 import { registerPluginMethods } from "./plugins/methods.ts";
@@ -319,7 +320,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       if (thread.projectId === WITHOUT_REPO) {
         const list = rules.list(null);
         const team = allRepos();
-        const known = givenOf({ projectId: "all", list: { ...list, rules: list.rules.filter((r) => r.when === "always") }, told: rules.told(null), skills: team ? skillFiles.list(null) : { skills: [], broken: [] }, agents: agents.list(null), snapshot: withoutRepo(thread.agentSnapshot as AgentSnapshot | null, false), map: { facts: null, neighbours: (team?.repos ?? []).map((r) => ({ ...r, through: [], gives: [], takes: [], same: [] })), broken: team?.broken ?? [] }, away: false, unknown: false });
+        const known = givenOf({ projectId: "all", list: { ...list, rules: list.rules.filter((r) => r.when === "always") }, told: rules.told(null).map((r) => ({ ...r, inView: r.inView && r.text.length <= MAX_WITHOUT_REPO })), skills: team ? skillFiles.list(null) : { skills: [], broken: [] }, agents: agents.list(null), snapshot: withoutRepo(thread.agentSnapshot as AgentSnapshot | null, false), map: { facts: null, neighbours: (team?.repos ?? []).map((r) => ({ ...r, through: [], gives: [], takes: [], same: [] })), broken: team?.broken ?? [] }, away: false, unknown: false });
         if (team && team.repos.length > 0) known.items.push({ kind: "page", title: "Start page of the skills repo", about: "All repos, and how they fit together", when: "Known from the start", href: null, warning: null });
         return known;
       }
@@ -349,7 +350,10 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
     agents,
     guard,
     rules,
-    skillsFor: (thread) => {
+    skillsFor: (chat) => {
+      // Not where the user picked a way that only looks.
+      const opens = chat.projectId === WITHOUT_REPO && guard.free.all && !looksOnly(chat.mode);
+      const thread: Thread = opens ? { ...chat, interactionMode: "default" } : chat;
       notes.newMessage(thread.id, thread.claudeSessionId);
       const projectId = store.getProject(thread.projectId) ? thread.projectId : null;
       const noRepo = thread.projectId === WITHOUT_REPO;
@@ -365,7 +369,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       const usable = plugin === null && !byItself ? [] : skillFiles.used(projectId);
       // Files of a plugin that its skills name.
       const pluginFolders = plugins.sources().map((p) => p.root);
-      const snapshot = noRepo ? withoutRepo(thread.agentSnapshot as AgentSnapshot | null, known) : agentOf(projectId, thread.agentSnapshot);
+      const snapshot = noRepo ? withoutRepo(thread.agentSnapshot as AgentSnapshot | null, known, opens) : agentOf(projectId, thread.agentSnapshot);
       const toolsOf = (agent: string) => tools.forChat(thread.projectId, agent);
       // The process holds the tools of the chat's agent and of its helpers; each only gets to use its own.
       const all = [...new Map([snapshot, ...snapshot.helpers].flatMap((a) => toolsOf(a.name)).map((s) => [s.id, s])).values()];
@@ -391,10 +395,10 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         // It has no tool that lists skills, and does not load `.claude` for us: it reads the copies.
         const copies = byItself ? pluginFor(projectId, false) : plugin;
         const pages = copyPages(snapshot, join(dataDir, "agent-copies"));
-        const solo = soloAgent(snapshot, PROVIDERS[program], [OWN_LIST_TEXT, told.text, soloSkills(copies, usable), folder === null ? "" : innerText(folder), theirs.length > 0 ? PACKAGES_LINE : "", thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "", tickets.textFor(thread.id)], pages);
+        const solo = soloAgent(snapshot, PROVIDERS[program], [OWN_LIST_TEXT, told.text, soloSkills(copies, usable), folder === null ? "" : innerText(folder), theirs.length > 0 ? PACKAGES_LINE : "", !noRepo && thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "", tickets.textFor(thread.id)], pages);
         const held = guard.closed(thread, solo.agent, [], OTHER_PROGRAMS.find((p) => p.id === program)?.asks === true);
         const folders = [...(copies === null ? [] : [copies]), ...(pages === null ? [] : [pages]), ...pluginFolders, ...told.readFolders, ...(team ? [team.root, ...team.code] : []), ...theirs.flatMap((c) => (c.how === "run" ? [] : [c.path])), ...added];
-        return { ...solo, plugin: null, readFolders: [...new Set(folders.flatMap((f) => (existsSync(f) ? [f, realpathSync(f)] : [f])))], ownSettings: false, tools: [], jira: false, openSkill: copies === null ? {} : Object.fromEntries(usable.map((s) => [s.name, `read ${join(copies, "skills", s.name, "SKILL.md")}`])), closed: { ...held, rules: [...held.rules, ...theirs] }, ...freeOf(guard.free), ...(noRepo ? { noRepo } : {}) };
+        return { ...solo, plugin: null, readFolders: [...new Set(folders.flatMap((f) => (existsSync(f) ? [f, realpathSync(f)] : [f])))], ownSettings: false, tools: [], jira: false, openSkill: copies === null ? {} : Object.fromEntries(usable.map((s) => [s.name, `read ${join(copies, "skills", s.name, "SKILL.md")}`])), closed: { ...held, rules: [...held.rules, ...theirs] }, ...freeOf(guard.free), ...(noRepo ? { noRepo } : {}), ...(opens ? { opens } : {}) };
       }
       const agent = agentForSession(snapshot, {
         copies: join(dataDir, "agent-copies"),
@@ -402,9 +406,9 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         connected: known ? reposText(team.root) : neighbours.length > 0 ? connectedText(neighbours) : "",
         ticket: tickets.textFor(thread.id),
         place: noRepo ? null : thread.workspaceKind === "existing" ? "own" : "copy",
-        changing: thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "",
+        changing: !noRepo && thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "",
         ...(gives ? { gives: { text: foldersText(list), helpers: watched } } : {}),
-        lead: [DECISIONS_TEXT, CHECKLIST_TEXT, known ? lookItUpText(team.root, team.start, fetches) : ""].filter(Boolean).join("\n\n"),
+        lead: [DECISIONS_TEXT, noRepo && !opens ? "" : CHECKLIST_TEXT, known ? lookItUpText(team.root, team.start, fetches) : ""].filter(Boolean).join("\n\n"),
         // In a repo it stands with the folders already.
         readTools: fetches && noRepo ? [GET_REPO_LINE] : [],
         leadTools: [...((store.startedBy(thread.id) ?? "user") === "user" ? [APP_LINE, REMEMBER_LINE, LATER_LINE, ...(!noRepo && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [PROGRAMS_LINE] : [])] : [APP_LOOK_LINE]), ...(noRepo ? [OFFER_REPO_LINE] : snapshot.uses.includes("commands") && has.workflows(thread.projectId) ? [WORKFLOWS_LINE] : []), ...((noRepo || snapshot.uses.includes("commands")) && has.servers() ? [SERVERS_LINE] : [])],
@@ -436,6 +440,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         map: true,
         fetches,
         ...(noRepo ? { noRepo } : {}),
+        ...(opens ? { opens } : {}),
       };
     },
     rulesGiven: (callId) => notes.handed(callId),

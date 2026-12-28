@@ -100,6 +100,8 @@ export interface SessionSkills {
   free?: "secrets" | "all";
   /** The chat has no repo. */
   noRepo?: boolean;
+  /** It has none, and may change things all the same: the user lets agents do everything. */
+  opens?: boolean;
   /** Nobody waits for it: an automation or another chat started it. */
   alone?: boolean;
 }

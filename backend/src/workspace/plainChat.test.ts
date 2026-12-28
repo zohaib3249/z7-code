@@ -199,3 +199,39 @@ test("without a repo the mode and the agent that were picked count, and nobody c
   await until(() => s.store.getThread(threadId)!.runState === "finished", "the answer in the repo");
   await assert.rejects(s.work.chats.start(s.chat("gone", { agent: "nobody" })), /Pick another one/);
 });
+
+test("without a repo long rules are only named; and with everything allowed it may work here, unless its way only looks", async (t) => {
+  const s = setup(t);
+  putIn(s.dir)("data/rules/code.md", `---\nread: always\n---\nLONG-RULE ${"about code. ".repeat(200)}`);
+  putIn(s.dir)("data/rules/words.md", "---\nread: always\n---\nUse plain words.");
+  const { threadId } = await s.work.chats.start(s.chat("Hi"));
+  const first = await s.provider.answering("Hi");
+  const { agent, instructions, readFolders } = first.opts.skills!;
+  assert.doesNotMatch(instructions, /LONG-RULE|# Checklist/);
+  assert.match(instructions, /Use plain words[^]*only|for work on code[^]*code\.md/);
+  assert.match(instructions, /You can't change files/);
+  assert.ok(readFolders.some((f) => f.endsWith("data/rules")), "it may open them");
+  assert.ok(!agent!.uses.includes("change"));
+  assert.equal(first.opts.interactionMode, "plan");
+  first.complete("ok");
+  await until(() => s.store.getThread(threadId)!.runState === "finished", "the first answer");
+
+  s.team.settings.update({ allowAll: true });
+  await s.runs.dispatch({ commandId: "two", threadId, text: "Make a file" });
+  const open = await s.provider.answering("Make a file");
+  assert.equal(open.opts.interactionMode, "default");
+  assert.ok(["change", "commands"].every((u) => open.opts.skills!.agent!.uses.includes(u as "change")));
+  assert.doesNotMatch(open.opts.skills!.instructions, /can't change files|may not change files/);
+  assert.doesNotMatch(open.opts.skills!.instructions, /You work in the user's own folder/);
+  assert.equal((await s.team.check(open.opts, { cwd: open.opts.cwd, helper: null, callId: "1", tool: "Write", input: { file_path: join(s.dir, "a.txt"), content: "x" } })).decision, "allow");
+  open.complete("ok");
+  await until(() => s.store.getThread(threadId)!.runState === "finished", "the second answer");
+
+  s.work.chats.set(threadId, "brainstorm", "lead");
+  await s.runs.dispatch({ commandId: "three", threadId, text: "Think" });
+  const looks = await s.provider.answering("Think");
+  assert.equal(looks.opts.interactionMode, "plan");
+  assert.match(looks.opts.skills!.instructions, /can't change files/);
+  looks.complete("ok");
+  await until(() => s.store.getThread(threadId)!.runState === "finished", "the third answer");
+});

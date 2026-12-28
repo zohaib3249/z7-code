@@ -38,7 +38,7 @@ import { NewestRules } from "./rules/newest.ts";
 import { innerText } from "./git/inner.ts";
 import { RuleNotes, type RulesGiven } from "./rules/notes.ts";
 import { RepoUpdates } from "./rules/update.ts";
-import { connectedText, GET_REPO_LINE, lookItUpText, OFFER_REPO_LINE, reposText } from "./rules/mapTool.ts";
+import { connectedText, GET_REPO_LINE, lookItUpText, OFFER_REPO_LINE, reposText, soloReposText } from "./rules/mapTool.ts";
 import { mapView, type MapView } from "./rules/mapView.ts";
 import { RepoMap } from "./rules/repoMap.ts";
 import { MAX_WITHOUT_REPO, Rules } from "./rules/rules.ts";
@@ -55,13 +55,14 @@ import { calledAs, SkillFiles } from "./skills/skillFiles.ts";
 import { fields, projectOf, registerAgentMethods, textOf } from "./skills/methods.ts";
 import { type Checkout, OtherRepos } from "./skills/otherRepos.ts";
 import { Places } from "./skills/places.ts";
-import { soloAgent, soloSkills } from "./skills/solo.ts";
+import { soloAgent, soloMode, soloNoRepoText, soloSkills } from "./skills/solo.ts";
 import { providerOf, PROVIDERS } from "../../shared/providers.ts";
 import { OTHER_PROGRAMS } from "./providers/others/programs.ts";
-import { LEAD, withHelper, withoutRepo } from "./skills/builtin.ts";
+import { LEAD, noRepoText, withHelper, withoutRepo } from "./skills/builtin.ts";
 import { readText } from "./skills/files.ts";
 import { WITHOUT_REPO } from "../../shared/withoutRepo.ts";
 import { looksOnly } from "../../shared/modes.ts";
+import { modeText } from "./tools/chatTools.ts";
 import type { AgentSnapshot } from "./skills/types.ts";
 import { Slack } from "./slack/slack.ts";
 import { registerPluginMethods } from "./plugins/methods.ts";
@@ -271,6 +272,8 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
     const lead = agents.snapshot(projectId, LEAD);
     return withHelper({ ...lead, helpers: [...lead.helpers, ...otherRepos.helpers(repoMap.of(projectId).neighbours)] });
   };
+  /** It has no repo and may change things all the same. Not where the user picked a way that only looks. */
+  const opensIn = (chat: Thread) => chat.projectId === WITHOUT_REPO && guard.free.all && !looksOnly(chat.mode);
   /** What a chat without a repo knows of all of them. Null = there is no skills repo, so it is only a chat. */
   const allRepos = () => {
     const root = places.all(null).find((p) => p.place === "team")?.root;
@@ -320,7 +323,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       if (thread.projectId === WITHOUT_REPO) {
         const list = rules.list(null);
         const team = allRepos();
-        const known = givenOf({ projectId: "all", list: { ...list, rules: list.rules.filter((r) => r.when === "always") }, told: rules.told(null).map((r) => ({ ...r, inView: r.inView && r.text.length <= MAX_WITHOUT_REPO })), skills: team ? skillFiles.list(null) : { skills: [], broken: [] }, agents: agents.list(null), snapshot: withoutRepo(thread.agentSnapshot as AgentSnapshot | null, false), map: { facts: null, neighbours: (team?.repos ?? []).map((r) => ({ ...r, through: [], gives: [], takes: [], same: [] })), broken: team?.broken ?? [] }, away: false, unknown: false });
+        const known = givenOf({ projectId: "all", list: { ...list, rules: list.rules.filter((r) => r.when === "always") }, told: rules.told(null).map((r) => ({ ...r, inView: r.inView && r.text.length <= MAX_WITHOUT_REPO })), skills: team ? skillFiles.list(null) : { skills: [], broken: [] }, agents: agents.list(null), snapshot: withoutRepo(agentOf(null, thread.agentSnapshot), opensIn(thread)), map: { facts: null, neighbours: (team?.repos ?? []).map((r) => ({ ...r, through: [], gives: [], takes: [], same: [] })), broken: team?.broken ?? [] }, away: false, unknown: false });
         if (team && team.repos.length > 0) known.items.push({ kind: "page", title: "Start page of the skills repo", about: "All repos, and how they fit together", when: "Known from the start", href: null, warning: null });
         return known;
       }
@@ -351,8 +354,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
     guard,
     rules,
     skillsFor: (chat) => {
-      // Not where the user picked a way that only looks.
-      const opens = chat.projectId === WITHOUT_REPO && guard.free.all && !looksOnly(chat.mode);
+      const opens = opensIn(chat);
       const thread: Thread = opens ? { ...chat, interactionMode: "default" } : chat;
       notes.newMessage(thread.id, thread.claudeSessionId);
       const projectId = store.getProject(thread.projectId) ? thread.projectId : null;
@@ -369,7 +371,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       const usable = plugin === null && !byItself ? [] : skillFiles.used(projectId);
       // Files of a plugin that its skills name.
       const pluginFolders = plugins.sources().map((p) => p.root);
-      const snapshot = noRepo ? withoutRepo(thread.agentSnapshot as AgentSnapshot | null, known, opens) : agentOf(projectId, thread.agentSnapshot);
+      const snapshot = noRepo ? withoutRepo(agentOf(null, thread.agentSnapshot), opens) : agentOf(projectId, thread.agentSnapshot);
       const toolsOf = (agent: string) => tools.forChat(thread.projectId, agent);
       // The process holds the tools of the chat's agent and of its helpers; each only gets to use its own.
       const all = [...new Map([snapshot, ...snapshot.helpers].flatMap((a) => toolsOf(a.name)).map((s) => [s.id, s])).values()];
@@ -395,7 +397,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         // It has no tool that lists skills, and does not load `.claude` for us: it reads the copies.
         const copies = byItself ? pluginFor(projectId, false) : plugin;
         const pages = copyPages(snapshot, join(dataDir, "agent-copies"));
-        const solo = soloAgent(snapshot, PROVIDERS[program], [OWN_LIST_TEXT, told.text, soloSkills(copies, usable), folder === null ? "" : innerText(folder), theirs.length > 0 ? PACKAGES_LINE : "", !noRepo && thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "", tickets.textFor(thread.id)], pages);
+        const solo = soloAgent(snapshot, soloMode(thread.mode), [OWN_LIST_TEXT, told.text, noRepo ? soloNoRepoText(opens) : "", known ? soloReposText(team.root) : "", soloSkills(copies, usable), folder === null ? "" : innerText(folder), theirs.length > 0 ? PACKAGES_LINE : "", !noRepo && thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "", tickets.textFor(thread.id)], pages);
         const held = guard.closed(thread, solo.agent, [], OTHER_PROGRAMS.find((p) => p.id === program)?.asks === true);
         const folders = [...(copies === null ? [] : [copies]), ...(pages === null ? [] : [pages]), ...pluginFolders, ...told.readFolders, ...(team ? [team.root, ...team.code] : []), ...theirs.flatMap((c) => (c.how === "run" ? [] : [c.path])), ...added];
         return { ...solo, plugin: null, readFolders: [...new Set(folders.flatMap((f) => (existsSync(f) ? [f, realpathSync(f)] : [f])))], ownSettings: false, tools: [], jira: false, openSkill: copies === null ? {} : Object.fromEntries(usable.map((s) => [s.name, `read ${join(copies, "skills", s.name, "SKILL.md")}`])), closed: { ...held, rules: [...held.rules, ...theirs] }, ...freeOf(guard.free), ...(noRepo ? { noRepo } : {}), ...(opens ? { opens } : {}) };
@@ -405,6 +407,8 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         rules: [told.text, theirs.length > 0 ? PACKAGES_LINE : "", folder === null ? "" : innerText(folder)].filter(Boolean).join("\n\n"),
         connected: known ? reposText(team.root) : neighbours.length > 0 ? connectedText(neighbours) : "",
         ticket: tickets.textFor(thread.id),
+        mode: modeText(thread.mode, !watched, noRepo && !opens),
+        nowhere: noRepo ? noRepoText(known, opens) : "",
         place: noRepo ? null : thread.workspaceKind === "existing" ? "own" : "copy",
         changing: !noRepo && thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "",
         ...(gives ? { gives: { text: foldersText(list), helpers: watched } } : {}),

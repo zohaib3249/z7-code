@@ -10,7 +10,6 @@ import type { ApprovalChoice, ApprovalPayload, Item, QuestionPayload, Run, Threa
 import type { Attachment, LineComment, Question } from "../../../shared/work.ts";
 import { jobText } from "../../../shared/commands.ts";
 import { isShorten, SHORTEN } from "../../../shared/context.ts";
-import { modeAtWork } from "../../../shared/modes.ts";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import type { Snapshots } from "../git/snapshots.ts";
 import { AppError } from "../lib/errors.ts";
@@ -23,9 +22,9 @@ import { mayUseRepoSettings } from "../tools/repoSettings.ts";
 import type { RulesGiven } from "../rules/notes.ts";
 import { titleOf, type AskAbout, type AskAnswer, type AskEvent, type Asks } from "./asks.ts";
 import { providerOf, whoAnswers } from "../../../shared/providers.ts";
-import { soloMode } from "../skills/solo.ts";
+import { MODE_NAMES } from "../../../shared/modes.ts";
 import { pickedText } from "../skills/picked.ts";
-import { modeStart, modeText, WAY } from "../tools/chatTools.ts";
+import { modeStart, WAY } from "../tools/chatTools.ts";
 import { PLAN } from "../tools/planTool.ts";
 import type { PlanBook } from "../workspace/plans.ts";
 import type { Checklist } from "../checklist/checklist.ts";
@@ -68,6 +67,7 @@ export class RunHandle {
   join: ((message: Pick<DispatchInput, "text" | "attachments" | "comments">, id: string) => boolean) | null = null;
   /** The one it answers with; the model stands with the run. */
   effort: string | null = null;
+  agent: string | null = null;
   /** Claude does nothing until the user answers. */
   waits = false;
   /** Set when a limit stops everything: how it ends, as soon as nothing is left half done. */
@@ -267,8 +267,9 @@ async function answer(begun: Run, handle: RunHandle, timeline: Timeline, { store
   if (!thread || !message || message.text === null) throw new Error("the chat or its message is gone");
   const { text } = message;
   // The user may have switched since it began; what holds is what Claude is started with.
-  const run = { ...begun, mode: modeAtWork(thread), model: thread.model };
+  const run = { ...begun, mode: thread.mode, model: thread.model };
   handle.effort = thread.effort;
+  handle.agent = thread.agentType;
   const ended = AbortSignal.any([signal, handle.stopped]);
   let folder = thread.worktreePath;
   if (folderFor) {
@@ -319,6 +320,7 @@ async function answer(begun: Run, handle: RunHandle, timeline: Timeline, { store
   }
   const { session, sessionId, resume } = opened;
   store.setRunStatus(run.id, "running", { claudeSessionId: sessionId, mode: run.mode, model: run.model });
+  store.db.prepare("UPDATE runs SET agent = ? WHERE id = ?").run(skills?.agent?.title ?? null, run.id);
   if (!started) plans?.began(run);
   // What belongs to the app's own tools, which only Claude has.
   const withTools = providerOf(run.model) === "claude";
@@ -328,7 +330,7 @@ async function answer(begun: Run, handle: RunHandle, timeline: Timeline, { store
   if (handle.paused) return "again";
   // Last, because it is told only once: from here on nothing keeps the message from Claude.
   const listed = shorten ? null : checklist?.note(run, started !== undefined);
-  const prompt = shorten ? SHORTEN : (withTools ? modeNote(run, resume ? sessionId : null, store, alone) : "") + files.text + notes + (listed ? `${listed}\n\n` : "") + commentsForClaude(comments) + jobText(text, skills?.openSkill) + pickedText(text, skills?.openSkill) + (resume ? text : withEarlierMessages(text, run, store));
+  const prompt = shorten ? SHORTEN : pickedNote(run, skills?.agent?.title ?? null, resume ? sessionId : null, store, skills) + files.text + notes + (listed ? `${listed}\n\n` : "") + commentsForClaude(comments) + jobText(text, skills?.openSkill) + pickedText(text, skills?.openSkill) + (resume ? text : withEarlierMessages(text, run, store));
   return new Promise((resolve, reject) => {
     /** Requests waiting for the user. */
     const asking = new Map<string, AskEvent>();
@@ -485,10 +487,14 @@ async function answer(begun: Run, handle: RunHandle, timeline: Timeline, { store
   });
 }
 
-/** How the mode goes, unless this Claude was told with an earlier message. */
-function modeNote(run: Run, sessionId: string | null, store: ChatStore, alone: boolean): string {
+/** Told once: that the user picked another agent, and how the mode goes unless this Claude was told with an earlier message. */
+function pickedNote(run: Run, agent: string | null, sessionId: string | null, store: ChatStore, skills: SessionSkills | undefined): string {
   const last = sessionId === null ? null : store.lastAnswerIn(sessionId, run);
-  return last && last.mode === run.mode ? "" : modeStart(run.mode, last?.mode ?? null, alone);
+  const was = last && (store.db.prepare("SELECT agent FROM runs WHERE id = ?").get(last.id) as { agent: string | null }).agent;
+  const other = !was || agent === null || was === agent ? "" : `${APP_SAYS} the user switched this chat from the agent ${was} to ${agent}. You are ${agent} now, as your instructions say; what you were told about being ${was} is over. What was found out and decided stays.\n\n`;
+  if (last && last.mode === run.mode) return other;
+  if (providerOf(run.model) === "claude") return other + modeStart(run.mode, last?.mode ?? null, skills?.alone, skills?.noRepo === true && !skills.opens);
+  return other + (last?.mode && run.mode ? `${APP_SAYS} the user switched this chat from the mode ${MODE_NAMES[last.mode]} to ${MODE_NAMES[run.mode]}. What you were told about ${MODE_NAMES[last.mode]} is over; your instructions say how ${MODE_NAMES[run.mode]} goes.\n\n` : "");
 }
 
 /**
@@ -501,10 +507,9 @@ function cutOffNote(run: Run, store: ChatStore): string | null {
   return last?.status === "interrupted" && last.stopped === null ? `${APP_SAYS} your last answer was cut off because this message came. The user refused nothing: a step that says they didn't want it was only cut off. What came from GitHub by then is kept, so call the same tool again if you still need it. Go on with what was open, with what the user says now.` : null;
 }
 
-/** With what belongs to the chat's way of working. */
+/** Which of our tools it gets hangs on the mode; what it is told of it stands in the instructions. */
 function inMode(skills: SessionSkills | undefined, thread: Thread, alone: boolean): SessionSkills | undefined {
-  const [mode, model] = [modeAtWork(thread), thread.model];
-  return skills && { ...skills, mode, alone, instructions: [skills.instructions, providerOf(model) === "claude" ? modeText(mode, alone) : soloMode(mode)].filter(Boolean).join("\n\n") };
+  return skills && { ...skills, mode: thread.mode, alone };
 }
 
 async function openSession(run: Run, thread: Thread, cwd: string, sessions: SessionPool, store: ChatStore, signal: AbortSignal, skills: SessionSkills | undefined, flagged: FlaggedDeps | undefined): Promise<{ session: ProviderSession; sessionId: string; resume: boolean }> {

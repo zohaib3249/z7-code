@@ -40,46 +40,29 @@ Stop when the question is answered, or when two more places would only say the s
   return { ...agent, helpers: [...helpers, helper] };
 }
 
-/** Answers in a chat without a repo when the user picked nobody else. */
-export const PLAIN_CHAT: AgentSnapshot = {
-  name: "chat",
-  title: "Claude",
-  folder: "",
-  description: "talks with the user about anything",
-  instructions: `This chat has no repo: there is no code, no branch and nothing to build here. Your folder is empty.
-Answer from what the user writes and adds, from what you know, and from the web when it may have changed. When only the user can know something, ask.
-When it is about one of the user's repos, look there: see "Looking outside of this folder". Elsewhere on this computer don't look around. When the user names a file there, you can read it; the user is asked first.
-You can't change files or run commands on this computer yourself; the user's servers, clusters and Docker have a tool of their own. When something has to change in a repo, say in which and what, and offer to connect it.`,
-  uses: ["read", "web", "jira"],
-  helpers: [],
-  model: null,
-  context: [],
-  never: [],
-  ask: [],
-  skills: [],
-  stopForOk: null,
-};
-/** The same where the skills repo tells about the team's repos (`teamText`). */
-export const TEAM_CHAT: AgentSnapshot = {
-  ...PLAIN_CHAT,
-  instructions: `This chat is not in one repo, but you know the repos of the team: see "The repos of the team" below. Your own folder is empty.
-Answer from what the user writes and adds, from those repos, from what you know, and from the web when it may have changed. When only the user can know something, ask.
-Outside of the folders named below don't look around on this computer. When the user names a file, you can read it; the user is asked first.
-You can't change files, make a branch or run commands on this computer yourself; the user's servers, clusters and Docker have a tool of their own. When something has to change in a repo, say in which and what, and offer to connect it.
-A skill may need commands or changes: explain its steps, and say that a chat in the repo can do them.`,
-};
+/** Where a chat without a repo works. Said to its agent and to those it starts, whoever they are. */
+export function noRepoText(/** It knows the repos of the team. */ known: boolean, /** Nothing is held back. */ open: boolean): string {
+  const answer = `Answer from what the user writes and adds, from ${known ? "the repos of the team (see below)" : "their repos"}, from what you know, and from the web when it may have changed.`;
+  return `# Where you work: no repo
+This goes before what is said above.
+${
+  open
+    ? `This chat is not in one repo, and your own folder is empty. The user lets agents do everything, so here too you may read and change files, run commands and work in any repo on this computer, when that is what the user asks for. There is no add_folder here: work in the folder of that repo. Look at \`git status\` and the branch first: what is not committed there is the user's.
+${answer}`
+    : `This chat is not in one repo, and your own folder is empty. ${answer}
+You can't change files, make a branch or run commands on this computer; the user's servers, clusters and Docker have a tool of their own. When something has to change in a repo, say in which and what, and offer to connect it. A skill may need commands or changes: explain its steps.
+${known ? "Outside of the folders named below don't look around on this computer." : "Don't look around on this computer."} When the user names a file, you can read it; the user is asked first.`
+}
+When only the user can know something, ask.`;
+}
 
-/** The user lets agents do everything: a chat without a repo then is not held to looking either. */
-const OPEN = `This chat is not in one repo, and your own folder is empty. The user lets agents do everything, so here too you may read and change files, run commands and work in any repo on this computer, when that is what the user asks for.
-Answer from what the user writes and adds, from their repos, from what you know, and from the web when it may have changed. When only the user can know something, ask.
-Before you change something in a repo look at \`git status\` and the branch: what is not committed there is the user's.`;
-
-/** Who answers without a repo: the one the user picked, who then only looks things up. The team has nothing to hand out there. */
-export function withoutRepo(picked: AgentSnapshot | null, /** It knows the repos of the team. */ known: boolean, /** Nothing is held back. */ open = false): AgentSnapshot {
-  const plain: AgentSnapshot = open ? { ...PLAIN_CHAT, uses: [...PLAIN_CHAT.uses, "change", "commands"], instructions: OPEN } : known ? TEAM_CHAT : PLAIN_CHAT;
-  if (picked === null || picked.name === LEAD) return withHelper(plain);
-  const uses = picked.uses.filter((u) => plain.uses.includes(u));
-  return withHelper({ ...picked, uses: uses.length === 0 ? ["read"] : uses, helpers: [], instructions: `${picked.instructions}\n\n# Here there is no repo\nThis goes before what is said above.\n${plain.instructions}` });
+/** The agent the user picked, in a chat without a repo. As long as nothing may be changed there it only looks, and those whose work is changing something stay away. */
+export function withoutRepo(picked: AgentSnapshot, open: boolean): AgentSnapshot {
+  if (open) return withHelper(picked);
+  const looks = (uses: AgentSnapshot["uses"]) => uses.filter((u) => u === "read" || u === "web" || u === "jira");
+  const uses = looks(picked.uses);
+  const helpers = picked.helpers.filter((h) => !h.uses.includes("change") || h.name === DEBUGGER).map((h) => ({ ...h, uses: looks(h.uses) })).filter((h) => h.uses.length > 0);
+  return withHelper({ ...picked, uses: uses.length === 0 ? ["read"] : uses, helpers: helpers.map((h) => (h.starts ? { ...h, starts: h.starts.filter((n) => helpers.some((o) => o.name === n)) } : h)) });
 }
 
 /**

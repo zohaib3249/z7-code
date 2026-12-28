@@ -953,6 +953,8 @@ export const migrations: readonly string[] = [
     now TEXT NOT NULL
   );
   `,
+  // The agent an answer was given by, as the user knows it.
+  `ALTER TABLE runs ADD COLUMN agent TEXT;`,
 ];
 
 /** What this app writes. */

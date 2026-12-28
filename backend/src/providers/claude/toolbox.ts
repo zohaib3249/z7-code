@@ -28,7 +28,7 @@ export function createToolbox(tools: ToolServers, jira: Jira, notes?: NoteTaker,
     async open(opts) {
       const { skills, threadId } = opts;
       const ask = (skills?.agent?.helpers.length ?? 0) > 0;
-      const more = [...chatTools(skills?.mode ?? null, skills?.alone, took && ((way, send) => took(threadId, way, send))), ...moreFor(threadId, skills)];
+      const more = [...chatTools(skills?.mode ?? null, skills?.alone, took && ((way, send) => took(threadId, way, send)), skills?.noRepo === true && !skills.opens), ...moreFor(threadId, skills)];
       const servers: Record<string, McpServerConfig> = {
         ...(skills?.jira ? { jira: jiraTools(jira) } : {}),
         ...(notes && skills?.notes ? { [NOTES_SERVER]: notesServer(notes, threadId) } : {}),

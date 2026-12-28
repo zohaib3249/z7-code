@@ -20,7 +20,7 @@ export const NOTES = join(import.meta.dirname, "fakeToolServer.mjs");
 export interface GivenChat {
   /** The first message, with all the app put in front of it. */
   message: string;
-  start: { appendSystemPrompt?: string; agents?: Record<string, AgentDefinition>; hooks?: Record<string, unknown> };
+  start: { systemPrompt?: string | string[]; agents?: Record<string, AgentDefinition>; hooks?: Record<string, unknown> };
   /** The command line. */
   words: string[];
   /** The app's own tools by server. */

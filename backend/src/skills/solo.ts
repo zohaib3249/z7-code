@@ -1,6 +1,5 @@
 import { join } from "node:path";
 import { MODE_NAMES } from "../../../shared/modes.ts";
-import { PROVIDERS } from "../../../shared/providers.ts";
 import type { ChatMode } from "../../../shared/work.ts";
 import type { SessionAgent } from "../providers/types.ts";
 import { LEAD } from "./builtin.ts";
@@ -17,17 +16,19 @@ const TEAM_OF_ONE = `You do the whole piece of work yourself. It went well when 
 Ask when something only the user knows changes the result: put the question at the end of your answer, with the choices and the one you would take.
 End with what changed, what was checked and how, and what is still open. A test that nobody ran is not passed.`;
 
-/** The chat's agent for a program that works alone. `who` = that program: an agent called "Claude" is Claude itself, so here it is the program. */
-export function soloAgent(snapshot: AgentSnapshot, who: string, parts: readonly string[], /** Where its pages were copied to. */ pages: string | null = null): { agent: SessionAgent; instructions: string } {
+/** The chat's agent for a program that works alone. `mode` stands right behind who it is. */
+export function soloAgent(snapshot: AgentSnapshot, mode: string, parts: readonly string[], /** Where its pages were copied to. */ pages: string | null = null): { agent: SessionAgent; instructions: string } {
   const team = snapshot.name === LEAD;
-  const itself = snapshot.title === PROVIDERS.claude;
-  const uses = (team ? ["read", "change", "commands", "web"] : snapshot.uses.filter((u) => u !== "jira")) as AgentSnapshot["uses"];
+  // Alone it does what the team would have done.
+  const all = team ? [snapshot, ...snapshot.helpers].flatMap((a) => a.uses) : snapshot.uses;
+  const uses = (["read", "change", "commands", "web"] as const).filter((u) => all.includes(u));
   const files = snapshot.context.filter((c) => c.always).map((c) => `<context name="${c.name}">\n${c.text.trimEnd()}\n</context>`);
   const others = snapshot.context.filter((c) => !c.always);
   return {
-    agent: { name: snapshot.name, title: itself ? who : snapshot.title, uses, tools: [], never: snapshot.never ?? [], ask: snapshot.ask ?? [], helpers: [] },
+    agent: { name: snapshot.name, title: snapshot.title, uses, tools: [], never: snapshot.never ?? [], ask: snapshot.ask ?? [], helpers: [] },
     instructions: [
-      team ? TEAM_OF_ONE : `${itself ? "" : `You are "${snapshot.title}": ${snapshot.description}\n\n`}${snapshot.instructions}`,
+      `# Agent: ${snapshot.title}\n${team ? TEAM_OF_ONE : `You are "${snapshot.title}": ${snapshot.description}\n\n${snapshot.instructions}`}`,
+      mode,
       ...files,
       others.length > 0 && pages !== null ? `Pages about your work. Open each when you get to it, not all at the start. They are in ${join(pages, "context")}:\n${others.map((c) => `- ${pageLine(c)}`).join("\n")}` : "",
       (snapshot.stopForOk ?? null) === null ? "" : `Stop and get the user's OK: ${snapshot.stopForOk}. Ask at the end of your answer and wait. No answer is not an OK.`,
@@ -38,6 +39,9 @@ export function soloAgent(snapshot: AgentSnapshot, who: string, parts: readonly 
       .join("\n\n"),
   };
 }
+
+export const soloNoRepoText = (open: boolean) => `# Where you work: no repo
+This goes before what is said above. This chat is not in one repo, and your own folder is empty. ${open ? "The user lets agents do everything, so here too you may read and change files, run commands and work in any repo on this computer, when that is what the user asks for. Look at `git status` and the branch first: what is not committed there is the user's." : "You can't change files here. When something has to change in a repo, say in which and what; the user can connect it to this chat."}`;
 
 /** Only what there is and what it is for: the steps are read when they are needed. `copies` = where they lie. */
 export const soloSkills = (copies: string | null, skills: readonly { name: string; description: string }[]): string =>
@@ -53,4 +57,4 @@ const WAYS: Partial<Record<ChatMode, string>> = {
 /** Detail shows its plan with a tool of the app, and Auto carries it out with helpers. */
 export const SOLO_MODES = Object.keys(WAYS) as ChatMode[];
 
-export const soloMode = (mode: ChatMode | null): string => (mode === null || WAYS[mode] === undefined ? "" : `# This chat is in the mode ${MODE_NAMES[mode]}\n${WAYS[mode]}`);
+export const soloMode = (mode: ChatMode | null): string => (mode === null || WAYS[mode] === undefined ? "" : `# Mode: ${MODE_NAMES[mode]}\n${WAYS[mode]}`);

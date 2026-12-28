@@ -74,8 +74,9 @@ const DISALLOWED_TOOLS = [
 /** A repo may have to come from GitHub before a helper can start. */
 const CHECK_SECONDS = 15 * 60;
 
-/** In place of Claude Code's own instructions, which are about its terminal and ten times as long. What an agent is and how it works comes behind it. */
-const GROUND = `You work in Z7 Code, an app where the user reads along. What you write outside of tool calls is shown to them as Markdown; name code as \`path:line\`.
+/** In place of Claude Code's own instructions, which are about its terminal and ten times as long. Who the agent is and how it works stands before it. */
+const GROUND = `# In Z7 Code
+You work in Z7 Code, an app where the user reads along. What you write outside of tool calls is shown to them as Markdown; name code as \`path:line\`.
 - Look for files and text with Glob, Grep and Read before Bash. Calls that don't need each other go out together.
 - What is hard to undo or leaves this computer needs the user's word first, unless they gave it for exactly that or let agents do everything. Look at what you are about to delete or overwrite.
 - Say how it really went: a failed test with its output, a step you left out, and what is done plainly as done.
@@ -99,7 +100,8 @@ export function buildQueryOptions(opts: SessionOptions, deps: QueryDeps): Option
   const policy = permissionPolicy(free === "all" ? "full-access" : opts.mode, opts.interactionMode);
   const { agent = null, instructions = "", plugin = null, ownSettings = false, noRepo = false } = opts.skills ?? {};
   const readFolders = [...(opts.skills?.readFolders ?? []), ...(plugin === null ? [] : [plugin])];
-  const prompt = [GROUND, opts.interactionMode === "plan" && !noRepo ? ONLY_LOOK : "", free === "all" ? ALL_OPEN : deps.locked ? CLOSED_OFF : "", free === undefined ? KEPT : PASSWORDS_OPEN, USER_MAY_WRITE, instructions].filter(Boolean).join("\n\n");
+  const looks = opts.interactionMode === "plan";
+  const prompt = [instructions, GROUND, "# What is open to you", looks && (!noRepo || free === "all") ? ONLY_LOOK : "", free === "all" ? (looks ? "" : ALL_OPEN) : deps.locked ? CLOSED_OFF : "", free === undefined ? KEPT : PASSWORDS_OPEN, USER_MAY_WRITE].filter(Boolean).join("\n\n");
   return {
     ...compileModel(opts.model),
     ...(opts.resume ? { resume: opts.nativeSessionId } : { sessionId: opts.nativeSessionId, ...(opts.copyOf === undefined ? {} : { resume: opts.copyOf, forkSession: true }) }),

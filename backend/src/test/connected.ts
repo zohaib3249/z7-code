@@ -17,8 +17,8 @@ export const KINDS: readonly ChatKind[] = [
 
 /** Tools of Claude Code an agent's text may name. */
 const OF_CLAUDE = ["AskUserQuestion", "ToolSearch", "SendMessage", "WebFetch", "WebSearch", "TodoWrite", "NotebookEdit"];
-/** Only looked up when the user speaks of it, and then by its name. Notes are also hinted at with the first commit. */
-const SAYS_IT_ITSELF = ["mcp__Notes__add", "mcp__jira__ticket", "mcp__jira__my_tickets", "mcp__user__agents"];
+/** Only looked up when the user speaks of it, and then by its name. Notes are also hinted at with the first commit, the plan with its way. */
+const SAYS_IT_ITSELF = ["mcp__user__plan", "mcp__Notes__add", "mcp__jira__ticket", "mcp__jira__my_tickets", "mcp__user__agents"];
 /** Both ways a tool is named: in full, or by a last part that is no plain word. */
 export function named(text: string, all: readonly string[]): string[] {
   const full = [...text.matchAll(/\bmcp__[\w-]+?__[\w-]+/g)].map((m) => m[0].replace(/_+$/, ""));
@@ -29,7 +29,7 @@ export const toolsOf = (g: GivenChat) => Object.entries(g.tools).flatMap(([serve
 
 /** Everything each agent reads, by agent ("" = the main one). */
 export function texts(g: GivenChat): Record<string, string> {
-  return { "": `${g.start.appendSystemPrompt ?? ""}\n${g.message}`, ...Object.fromEntries(Object.entries(g.start.agents ?? {}).map(([name, a]) => [name, a.prompt])) };
+  return { "": `${[g.start.systemPrompt ?? ""].flat().join("\n")}\n${g.message}`, ...Object.fromEntries(Object.entries(g.start.agents ?? {}).map(([name, a]) => [name, a.prompt])) };
 }
 
 /** What does not fit in one chat. `everywhere` = every tool any chat has. */

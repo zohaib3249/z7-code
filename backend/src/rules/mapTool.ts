@@ -61,6 +61,10 @@ export const reposText = (root: string) => `# The repos of the team
 Each has its pages in ${root}/repos/<repo>/, where index.md says which page holds what; ${root}/index.md lists all repos. You may read all of it, and the code of those repos on this computer. Search in the folder of each repo, not in one above them.
 ${MAP_TEXT}`;
 
+/** For another program than Claude, which has none of our tools. */
+export const soloReposText = (root: string) => `# The repos of the team
+Each has its pages in ${root}/repos/<repo>/, where index.md says which page holds what; ${root}/index.md lists all repos. When the user asks about the team's repos or data, look there first, then in the code of those repos on this computer. When an answer rests on the pages, say from which date they are.`;
+
 /** For the main agent of such a chat. */
 export const lookItUpText = (root: string, _start = "", _fetches = false) => `# When the user asks about the team's repos or data
 Never say that you have no repo or can't look. Look it up in this order and stop when it is answered: ${CONNECTIONS}, then the pages of the repos concerned (start at ${root}/index.md), then the code, when the pages don't answer it or may be older than what matters. For more than a few files start one ${HELPER} for each repo, together, with the repo, its folders and the question.

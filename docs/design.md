@@ -387,3 +387,8 @@ Code in `backend/src/servers/`. The computer's own `ssh`, `sftp` and `kubectl`, 
 Not covered:
 - A script that hides the call, or another name for a server from the user's ssh settings. Clusters nobody chose a level for are as before.
 - A secret that doesn't look like one, printed by a command the user allowed.
+
+**What an agent is told, in this order:** who it is (`# Agent: Team`), the mode the user picked (`# Mode: Auto`), how it works, the MCP tools
+(one line each: what for; the rest comes with ToolSearch), when to open a skill, whom it can start, the rules, where it works, the
+decisions, what is open to it. The same in chats without a repo. When the user switches the agent or the mode, the next message says
+that the old one is over (`pickedNote` in `runs/runExecutor.ts`). Raw context shows each of these parts as a line of its own.

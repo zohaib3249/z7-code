@@ -1,4 +1,4 @@
-import { modeAtWork } from "../../../shared/modes.ts";
+import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import type { ChatMode } from "../../../shared/work.ts";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
@@ -190,17 +190,22 @@ export class Auto {
   }
   /** The same, when it is not yet known for which chat it does a part. */
   mayLead(threadId: string): boolean {
-    return ["user", "delegated_result"].includes(this.deps.store.startedBy(threadId) ?? "");
+    return this.hasRepo(threadId) && ["user", "delegated_result"].includes(this.deps.store.startedBy(threadId) ?? "");
   }
   private origin(threadId: string): string | null {
     return this.deps.store.getThread(threadId)?.partOf ?? null;
   }
   private modeOf(threadId: string): ChatMode | null {
     const thread = this.deps.store.getThread(threadId);
-    return thread && modeAtWork(thread);
+    return thread && thread.mode;
+  }
+  /** Without one there is no branch to test and send. */
+  private hasRepo(threadId: string): boolean {
+    const thread = this.deps.store.getThread(threadId);
+    return thread !== null && (thread.projectId !== WITHOUT_REPO || thread.partOf !== null);
   }
   can(threadId: string): boolean {
-    return this.modeOf(threadId) === "auto" && this.leads(threadId);
+    return this.modeOf(threadId) === "auto" && this.hasRepo(threadId) && this.leads(threadId);
   }
 
   stopOf(threadId: string): AutoStop {

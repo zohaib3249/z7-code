@@ -21,7 +21,7 @@ export async function rawOf(store: ChatStore, told: Told, threadId: string): Pro
     if (file) {
       const now = new SentPrompts(store.db).of(threadId, thread.claudeSessionId);
       const entries = await rawContext(file);
-      return { entries: now === null ? entries : [entry("app:now", "system", "What Z7 Code tells it", now, null), ...entries.filter((e) => !/^(prompt|app):/.test(e.id))], from: "sent" };
+      return { entries: now === null ? entries : [...toldParts(now), ...entries.filter((e) => !/^(prompt|app):/.test(e.id))], from: "sent" };
     }
   }
   const rows = store.db
@@ -30,6 +30,20 @@ export async function rawOf(store: ChatStore, told: Told, threadId: string): Pro
   const items = rows.flatMap(({ id }) => store.getItem(id) ?? []);
   const rules = items.length === 0 ? "" : told(threadId);
   return { entries: [...(rules === "" ? [] : [entry("told", "system", "Rules and instructions from the app", rules, null)]), ...items.flatMap(ofItem)], from: "app" };
+}
+
+/** Each part of what the app says is a line of its own, by its heading. Rules have headings too: those stay inside. */
+const HEADINGS = /^# (Agent: .+|Mode: .+|How you work|Tools \(MCP\)|Skills|Agents you can start|Rules(?: and pages)?|What the rules ask of you|Where you work.*|Connected repos|The repos of the team|What you owe the other repos|You work in the user's own folder|Folders of this chat|Decisions|Checklist|When the user asks about the team's repos or data|In Z7 Code|What is open to you)$/;
+export function toldParts(prompt: string): RawEntry[] {
+  const parts: { what: string; lines: string[] }[] = [];
+  let fence = false;
+  for (const line of prompt.split("\n")) {
+    if (line.startsWith("```")) fence = !fence;
+    const what = fence ? undefined : HEADINGS.exec(line)?.[1];
+    if (what !== undefined || parts.length === 0) parts.push({ what: what ?? "What Z7 Code tells it", lines: [line] });
+    else parts.at(-1)!.lines.push(line);
+  }
+  return parts.map((p, i) => entry(`app:${i}`, "system", p.what, p.lines.join("\n").trim(), null));
 }
 
 const entry = (id: string, role: RawEntry["role"], what: string, text: string, at: string | null, bad = false): RawEntry => ({ id, role, what, text, letters: text.length, at, ...(bad ? { bad } : {}) });

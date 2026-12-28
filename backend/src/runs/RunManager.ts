@@ -1,4 +1,3 @@
-import { modeAtWork } from "../../../shared/modes.ts";
 import { randomUUID } from "node:crypto";
 import { providerOf, whoAnswers } from "../../../shared/providers.ts";
 import type { ContextSaid } from "../../../shared/context.ts";
@@ -458,7 +457,7 @@ export class RunManager {
     if (!handle?.join || source !== "user" || input.plan || input.later || input.first || text.trim() === "" || this.runs.hasReceipt(commandId) || this.runs.nextQueued(threadId) !== null) return false;
     const [run, thread] = [store.getRun(handle.runId), store.getThread(threadId)];
     // Switched since: that counts from the next answer on.
-    if (!run || !thread || run.mode !== modeAtWork(thread) || run.model !== thread.model || handle.effort !== thread.effort) return false;
+    if (!run || !thread || run.mode !== thread.mode || run.model !== thread.model || handle.effort !== thread.effort || handle.agent !== thread.agentType) return false;
     // With it a message that was read back from Claude's own history is known as this one.
     const id = randomUUID();
     if (!handle.join({ text, ...input }, id)) return false;

@@ -79,7 +79,8 @@ Accounts from `gh`, working folder, skills repo (optional), Claude signed in or 
 ### 3. New chat (`Main`)
 Message box, five modes (Auto, Brainstorm, Detail, Investigate, Debug; changed by the user on 23 Dec, Plan, Code and UI are gone; a chat,
 setting or link kept with Code or UI is Auto), agent picker, branch list, attachments, "Pushes as …", "N rules apply".
-- Without a repo ("No repo, just chat"; the start page when there is no repo): one plain chat, no mode, agent or branch. It reads, asks
+- Without a repo ("No repo, just chat"; the start page when there is no repo): one chat with the agent and the mode that were picked (Team and
+  Auto at first), no branch. As long as agents may not do everything, only those of the team that look things up are there. It reads, asks
   and looks on the web and in Jira, changes no files itself and runs no commands; of the rules only those for every repo that always hold.
   With a skills repo it also knows the skills for every repo, the start page, `connections` over all repos, and reads the skills repo and
   the code of its repos without asking (a repo that is not here is fetched when its code is needed). It says from which date the pages

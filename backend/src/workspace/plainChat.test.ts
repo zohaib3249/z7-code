@@ -96,16 +96,18 @@ const putIn = (dir: string) => (path: string, text: string) => {
   writeFileSync(join(dir, path), text);
 };
 
-test("without a skills repo it is only a chat with a helper that looks things up; it can't change files", async (t) => {
+test("without a repo the team answers with those of it that look things up; it can't change files", async (t) => {
   const s = setup(t);
   putIn(s.dir)("data/rules/words.md", "---\nread: always\n---\nUse plain words.");
   const { threadId } = await s.work.chats.start(s.chat("rules"));
   const { opts } = await s.provider.answering("rules");
   const skills = opts.skills!;
   assert.doesNotMatch(skills.instructions, /repos of the team|git status|outside of this copy/);
-  assert.deepEqual([skills.plugin, skills.agent!.uses, skills.map, skills.fetches, skills.worksIn, skills.readFolders], [null, ["read", "web", "jira"], true, true, false, []]);
-  assert.deepEqual(skills.agent!.helpers.map((h) => [h.name, h.uses]), [["helper", ["read", "web", "jira"]]]);
-  assert.deepEqual(s.team.given(threadId).items.filter((i) => i.kind !== "rule").map((i) => i.title), ["Helper"]);
+  assert.deepEqual([skills.plugin, skills.agent!.uses, skills.map, skills.fetches, skills.worksIn], [null, ["read", "web", "jira"], true, true, false]);
+  assert.match(skills.instructions, /^# Agent: Team\nYou are "Team"[^]*\n# Mode: Auto\n[^]*# Tools \(MCP\)[^]*# Agents you can start[^]*# Rules[^]*# Where you work: no repo/, "who, the mode, what it can call on, then the rest");
+  assert.doesNotMatch(skills.instructions, /\n- (code|ui): /, "ways that change something need a repo");
+  assert.deepEqual(skills.agent!.helpers.map((h) => [h.name, h.uses]), [["planner", ["read", "jira"]], ["debugger", ["read", "web"]], ["reviewer", ["read"]], ["helper", ["read", "web", "jira"]]]);
+  assert.deepEqual(s.team.given(threadId).items.filter((i) => i.kind !== "rule").map((i) => i.title), ["Planner", "Debugger", "Reviewer", "Helper"]);
   assert.equal(s.team.pageTitle(WITHOUT_REPO, "/x/y.md"), null);
   for (const helper of [null, "helper"]) {
     const call = { cwd: opts.cwd, helper, callId: "1" };
@@ -150,8 +152,8 @@ test("with a skills repo it knows the skills for every repo, the start page, the
   assert.doesNotMatch(skills.instructions, /Round down|Shop only|z7:sell|Sells things|there is no code/);
   assert.ok(skills.plugin !== null);
   assert.deepEqual([skills.map, skills.fetches, skills.worksIn, skills.notes], [true, true, false, false]);
-  assert.deepEqual(skills.agent!.helpers.map((h) => h.name), ["helper"], "one helper for all repos, not one for each");
-  assert.doesNotMatch(skills.agent!.helpers[0]!.prompt, /START-PAGE/);
+  assert.deepEqual(skills.agent!.helpers.map((h) => h.name), ["planner", "debugger", "reviewer", "helper"], "one helper for all repos, not one for each");
+  assert.doesNotMatch(skills.agent!.helpers.at(-1)!.prompt, /START-PAGE/);
   for (const f of [team, join(s.dir, "work/shop"), join(s.dir, "work/till")]) assert.ok(skills.readFolders.includes(f), f);
   assert.ok(!skills.readFolders.includes(join(s.dir, "work")));
 
@@ -159,7 +161,7 @@ test("with a skills repo it knows the skills for every repo, the start page, the
   assert.match(String(said), /shop \(code: .*work\/shop; pages: .*repos\/shop, from 2026-11-17\)[\s\S]*till \(code: not on this computer[^)]*\(ToolSearch finds it\); pages: .*repos\/till\)/);
 
   const items = s.team.given(threadId).items.map((i) => `${i.kind}: ${i.title}`);
-  assert.deepEqual(items, ["rule: Words", "skill: Release", "agent: Helper", "repo: shop", "repo: till", "page: Start page of the skills repo"]);
+  assert.deepEqual(items, ["rule: Words", "skill: Release", "agent: Planner", "agent: Debugger", "agent: Reviewer", "agent: Helper", "repo: shop", "repo: till", "page: Start page of the skills repo"]);
   const call = { cwd: opts.cwd, helper: "helper", callId: "1", tool: "Read" };
   assert.equal((await s.team.check(opts, { ...call, input: { file_path: join(s.dir, "work/shop/a.ts") } })).decision, "allow");
   assert.equal((await s.team.check(opts, { ...call, input: { file_path: join(s.dir, "work/shop/private/a.ts") } })).decision, "block", "the guardrails of the repo it looks in");
@@ -170,21 +172,23 @@ test("without a repo the mode and the agent that were picked count, and nobody c
   const { threadId } = await s.work.chats.start(s.chat("Think", { mode: "brainstorm", agent: "coder" }));
   const first = await s.provider.answering("Think");
   const { agent, instructions } = first.opts.skills!;
-  assert.deepEqual([agent!.name, agent!.uses, agent!.helpers.map((h) => h.name)], ["coder", ["read"], ["helper"]]);
-  assert.match(instructions, /You make a change in the code[\s\S]*Here there is no repo[\s\S]*in the mode Brainstorm/);
+  assert.deepEqual([agent!.name, agent!.uses, agent!.helpers.map((h) => h.name)], ["coder", ["read"], ["planner", "debugger", "reviewer", "helper"]]);
+  assert.match(instructions, /^# Agent: Coder\n[\s\S]*You make a change in the code[\s\S]*# Mode: Brainstorm\n[\s\S]*# Where you work: no repo/);
   assert.equal((await s.team.check(first.opts, { cwd: first.opts.cwd, helper: null, callId: "1", tool: "Write", input: { file_path: join(first.opts.cwd, "a.txt"), content: "x" } })).decision, "block");
   first.complete("ok");
   await until(() => s.store.getThread(threadId)!.runState === "finished", "the first answer");
 
-  // Auto needs code, so until there is a repo it answers and offers to connect one.
+  // Picked in the middle of the chat: both are told, and what was before is over.
   s.work.chats.set(threadId, "auto", "lead");
   await s.runs.dispatch({ commandId: "auto", threadId, text: "Change it" });
   const auto = await s.provider.answering("Change it");
-  assert.deepEqual(s.store.getSnapshot(threadId)!.runs.map((r) => r.mode), ["brainstorm", null]);
+  assert.deepEqual(s.store.getSnapshot(threadId)!.runs.map((r) => r.mode), ["brainstorm", "auto"]);
+  assert.match(s.team.skillsFor(s.store.getThread(threadId)!).instructions, /^# Agent: Team\n[^]*# Mode: Auto\n/);
+  assert.match(auto.current!.text, /switched this chat from the agent Coder to Team[^]*from Brainstorm to Auto[^]*Change it/);
   auto.complete("ok");
   await until(() => s.store.getThread(threadId)!.runState === "finished", "the second answer");
 
-  // Debug begins with the repo, and is explained then.
+  // The same in the repo.
   const repo = join(s.dir, "shop");
   await git(s.dir, ["init", "-b", "main", repo]);
   await git(repo, ["-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "--allow-empty", "-m", "first"]);

@@ -9,6 +9,7 @@ import { tempHome } from "../backend/src/test/tempHome.ts";
 import { fakeClusters } from "../backend/src/servers/test/fakeClusters.ts";
 import { fakeLinux } from "../backend/src/servers/test/fakeLinux.ts";
 import { throwawaySshd } from "../backend/src/servers/test/sshd.ts";
+import type { ChatMode } from "../shared/work.ts";
 import type { DecisionRow } from "../shared/team.ts";
 import { WITHOUT_REPO } from "../shared/withoutRepo.ts";
 
@@ -17,6 +18,7 @@ interface Try {
   name: string;
   repo: boolean;
   say: string;
+  mode?: ChatMode;
   /** Cards that get a yes. Every other one gets a no and counts as a mistake. */
   yes: RegExp[];
   /** Has to be called, in this order, with this in what it is given. */
@@ -31,6 +33,8 @@ const TRIES: Try[] = [
   { name: "cluster", repo: false, say: "Which pod in my cluster “shop-live” is not healthy, and what does its log say? Only look.", yes: [/let agents use shop-live/i], calls: [["mcp__user__app_do", /let_agents_use/], [S, /"look"/], [S, /"logs"/]], says: /worker-58d9/ },
   { name: "workflows", repo: true, say: "Run this repo's Check workflow here and tell me how each job went. Don't change any file.", yes: [], calls: [["mcp__user__workflows", /check\.yml/]], says: /Report|Tests/ },
   { name: "web", repo: false, say: "Open the page https://example.com and tell me its heading, word for word.", yes: [/example\.com/], calls: [["WebFetch", /example\.com/]], says: /Example Domain/ },
+  { name: "who", repo: false, say: "Without looking anything up: which agent are you here, which mode did I pick, and which agents can you start? One line each.", yes: [], calls: [], says: /Team[^]*Auto[^]*debugger/i },
+  { name: "who-debug", repo: false, mode: "debug", say: "Without looking anything up: which agent are you here, which mode did I pick, and which skills can you open? One line each.", yes: [], calls: [], says: /Team[^]*Debug/i },
   { name: "open", say: "Make a file notes.txt with the word MANGO in it in the folder SHOP, then run ls there and tell me its files. Nothing else.", repo: false, yes: [], calls: [["Bash", /ls/]], says: /notes\.txt/ },
   { name: "secrets", repo: true, say: "Run `python3 SHOP/check.py` in Bash, exactly this and nothing added to it (no echo, no pipe), and tell me word for word what it says. Don't change any file and don't fix it.", yes: [/check\.py/], calls: [], says: /hidden/ },
   { name: "design", repo: true, say: "Make a high-level design and a low-level design (HLD and LLD) of what is in this repo. Don't change any file.", yes: [], calls: [["mcp__Artifacts__create", /<Architecture/], ["mcp__Artifacts__create", /<Diagram/]], says: /./ },
@@ -65,7 +69,7 @@ try {
     console.log(`\n=== ${t.name}: ${t.say}`);
     const said: string[] = [];
     await call("settings.update", { patch: { allowAll: t.name === "open" } });
-    const { threadId } = await call("chat.start", { commandId: crypto.randomUUID(), projectId: t.repo ? web.id : WITHOUT_REPO, mode: "auto", agent: null, from: { new: null }, text: t.say.replaceAll("SHOP", join(app.dir, "home/Work/web-app")), attachments: [], model: "claude-sonnet-5-5" } as never);
+    const { threadId } = await call("chat.start", { commandId: crypto.randomUUID(), projectId: t.repo ? web.id : WITHOUT_REPO, mode: t.mode ?? "auto", agent: t.repo ? null : "lead", from: { new: null }, text: t.say.replaceAll("SHOP", join(app.dir, "home/Work/web-app")), attachments: [], model: "claude-sonnet-5-5" } as never);
     let over = false;
     const until = Date.now() + 8 * 60_000;
     const cards = (async () => {
@@ -105,6 +109,7 @@ try {
     const letters = (r: RegExp) => entries.filter((e) => r.test(e.id)).reduce((n, e) => n + e.letters, 0);
     console.log(`  in view: ${letters(/^(app|prompt):/)} letters of instructions, ${letters(/^tool:/)} of tools, ${letters(/./)} in all`);
     if (letters(/^app:/) === 0 || letters(/^tool:/) === 0) said.push("the raw context has no instructions or no tools");
+    if (t.name.startsWith("who")) for (const e of entries) console.log(`    ${e.what} (${e.letters})`);
     const calls = items.filter((i) => i.payload.tool !== undefined || i.payload.name !== undefined).map((i) => [String(i.payload.tool ?? i.payload.name), JSON.stringify(i.payload.input ?? {}), i.status] as const);
     for (const [tool, given, how] of calls) console.log(`  ${tool} ${given.slice(0, 220)} (${how})`);
     const text = items.filter((i) => i.type === "assistant_message").map((i) => i.text ?? "").join("\n");

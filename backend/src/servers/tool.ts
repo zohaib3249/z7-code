@@ -1,7 +1,7 @@
 import type { OwnTool } from "../tools/ownServer.ts";
 import { type Given, type ServerAgents, SERVERS } from "./agents.ts";
 
-export const SERVERS_LINE = `${SERVERS}: the user's servers (ssh), Kubernetes clusters and Docker (here and on servers): how they are, their logs, commands there. Not ssh or kubectl in Bash. The user decides for each what agents may do.`;
+export const SERVERS_LINE = `${SERVERS}: the user's servers (ssh), Kubernetes clusters and Docker: how they are, logs, commands there. Not ssh or kubectl in Bash.`;
 
 const HOW = `Looks at and works on the user's servers and Kubernetes clusters, and Docker. For each the user picked what agents may do: nothing, only look, look and be asked before each change, or everything (what destroys is always asked).
 - Nothing at all: the places and what is open to you.

@@ -1,6 +1,5 @@
 import { PLAN_PARTS, planPart, type PlanVersion, planText, stepText } from "../../../shared/plan.ts";
 import type { AgreedRow } from "../../../shared/work.ts";
-import { modeAtWork } from "../../../shared/modes.ts";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import { addedTo, type Attachments } from "../chats/attachments.ts";
 import type { ChatStore } from "../chats/store.ts";
@@ -61,7 +60,7 @@ export class ChatNotes {
   /** How the mode goes was told with an earlier message, which may be gone now. */
   private mode(thread: Thread): string {
     const run = this.deps.store.getSnapshot(thread.id)?.runs.findLast((r) => r.status === "running" || r.status === "waiting");
-    const mode = run ? run.mode : modeAtWork(thread);
+    const mode = run ? run.mode : thread.mode;
     if (mode === "auto" || mode === null) return `If you don't see any more how the way goes that you are on, call ${WAY} again with it.`;
     return modeStart(mode, null, (this.deps.store.startedBy(thread.id) ?? "user") !== "user").trim();
   }

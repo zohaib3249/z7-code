@@ -73,7 +73,7 @@ test("streaming, the app's own prompt and Claude Code's tools, folder, name and 
   assert.deepEqual(o.tools, { type: "preset", preset: "claude_code" });
   const said = o.systemPrompt as { type: string; prompt: string; snapshot: boolean };
   assert.deepEqual([said.type, said.snapshot], ["custom", false], "what the user changes later counts in open chats too");
-  assert.ok(said.prompt.startsWith("You work in Z7 Code") && said.prompt.endsWith(USER_MAY_WRITE));
+  assert.ok(/# In Z7 Code\nYou work in Z7 Code/.test(said.prompt) && said.prompt.endsWith(USER_MAY_WRITE));
   assert.ok(o.disallowedTools!.includes("Agent(web-fetch)"), "or there is no tool to open a page");
   assert.equal(o.cwd, "/repo");
   assert.equal(o.title, "Fix login");

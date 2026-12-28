@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { statSync } from "node:fs";
+import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { FakeSessionFile } from "../../../test/fakeSession.ts";
 import { tempHome } from "../../../test/tempHome.ts";
-import { rawContext, readable } from "./raw.ts";
+import { rawBefore, rawContext, rawHelpers, readable } from "./raw.ts";
 
 const save = (s: FakeSessionFile) => {
   const path = s.save(tempHome().dir);
@@ -48,3 +49,45 @@ test("after it was made shorter, what came before stands apart, with what was ta
 });
 
 test("readable: real lines instead of one long one", () => assert.equal(readable({ a: "x\ny", n: 1, o: { b: 2 } }), 'a:\nx\ny\nn: 1\no: {\n  "b": 2\n}'));
+
+test("a chat that went on from an earlier conversation: what only that one has, once, and nothing said there since", async () => {
+  const old = new FakeSessionFile("/repo");
+  old.asks("First question");
+  old.says("First answer");
+  const both = old.asks("Where they part");
+  old.says("Said there later");
+  const next = new FakeSessionFile("/repo", {}, Date.parse("2026-12-21T09:00:00Z"));
+  next.add({ type: "user", uuid: both, message: { role: "user", content: "Where they part" } });
+  next.says("Went on here");
+  const { ids } = await rawContext(save(next));
+  const { past, until } = await rawBefore(save(old), ids, "2026-12-21T09:00:00Z");
+  assert.deepEqual(past.map((e) => e.text), ["First question", "First answer"]);
+  assert.equal(until, old.rows[2]!.timestamp);
+  assert.deepEqual((await rawBefore(save(old), ids, "2026-12-21T09:00:00Z")).past, [], "each only once");
+});
+
+test("no row in common: all from before the new one began", async () => {
+  const old = new FakeSessionFile("/repo");
+  old.asks("One");
+  old.says("Two");
+  const { past } = await rawBefore(save(old), new Set(), old.rows[1]!.timestamp as string);
+  assert.deepEqual(past.map((e) => e.text), ["One"]);
+});
+
+test("helpers have a context of their own, with their name", async () => {
+  const s = new FakeSessionFile("/repo");
+  s.asks("Go");
+  const file = save(s);
+  const folder = join(file.path.replace(/\.jsonl$/, ""), "subagents");
+  mkdirSync(folder, { recursive: true });
+  const h = new FakeSessionFile("/repo", { isSidechain: true });
+  const first = h.asks("Find the bug");
+  h.add({ type: "assistant", message: { role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: "Found it" }] } }, first);
+  writeFileSync(join(folder, "agent-a1.jsonl"), h.text());
+  writeFileSync(join(folder, "agent-a1.meta.json"), JSON.stringify({ agentType: "tester", description: "Look for it" }));
+  const [one, ...rest] = await rawHelpers(file, null);
+  assert.equal(rest.length, 0);
+  assert.equal(one!.name, "tester: Look for it");
+  assert.deepEqual((await rawContext(one!, true)).entries.map((e) => e.text), ["Find the bug", "Found it"]);
+  assert.deepEqual(await rawHelpers(file, "2000-01-01T00:00:00Z"), [], "one that began after they parted belongs to the other");
+});

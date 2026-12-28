@@ -264,7 +264,7 @@ A server of the user on this computer that takes orders (an own `opencode serve`
 ## Chats: folders, `@` and `/`, skills, limits, context
 **What an agent is told** is the app's own prompt (`GROUND` in `providers/claude/options.ts`), not Claude Code's. Claude Code would write down
 the first one and send it for the whole conversation, also after a rule or setting changed; `chats/sentPrompts.ts` lets it do that only while
-nothing changed, and keeps the newest for "Raw context" (on top what is in view now, below it all from before). Tool descriptions come from Claude Code and can't be shortened, only left out.
+nothing changed, and keeps the newest for "Raw context" (on top what is in view now, below it all from before, back to the first message even when the chat went on from an earlier conversation, then each helper, read when it is opened). Tool descriptions come from Claude Code and can't be shortened, only left out.
 Its agent `web-fetch` is refused everywhere: while it may be started, Claude Code leaves out the tool WebFetch.
 
 - **A chat needs a folder, not a repo.** New chat lists every repo and folder used before and opens new ones. Without git there is no own copy
@@ -394,7 +394,9 @@ Not covered:
 - For an agent, a skill or a tool: what it is for, when to use it and when not, and what comes back.
 - Each rule stands once, where it is needed. What only one step needs comes with that step (`tools/ways.ts`, the pages in `skills/know/`).
 - Say what a good result is and how long, with one short example in `<example>`. Leave out what a good model does anyway.
-- Measure it: `node dev/sizes.ts` for the length, and `node dev/realAgent.ts feature` and `bug` for two small real jobs with a hidden check,
+- Whoever plans or builds is told to finish the whole job in large steps (`skills/wholeJob.ts`): left alone, a model cuts work to a person's day.
+  "Helper" and "sub-agent" are said together once, so that a model knows them as the same.
+- Measure it: `node dev/sizes.ts` for the length, and `node dev/realAgent.ts feature`, `bug` and `big` for real jobs with a hidden check,
   before and after. One run says little; do two or more.
 
 **What an agent is told, in this order:** who it is (`# Agent: Team`), the mode the user picked (`# Mode: Auto`), how it works, the MCP tools

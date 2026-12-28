@@ -1,0 +1,44 @@
+import { useState, type ReactNode } from "react";
+import type { WsClient } from "../rpc/socket.ts";
+import { ErrorText, IconButton } from "./bits.tsx";
+import { useAction, useAnswer } from "./hooks.ts";
+
+const KEY = "z7:version-seen";
+
+/** At the bottom of the left bar: what the app itself has to say, one thing at a time. */
+export function AppNews({ client }: { client: WsClient }) {
+  const told = useAnswer(client, "backups.get", {}, ["backups"]).data?.told;
+  const version = useAnswer(client, "version.get", {}, ["version"]).data;
+  const [seen, setSeen] = useState(() => localStorage.getItem(KEY));
+  const read = useAction({ again: true });
+  if (told)
+    return (
+      <News label="Don’t show this again" onClose={() => void read.run(() => client.request("backups.forget", { what: "told" }))}>
+        {told}
+        <ErrorText>{read.error}</ErrorText>
+      </News>
+    );
+  const newer = version?.newer;
+  if (!newer || newer.version === seen) return null;
+  return (
+    <News
+      label="Don’t show this version again"
+      onClose={() => {
+        localStorage.setItem(KEY, newer.version);
+        setSeen(newer.version);
+      }}
+    >
+      Z7 Code {newer.version} is out.{" "}
+      <a href={newer.url} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2">
+        {version.runs === "app" ? "Download" : "What is new"}
+      </a>
+    </News>
+  );
+}
+
+const News = ({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) => (
+  <div role="status" className="flex max-h-48 items-start gap-1 overflow-y-auto rounded-md bg-hover py-1.5 pr-1 pl-2.5 text-sm">
+    <div className="min-w-0 flex-1 py-0.5 [overflow-wrap:anywhere]">{children}</div>
+    <IconButton icon="close" label={label} className="size-7!" onClick={onClose} />
+  </div>
+);

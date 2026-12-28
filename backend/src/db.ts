@@ -7,6 +7,16 @@ import { migrate } from "./db/migrations.ts";
  */
 export function openDb(file: string): DatabaseSync {
   const db = new DatabaseSync(file);
+  try {
+    return ready(db);
+  } catch (err) {
+    // Another file may have to take its place.
+    db.close();
+    throw err;
+  }
+}
+
+function ready(db: DatabaseSync): DatabaseSync {
   db.exec("PRAGMA journal_mode = WAL");
   db.exec("PRAGMA busy_timeout = 5000");
   db.exec("PRAGMA foreign_keys = ON");

@@ -71,6 +71,7 @@ export function readRoute(path: string): Route {
 }
 
 export const chatHref = (threadId: string) => `/chat/${encodeURIComponent(threadId)}`;
+export const messageHref = (threadId: string, itemId: string) => `${chatHref(threadId)}?msg=${encodeURIComponent(itemId)}`;
 /** A ticket or pull request in Automations: "ticket:APP-133" or "pull:host/owner/name#9". Null = none is open. */
 export const watchedHref = (key: string | null) => (key === null ? HREF.automations : `${HREF.automations}/${encodeURIComponent(watchedKey(key))}`);
 export const ticketHref = (number: string) => watchedHref(`ticket:${number}`);
@@ -118,6 +119,8 @@ export interface ChatView {
   part: string | null;
   /** What the tab Pull request shows, see `readPullPlace` in logic/pull.ts. Missing = the one of the chat. */
   pr?: string | null;
+  /** The message to go to, once. */
+  msg?: string | null;
 }
 export function readChatView(search: string): ChatView {
   const q = new URLSearchParams(search);
@@ -130,9 +133,9 @@ export function readChatView(search: string): ChatView {
   const old = q.get("tab") === "files";
   const open = q.get("open") || null;
   const file = open === null && old ? q.get("file") || null : null;
-  return { page: old || q.get("page") === "code" ? "code" : "agent", open: open ?? file, at: number(file === null ? "at" : "line"), list: CODE_LISTS.find((l) => l === q.get("list")) ?? "files", diff: q.get("diff") || null, term: number("term"), view: view === "chat" || view === "side" || view === "both" ? view : null, tab: SIDE_TABS.find((t) => t === q.get("tab")) ?? null, before: q.has("before"), phone: q.has("phone"), url: q.get("url")?.startsWith("/") ? q.get("url") : null, plan: number("plan"), artifact: q.get("artifact") || null, version: number("version"), agent: q.get("agent") || null, part: q.get("part") || null, ...(q.get("pr") ? { pr: q.get("pr") } : {}) };
+  return { page: old || q.get("page") === "code" ? "code" : "agent", open: open ?? file, at: number(file === null ? "at" : "line"), list: CODE_LISTS.find((l) => l === q.get("list")) ?? "files", diff: q.get("diff") || null, term: number("term"), view: view === "chat" || view === "side" || view === "both" ? view : null, tab: SIDE_TABS.find((t) => t === q.get("tab")) ?? null, before: q.has("before"), phone: q.has("phone"), url: q.get("url")?.startsWith("/") ? q.get("url") : null, plan: number("plan"), artifact: q.get("artifact") || null, version: number("version"), agent: q.get("agent") || null, part: q.get("part") || null, ...(q.get("pr") ? { pr: q.get("pr") } : {}), ...(q.get("msg") ? { msg: q.get("msg") } : {}) };
 }
-export function chatViewHref(threadId: string, { page, open, at, list, diff, term, view, tab, before, phone, url, plan, artifact, version, agent, part, pr }: ChatView): string {
+export function chatViewHref(threadId: string, { page, open, at, list, diff, term, view, tab, before, phone, url, plan, artifact, version, agent, part, pr, msg }: ChatView): string {
   const q = new URLSearchParams();
   if (page === "code") q.set("page", page);
   if (open !== null) q.set("open", open);
@@ -151,6 +154,7 @@ export function chatViewHref(threadId: string, { page, open, at, list, diff, ter
   if (agent !== null) q.set("agent", agent);
   if (part !== null) q.set("part", part);
   if (pr) q.set("pr", pr);
+  if (msg) q.set("msg", msg);
   return chatHref(threadId) + (q.size === 0 ? "" : `?${q}`);
 }
 

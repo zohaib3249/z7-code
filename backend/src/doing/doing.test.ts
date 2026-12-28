@@ -463,3 +463,28 @@ test("an entry can only look with what looks, and only call what it names", asyn
   assert.match(out, /did not work/);
   assert.equal(h.team.settings.get().stayAwake, "work");
 });
+
+test("remember: the card shows the sentence and where it goes; the yes adds it to one file that new chats are told", async (t) => {
+  const h = await home(t);
+  const file = join(h.store.getProject(h.project.id)!.rootPath, ".code/rules/remembered.md");
+  await h.ask([["remember_rule", { rule: "Use pnpm,\nnever npm." }]]);
+  assert.match(h.card().steps[0]!.words, /^Remember this for /);
+  assert.deepEqual(h.card().steps[0]!.facts.map((f) => f.text), ["Use pnpm, never npm.", "In .code/rules of this repo, in a file you commit when you want others to have it"]);
+  await assert.rejects(h.ask([["remember_rule", { rule: "Another one." }]]), /still waits/, "it does not push away a card");
+  assert.equal(existsSync(file), false, "nothing before the yes");
+  await h.press("yes");
+  await h.over();
+  assert.equal(h.card().state, "done", JSON.stringify(h.card().steps));
+  await h.idle();
+  await h.ask([["remember_rule", { rule: "No comments." }]]);
+  await h.press("yes");
+  await h.over();
+  assert.match(readFileSync(file, "utf8"), /# Remembered[^]*\n\n- Use pnpm, never npm\.\n- No comments\.\n$/);
+  assert.match(h.team.rules.forAgents(h.project.id).text, /- Use pnpm, never npm\./);
+  await assert.rejects(h.ask([["remember_rule", { rule: "no comments." }]]), /remembered already/);
+  await h.ask([["remember_rule", { rule: "Answer short.", everywhere: true }]]);
+  assert.match(h.card().steps[0]!.words, /every repo/);
+  await h.press("yes");
+  await h.over();
+  assert.match(h.team.rules.forAgents(null).text, /- Answer short\./);
+});

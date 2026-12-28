@@ -7,6 +7,7 @@ export const NEVER: Record<string, readonly (MethodName | `${string}.*`)[]> = {
   "devices": ["devices.*"],
   "accounts, sign-ins and secrets": ["accounts.*", "signIn.*", "api.*", "jira.connect", "jira.disconnect", "slack.connect", "slack.disconnect", "google.start", "google.disconnect", "thread.account", "providers.*", "tools.save", "limits.letGo", "limits.goOn", "limits.stopAll"],
   "data of others": ["db.*"],
+  "takes back what happened in all chats": ["backups.*"],
   "the user's own terminal and editor": ["terminal.*", "code.save", "code.create", "code.move", "code.trash", "code.duplicate", "code.replace", "code.replaceBack", "code.stage", "code.discard", "code.who"],
 };
 
@@ -17,14 +18,14 @@ export const NEVER: Record<string, readonly (MethodName | `${string}.*`)[]> = {
 export const NOT_HERE: Record<string, readonly MethodName[]> = {
   "only for the page to draw itself, or it is part of another look": [
     "agents.get", "agreed.get", "agreed.plan", "allowances.list", "artifacts.files", "artifacts.frame", "artifacts.get", "artifacts.keepPicture", "artifacts.page", "artifacts.writing", "auto.get",
-    "automations.began", "automations.connected", "automations.refresh", "automations.today", "automations.watched", "branches.list", "branches.refresh", "changes.file", "changes.get", "changes.touches",
+    "automations.began", "automations.connected", "automations.refresh", "automations.today", "automations.watched", "branches.list", "branches.refresh", "changes.file", "changes.get", "changes.touches", "chats.search",
     "checklist.counts", "checklist.get", "clone.get", "code.log", "code.open", "code.reviewFile", "code.search", "code.state", "code.textAt", "code.versions", "comments.list", "computer.get", "contexts.get", "contexts.list",
     "debug.echo", "decision.get", "docs.view", "files.find", "files.list", "files.read", "files.search", "folders.list", "given.get", "given.preview", "google.check", "google.get", "google.transcripts",
     "guardrails.list", "guardrails.stopped", "helpers.get", "helpers.items", "helpers.list", "jira.board", "jira.check", "jira.get", "kube.contexts", "kube.namespaces", "kube.targets", "kube.variables",
     "limits.chat", "limits.program", "models.list", "notes.list", "notices.list", "plans.check", "plans.get", "preview.get", "preview.has", "preview.seen", "programs.list", "project.settings",
     "pull.changes", "pull.commits", "pull.file", "pull.revisions", "repos.map", "repos.refresh", "repos.state", "reviews.changes", "reviews.file", "reviews.fixed", "reviews.notes", "reviews.remarks",
-    "rules.count", "rules.get", "rules.list", "rules.newest", "sessions.bringing", "sessions.list", "sessions.look", "setup.get", "skills.list", "skillsRepo.look", "slack.channels", "slack.check", "slack.get",
-    "team.counts", "thread.added", "thread.context", "thread.has", "thread.history", "thread.money", "thread.usage", "ticket.chats", "later.list",
+    "rules.count", "rules.newest", "sessions.bringing", "sessions.list", "sessions.look", "setup.get", "skills.list", "skillsRepo.look", "slack.channels", "slack.check", "slack.get",
+    "version.get", "version.look", "team.counts", "thread.added", "thread.context", "thread.has", "thread.history", "thread.money", "thread.usage", "ticket.chats", "later.list",
   ],
   "Claude has a tool or a way of its own for it": [
     "later.add", "later.change", "later.remove", "later.now", "programs.start", "programs.stop", "programs.again", "programs.longer", "programs.forget", "artifacts.rename", "artifacts.save", "artifacts.toRepo",
@@ -36,7 +37,7 @@ export const NOT_HERE: Record<string, readonly MethodName[]> = {
   ],
   "a second way to what is on the list": ["code.commitFiles", "pull.open", "pull.take", "pull.putAway", "reviews.reply", "reviews.sendOne", "reviews.open", "reviews.stop", "automations.reply", "automations.stop", "plugins.addFound"],
   "what agents are told or may do in every chat is changed on its own page, where Claude helps to write it": [
-    "agents.save", "agents.remove", "agents.write", "agents.written", "rules.save", "rules.remove", "rules.add", "rules.ask", "rules.talk", "rules.getNewest", "docs.write", "docs.send", "repos.update", "repos.sendUpdate", "setup.rulesRepo", "plugins.renew",
+    "agents.save", "agents.remove", "agents.write", "agents.written", "rules.remove", "rules.add", "rules.ask", "rules.talk", "rules.getNewest", "docs.write", "docs.send", "repos.update", "repos.sendUpdate", "setup.rulesRepo", "plugins.renew",
   ],
   "brings what others wrote or said into the chat: the user picks it": ["contexts.attach", "contexts.sum", "contexts.rename", "contexts.remove", "google.read", "meeting.read", "slack.read", "slack.search", "pull.attach"],
   "needs a look or a pick on the page": [

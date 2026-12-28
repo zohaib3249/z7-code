@@ -26,6 +26,10 @@ export function registerChatMethods(registry: MethodRegistry, store: ChatStore):
   };
 
   registry.register("models.list", () => CLAUDE_MODELS.map(({ id, label, efforts, context }) => ({ id, label, provider: "claude" as const, efforts, context })));
+  registry.register("chats.search", (params) => {
+    const { text: words } = fields(params);
+    return { hits: typeof words === "string" ? store.searchMessages(words.slice(0, 200)) : [] };
+  });
   registry.register("folders.list", (params) => {
     const { path } = fields(params);
     return listFolders(typeof path === "string" ? path : null);

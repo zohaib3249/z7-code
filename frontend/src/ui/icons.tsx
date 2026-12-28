@@ -75,6 +75,7 @@ const SHAPES = {
   ),
   archive: <path d="M2.5 3h11v3h-11zM3.5 6v7h9V6M6.5 8.7h3" />,
   back: <path d="M13 8H3M7 4 3 8l4 4" />,
+  bookmark: <path d="M4.5 2.5h7v11L8 10.8l-3.5 2.7z" />,
   search: (
     <>
       <circle cx="7" cy="7" r="4" />

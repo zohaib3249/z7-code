@@ -13,6 +13,8 @@ import { allowed, turnOnNotices } from "../ui/Notices.tsx";
 import { CheckRow, Row, Section, useSave } from "../ui/settings/bits.tsx";
 import { SettingsFrame } from "../ui/settings/Frame.tsx";
 import { AppearanceSection } from "../ui/settings/Appearance.tsx";
+import { BackupsSection } from "../ui/settings/Backups.tsx";
+import { VersionRow } from "../ui/settings/VersionRow.tsx";
 import { ComputerSection } from "../ui/settings/Computer.tsx";
 import { CopiesDialog, CopiesRows } from "../ui/settings/Copies.tsx";
 import { DevicesSection } from "../ui/settings/Devices.tsx";
@@ -22,6 +24,7 @@ import { ProgramsSection } from "../ui/settings/Programs.tsx";
 import { GOOGLE_STATE, GoogleDialog } from "../ui/settings/GoogleDialog.tsx";
 import { JIRA_STATE, JiraDialog } from "../ui/settings/JiraDialog.tsx";
 import { ProvidersSection } from "../ui/settings/Providers.tsx";
+import { SavedMessagesSection } from "../ui/settings/SavedMessages.tsx";
 import { SkillsRepoPicker, SkillsRepoSection } from "../ui/settings/SkillsRepo.tsx";
 import { McpSection } from "../ui/settings/McpServers.tsx";
 import { PluginsSection } from "../ui/settings/Plugins.tsx";
@@ -70,6 +73,7 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
     <SettingsFrame page={page} end={page in ADD && <Button look="main" onClick={() => setAdding(true)}>{ADD[page as keyof typeof ADD]}</Button>}>
       <ErrorText>{saved.error}</ErrorText>
       {page === "general" && (
+        <>
         <Section title="General" alone>
           <Row title="New chats start in" below={mode.says}>
             <Select aria-label="First mode" className={small} value={settings.startMode} disabled={mode.busy} onPick={(startMode) => void mode.save({ startMode })} options={choices<StartMode>(MODE_NAMES)} />
@@ -77,6 +81,11 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
           <NoticesRow client={client} setting={settings.notices} />
           <CheckRow title="Don’t keep flagged messages in the chat" about="When Claude’s safety check stops a message, it leaves this chat and Claude doesn’t read it again here. Anthropic may still keep its own record." on={settings.dropFlagged} saver={flagged} onChange={(on) => void flagged.save({ dropFlagged: on })} />
         </Section>
+        <SavedMessagesSection client={client} saved={settings.savedMessages} />
+        <Section title="Version">
+          <VersionRow client={client} />
+        </Section>
+        </>
       )}
       {page === "appearance" && <AppearanceSection />}
       {page === "providers" && (
@@ -135,6 +144,7 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
       {page === "databases" && <DatabasesSection client={client} open={dialog === "database" ? (which ?? null) : null} onOpen={(id) => (id === null ? close() : open("database", id))} />}
       {page === "team" && <SkillsRepoSection client={client} onChange={() => open("skills-repo")} />}
       {page === "folders" && (
+        <>
         <Section title="Folders and copies" alone>
           <Row title="Working folder" about="Repos are cloned here when you open them">
             <span className="flex min-w-0 items-center gap-2">
@@ -154,6 +164,8 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
           </Row>
           <CopiesRows client={client} days={settings.copiesDays} onShow={() => open("copies")} />
         </Section>
+        <BackupsSection client={client} />
+        </>
       )}
       {page === "computer" && (
         <>

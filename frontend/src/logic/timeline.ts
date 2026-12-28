@@ -1,5 +1,6 @@
 import { madeBy } from "./artifacts.ts";
 import { untilText } from "./claudeSessions.ts";
+import { type JobCard, jobCard, jobOf } from "./checked.ts";
 import { type Letter, lettersOf } from "./letters.ts";
 import { usedText } from "./tokens.ts";
 import type { AutoLine } from "../../../shared/auto.ts";
@@ -59,7 +60,7 @@ export type TimelineRow =
   /** Brainstorm or Detail, once the chat went on in another way. */
   | { kind: "part"; key: string; mode: ChatMode; about: string; rows: TimelineRow[] }
   /** What one answer changed in the files. */
-  | { kind: "changes"; key: string; run: Run; files: Checkpoint["files"] }
+  | { kind: "changes"; key: string; run: Run; files: Checkpoint["files"]; /** At the end of the job: what was tested, and what was not. */ card: JobCard | null }
   /** Up to here it was written somewhere else. */
   | { kind: "until"; key: string; text: string }
   /** Under an answer that ended: its tokens, and what it said, to copy. */
@@ -259,9 +260,26 @@ export function timeline(items: readonly Item[], runs: readonly Run[], checkpoin
     return true;
   }
 
+  function filesOf(run: Run): Checkpoint["files"] {
+    return checkpoints.find((c) => c.runId === run.id && c.kind === "after")?.files ?? [];
+  }
+  /** Only under the last change of a job that is over, and only when all of it is loaded: else a test could be missed. */
+  function cardOf(run: Run): JobCard | null {
+    const job = jobOf(runs, run);
+    if (job.some((r) => isActive(r) || r.undoneAt) || job.findLast((r) => filesOf(r).length > 0) !== run) return null;
+    if (!items.some((i) => i.type === "user_message" && i.runId === job[0]!.id)) return null;
+    const ids = new Set(job.map((r) => r.id));
+    const all = new Map<string, Checkpoint["files"][number]>();
+    for (const f of job.flatMap(filesOf)) {
+      const before = all.get(f.path);
+      all.set(f.path, before ? { ...f, additions: before.additions + f.additions, deletions: before.deletions + f.deletions } : f);
+    }
+    return jobCard(items.filter((i) => i.runId !== null && ids.has(i.runId)), [...all.values()]);
+  }
+
   function endOf(run: Run): void {
-    const files = checkpoints.find((c) => c.runId === run.id && c.kind === "after")?.files ?? [];
-    if (files.length > 0 && !isActive(run)) rows.push({ kind: "changes", key: `${run.id}:changes`, run, files });
+    const files = filesOf(run);
+    if (files.length > 0 && !isActive(run)) rows.push({ kind: "changes", key: `${run.id}:changes`, run, files, card: cardOf(run) });
     noteOf(run);
     const said = rows.slice(parts.at(-1)?.from ?? 0).flatMap((r) => (r.kind === "text" && r.item.runId === run.id ? [r.item.text!] : []));
     if (!isActive(run) && (said.length > 0 || usedText(run) !== "")) rows.push({ kind: "used", key: `${run.id}:used`, run, said });

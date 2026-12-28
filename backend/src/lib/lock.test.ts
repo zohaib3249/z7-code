@@ -194,14 +194,15 @@ attempt("else", lambda: os.makedirs("${top}/else/x"))
 
 test("as the Mac app: nothing in its bundle can be changed or moved, and what its window keeps can't be read", onMac, () => {
   const [bundle, home] = [join(top, "Some App.app"), join(top, "app-data")];
-  for (const d of [join(bundle, "Contents/Resources/z7/backend/src/lib"), join(bundle, "Contents/MacOS"), join(home, "window")]) mkdirSync(d, { recursive: true });
+  for (const d of [join(bundle, "Contents/Resources/z7/backend/src/lib"), join(bundle, "Contents/MacOS"), join(home, "window"), join(home, "backups")]) mkdirSync(d, { recursive: true });
   writeFileSync(join(bundle, "Contents/MacOS/app"), "the app");
   writeFileSync(join(home, "window/kept"), "A-CHAT");
+  writeFileSync(join(home, "backups/day.db"), "A-CHAT");
   assert.equal(bundleOf(join(bundle, "Contents/Resources/z7/backend/src/lib")), bundle);
   assert.equal(bundleOf("/a/b.app/Contents/Frameworks/c.app/Contents/x"), "/a/b.app");
   assert.equal(bundleOf(import.meta.dirname), null);
   const profile = lockProfile({ dataDir: home, ports: [], open: [], bundle });
-  const said = execFileSync("/usr/bin/sandbox-exec", ["-p", profile, "/bin/sh", "-c", `exec 2>&1; cd '${top}'; echo x > 'Some App.app/Contents/MacOS/app'; touch 'Some App.app/Contents/Resources/z7/new'; mv 'Some App.app' other.app; rm -rf 'Some App.app'; cat app-data/window/kept; echo x > app-data/window/kept; echo ended`], { encoding: "utf8" });
+  const said = execFileSync("/usr/bin/sandbox-exec", ["-p", profile, "/bin/sh", "-c", `exec 2>&1; cd '${top}'; echo x > 'Some App.app/Contents/MacOS/app'; touch 'Some App.app/Contents/Resources/z7/new'; mv 'Some App.app' other.app; rm -rf 'Some App.app'; cat app-data/window/kept; cat app-data/backups/day.db; echo x > app-data/window/kept; echo ended`], { encoding: "utf8" });
   assert.match(said, /ended/);
   assert.doesNotMatch(said, /A-CHAT/);
   assert.equal(readFileSync(join(bundle, "Contents/MacOS/app"), "utf8"), "the app");

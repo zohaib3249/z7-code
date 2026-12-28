@@ -21,7 +21,7 @@ import { RepoNotes } from "./automations/notes.ts";
 import { COMMITS, NOTE_AT_COMMIT } from "./automations/tool.ts";
 import { Changes } from "./lib/changes.ts";
 import { PROGRAMS_LINE } from "./later/programTools.ts";
-import { APP_LINE, APP_LOOK_LINE } from "./doing/names.ts";
+import { APP_LINE, REMEMBER_LINE, APP_LOOK_LINE } from "./doing/names.ts";
 import { LATER_LINE } from "./later/tool.ts";
 import { AppError } from "./lib/errors.ts";
 import { MemorySecrets, type Secrets } from "./lib/keychain.ts";
@@ -380,7 +380,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         ...(gives ? { gives: { text: foldersText(list), helpers: watched } } : {}),
         lead: [CHECKLIST_TEXT, known ? lookItUpText(team.root, team.start, fetches) : ""].filter(Boolean).join("\n\n"),
         readTools: fetches ? [GET_REPO_LINE] : [],
-        leadTools: [...((store.startedBy(thread.id) ?? "user") === "user" ? [APP_LINE, LATER_LINE, ...(!noRepo && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [PROGRAMS_LINE] : [])] : [APP_LOOK_LINE]), ...(noRepo ? [OFFER_REPO_LINE] : [])],
+        leadTools: [...((store.startedBy(thread.id) ?? "user") === "user" ? [APP_LINE, REMEMBER_LINE, LATER_LINE, ...(!noRepo && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [PROGRAMS_LINE] : [])] : [APP_LOOK_LINE]), ...(noRepo ? [OFFER_REPO_LINE] : [])],
         notes: takesNotes,
         toolLines: (name) => toolsOf(name).map(toolLine),
         toolsOf: (name) => toolsOf(name).map((s) => s.name),

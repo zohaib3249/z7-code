@@ -278,6 +278,7 @@ async function doing(words) {
         has(/\bmcp\b/i) && step("add_mcp_server", { settings: JSON.stringify({ mcpServers: { linear: { command: "npx", args: ["-y", "linear-mcp-server", "--read-only"], env: { LINEAR_API_KEY: "" } } } }) }),
         has(/\bticket\b/i) && step("move_ticket", { ticket: named(/\b([A-Z]+-\d+)\b/), to: named(/\bto (.+)$/i) }),
         has(/\bstart a chat\b/i) && step("start_chat", { repo: named(/ in (\S+)/i), text: named(/ about (.+)$/i) ?? "Look around" }),
+        has(/\bremember\b/i) && step("remember_rule", { rule: named(/remember (?:that )?(.+)$/i) }),
         has(/\brename\b/i) && step("rename_chat", { title: named(/rename (?:it )?(?:to )?(.+)$/i) }),
         has(/\bshow\b/i) && step("show_page", { page: named(/show (\S+)/i) }),
       ].filter(Boolean);

@@ -28,6 +28,7 @@ import { Files } from "../Attached.tsx";
 import { Button, ErrorText, Exact, IconButton } from "../bits.tsx";
 import { useAction, useAnswer } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
+import { SavedDialog } from "../settings/SavedMessages.tsx";
 import { AskCard } from "./AskCard.tsx";
 import { Getting, TryAgain } from "./Getting.tsx";
 import { Given } from "./Given.tsx";
@@ -50,6 +51,9 @@ const WAYS = {
 
 /** The chat's folder: files in it are named from there. */
 const Folder = createContext<string | null>(null);
+/** The message the page goes to: what it is folded away in opens. */
+export const JumpTo = createContext<string | null>(null);
+const holds = (rows: readonly TimelineRow[], id: string): boolean => rows.some((r) => ("item" in r && r.item.id === id) || r.kind === "woken" && r.key === id || ("rows" in r && holds(r.rows, id)));
 /** Shows a helper in Agents, beside the chat. */
 const OpenAgent = createContext<(id: string) => void>(() => {});
 
@@ -77,10 +81,10 @@ export function Rows({ client, rows, data, connected, clone, takeBack, onOpenCha
   const show = (r: TimelineRow): ReactNode => {
     switch (r.kind) {
       case "user":
-        return <Mine key={r.key} item={r.item} />;
+        return <Mine key={r.key} client={client} item={r.item} />;
       case "text":
         return (
-          <div key={r.key} className="group/said relative">
+          <div key={r.key} data-item={r.item.id} className="group/said relative">
             <Written item={r.item} />
             {/* In the margin, so it covers nothing. */}
             <CopyText text={r.item.text!} className="absolute top-0.5 -right-5 h-6! w-5! opacity-0 group-hover/said:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" />
@@ -133,7 +137,7 @@ export function Rows({ client, rows, data, connected, clone, takeBack, onOpenCha
       case "question":
         return <QuestionCard key={r.key} client={client} item={r.item} connected={connected} />;
       case "changes":
-        return <Changed key={r.key} client={client} run={r.run} files={r.files} connected={connected} onOpen={onOpenChanges} />;
+        return <Changed key={r.key} client={client} run={r.run} files={r.files} card={r.card} connected={connected} onOpen={onOpenChanges} />;
       case "until":
         return (
           <p key={r.key} className="flex items-center gap-3 text-xs text-quiet before:flex-1 before:border-t before:border-line after:flex-1 after:border-t after:border-line">
@@ -148,7 +152,7 @@ export function Rows({ client, rows, data, connected, clone, takeBack, onOpenCha
         return <DoCard key={r.key} client={client} view={r.view} here={r.here} connected={connected} />;
       case "woken":
         return (
-          <p key={r.key} className="text-sm text-quiet [overflow-wrap:anywhere]" title={visible(r.text)}>
+          <p key={r.key} data-item={r.key} className="text-sm text-quiet [overflow-wrap:anywhere]" title={visible(r.text)}>
             <span className="font-medium text-ink">Looks again, as planned</span> {[clock(new Date(r.at)), countText(r.mark)].filter(Boolean).join(", ")}
             {r.mark.why && <>. {visible(r.mark.why)}</>}
           </p>
@@ -157,6 +161,7 @@ export function Rows({ client, rows, data, connected, clone, takeBack, onOpenCha
         return (
           <Fold
             key={r.key}
+            rows={r.rows}
             title={
               <>
                 <span className="text-ink">Looked {r.count} times, nothing new</span>
@@ -183,6 +188,7 @@ export function Rows({ client, rows, data, connected, clone, takeBack, onOpenCha
         return (
           <Fold
             key={r.key}
+            rows={r.rows}
             title={
               <>
                 <span className="text-ink">{MODE_NAMES[r.mode]}</span>
@@ -221,11 +227,12 @@ function GoesOn({ client, threadId, at, connected }: { client: WsClient; threadI
   );
 }
 
-const Mine = memo(function Mine({ item }: { item: Item }) {
+const Mine = memo(function Mine({ client, item }: { client: WsClient; item: Item }) {
   const { attachments = [], comments: all = [], note, later } = (item.payload ?? {}) as { later?: LaterMark; attachments?: Attachment[]; comments?: LineComment[]; /** To an agent: whether it read it. */ note?: string };
   const comments = all.filter((c) => pageOf(c.path) === null);
+  const [saving, setSaving] = useState(false);
   return (
-    <div className="flex max-w-[min(480px,90%)] flex-col items-end gap-2 self-end">
+    <div data-item={item.id} className="flex max-w-[min(480px,90%)] flex-col items-end gap-2 self-end">
       {item.text && (
         <div className="group/said relative rounded-xl bg-said px-4 py-2.5 text-base whitespace-pre-wrap [overflow-wrap:anywhere]">
           <span className="sr-only">You: </span>
@@ -239,9 +246,13 @@ const Mine = memo(function Mine({ item }: { item: Item }) {
               </blockquote>
             ),
           )}
-          <CopyText text={item.text} className="absolute top-1.5 right-full mr-1 size-7! opacity-0 group-hover/said:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" />
+          <span className="absolute top-1.5 right-full mr-1 flex opacity-0 group-hover/said:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+            <IconButton icon="bookmark" label="Save this message to use again" className="size-7!" onClick={() => setSaving(true)} />
+            <CopyText text={item.text} className="size-7!" />
+          </span>
         </div>
       )}
+      {saving && <SavedDialog client={client} text={item.text ?? ""} onClose={() => setSaving(false)} />}
       {all.map((c) =>
         pageOf(c.path) === null ? null : (
           <div key={c.id} className="flex flex-col gap-1.5 rounded-lg bg-raised px-3 py-2 text-base [overflow-wrap:anywhere]">
@@ -300,8 +311,11 @@ export const Reply = memo(function Reply({ text }: { text: string }) {
 });
 
 /** One quiet line that opens. What is inside is only made then. */
-function Fold({ title, mark, beside, apart = false, children }: { /** That button stands at the far end. */ apart?: boolean; title: ReactNode; mark?: ReactNode; /** A button of its own, next to the one that opens. */ beside?: ReactNode; children: () => ReactNode }) {
+function Fold({ title, mark, beside, apart = false, rows, children }: { /** That button stands at the far end. */ apart?: boolean; title: ReactNode; mark?: ReactNode; /** A button of its own, next to the one that opens. */ beside?: ReactNode; /** What is in it, when messages are. */ rows?: readonly TimelineRow[]; children: () => ReactNode }) {
   const [open, setOpen] = useState(false);
+  const to = use(JumpTo);
+  const wanted = to !== null && rows !== undefined && holds(rows, to);
+  if (wanted && !open) setOpen(true);
   return (
     <div className="flex min-w-0 flex-col">
       <div className={`group/fold flex max-w-full items-center gap-1 ${apart ? "" : "self-start"}`}>

@@ -6,7 +6,7 @@ import { PROVIDER_IDS, type ProviderId } from "../../../shared/providers.ts";
 import { modeNow } from "../../../shared/modes.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
-import type { CopiesDays, Settings, SettingsSaved, SettingsView } from "./types.ts";
+import type { CopiesDays, SavedMessage, Settings, SettingsSaved, SettingsView } from "./types.ts";
 
 type Key = keyof Settings;
 type Check<T> = (value: unknown, make: boolean) => T;
@@ -91,6 +91,24 @@ const models: Check<string[]> = (value) => {
   return [...new Set(value as string[])];
 };
 
+const savedMessages: Check<SavedMessage[]> = (value) => {
+  if (!Array.isArray(value)) throw bad("The saved messages could not be read. Reload the page and try again.");
+  if (value.length > 100) throw bad("You can save up to 100 messages. Remove one you don't use any more, then save this one.");
+  const names = new Set<string>();
+  return value.map((v: unknown) => {
+    const { name, text } = (typeof v === "object" && v !== null ? v : {}) as Record<string, unknown>;
+    if (typeof name !== "string" || typeof text !== "string") throw bad("The saved messages could not be read. Reload the page and try again.");
+    const as = name.replace(/\s+/g, " ").trim();
+    if (as === "") throw bad("Give the message a name, so you find it again.");
+    if (as.length > 60) throw bad("This name is too long. Use up to 60 letters.");
+    if (text.trim() === "") throw bad("Write the message you want to save.");
+    if (text.length > 20_000) throw bad("This message is too long to save. Use up to 20,000 letters.");
+    if (names.has(as.toLowerCase())) throw bad(`You already have a saved message called “${as}”. Pick another name.`);
+    names.add(as.toLowerCase());
+    return { name: as, text };
+  });
+};
+
 const CHECKS: { [K in Key]: Check<Settings[K]> } = {
   hiddenAccounts: accounts,
   repoRefresh: oneOf("5min", "hour", "manual"),
@@ -131,6 +149,7 @@ const CHECKS: { [K in Key]: Check<Settings[K]> } = {
   stayAwake: oneOf("work", "always", "never"),
   displayToo: yesNo,
   stopAtBattery: orOff(number("The mark for the battery", 5, 80, true)),
+  savedMessages,
   setupDone: yesNo,
 };
 /** Checked when they are saved, not when they are read: a folder can be away for a while (an external disk). */
@@ -170,6 +189,7 @@ export class SettingsStore {
       stayAwake: "work",
       displayToo: false,
       stopAtBattery: 15,
+      savedMessages: [],
       setupDone: false,
     };
   }

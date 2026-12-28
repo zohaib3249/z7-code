@@ -3,7 +3,7 @@ export type ToDesktop = { ready: number } | { problem: string } | { atWork: numb
 export type FromDesktop = "atWork?";
 
 // Taken away at once: nothing the backend starts is to think it was started by the app.
-const inApp = process.env.Z7_DESKTOP === "1" && process.send !== undefined;
+export const inApp = process.env.Z7_DESKTOP === "1" && process.send !== undefined;
 delete process.env.Z7_DESKTOP;
 
 /** Does nothing when no app is there. */

@@ -868,6 +868,9 @@ export const migrations: readonly string[] = [
   `,
 ];
 
+/** What this app writes. */
+export const schemaVersion = migrations.length;
+
 function userVersion(db: DatabaseSync): number {
   const row = db.prepare("PRAGMA user_version").get() as { user_version: number };
   return row.user_version;

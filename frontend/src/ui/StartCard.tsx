@@ -72,6 +72,7 @@ export function StartCard({ client, draft, projectId, placeholder, blocked, star
           adds={<AddContext client={client} disabled={s.sending} onAdd={(files) => draft.take(files)} />}
           label="Start"
           findFiles={plain ? undefined : findFiles}
+          saved={settings?.savedMessages}
           skills={skills}
           model={<ModelPicker client={client} account={s.account} onAccount={(account) => draft.change({ account })} providers={providers} model={s.model ?? usual} effort={s.model === null ? null : s.effort} only={onlyClaude(null, mode)} disabled={s.sending || !connected} onPick={(model, effort, mode) => draft.change({ ...(mode ? { mode } : {}), ...(model === usual && effort === null ? { model: null, effort: null } : { model, effort }), ...(providerOf(model) === providerOf(s.model ?? usual) ? {} : { account: null }) })} />}
         />

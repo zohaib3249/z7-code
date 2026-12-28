@@ -30,7 +30,8 @@ import { OfPart, PartAsks, PartsInHead } from "./Parts.tsx";
 import { Beside } from "./Beside.tsx";
 import { SidePanel } from "./SidePanel.tsx";
 import { ConnectDialog } from "./ConnectDialog.tsx";
-import { ConnectRepo, Rows } from "./Rows.tsx";
+import { useJump } from "./jump.ts";
+import { ConnectRepo, JumpTo, Rows } from "./Rows.tsx";
 import { Scroller } from "./Scroller.tsx";
 import { Write } from "./Write.tsx";
 
@@ -125,6 +126,8 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   const auto = autoAnswer.data;
   const round = auto?.round ?? null;
   const rows = useMemo(() => (data ? timeline(data.items, data.runs, data.checkpoints) : []), [data]);
+  const to = place.msg ?? null;
+  useJump({ to, box, data, older, done: useCallback(() => show({ msg: null }), [show]) });
   const ownBranch = data ? (data.thread.branch ?? (data.thread.workspaceKind === "existing" ? data.thread.baseRef : null)) : null;
   const places = useMemo(() => placesOf(plain ? null : { threadId, repo: name, branch: ownBranch }, parts), [plain, threadId, name, ownBranch, parts]);
   /** The repo that Changes, Code and the terminal are about. */
@@ -407,7 +410,9 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
             <OpenPath value={plain ? null : opener}>
               <OfChat client={client} threadId={threadId} peek={place.tab === null && wide && place.view !== "chat" && (tab === null || tab === "artifacts" || !filled[tab])} open={(artifact) => show({ tab: "artifacts", artifact, version: null, view: wide ? "both" : "side" })}>
               <ConnectRepo value={connector}>
+              <JumpTo value={to}>
               <Rows client={client} rows={rows} data={data} connected={connected} clone={clone} takeBack={clone && takeBack("Take it back")} onOpenPull={pull} onOpenChanges={() => show({ ...toPart(null), tab: "changes", view: wide ? "both" : "side" })} onOpenAgent={(agent) => show({ tab: "agents", agent, view: wide ? "both" : "side" })} onOpenPlan={(version) => show({ tab: "plan", plan: version === rows.findLast((r) => r.kind === "plan")?.plan.version ? null : version, view: wide ? "both" : "side" })} />
+              </JumpTo>
               </ConnectRepo>
               <WritingCards />
               </OfChat>

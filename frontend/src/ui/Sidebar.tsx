@@ -22,6 +22,8 @@ import { goTo, useAction, useAnswer, useNow, warmThread } from "./hooks.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { ProviderIcon } from "./ProviderIcon.tsx";
 import { useGlide } from "./glide.ts";
+import { AppNews } from "./AppNews.tsx";
+import { SaidHits } from "./SaidHits.tsx";
 import { Select } from "./Select.tsx";
 
 /** A state in the corner of a card, in its colour. */
@@ -138,7 +140,7 @@ export function Sidebar({ client, shell, route, places, onOpenRepo, hasTeam, onC
           )}
           {all &&
             (hits ? (
-              <SearchHits hits={hits} route={route} onDo={start} />
+              <SearchHits client={client} query={query} hits={hits} route={route} onDo={start} />
             ) : (
               <>
                 {part !== "github" && <Chats key={part} client={client} all={all} archive={part === "archive"} route={route} onDo={start} start={part === "threads" && <NewChatButton places={places} onOpenRepo={onOpenRepo} />} />}
@@ -174,6 +176,7 @@ export function Sidebar({ client, shell, route, places, onOpenRepo, hasTeam, onC
               </>
             ))}
         </div>
+        <AppNews client={client} />
         <div className="-mx-2 flex items-center border-t border-line px-1.5 pt-2">
           <PageLink href={HREF.settings} icon="gear" here={false} name="Settings" />
           <PageLink href={HREF.limits} icon="gauge" here={false} name="Limits" note={stopped ? "agents are stopped" : null} mark={stopped ? "!" : null} />
@@ -625,13 +628,14 @@ function OnGitHub({ row: { repo, extra }, route }: { row: RemoteRow; route: Rout
   );
 }
 
-function SearchHits({ hits, route, onDo }: { hits: Hits; route: Route; onDo: (d: Doing) => void }) {
+function SearchHits({ client, query, hits, route, onDo }: { client: WsClient; query: string; hits: Hits; route: Route; onDo: (d: Doing) => void }) {
   const [many, setMany] = useState(1);
   const most = MANY_HITS * many;
   const hidden = [hits.local, hits.chats, hits.remote].reduce((n, l) => n + Math.max(0, l.length - most), 0);
-  if (hits.local.length + hits.chats.length + hits.remote.length === 0) return <p className="px-2.5 py-1.5 text-xs text-quiet">No repo or chat with that name, here or in your accounts.</p>;
+  const none = hits.local.length + hits.chats.length + hits.remote.length === 0;
   return (
     <div className="flex flex-col gap-2">
+      {none && <p className="px-2.5 py-1.5 text-xs text-quiet">No repo or chat with that name, here or in your accounts.</p>}
       {hits.local.length > 0 && (
         <div>
           {hits.local.slice(0, most).map((r) => (
@@ -658,6 +662,7 @@ function SearchHits({ hits, route, onDo }: { hits: Hits; route: Route; onDo: (d:
         </div>
       )}
       {hidden > 0 && <More onClick={() => setMany(many + 5)}>Show more</More>}
+      <SaidHits client={client} query={query} />
     </div>
   );
 }

@@ -40,7 +40,7 @@ export type { Job, JobKind } from "../backend/src/jobs/types.ts";
 export type { TerminalPart, TerminalPlan, TerminalView } from "../backend/src/terminal/types.ts";
 export type { Notice } from "../backend/src/notices/types.ts";
 export type { ToolServer, ToolServerFields, ToolServerList, ToolTest, ToolValue } from "../backend/src/tools/servers/types.ts";
-export type { CopiesDays, RepoRefresh, Settings, SettingsSaved, SettingsView, StartMode } from "../backend/src/settings/types.ts";
+export type { CopiesDays, RepoRefresh, SavedMessage, Settings, SettingsSaved, SettingsView, StartMode } from "../backend/src/settings/types.ts";
 
 export type { MappedRepo, MapView, SharedThing } from "../backend/src/rules/mapView.ts";
 

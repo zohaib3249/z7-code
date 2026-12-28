@@ -103,6 +103,8 @@ export class Doing {
     if (!thread || thread.partOf !== null || (this.deps.store.startedBy(threadId) ?? "user") !== "user") throw wrong("Only in a chat the user started. This one works alone: say in your answer what you would do.");
     this.notWhileRunning(threadId);
     const entries = asked.map((a) => this.step(a.do));
+    // An offer to remember something must not take the place of what the user still has to decide.
+    if (entries.every((e) => e.name === "remember_rule") && this.views("'asked'", threadId).length > 0) throw wrong("Another card of yours still waits for the user. Leave this for later, once that one is answered.");
     const before: Before[] = [];
     const steps: Ready[] = [];
     for (const [i, entry] of entries.entries()) {

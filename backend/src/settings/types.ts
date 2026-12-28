@@ -8,6 +8,12 @@ export type StartMode = ChatMode;
 export type CopiesDays = 0 | 3 | 7 | 14 | 30;
 export type RepoRefresh = "5min" | "hour" | "manual";
 
+/** A message the user sends often. `name` = what they pick it by. */
+export interface SavedMessage {
+  name: string;
+  text: string;
+}
+
 export interface Settings {
   /** GitHub accounts the user switched off for the left bar. */
   hiddenAccounts: string[];
@@ -46,6 +52,8 @@ export interface Settings {
   displayToo: boolean;
   /** On battery everything stops below so many percent. Null = off. */
   stopAtBattery: number | null;
+  /** Offered with "/" in the message box, in this order. */
+  savedMessages: SavedMessage[];
   setupDone: boolean;
   /** Notices of the browser. "ask" = the user was not asked yet. */
   notices: "ask" | "on" | "off";

@@ -28,3 +28,11 @@ export function toReplace(found: TextSearch, left: ReadonlySet<string>, only: st
     return skip.length === f.matches.length ? [] : [{ path: f.path, version: f.version, skip }];
   });
 }
+
+/** A line in pieces: those that are one of the words, and what stands between them. */
+export function marked(text: string, query: string): { text: string; hit: boolean }[] {
+  const words = query.trim().split(/\s+/).filter(Boolean).sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (words.length === 0) return [{ text, hit: false }];
+  // With the words as a group, every second piece is one of them.
+  return text.split(new RegExp(`(${words.join("|")})`, "gi")).map((t, i) => ({ text: t, hit: i % 2 === 1 })).filter((p) => p.text !== "");
+}

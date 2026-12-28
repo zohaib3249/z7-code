@@ -46,6 +46,9 @@ a refresh button that says how old the list is; Inbox count, automations on, Ski
 - A press on a repo starts a chat there. All pages stand as a row of icons at the bottom, with a number where something needs the user. In Settings and
   Limits the bar becomes the list of their sections (`frontend/src/logic/settingsPages.ts`), with search and "Back".
 - A page that can't be drawn says so in its place; the bar and the rest stay (`frontend/src/ui/Fence.tsx`).
+- **In messages** (28 Dec): from two letters the search also looks in what the user and agents wrote, all chats, one hit per chat (`backend/src/chats/search.ts`).
+  A press opens the chat at that message (`?msg=`, `frontend/src/ui/chat/jump.ts`), also when it is older than what is loaded or in a folded part.
+- Above the icons the app says one thing at a time (`frontend/src/ui/AppNews.tsx`): chats went back to a backup, or a newer version is out.
 - States per chat: Working, Waiting (in line), Question, Plan ready, Needs you, Fixing, Finished, Failed, Ready to merge, Merged.
 - The search field takes the address of a repo on GitHub too, also of one that is in none of the accounts: a click starts a chat in it and
   the first chat gets the repo.
@@ -428,6 +431,9 @@ helper can be opened and told something; Pause; money used; "Stop for me" choice
 Everything on the page, saved at once, used by the rest of the app: accounts, refresh time, folders, start mode, own
 Claude Code settings, pull requests only, Jira. Where all agents stop, minutes per chat and how many work at once are on the page Limits.
 - One settings store in the backend with checked values. Both tracks read it.
+- **Saved messages** (General, 28 Dec): a name and a text, picked with `/`. The bookmark under a message of the user saves it.
+- **Version** (General, 28 Dec; `backend/src/version/version.ts`): this one and the newest on GitHub. It only says so; the user gets it.
+- **Backups of your chats** (Folders and copies, 28 Dec; `backend/src/db/backups.ts`): see "Backups" in `docs/design.md`.
 - **Don't keep flagged messages in the chat** (General, off at the start; `backend/src/chats/flagged.ts`). With it off, a message that Claude's
   safety check stops is only named as that. With it on, the message, all of that answer and the files only it had leave the database and every
   open page; one line stands in their place. Nothing is ever sent again or reworded by the app.

@@ -7,6 +7,7 @@ import type { LaterMark } from "../../../shared/later.ts";
 import type { ChatMode } from "../../../shared/work.ts";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import { AppError } from "../lib/errors.ts";
+import { type MessageHit, searchMessages } from "./search.ts";
 import { emitSafely, type ChatBus } from "./bus.ts";
 import {
   decodeHistoryCursor,
@@ -433,6 +434,10 @@ export class ChatStore {
     }
     if (!opts.includeArchived) where.push("archived_at IS NULL");
     return (this.db.prepare(`SELECT * FROM threads WHERE ${where.join(" AND ")} ORDER BY updated_at DESC, id`).all(...args) as Row[]).map(threadFromRow);
+  }
+
+  searchMessages(text: string): MessageHit[] {
+    return searchMessages(this.db, text);
   }
 
   renameThread(threadId: string, title: string): Thread {

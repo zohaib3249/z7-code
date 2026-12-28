@@ -59,7 +59,7 @@ terminal below a chat, which is the user's.
 |---|---|
 | the ports of the backend, the page (Vite) and paired devices, to call and to listen on | pressing; standing in for the page |
 | writing in the app's folder, except in the copies of repos; moving a folder above it | the database |
-| reading `z7.db`, `sign-ins.key` and the folder `tailscale` in the app's folder | the chats of all repos; the key of the saved sign-ins; the key of this app in the private network |
+| reading `z7.db`, `backups`, `sign-ins.key` and the folder `tailscale` in the app's folder | the chats of all repos; the key of the saved sign-ins; the key of this app in the private network |
 | running `tailscale` and the app's own helper for it (`remote/`) | they can open ports of this computer to others |
 | what "never" says for everybody in the chat: change or open a path, run a program | a script hides what it does from the check of the command line |
 | the app's code, start-up files of shells, `LaunchAgents`, programs the app starts by name (`gh`, `node`, …), also to install or sign in to another one | they would run later without the lock |
@@ -269,6 +269,16 @@ built page itself (`page.ts`) on the port 4310. What keeps it safe:
 | One at a time | `lib/onlyOne.ts` holds `<data>/in-use.db`, whatever the port, for `pnpm start` too |
 
 Not covered: opened by hand with `--remote-debugging-port` it can be steered from that port, like any browser. An agent can't open it like that.
+
+## Backups of the chats
+
+- Once a day, and on a press, the database is copied to `<data>/backups` while the app runs. The last 7 days stay.
+- Going back happens at the next start, before anything opens the database. What was there is kept as `before_…`, so the user can go forward again.
+- An old state must not start work or let anyone in: running work counts as stopped, automations are off, planned messages and linked phones
+  are gone. A line in the left bar says so.
+- A database that can't be read at the start is set aside as `damaged_…` and the newest good backup takes its place.
+- Agents can't read the folder (it has the chats of all repos), nor make or restore a backup. A linked phone sees the list only.
+- Not in them: files of repos, attachments and artifacts' folders, saved sign-ins. What the user deletes stays in the backups until newer ones have replaced them.
 
 ## Databases: what keeps data and passwords safe
 Code in `backend/src/database/`. Only the page can call it (`onlyPage`): no agent, tool or automation.

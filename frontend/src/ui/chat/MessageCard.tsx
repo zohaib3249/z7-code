@@ -1,6 +1,6 @@
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { JOBS } from "../../../../shared/commands.ts";
-import type { AgentRow, Attachment, ChatMode } from "../../../../shared/protocol.ts";
+import type { AgentRow, Attachment, ChatMode, SavedMessage } from "../../../../shared/protocol.ts";
 import type { Command, FoundFile, SkillName } from "../../logic/mention.ts";
 import { MODES } from "../../logic/newChat.ts";
 import { HREF } from "../../logic/route.ts";
@@ -53,6 +53,7 @@ export interface MessageCardProps {
   /** What `/` offers beside the commands. */
   skills?: readonly SkillName[] | undefined;
   commands?: readonly Command[] | undefined;
+  saved?: readonly SavedMessage[] | undefined;
 }
 
 /** The box a message is written in, with everything that goes along. */
@@ -68,7 +69,7 @@ export function MessageCard(p: MessageCardProps) {
     ...(p.model ? [{ name: "model", about: "Pick who answers", run: () => void setTimeout(() => models.current?.querySelector("button")?.click()) }] : []),
     { name: "limits", about: "How much of your plans is used", run: () => goTo(HREF.limits) },
   ];
-  const names = useSuggest({ text: p.text, onText: p.onText, findFiles: p.findFiles, skills: p.skills ?? [], commands, below: !p.small }, field);
+  const names = useSuggest({ text: p.text, onText: p.onText, findFiles: p.findFiles, skills: p.skills ?? [], commands, saved: p.saved ?? [], below: !p.small }, field);
   const onKeyDown = (e: KeyboardEvent) => {
     // While a Japanese or Chinese word is being composed, Enter picks the word. Safari reports that only as 229.
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;

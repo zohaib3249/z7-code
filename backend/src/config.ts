@@ -1,4 +1,5 @@
 import { AppError } from "./lib/errors.ts";
+import { RELEASES } from "./version/version.ts";
 import { usualDataDir } from "./lib/oldName.ts";
 
 export interface Config {
@@ -27,6 +28,8 @@ export interface Config {
   devicesPort: number;
   /** Another program than our own that is in the private network for us, for trying things out without one. */
   helperPath: string | undefined;
+  /** Where to ask for the newest version. Null = nowhere, when other addresses than the real ones are used. */
+  releasesUrl: string | null;
   /** The built page to show, in the Mac app. Elsewhere Vite does that. */
   pageDir: string | undefined;
 }
@@ -47,5 +50,5 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
       );
     }
   }
-  return { port, dataDir: env.Z7_HOME ?? usualDataDir(), claudePath: env.Z7_CLAUDE_PATH || undefined, ghPath: env.Z7_GH_PATH || "gh", gitBase: env.Z7_GIT_BASE || undefined, keychainPath: env.Z7_KEYCHAIN_PATH || undefined, trashPath: env.Z7_TRASH_PATH || undefined, kubectlPath: env.Z7_KUBECTL_PATH || undefined, slackBase: env.Z7_SLACK_BASE || undefined, googleBase: env.Z7_GOOGLE_BASE || undefined, computerFile: env.Z7_COMPUTER_FILE || undefined, aroundFile: env.Z7_AROUND_FILE || undefined, devicesPort: Number(env.Z7_DEVICES_PORT) || DEVICES_PORT, helperPath: env.Z7_HELPER_PATH || undefined, pageDir: env.Z7_PAGE || undefined };
+  return { port, dataDir: env.Z7_HOME ?? usualDataDir(), claudePath: env.Z7_CLAUDE_PATH || undefined, ghPath: env.Z7_GH_PATH || "gh", gitBase: env.Z7_GIT_BASE || undefined, keychainPath: env.Z7_KEYCHAIN_PATH || undefined, trashPath: env.Z7_TRASH_PATH || undefined, kubectlPath: env.Z7_KUBECTL_PATH || undefined, slackBase: env.Z7_SLACK_BASE || undefined, googleBase: env.Z7_GOOGLE_BASE || undefined, computerFile: env.Z7_COMPUTER_FILE || undefined, aroundFile: env.Z7_AROUND_FILE || undefined, devicesPort: Number(env.Z7_DEVICES_PORT) || DEVICES_PORT, helperPath: env.Z7_HELPER_PATH || undefined, pageDir: env.Z7_PAGE || undefined, releasesUrl: env.Z7_RELEASES_URL || (env.Z7_GIT_BASE ? null : RELEASES) };
 }

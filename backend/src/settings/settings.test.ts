@@ -123,3 +123,14 @@ test("two tabs: both are told, and one's change doesn't undo the other's", async
   a.close();
   b.close();
 });
+
+test("saved messages: kept in order with a name each; what is missing or double is said", (t) => {
+  const { settings, refused } = setup(t);
+  settings.update({ savedMessages: [{ name: "  Write   tests ", text: "Write tests\nfor it" }, { name: "Ship", text: "Ship it" }] });
+  assert.deepEqual(settings.get().savedMessages, [{ name: "Write tests", text: "Write tests\nfor it" }, { name: "Ship", text: "Ship it" }]);
+  refused({ savedMessages: [{ name: " ", text: "x" }] }, /Give the message a name/);
+  refused({ savedMessages: [{ name: "x", text: " " }] }, /Write the message/);
+  refused({ savedMessages: [{ name: "Ship", text: "a" }, { name: "ship", text: "b" }] }, /already have a saved message called “ship”/);
+  refused({ savedMessages: "x" }, /could not be read/);
+  assert.equal(settings.get().savedMessages.length, 2);
+});

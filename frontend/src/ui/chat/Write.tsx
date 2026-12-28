@@ -51,6 +51,7 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
   const set = (patch: { mode?: typeof thread.mode; agent?: string | null }) => way.run(() => client.request("thread.set", { threadId: thread.id, mode: patch.mode ?? thread.mode ?? "auto", agent: patch.agent === undefined ? thread.agentType : patch.agent }));
   const findFiles = useCallback(async (query: string) => (await client.request("files.find", { of: { threadId: thread.id }, query })).found, [client, thread.id]);
   const skills = useAnswer(client, "skills.list", { projectId: plain ? null : repoId }, ["agents", "settings", "repos"]).data?.skills.filter((s) => s.used);
+  const saved = useAnswer(client, "settings.get", {}, ["settings"]).data?.settings.savedMessages;
   const shorten = () => void way.run(() => client.request("thread.send", { commandId: crypto.randomUUID(), threadId: thread.id, text: SHORTEN, attachments: [], comments: [] }));
   const commands = [
     { name: "compact", about: "Make the chat shorter, so more fits in", run: shorten },
@@ -136,6 +137,7 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
           }
           adds={<AddContext client={client} disabled={s.sending} onAdd={(files) => draft.take(files)} />}
           findFiles={plain ? undefined : findFiles}
+          saved={saved}
           skills={skills}
           commands={commands}
         />

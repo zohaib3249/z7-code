@@ -27,8 +27,7 @@ import { aroundFrom } from "./database/find/around.ts";
 import { Devices } from "./link/devices.ts";
 import { HELPER } from "./link/helper.ts";
 import { Kube } from "./database/kube/kube.ts";
-import { openDb } from "./db.ts";
-import { answerDesktop, tellDesktop } from "./desktop.ts";
+import { answerDesktop, tellDesktop, inApp } from "./desktop.ts";
 import { AppError } from "./lib/errors.ts";
 import { endAll } from "./lib/exec.ts";
 import { clockIs } from "../../shared/clock.ts";
@@ -37,6 +36,8 @@ import { Keychain } from "./lib/keychain.ts";
 import { lockAround, SIGN_IN_KEY } from "./lib/lock.ts";
 import { onlyOne } from "./lib/onlyOne.ts";
 import { quitOnSignals } from "./lib/quit.ts";
+import { Backups, openWithBackups } from "./db/backups.ts";
+import { Version, versionHere } from "./version/version.ts";
 import { askClaude } from "./providers/claude/ask.ts";
 import { askUsage } from "./limits/ask.ts";
 import { OtherLimits } from "./limits/others.ts";
@@ -61,7 +62,6 @@ import { startServer } from "./server.ts";
 import { findRules } from "./settings/findRules.ts";
 import { createTeam } from "./team.ts";
 import { onlyLooks, Programs, realMac } from "./computer/programs.ts";
-import { dbFile } from "./lib/oldName.ts";
 import { OtherCode } from "./workspace/otherCode.ts";
 import { pythonFirst } from "./workspace/pythons.ts";
 import { createWork } from "./workspace/work.ts";
@@ -87,7 +87,7 @@ try {
   onlyOne(config.dataDir);
   clockIs(twelveHours());
   lockAround(config.dataDir, config.port, config.devicesPort);
-  const db = openDb(dbFile(config.dataDir));
+  const db = openWithBackups(config.dataDir);
   const bus = createChatBus();
   const store = new ChatStore(db, bus);
   const stream = new StreamBuffer(store, bus);
@@ -181,8 +181,10 @@ try {
     leaveOut: () => [config.dataDir, team.settings.get().copiesFolder],
   } });
   const devices = new Devices({ db, changes: team.changes, dataDir: config.dataDir, port: config.devicesPort, helper: config.helperPath ?? HELPER });
+  const backups = new Backups({ db, dataDir: config.dataDir, changes: team.changes });
+  const version = new Version({ now: versionHere(), runs: inApp ? "app" : "folder", changes: team.changes, github: work.github, offline, from: config.releasesUrl });
   const frame = await startFrameServer();
-  const server = await startServer({ db, bus, store, stream, runs, contexts, otherLimits: new OtherLimits((id, account) => others.usage(id, account), team.changes), team, work, automations, auto, checklist, helpers, stops, computer, ...(process.platform === "darwin" ? { programs: new Programs(config.computerFile === undefined ? realMac : onlyLooks) } : {}), laters, running, databases, devices, doing, frame }, { port: config.port, dataDir: config.dataDir, pageDir: config.pageDir });
+  const server = await startServer({ db, backups, version, bus, store, stream, runs, contexts, otherLimits: new OtherLimits((id, account) => others.usage(id, account), team.changes), team, work, automations, auto, checklist, helpers, stops, computer, ...(process.platform === "darwin" ? { programs: new Programs(config.computerFile === undefined ? realMac : onlyLooks) } : {}), laters, running, databases, devices, doing, frame }, { port: config.port, dataDir: config.dataDir, pageDir: config.pageDir });
   // Only now: when the port was free, no other Z7 Code is working on these chats.
   team.recover();
   work.snapshots.sweep();
@@ -201,6 +203,8 @@ try {
   doing.start();
   running.start();
   team.newest.start();
+  backups.start();
+  version.start();
   void devices.start();
   quitOnSignals(async () => {
     await devices.stop();
@@ -215,6 +219,8 @@ try {
     stops.stop();
     computer.stop();
     running.stop();
+    backups.stop();
+    version.stop();
     await work.stop();
     team.close();
     await runs.shutdown();

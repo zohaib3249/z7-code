@@ -11,6 +11,9 @@ import { registerAttachmentRoutes } from "./chats/attachments.ts";
 import type { ChatBus } from "./chats/bus.ts";
 import { type ChatContexts, registerThreadContext } from "./chats/context.ts";
 import { registerThreadHas } from "./chats/has.ts";
+import type { Backups } from "./db/backups.ts";
+import { registerBackupMethods } from "./db/methods.ts";
+import type { Version } from "./version/version.ts";
 import { registerChatMethods } from "./chats/methods.ts";
 import type { ChatStore } from "./chats/store.ts";
 import type { StreamBuffer } from "./chats/streamBuffer.ts";
@@ -77,6 +80,10 @@ export interface ServerDeps {
   databases?: Databases;
   /** What Claude asks the app to do for the user. */
   doing?: Doing;
+  /** Copies of the file with the chats. */
+  backups?: Backups;
+  /** Is there a newer Z7 Code? */
+  version?: Version;
   /** The phone and other devices of the user. */
   devices?: Devices;
   /** Where artifacts are shown from. */
@@ -136,6 +143,8 @@ export function startServer(deps: ServerDeps, opts: ServerOptions): Promise<Runn
   if (deps.computer) registerComputerMethods(methods, deps.computer, deps.programs);
   if (deps.databases) registerDatabaseMethods(methods, deps.databases);
   if (deps.devices) registerDeviceMethods(methods, deps.devices);
+  if (deps.backups) registerBackupMethods(methods, deps.backups);
+  deps.version?.register(methods);
   deps.doing?.register(methods);
   const topics: Topics = {
     thread: (conn, msg, ended) => openThreadSub(conn, msg, { store: deps.store, bus: deps.bus, stream: deps.stream }, ended),

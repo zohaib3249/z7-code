@@ -12,7 +12,7 @@ import { markdownOptions, safeLink } from "./markdown.ts";
 import { pathInText, picturePath } from "./paths.ts";
 import { insertMention, mention, mentionAt } from "./mention.ts";
 import { notHere } from "../../../shared/notHere.ts";
-import { chatHref, chatViewHref, HREF, newChatHref, diffText, firstTab, readChatView, readDiff, readRoute } from "./route.ts";
+import { messageHref, chatHref, chatViewHref, HREF, newChatHref, diffText, firstTab, readChatView, readDiff, readRoute } from "./route.ts";
 import { timeline, wentBy, workSummary } from "./timeline.ts";
 import { inputParts, toolTitle, visible } from "./tools.ts";
 
@@ -59,6 +59,8 @@ test("what stands beside a chat is in its address", () => {
   assert.deepEqual([old.page, old.open, old.at, old.tab], ["code", "src/a.ts", 7, null], "a link from when files stood beside the chat");
   assert.deepEqual([readChatView("?tab=files").page, readChatView("?page=code&open=b&at=2&tab=files&file=a&line=1").open], ["code", "b"]);
   assert.deepEqual([firstTab("auto"), firstTab("auto", true), firstTab("plan", true), firstTab("investigate"), firstTab(null)], ["changes", "steps", "plan", "agents", "changes"]);
+  assert.equal(readChatView(messageHref("t", "i 1").split("?")[1]!).msg, "i 1");
+  assert.equal(chatViewHref("t", { ...readChatView("msg=x"), msg: null }), "/chat/t", "once there, it is out of the address");
   const sha = "a".repeat(40);
   for (const d of [{ of: "now", path: "a:b c", from: null }, { of: { commit: sha }, path: "b", from: "a" }] as const) assert.deepEqual(readDiff(diffText(d)), d);
   assert.deepEqual([readDiff("x|a"), readDiff("now|")], [null, null]);

@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { app } from "electron";
 import { closeSync, existsSync, openSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import type { FromDesktop, ToDesktop } from "../../backend/src/desktop.ts";
@@ -31,7 +32,7 @@ export class Backend {
     const file = openSync(log, "w", 0o600);
     const child = spawn(NODE, [join(INSIDE, "backend/src/index.ts")], {
       cwd: join(INSIDE, "backend"),
-      env: { ...env, Z7_DESKTOP: "1", Z7_PAGE: join(INSIDE, "frontend/dist") },
+      env: { ...env, Z7_DESKTOP: "1", Z7_VERSION: app.getVersion(), Z7_PAGE: join(INSIDE, "frontend/dist") },
       stdio: ["ignore", file, file, "ipc"],
     });
     closeSync(file);

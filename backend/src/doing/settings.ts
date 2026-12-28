@@ -48,6 +48,7 @@ export const BY_HAND_ONLY = {
   dropFlagged: "hides what Claude's safety check said",
   workingFolder: "a folder is picked on its page",
   copiesFolder: "a folder is picked on its page",
+  savedMessages: "the user's own words",
   setupDone: "of the app itself",
   notices: "the browser asks for it",
 } as const satisfies Partial<Record<Key, string>>;

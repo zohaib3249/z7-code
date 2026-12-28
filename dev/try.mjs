@@ -38,6 +38,8 @@ const env = {
   Z7_TRASH_PATH: join(FAKES, "fakeTrash.mjs"),
   FAKE_TRASH: join(TRY, "trash"),
   Z7_COMPUTER_FILE: join(TRY, "computer.json"),
+  // There is always a newer version to get.
+  Z7_RELEASES_URL: `data:application/json,${encodeURIComponent(JSON.stringify({ tag_name: "v9.0.0", html_url: "https://github.com/zohaib3249/z7-code/releases/tag/v9.0.0" }))}`,
 };
 /** The page "Databases" has a SQLite file in any case, and Postgres where it is installed. */
 const POSTGRES = { bin: "/Library/PostgreSQL/16/bin", port: "5439" };

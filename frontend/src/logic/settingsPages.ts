@@ -3,7 +3,7 @@ import { HREF } from "./route.ts";
 
 /** The pages of Settings, in the order the left bar has them. `find` = other words for what is on it. */
 export const SETTINGS_PAGES = [
-  { id: "general", title: "General", icon: "sliders", about: "How chats start and what the app tells you.", find: "notices notifications browser start mode flagged refused safety messages keep remove privacy" },
+  { id: "general", title: "General", icon: "sliders", about: "How chats start and what the app tells you.", find: "notices notifications browser start mode flagged refused safety messages keep remove privacy saved snippets templates prompts version update newest download" },
   { id: "appearance", title: "Appearance", icon: "contrast", about: "Colours, text and movement. Everything counts at once.", find: "light dark theme look color colour glow contrast font letters text size corners round width animation motion" },
   { id: "providers", title: "Providers", icon: "spark", about: "The programs and models your chats can work with.", find: "claude codex cursor gemini antigravity google grok opencode api key base url openai anthropic openrouter ollama local model sign in account own settings" },
   { id: "limits", title: "Limits", icon: "gauge", about: "How much is used, and where all agents stop.", find: "usage percent stop weekly 5-hour cost minutes" },
@@ -14,7 +14,7 @@ export const SETTINGS_PAGES = [
   { id: "apps", title: "Apps", icon: "flows", about: "Read and used for you, each with its own sign-in.", find: "connected connect jira slack google meet tickets" },
   { id: "databases", title: "Databases", icon: "database", about: "The connections of the page Databases.", find: "postgres mysql sqlite sql server kubernetes" },
   { id: "team", title: "Skills repo", icon: "book", about: "Your team’s rules, skills and agents.", find: "rules skills agents terminal hooks merge" },
-  { id: "folders", title: "Folders and copies", icon: "folder", about: "Where repos and the agents’ copies are kept.", find: "working folder worktree disk clean" },
+  { id: "folders", title: "Folders and copies", icon: "folder", about: "Where repos and the agents’ copies are kept, and backups of your chats.", find: "working folder worktree disk clean backup restore history lost damaged" },
   { id: "computer", title: "This computer", icon: "laptop", about: "What runs on it, sleep, battery, internet, disk and memory.", find: "awake battery network display volume apps processes services running quit force terminate kill open" },
   { id: "devices", title: "Phone and other devices", icon: "phone", about: "Use Z7 Code from your phone or another computer, over your own private network.", find: "mobile iphone android tablet remote tailscale qr code pair link connect" },
 ] as const satisfies readonly { id: string; title: string; icon: IconName; about: string; find: string }[];

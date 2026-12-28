@@ -53,6 +53,13 @@ ends after the tests and sends nothing.
 Beside the chat are the plan, decisions, changes, preview, files, pull request and artifacts. The big tab **Code** is an editor
 with search, commits and a terminal.
 
+Small things that save time:
+
+- **Search** in the left bar also looks inside all messages and takes you to the place.
+- **Saved messages:** press the bookmark under a message you write often, then pick it with `/`.
+- **After each job** a few lines say what was tested, what was not, and which file to look at first.
+- **Remember:** when you correct an agent, it can ask to keep that as a rule for the repo. Nothing is kept before you press Remember.
+
 ## Skills repo
 
 A git repo with what your team wants agents to know. Choose it in Settings; without one everything else still works.
@@ -151,9 +158,14 @@ Claude's 5-hour or weekly limit where all agents stop once.
 | What | Where |
 |---|---|
 | Chats, artifacts, settings | `~/.z7-code/z7.db` |
+| Backups of the chats, one a day, the last 7 | `~/.z7-code/backups` |
 | Folders of branches | `~/.z7-code/worktrees` (can be changed in Settings) |
 | Tokens for Jira, Slack, Google and your own tools | the Keychain of the Mac |
 | GitHub sign-in | `gh` keeps it |
+
+To go back to a backup: Settings › Folders and copies. A chat you delete is still in the backups of the last days.
+
+A line in the left bar says when a newer Z7 Code is out. It asks GitHub for that twice a day and never installs anything by itself.
 
 The app only listens on this computer, and on your own Tailscale network once you switch that on. What you write and the code agents read goes to Claude.
 

@@ -16,11 +16,14 @@ import type { ComputerMethods } from "./computer.ts";
 import type { ContextMethods } from "./context.ts";
 import type { LimitMethods } from "./limits.ts";
 import type { DeviceMethods } from "./link.ts";
+import type { BackupMethods } from "./backups.ts";
 import type { TeamChanged, TeamMethods } from "./team.ts";
+import type { VersionMethods } from "./version.ts";
 import type { WorkChanged, WorkMethods } from "./work.ts";
 
 export type * from "./apiModels.ts";
 export type * from "./auto.ts";
+export type * from "./backups.ts";
 export type * from "./checklist.ts";
 export type * from "./doing.ts";
 export type * from "./helpers.ts";
@@ -28,6 +31,7 @@ export type * from "./later.ts";
 export type * from "./limits.ts";
 export type * from "./link.ts";
 export type * from "./team.ts";
+export type * from "./version.ts";
 export type * from "./work.ts";
 export type {
   ApprovalPayload,
@@ -50,6 +54,8 @@ export type {
   TodoListPayload,
   ToolPayload,
 } from "../backend/src/chats/types.ts";
+import type { MessageHit } from "../backend/src/chats/search.ts";
+export type { MessageHit } from "../backend/src/chats/search.ts";
 export type { Allowance } from "../backend/src/runs/asks.ts";
 export type { DispatchResult } from "../backend/src/runs/types.ts";
 
@@ -93,7 +99,7 @@ export type ServerMsg =
   | { t: "pong"; at: number }
   | { t: "hb" }; // server idle heartbeat
 
-export type ChangedWhat = TeamChanged | WorkChanged | "auto" | "checklist" | "helpers" | "later" | "limits" | "computer" | "providers" | "devices";
+export type ChangedWhat = TeamChanged | WorkChanged | "auto" | "checklist" | "helpers" | "later" | "limits" | "computer" | "providers" | "devices" | "backups" | "version";
 
 export interface WireError {
   /** `disconnected` is made by the client when the socket drops before a reply. */
@@ -107,7 +113,7 @@ export type { ModelOption, ProviderId, ProviderView };
 // Other areas add entries here when their handlers land; the socket layer does not care what they mean.
 // A method whose params have a `commandId` is safe to repeat: the client sends it again after a lost
 // connection and the server handles it once. The others fail with `disconnected`.
-export interface Methods extends AccountMethods, ApiModelMethods, AutoMethods, ChecklistMethods, ComputerMethods, ContextMethods, DeviceMethods, DoMethods, HelperMethods, LimitMethods, LaterMethods, ProgramMethods, TeamMethods, WorkMethods {
+export interface Methods extends AccountMethods, ApiModelMethods, AutoMethods, BackupMethods, ChecklistMethods, ComputerMethods, ContextMethods, DeviceMethods, DoMethods, HelperMethods, LimitMethods, LaterMethods, ProgramMethods, TeamMethods, VersionMethods, WorkMethods {
   /** Round-trip check for the socket layer (sockets-plan step 4). */
   "debug.echo": { params: { text: string }; result: { text: string } };
   /** Send a message to a chat. It is answered now or waits behind the current answer; the reply comes over the chat's subscription. */
@@ -139,6 +145,8 @@ export interface Methods extends AccountMethods, ApiModelMethods, AutoMethods, C
   "project.settings": { params: { projectId: string }; result: RepoSettingsView };
   /** `hash` = what the user was shown. */
   "project.useSettings": { params: { projectId: string; use: boolean; hash: string | null }; result: RepoSettingsView };
+  /** In what was said, in all chats. */
+  "chats.search": { params: { text: string }; result: { hits: MessageHit[] } };
   /** null = the home folder. */
   "folders.list": { params: { path: string | null }; result: FolderList };
 }

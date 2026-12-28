@@ -32,6 +32,8 @@ This Mac's battery, network and disk are not read either, and it is not kept awa
 `{"power": {"percent": 12, "onPower": false, "lowPower": true}, "pressure": 1, "free": 84000000000, "addresses": "", "reach": false}`.
 `addresses` empty = no network, `pressure` 4 = really short of memory (1 is fine), `free` in bytes.
 
+There is always a newer version to get (9.0.0, not a real one).
+
 A new chat in `web-app` has seven sessions of Claude Code from the terminal to go on with (`sessions.ts`): one with a picture
 and a helper, a long one, and one whose folder is gone.
 
@@ -52,7 +54,7 @@ It looks at the words of the message (`backend/src/test/fakeClaudeCli.mjs`). Any
 | `demo` | one of everything the chat can show |
 | `make a dashboard`, `write a document`, `draw a diagram`, `make a table`, `a picture`, `some code`, `plain page`, `broken page` | an artifact (`world/artifacts.json`) |
 | on Databases, after "Let it read": anything; `delete` or `remove`; `(no answer)` | two statements and an answer; one that is refused and then written down; none, to press Stop |
-| `do: accept all and commit`, `do: accept all except the csv and commit`, `do: open a pull request into main`, `do: merge 277 when green`, `do: make an automation`, `do: add mcp`, `do: move ticket APP-133 to In Review`, `do: start a chat in api-server about X`, `do: rename to X`, `do: show limits`, or steps as JSON: `do: [{"do":"push"}]` | a card that really runs when pressed; small ones run at once |
+| `do: accept all and commit`, `do: accept all except the csv and commit`, `do: open a pull request into main`, `do: merge 277 when green`, `do: make an automation`, `do: add mcp`, `do: move ticket APP-133 to In Review`, `do: start a chat in api-server about X`, `do: rename to X`, `do: remember that X`, `do: show limits`, or steps as JSON: `do: [{"do":"push"}]` | a card that really runs when pressed; small ones run at once |
 | `do: look changes` (or another name of its list) | what the app tells Claude |
 | `slow one two three`, `hang`, `die`, `used up`, `too expensive` | a slow answer, none, a crash, the usage limit, stopped for using far more than usual |
 

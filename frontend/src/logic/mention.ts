@@ -35,7 +35,7 @@ export function fitting<T extends { name: string }>(all: readonly T[], query: st
   const q = query.toLowerCase();
   const rank = (t: T) => {
     const name = t.name.toLowerCase();
-    return name.startsWith(q) ? 0 : name.split(/[-_]/).some((w) => w.startsWith(q)) ? 1 : name.includes(q) ? 2 : q.length > 2 && aboutOf(t).toLowerCase().includes(q) ? 3 : 4;
+    return name.startsWith(q) ? 0 : name.split(/[-_\s]+/).some((w) => w.startsWith(q)) ? 1 : name.includes(q) ? 2 : q.length > 2 && aboutOf(t).toLowerCase().includes(q) ? 3 : 4;
   };
   return all.map((t) => ({ t, r: rank(t) })).filter((x) => x.r < 4).sort((a, b) => a.r - b.r).map((x) => x.t);
 }

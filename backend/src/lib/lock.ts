@@ -28,6 +28,8 @@ const BUNDLE = bundleOf(import.meta.dirname);
 const WINDOW = "window";
 /** Who the app is in the private network of the user (`link/helper.ts`). */
 export const NETWORK_FOLDER = "tailscale";
+/** Copies of the file with all chats (db/backups.ts). */
+export const BACKUPS_FOLDER = "backups";
 /** They open ports of this computer to others. Our own is made from `remote/`. */
 const OPENS_WAYS = String.raw`/([Tt]ailscaled?|z7-remote)$`;
 /** What opens the saved sign-ins (`keychain.ts`). */
@@ -191,7 +193,7 @@ export function lockProfile({ dataDir, ports, open, home = homedir(), path = pro
     `(deny file-write* ${each("subpath", [accounts])})`,
     // Its folder is not to be moved: a link in its place would lead the app to other files.
     ...(account.length === 0 ? [] : [`(allow file-write* ${each("subpath", account)})`, `(deny file-write-unlink ${each("literal", account.flatMap((f) => [f, join(f, ".gemini"), join(f, "opencode")]))})`]),
-    `(deny file-read* ${each("literal", PRIVATE.map((f) => join(data, f)))} ${each("subpath", [join(data, WINDOW), join(data, NETWORK_FOLDER)])})`,
+    `(deny file-read* ${each("literal", PRIVATE.map((f) => join(data, f)))} ${each("subpath", [join(data, WINDOW), join(data, NETWORK_FOLDER), join(data, BACKUPS_FOLDER)])})`,
     `(deny process-exec* (regex #"${OPENS_WAYS}"))`,
     ...(mine.length === 0 ? [] : [`(allow file-write* ${each("subpath", mine)})`]),
   ].join("\n");

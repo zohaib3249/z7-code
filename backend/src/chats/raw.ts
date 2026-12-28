@@ -121,12 +121,16 @@ export function registerRawContext(registry: MethodRegistry, store: ChatStore, t
     if (typeof v !== "string") throw new AppError("bad_request", "The page sent something the server could not read. Reload the page and try again.");
     return v;
   };
-  const short = (some: RawEntry[], most = SHORT) => some.map((e) => (e.text.length > most ? { ...e, text: e.text.slice(0, most) } : e));
+  const short = (some: RawEntry[], most = SHORT) => some.map((e) => {
+    // What the user wrote is what one looks for.
+    const upTo = e.role === "user" ? SHORT : most;
+    return e.text.length > upTo ? { ...e, text: e.text.slice(0, upTo) } : e;
+  });
   const ofHelper = async (threadId: string, id: string) => {
     const helper = (await rawOf(store, told, threadId)).helpers.find((h) => h.id === id);
     if (!helper) throw new AppError("not_found", "What this helper did is not saved any more. Press Refresh.");
     const { entries, past } = await rawContext(helper, true);
-    return [...entries.filter((e) => e.at === null), ...past, ...entries.filter((e) => e.at !== null)];
+    return [...entries.filter((e) => e.at === null), ...past, ...entries.filter((e) => e.at !== null)].map((e) => (e.what === "Put in by the app" ? { ...e, what: "Sent to the helper" } : e));
   };
   registry.register("thread.rawHelper", async (params) => {
     const { threadId, helper } = (params ?? {}) as { threadId?: unknown; helper?: unknown };

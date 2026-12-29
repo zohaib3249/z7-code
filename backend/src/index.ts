@@ -269,6 +269,7 @@ try {
   await computer.start();
   runs.recover();
   stops.start();
+  accounts.start();
   computer.follow();
   team.changes.listen((what) => {
     if (what === "settings") runs.startWaiting();
@@ -301,6 +302,7 @@ try {
     laters.stop();
     doing.stop();
     team.codeMap.stop();
+    accounts.stop();
     stops.stop();
     computer.stop();
     running.stop();

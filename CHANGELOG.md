@@ -4,6 +4,10 @@ What is new in each version of Z7 Code, the newest first.
 
 ## Not released yet
 
+### Better
+
+- **Claude accounts you don’t use stay signed in.** While the app is open, it renews the sign-in of each account several times a day, also when no chat uses it.
+
 ### Fixed
 
 - **A second Claude account that was brought over but did not work.** A saved sign-in can stop working once another copy of the app has used it. The app now tries it first. When Claude no longer takes it, the account stays in the list with its name, and one press on “Sign in” makes it work again.

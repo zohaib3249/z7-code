@@ -16,6 +16,8 @@ import { type SignIn, SignIns } from "./signIns.ts";
 
 /** While a chat works, its program makes the sign-in new now and then. */
 const KEEP_EVERY_MS = 5 * 60_000;
+/** Each part of a sign-in that runs out lasts some hours, so an unused one is made new several times a day. */
+const RENEW_EVERY_MS = 60 * 60_000;
 const readText = (text: string): Record<string, unknown> | null => {
   try {
     return JSON.parse(text) as Record<string, unknown> | null;
@@ -178,6 +180,36 @@ export class Accounts {
   keepSoon(provider: ProviderId, id: string): void {
     if (!this.can(provider) || Date.now() - (this.keptAt.get(`${provider}/${id}`) ?? 0) < KEEP_EVERY_MS) return;
     this.keep(provider, id).catch((err: unknown) => console.error(`the ${provider} sign-in could not be kept`, wordsOf(err)));
+  }
+
+  /** Claude's accounts that no chat used for some hours: Claude Code makes their sign-ins new, and the copy follows. Never rejects. */
+  async renew(): Promise<void> {
+    for (const id of this.ids("claude")) {
+      try {
+        if (this.isAtWork("claude", id)) continue;
+        const read = () => this.signIns.read("claude", this.folder("claude", id));
+        const before = await read();
+        if (!before?.usable || before.stamp > Date.now()) continue;
+        await this.tryOut(id);
+        await this.keep("claude", id);
+        if ((await read())?.usable !== true) await this.look("claude", id);
+      } catch (err) {
+        console.error(`the claude account ${id} could not be renewed`, wordsOf(err));
+      }
+    }
+  }
+  private renewing: NodeJS.Timeout | undefined;
+  start(): void {
+    const again = () => {
+      this.renewing = setTimeout(() => void this.renew().then(() => this.renewing && again()), RENEW_EVERY_MS);
+      this.renewing.unref();
+    };
+    again();
+    void this.renew();
+  }
+  stop(): void {
+    clearTimeout(this.renewing);
+    this.renewing = undefined;
   }
 
   async putBack(provider: ProviderId, id: string): Promise<void> {

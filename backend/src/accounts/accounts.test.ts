@@ -205,6 +205,29 @@ test("a sign-in that Claude refused is not filled with its old copy again", asyn
   assert.deepEqual(accounts.list("claude")!.map((a) => [a.state, a.canPutBack]).at(-1), ["signed-out", false], "the page offers to sign in");
 });
 
+test("a sign-in nobody uses is made new once it has run out, and its copy too", async (t) => {
+  const { accounts, folder, put, keychain, dataDir } = setup(t);
+  const [idle, fresh, atWork, refused] = [1, 2, 3, 4].map(() => accounts.add("claude").id) as [string, string, string, string];
+  const key = (id: string) => service(folder(id));
+  for (const id of [idle, atWork, refused]) put(key(id), oauth(`${id}-old`, -HOUR));
+  put(key(fresh), oauth(fresh));
+  await accounts.keep("claude", idle);
+  const copy = readFileSync(join(dataDir, "sign-ins", `claude-${idle}`), "utf8");
+  accounts.isAtWork = (_, id) => id === atWork;
+  const asked: string[] = [];
+  accounts.tryOut = async (id) => {
+    asked.push(id);
+    put(key(id), id === refused ? { claudeAiOauth: { accessToken: "", refreshToken: "" } } : oauth(`${id}-new`));
+  };
+  await accounts.renew();
+  assert.deepEqual(asked.sort(), [idle, refused].sort(), "not one that is still good, nor one a chat works with");
+  assert.match(keychain()[key(idle)]!, /-new/);
+  assert.notEqual(readFileSync(join(dataDir, "sign-ins", `claude-${idle}`), "utf8"), copy);
+  assert.equal(accounts.list("claude")!.find((a) => a.id === refused)!.state, "signed-out");
+  await accounts.renew();
+  assert.equal(asked.length, 2, "once is enough");
+});
+
 test("Codex, Gemini and OpenCode keep theirs in a file; Cursor and Grok have only one", async (t) => {
   const { accounts, folder, home } = setup(t);
   const mail = `x.${Buffer.from(JSON.stringify({ email: "me@x.test" })).toString("base64url")}.y`;

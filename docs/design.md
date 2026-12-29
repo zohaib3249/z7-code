@@ -257,6 +257,8 @@ So nothing can be pushed or fetched there: the user does it. Without the lock no
   be used and is newer. It comes back by itself when an account of the app lost its own; for this computer's only with a click.
   One that Claude refused (Claude Code then empties it) never comes back from the copy: the account stays and asks to sign in. Two copies
   of the app must each sign in for themselves, because renewing a sign-in in one ends the same one in the other.
+  Every hour (`Accounts.renew`) those of Claude that ran out and that no chat uses are made new. Claude sets a last day for each sign-in
+  when the user signs in; no renewing moves that.
   Which accounts there are stands in the app's own folder (`accounts/<program>/<id>.json`), where no agent writes. The lock of a chat
   lets it write only in the folder of its own account, and a folder that turned into a link is refused.
   Claude's limits are read and held per account (`limits/stops.ts`); after a switch a stopped chat goes on.

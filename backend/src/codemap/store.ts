@@ -1,5 +1,6 @@
-import { mkdirSync, rmSync } from "node:fs";
-import { dirname } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Lang, ReadFile, SymbolKind, UseKind } from "./types.ts";
 
@@ -7,8 +8,18 @@ import type { Lang, ReadFile, SymbolKind, UseKind } from "./types.ts";
 // shape changes. What a file says is kept once by its content; a folder only says which contents it has. So the copy of a
 // repo costs next to nothing, and a file that is gone is gone with its one row.
 
-/** Another number = all is read again. */
-const SHAPE = 3;
+/**
+ * Another number = all is read again. It comes from the code that reads: what an older reader saw in a file is not kept
+ * after an update, and nobody has to think of it.
+ */
+export function shapeOf(folder: string): number {
+  const sum = createHash("sha256");
+  for (const name of readdirSync(folder).sort()) if (/\.(ts|js)$/.test(name) && !/\.test\./.test(name)) sum.update(name).update(readFileSync(join(folder, name)));
+  const grammars = join(folder, "grammars");
+  if (existsSync(grammars)) for (const name of readdirSync(grammars).sort()) sum.update(`${name} ${statSync(join(grammars, name)).size}`);
+  return sum.digest().readUInt32BE(0) >>> 1 || 1;
+}
+const SHAPE = shapeOf(import.meta.dirname);
 /** So many changes of files are kept for each folder. */
 const MOST_NEWS = 200;
 

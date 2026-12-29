@@ -3,12 +3,14 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { type TestContext, test } from "node:test";
 import { CodeMap } from "./codeMap.ts";
 import type { CodeMapMethods } from "../../../shared/codemap.ts";
 import { registerCodeMapMethods } from "./methods.ts";
 import { MethodRegistry } from "../ws/methods.ts";
 import { rulesHome } from "../test/rulesRepo.ts";
+import { MapStore, shapeOf } from "./store.ts";
 import { CODE_MAP_LINE, codeMapTool } from "./tool.ts";
 
 const FILES = {
@@ -87,6 +89,33 @@ test("after a start nothing is read again, and the page doesn't say that somethi
   assert.ok(before !== null);
   assert.equal(next.changedAt(repo), before);
   next.stop();
+});
+
+test("after an update of the app what older readers saw is thrown away", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "map-shape-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "read.ts"), "one");
+  const before = shapeOf(dir);
+  assert.equal(shapeOf(dir), before);
+  writeFileSync(join(dir, "read.test.ts"), "a test reads nothing");
+  assert.equal(shapeOf(dir), before);
+  writeFileSync(join(dir, "read.ts"), "two");
+  assert.notEqual(shapeOf(dir), before);
+
+  const file = join(dir, "codemap.db");
+  const left = (change?: string) => {
+    const store = new MapStore(file);
+    if (change === "add") store.folder("/repo");
+    const n = store.folders().length;
+    store.close();
+    return n;
+  };
+  assert.equal(left("add"), 1);
+  assert.equal(left(), 1, "the same readers: kept");
+  const db = new DatabaseSync(file);
+  db.exec("PRAGMA user_version = 3");
+  db.close();
+  assert.equal(left(), 0, "other readers: gone");
 });
 
 test("a copy of the repo is there at once, has its own changes, and goes when its folder is gone", async (t) => {

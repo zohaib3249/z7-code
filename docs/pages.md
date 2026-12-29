@@ -257,6 +257,7 @@ chat / No, Stop.
     constants with their heads, comments and docstrings; imports; and each place that calls, shows or extends something. `read.ts` reads
     Python (also notebooks), JavaScript, TypeScript, React, Dart and Go; `more.ts` Rust, C#, Java, Kotlin, PHP, Ruby, Swift, Scala, C and C++;
     `sole.ts` Vue, Svelte and Astro. Half a file, or one with a mistake in it, is read as far as it goes.
+    What was read is kept by a number made from the readers' own code (`shapeOf` in `store.ts`): after any change to them all is read again.
   - Each framework has its own way to say an address, so each is read in its own way. On the server: Django with REST framework, FastAPI,
     Starlette, Flask, aiohttp, Litestar, Falcon, Tornado (`pythonWeb.ts`); Express, Hono, Fastify, Koa, Elysia, Nest, tRPC (`scriptWeb.ts`); gin,
     echo, chi, fiber, gorilla (`read.ts`); axum, actix, Rocket, ASP.NET, Spring, JAX-RS, Ktor, Laravel, Symfony, Rails, Sinatra, Vapor (`more.ts`).

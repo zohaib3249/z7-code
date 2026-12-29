@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { ChatDraft } from "../logic/newChat.ts";
-import { type Cluster, clusterPlace, DOCKER_HERE, type Server, type ServerFields, serverPlace, serverWords } from "../../../shared/servers.ts";
+import { type Cluster, clusterPlace, DOCKER_HERE, isNear, type Server, type ServerFields, serverPlace, serverWords } from "../../../shared/servers.ts";
 import { addressOf, clusterGroups, clusterHref, readFolded, readPlace, readTabs, serverGroups, serverHref } from "../logic/servers/view.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { Blank, Button, ErrorText, Link, Menu, PageBar } from "../ui/bits.tsx";
@@ -15,6 +15,7 @@ import { ClusterView } from "../ui/servers/ClusterView.tsx";
 import { Commands } from "../ui/servers/Commands.tsx";
 import { DockerView } from "../ui/servers/Docker.tsx";
 import { Dot, Find, useSaid } from "../ui/servers/parts.tsx";
+import { LocalNetwork } from "../ui/servers/LocalNetwork.tsx";
 import { Past } from "../ui/servers/Past.tsx";
 import { ServerForm } from "../ui/servers/ServerForm.tsx";
 import { ServerView, STATE } from "../ui/servers/ServerView.tsx";
@@ -82,7 +83,7 @@ export function Servers({ client, rest, draftOf }: { client: WsClient; rest: str
   const beside = width - (wide ? side : 0) - (asking && about && askBeside ? askWidth : 0) >= 720;
   return (
     <>
-      <PageBar title="Servers" end={<>{ask && <Button aria-pressed={asking} onClick={() => (asking ? setAsking(false) : ask(""))}>Ask an agent</Button>}<Button onClick={add}>Add a server</Button><Menu label="More" items={[{ text: "Add a cluster of AWS", onPick: () => setAdding(true) }]} /></>}>
+      <PageBar title="Servers" end={<>{ask && <Button aria-pressed={asking} onClick={() => (asking ? setAsking(false) : ask(""))}>Ask an agent</Button>}<Button onClick={add}>Add a server</Button><Menu label="More" items={[{ text: "Look in the local network", onPick: () => goTo("/servers/local") }, { text: "Add a cluster of AWS", onPick: () => setAdding(true) }]} /></>}>
         {!wide && !onlyList && <Button look="quiet" onClick={() => setDrawer(true)}>All servers</Button>}
       </PageBar>
       <div ref={setBox} className="relative flex min-h-0 flex-1">
@@ -104,11 +105,13 @@ export function Servers({ client, rest, draftOf }: { client: WsClient; rest: str
               : place.at === "history" ? <Past client={client} servers={servers} clusters={clusters} wide={beside} say={say} />
               : place.at === "server" ? <Blank title="This server is not in your list any more"><p className="text-quiet">Choose another one, or add it again.</p></Blank>
               : place.at === "cluster" ? (kube.data ? <Blank title="This cluster is not known here"><p className="text-quiet">kubectl on this computer has no settings for it any more. Choose another one, or add it again.</p></Blank> : <Blank title={kube.error ? "The clusters can’t be shown" : "Loading…"}><ErrorText>{kube.error}</ErrorText>{kube.error && <Button onClick={kube.refresh}>Try again</Button>}</Blank>)
+              : place.at === "local" ? <LocalNetwork client={client} servers={servers} onAdd={(first) => setForm({ server: null, first })} />
               : place.at === "docker" ? <DockerView client={client} wide={beside} say={say} />
               : none ? (
                 <Blank title="No servers yet">
                   <p className="text-quiet">Connect to a server over SSH to see what runs on it, its files and a terminal. Kubernetes clusters that kubectl knows on this computer come by themselves, and so does Docker.</p>
                   <Button look="main" onClick={add}>Add a server</Button>
+                  <Button onClick={() => goTo("/servers/local")}>Look in the local network</Button>
                   <Button look="quiet" onClick={() => setAdding(true)}>Add a cluster of AWS</Button>
                 </Blank>
               ) : <Blank title="Pick a server or a cluster"><p className="text-quiet">They are in the list.</p></Blank>}
@@ -180,25 +183,36 @@ function List({ servers, clusters, error, loading, here, onAdd, onAddCluster }: 
       </section>
     );
   };
+  const [near, far] = [servers.filter((s) => isNear(s.fields.host)), servers.filter((s) => !isNear(s.fields.host))];
+  const groupsOf = (all: readonly Server[]) => serverGroups(all.filter((s) => some.includes(s))).map((g) => (
+    <div key={g.name} className="flex flex-col">
+      {(g.name || serverGroups(all).length > 1) && <span className={head}>{g.name || "Without a group"}</span>}
+      {g.all.map((s) => (
+        <Link key={s.id} href={serverHref(s.id)} aria-current={here === `on/${s.id}` ? "page" : undefined} title={`${addressOf(s)}, ${STATE[s.state][1].toLowerCase()}`} className={row}>
+          <Dot tone={s.asks ? "ask" : STATE[s.state][0]} />
+          <span className="min-w-0 flex-1 truncate">{s.fields.name}</span>
+          {s.agents.may !== "no" && agents}
+        </Link>
+      ))}
+    </div>
+  ));
   return (
     <>
       {servers.length + clusters.length > 6 && <div className="border-b border-line p-2"><Find label="Search" value={find} onChange={setFind} /></div>}
       <nav aria-label="Servers" className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2">
-        {part("Servers (VPS)", servers.length, (
+        {part("Servers (VPS)", far.length, (
           <>
-            {servers.length === 0 && <button type="button" onClick={onAdd} className={`${row} text-left text-accent`}>Add a server</button>}
-            {serverGroups(some).map((g) => (
-              <div key={g.name} className="flex flex-col">
-                {(g.name || serverGroups(servers).length > 1) && <span className={head}>{g.name || "Without a group"}</span>}
-                {g.all.map((s) => (
-                  <Link key={s.id} href={serverHref(s.id)} aria-current={here === `on/${s.id}` ? "page" : undefined} title={`${addressOf(s)}, ${STATE[s.state][1].toLowerCase()}`} className={row}>
-                    <Dot tone={s.asks ? "ask" : STATE[s.state][0]} />
-                    <span className="min-w-0 flex-1 truncate">{s.fields.name}</span>
-                    {s.agents.may !== "no" && agents}
-                  </Link>
-                ))}
-              </div>
-            ))}
+            {far.length === 0 && <button type="button" onClick={onAdd} className={`${row} text-left text-accent`}>Add a server</button>}
+            {groupsOf(far)}
+          </>
+        ))}
+        {part("Local network", near.length, (
+          <>
+            {groupsOf(near)}
+            <Link href="/servers/local" aria-current={here === "local" ? "page" : undefined} className={`${row} text-quiet`}>
+              <Icon name="search" size={13} className="shrink-0" />
+              <span className="min-w-0 flex-1 truncate">Find computers</span>
+            </Link>
           </>
         ))}
         {part("Kubernetes (EKS)", clusters.length, (

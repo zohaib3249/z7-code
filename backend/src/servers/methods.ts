@@ -44,6 +44,8 @@ export function registerServerMethods(registry: MethodRegistry, servers: Servers
     return {};
   }, { pageOnly: true, hereOnly: true });
   add("servers.stopAgents", (p) => ({ stopped: servers.access.stop(text(p.place, 600)) }));
+  add("servers.scan", async () => ({ found: await servers.scan() }));
+  add("servers.saved", () => servers.savedHere());
   add("servers.keyFiles", (p) => servers.keyFiles(maybe(p.path, 4_000)));
   add("servers.terminal", (p) => servers.terminal({ id: id(p), folder: maybe(p.folder, 4_000), ...size(p) }));
 

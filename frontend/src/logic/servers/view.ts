@@ -1,11 +1,11 @@
-import { type AgentAccess, type Cluster, type ClusterRow, FIELD, type RemoteFile, type SavedCommand, type Server } from "../../../../shared/servers.ts";
+import { type AgentAccess, type Cluster, type ClusterRow, FIELD, isNear, type RemoteFile, type SavedCommand, type SavedHost, type SavedKey, type Server, type ServerFields } from "../../../../shared/servers.ts";
 
 /** What the page shows, read from its address. */
-export type Place = { at: "none" } | { at: "server"; id: string } | { at: "cluster"; context: string } | { at: "docker" } | { at: "new" } | { at: "commands" } | { at: "history" };
+export type Place = { at: "none" } | { at: "server"; id: string } | { at: "cluster"; context: string } | { at: "docker" } | { at: "new" } | { at: "local" } | { at: "commands" } | { at: "history" };
 export function readPlace([first, second]: readonly string[]): Place {
   if (first === "on" && second) return { at: "server", id: second };
   if (first === "cluster" && second) return { at: "cluster", context: second };
-  return first === "docker" || first === "new" || first === "commands" || first === "history" ? { at: first } : { at: "none" };
+  return first === "docker" || first === "new" || first === "local" || first === "commands" || first === "history" ? { at: first } : { at: "none" };
 }
 const withQuery = (path: string, q: Record<string, string | null | undefined>) => {
   const s = new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => !!e[1]));
@@ -39,6 +39,19 @@ export function agentsText(a: AgentAccess, now: number): string {
   if (a.may === "no") return "Let agents use this";
   const left = a.until === null ? null : Math.max(1, Math.round((Date.parse(a.until) - now) / 60_000));
   return `Agents: ${{ look: "only look", ask: "ask before changes", all: "everything" }[a.may]}${left === null ? "" : `, ${left} min left`}${a.chat === null ? "" : ", one chat"}`;
+}
+
+// ---------- a new one ----------
+
+/** The saved key a path means: it may be written with or without ~. */
+export const keyAt = (keys: readonly SavedKey[], path: string | null): SavedKey | undefined => (path === null ? undefined : keys.find((k) => k.path === path || (k.path.startsWith("~/") && /^\/(Users|home)\/[^/]+$/.test(path.slice(0, 1 - k.path.length)) && path.endsWith(k.path.slice(1)))));
+/** What ssh would try by itself, else the one that is used most. */
+export const usualKey = (keys: readonly SavedKey[]): string | null => (keys.find((k) => /^id_(ed25519|ecdsa|rsa)$/.test(k.name)) ?? keys[0])?.path ?? null;
+/** One from the settings of ssh, as the form is filled in with it. */
+export function fromSaved(h: SavedHost, keys: readonly SavedKey[]): Partial<ServerFields> {
+  const key = keyAt(keys, h.key)?.path ?? h.key ?? (isNear(h.host) ? usualKey(keys) : null);
+  if (h.special || h.user === "" || key === null) return { name: h.name, host: h.name, port: 22, user: "", signIn: "computer", key: null };
+  return { name: h.name, host: h.host, port: h.port, user: h.user, signIn: "key", key };
 }
 
 // ---------- numbers ----------

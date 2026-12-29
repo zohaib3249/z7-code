@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { MethodResult } from "../../../../shared/protocol.ts";
-import type { HostAsk, Server, ServerFields, SignIn } from "../../../../shared/servers.ts";
+import type { HostAsk, SavedKey, Server, ServerFields, SignIn } from "../../../../shared/servers.ts";
 import { plainError } from "../../logic/errors.ts";
+import { fromSaved, keyAt, usualKey } from "../../logic/servers/view.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, Dialog, ErrorText, TextField } from "../bits.tsx";
 import { Line, Segments } from "../database/ConnectionForm.tsx";
-import { useOnce } from "../hooks.ts";
+import { useAnswer, useOnce } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
+import { Select } from "../Select.tsx";
 
 const WAYS: Record<SignIn, string> = { password: "Password", key: "Key file", computer: "Like in my terminal" };
 
@@ -46,6 +48,12 @@ export function ServerForm({ client, server, first, groups, onSaved, onClose }: 
   const [trying, setTrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const save = useOnce();
+  const here = useAnswer(client, "servers.saved", {}, []).data;
+  const [saved, setSaved] = useState("");
+  // The usual key is chosen already, so mostly nothing is left to pick.
+  useEffect(() => {
+    if (here && !server) setForm((f) => (f.key === null ? { ...f, key: usualKey(here.keys) } : f));
+  }, [here, server]);
   const set = (p: Partial<ServerFields>) => {
     setForm((f) => ({ ...f, ...p }));
     setTried(null);
@@ -85,6 +93,17 @@ export function ServerForm({ client, server, first, groups, onSaved, onClose }: 
     <Dialog title={server ? `Change ${server.fields.name}` : "New server"} onClose={onClose} className="max-h-[92dvh] w-[min(38rem,94vw)]!">
       <form noValidate onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
         <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-4">
+          {!server && !first.host && here !== null && here.hosts.length > 0 && (
+            <Line label="Saved in ssh" hint="Servers from the ssh settings of this computer. Pick one to fill in the rest.">
+              <Select aria-label="Saved in ssh" value={saved} className="w-full" options={[{ value: "", label: "None, I type it" }, ...here.hosts.map((h) => ({ value: h.name, label: h.name, note: h.host === h.name ? null : `${h.user === "" ? "" : `${h.user}@`}${h.host}` }))]} onPick={(name) => {
+                setSaved(name);
+                const h = here.hosts.find((x) => x.name === name);
+                const next = h ? fromSaved(h, here.keys) : { name: "", host: "", port: 22, user: "", signIn: "key" as const, key: usualKey(here.keys) };
+                set(next);
+                setPort(String(next.port));
+              }} />
+            </Line>
+          )}
           <Line label="Address">
             <div className="flex gap-2">
               <TextField aria-label="Address" autoFocus={!server && !first.host} value={form.host} onChange={(e) => set({ host: e.target.value.trim() })} placeholder="shop.example.com or 192.0.2.10" spellCheck={false} autoComplete="off" className="min-w-0 flex-1 font-mono text-sm!" />
@@ -98,10 +117,10 @@ export function ServerForm({ client, server, first, groups, onSaved, onClose }: 
             <Segments label="Sign in with" value={form.signIn} all={WAYS} onPick={(signIn) => set({ signIn })} />
           </Line>
           {form.signIn === "key" && (
-            <Line label="Key file" hint="The app only remembers where the file is.">
+            <Line label="Key" hint="The app only remembers where the file is.">
               <div className="flex gap-2">
-                <TextField aria-label="Key file" value={form.key ?? ""} onChange={(e) => set({ key: e.target.value || null })} placeholder="~/keys/shop.pem" spellCheck={false} autoComplete="off" className="min-w-0 flex-1 font-mono text-xs!" />
-                <Button onClick={() => setPicking(true)}>Pick a file</Button>
+                <KeySelect keys={here?.keys ?? []} value={form.key} onPick={(key) => set({ key })} />
+                <Button onClick={() => setPicking(true)}>Another file</Button>
               </div>
             </Line>
           )}
@@ -158,6 +177,16 @@ export function ServerForm({ client, server, first, groups, onSaved, onClose }: 
       {picking && <KeyPicker client={client} onClose={() => setPicking(false)} onPick={(key) => (set({ key }), setPicking(false))} />}
     </Dialog>
   );
+}
+
+/** Keys that are on this computer already. */
+function KeySelect({ keys, value, onPick }: { keys: readonly SavedKey[]; value: string | null; onPick: (path: string) => void }) {
+  const known = keyAt(keys, value);
+  const usedText = (k: SavedKey) => (k.used.length === 0 ? null : `for ${k.used.slice(0, 3).join(", ")}${k.used.length > 3 ? ` and ${k.used.length - 3} more` : ""}`);
+  const options = keys.map((k) => ({ value: k.path, label: k.name, note: [k.path, k.note, usedText(k)].filter(Boolean).join(" · ") }));
+  if (value !== null && !known) options.unshift({ value, label: value.split("/").at(-1)!, note: value });
+  if (options.length === 0) return <p className="flex min-h-8 flex-1 items-center text-sm text-quiet">No key was found on this computer.</p>;
+  return <Select aria-label="Key" value={known?.path ?? value ?? ""} options={options} onPick={onPick} className="flex-1" />;
 }
 
 function KeyPicker({ client, onPick, onClose }: { client: WsClient; onPick: (path: string) => void; onClose: () => void }) {

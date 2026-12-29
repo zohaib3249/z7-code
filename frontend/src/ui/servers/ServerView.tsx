@@ -98,6 +98,7 @@ export function ServerView({ client, server, servers, wide, say, onChange, onRem
       </header>
       {on ? (
         <>
+          {server.note && <p role="status" className="px-4 pb-2 text-sm text-quiet">{server.note}</p>}
           <div className="flex items-end border-b border-line pr-2">
             <nav aria-label="Parts of the server" className="tabs min-w-0 flex-1 border-b-0! px-4">
               {(Object.keys(SERVER_TABS) as ServerTab[]).map((t) => (
@@ -118,7 +119,7 @@ export function ServerView({ client, server, servers, wide, say, onChange, onRem
         </>
       ) : (
         <Blank title={state === "connecting" ? `Connecting to ${name}…` : state === "lost" ? "The connection was lost" : server.problem ? "It did not connect" : `${name} is not connected`}>
-          {server.problem ? <p className={state === "lost" ? "text-quiet" : "text-bad"}>{server.problem}</p> : state === "off" && <p className="text-quiet">Connect to see what runs on it, its files and a terminal.</p>}
+          {state === "connecting" ? server.note && <p role="status" className="text-quiet">{server.note}</p> : server.problem ? <p className={state === "lost" ? "text-quiet" : "text-bad"}>{server.problem}</p> : state === "off" && <p className="text-quiet">Connect to see what runs on it, its files and a terminal.</p>}
           <div className="flex flex-wrap justify-center gap-2">
             {server.keyOpen && <Button look="main" onClick={fix}>Make the key private and connect</Button>}
             {state === "connecting" ? <Button onClick={() => void client.request("servers.disconnect", { id })}>Stop</Button> : !server.keyOpen && <Button look="main" onClick={connect}>{state === "lost" ? "Connect again" : "Connect"}</Button>}

@@ -28,6 +28,38 @@ export interface ServerFields {
   key: string | null;
 }
 
+/** An address in the network at home or in the office. The router gives it, so it can be another one tomorrow. */
+export const isNear = (host: string): boolean => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|fe80:|f[cd][0-9a-f]{2}:)/i.test(host) || /\.(local|lan|home|internal\.lan)$/i.test(host);
+/** One that takes ssh in the network of this computer. */
+export interface FoundServer {
+  host: string;
+  port: number;
+  /** What the network calls it. */
+  name: string | null;
+  /** "Ubuntu", if it says so. */
+  system: string | null;
+  /** It is in the list, maybe with an older address. */
+  savedId: string | null;
+}
+/** One from the settings of ssh on this computer. */
+export interface SavedHost {
+  name: string;
+  host: string;
+  port: number;
+  user: string;
+  key: string | null;
+  /** Reached over another server or a program: only "Like in my terminal" gets there. */
+  special: boolean;
+}
+/** A key file on this computer. `used` = the servers it is for, by name. */
+export interface SavedKey {
+  path: string;
+  name: string;
+  /** What stands in its public half, often who made it. */
+  note: string | null;
+  used: string[];
+}
+
 /** Where the name is only an address, its group says what it is. */
 export const serverWords = ({ name, group, host }: Pick<ServerFields, "name" | "group" | "host">): string => (group !== "" && (name === host || /^[\d.:]+$/.test(name)) ? `${group} (${name})` : name);
 const loose = (text: string) => text.toLowerCase().replace(/[\s_-]+/g, "");
@@ -58,6 +90,8 @@ export interface Server {
   agents: AgentAccess;
   state: "off" | "connecting" | "on" | "lost";
   problem: string | null;
+  /** While it is looked for in the network, and where it was found. */
+  note: string | null;
   /** The key file can be read by others, so ssh won't take it. `servers.fixKey` changes that. */
   keyOpen: boolean;
   asks: HostAsk | null;
@@ -372,6 +406,10 @@ export interface ServerMethods {
   /** Off at once, and what agents run there now ends. */
   "servers.stopAgents": { params: { place: string }; result: { stopped: number } };
   /** To pick a key file: names only. */
+  /** Who takes ssh in the network of this computer. Nobody is signed in to. */
+  "servers.scan": { params: Nothing; result: { found: FoundServer[] } };
+  /** Servers and keys that ssh has on this computer. */
+  "servers.saved": { params: Nothing; result: { hosts: SavedHost[]; keys: SavedKey[] } };
   "servers.keyFiles": { params: { path: string | null }; result: { path: string; parent: string | null; folders: string[]; files: string[] } };
 
   /** `folder` = where it begins. */

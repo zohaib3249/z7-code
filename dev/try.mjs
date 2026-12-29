@@ -37,6 +37,8 @@ const env = {
   FAKE_KEYCHAIN: join(TRY, "keychain.json"),
   Z7_KUBECTL_PATH: join(BACKEND, "src/database/kube/test/fakeKubectl.mjs"),
   FAKE_KUBECTL: join(TRY, "cluster/cluster.json"),
+  // Never the real network.
+  Z7_LAN: "127.0.0.1",
   Z7_AWS_PATH: join(BACKEND, "src/servers/test/fakeAws.mjs"),
   Z7_DOCKER_BIN: join(BACKEND, "src/servers/test/docker"),
   FAKE_DOCKER: join(TRY, "docker.json"),

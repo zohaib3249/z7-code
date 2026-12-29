@@ -3,7 +3,7 @@ import { type Dirent, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { type Cluster, clusterPlace, DOCKER_HERE, type FileTask, type HostAsk, looksLive, type Server, type ServerDo, type ServerFields, type ServerMethods, type ServerOverview, serverPlace, type ServerThing } from "../../../shared/servers.ts";
+import { type Cluster, clusterPlace, DOCKER_HERE, type FileTask, type FoundServer, type HostAsk, looksLive, type Server, type ServerDo, type ServerFields, type ServerMethods, type ServerOverview, serverPlace, type ServerThing } from "../../../shared/servers.ts";
 import type { Kube } from "../database/kube/kube.ts";
 import { checkContext, checkNamespace } from "../database/kube/names.ts";
 import type { Changes } from "../lib/changes.ts";
@@ -15,6 +15,8 @@ import { Clusters, readName } from "./clusters.ts";
 import { Commands, type Past } from "./commands.ts";
 import { doFiles, listFolder, readText, writeText } from "./files.ts";
 import { Docker } from "./docker.ts";
+import { savedHosts, savedKeys } from "./keep.ts";
+import { Lan, type LanOptions } from "./lan.ts";
 import { Logs } from "./logs.ts";
 import { checkPath, checkServer, quoted } from "./names.ts";
 import { aboutLine, actionLine, actionProblem, asAdmin, asSelf, checkThing, logsLine } from "./operate.ts";
@@ -31,6 +33,7 @@ type Result<M extends keyof ServerMethods> = Promise<ServerMethods[M]["result"]>
 interface Live {
   state: Server["state"];
   problem: string | null;
+  note: string | null;
   keyOpen: boolean;
   asks: Shown | null;
   at: string | null;
@@ -49,7 +52,7 @@ interface Row {
   hasSecret: boolean;
   hostKey: string | null;
 }
-const fresh = (): Live => ({ state: "off", problem: null, keyOpen: false, asks: null, at: null, master: null, connecting: null, stop: new AbortController(), sftp: null, admin: null, password: null, looking: null });
+const fresh = (): Live => ({ state: "off", problem: null, note: null, keyOpen: false, asks: null, at: null, master: null, connecting: null, stop: new AbortController(), sftp: null, admin: null, password: null, looking: null });
 const LOST = "The connection to the server was lost while doing this. Connect again and look whether it was done.";
 const keychainName = (id: string) => `server:${id}`;
 const NOT_THERE = new AppError("not_found", "This server is not in your list any more. Choose another one.");
@@ -72,6 +75,8 @@ export interface ServersDeps {
   docker?: string | undefined;
   /** Another way to tell who comes in through an open port, for tests. */
   who?: ConstructorParameters<typeof Tunnels>[0];
+  /** Another network to look at, for tests. */
+  lan?: LanOptions;
 }
 
 /** The saved servers and what is open to each. */
@@ -83,6 +88,8 @@ export class Servers {
   readonly logs = new Logs();
   readonly access: Access;
   readonly docker: Docker;
+  private readonly lan: Lan;
+  private scanning: Promise<FoundServer[]> | null = null;
   /** For what an agent asks of a cluster. */
   readonly kube: { kubectl: Kube["kubectl"]; clusters: Clusters };
   private readonly deps: ServersDeps;
@@ -98,6 +105,7 @@ export class Servers {
     this.kube = { kubectl: deps.kube.kubectl, clusters: this.clusters };
     this.access = new Access(deps.db, deps.changes);
     this.tunnels = new Tunnels(deps.who);
+    this.lan = new Lan(deps.lan);
     this.docker = new Docker({ bin: deps.docker, logs: this.logs, commands: this.commands, terminals: deps.terminals, master: (id) => this.master(id), nameOf: (id) => this.row(id).fields.name, change: (id, line, password) => this.change(id, line, true, password) });
     this.transfers = new Transfers({ changes: deps.changes, downloads: deps.downloads, open: async (id) => Sftp.open(await this.master(id)) });
   }
@@ -123,7 +131,7 @@ export class Servers {
   get(id: string): Server {
     const { fields, hasSecret, hostKey } = this.row(id);
     const l = this.live.get(id) ?? fresh();
-    return { id, fields, hasSecret, agents: this.access.of(serverPlace(id)), state: l.state, problem: l.problem, keyOpen: l.keyOpen, asks: shown(l.asks), fingerprint: hostKey === null ? null : fingerprintOf(hostKey), at: l.at };
+    return { id, fields, hasSecret, agents: this.access.of(serverPlace(id)), state: l.state, problem: l.problem, note: l.note, keyOpen: l.keyOpen, asks: shown(l.asks), fingerprint: hostKey === null ? null : fingerprintOf(hostKey), at: l.at };
   }
   private row(id: string): Row {
     const r = this.deps.db.prepare("SELECT fields_json, has_secret, host_key FROM servers WHERE id = ?").get(id) as { fields_json: string; has_secret: number; host_key: string | null } | undefined;
@@ -241,7 +249,7 @@ export class Servers {
       try {
         const secret = hasSecret ? await this.deps.secrets.get(keychainName(id)) : null;
         if (hasSecret && secret === null) throw new SshError("other", "The saved password is not in the Keychain any more. Type it again in the settings of this server.");
-        const master = await this.deps.ssh.connect(fields, secret, hostKey, mine.stop.signal);
+        const master = await this.reach(id, mine, fields, secret, hostKey);
         Object.assign(mine, { state: "on", master, at: new Date().toISOString() });
         void master.gone.then(() => {
           if (mine.master !== master) return;
@@ -266,6 +274,50 @@ export class Servers {
     return mine.connecting;
   }
 
+  /**
+   * The last address first. At home and in the office the router gives another one now and then: when the server does not
+   * answer there, or somebody else does, it is looked for in the network by the key it showed.
+   */
+  private async reach(id: string, l: Live, f: ServerFields, secret: string | null, hostKey: string | null): Promise<Master> {
+    const { signal } = l.stop;
+    const connect = (host: string) => this.deps.ssh.connect({ ...f, host }, secret, hostKey, signal);
+    // ssh of this computer may go over another server, so a knock from here says nothing.
+    if (hostKey === null || f.signIn === "computer" || !this.lan.near(f.host)) return connect(f.host);
+    let first: unknown = null;
+    if (await this.lan.knock(f, 2_500)) {
+      try {
+        return await connect(f.host);
+      } catch (err) {
+        if (!(err instanceof SshError && err.asks)) throw err;
+        first = err;
+      }
+    }
+    if (signal.aborted) throw new SshError("other", "Stopped.");
+    l.note = first === null ? `It does not answer at ${f.host}. Looking for it in your network…` : `Another computer has the address ${f.host} now. Looking for it in your network…`;
+    this.tell();
+    const host = await this.lan.find(hostKey, f.port);
+    l.note = null;
+    if (signal.aborted) throw new SshError("other", "Stopped.");
+    if (host === null || host === f.host) throw first ?? new SshError("other", `${f.name} does not answer at ${f.host}, and it is not at another address in your network. Check that it is on and in the same network as this computer.`);
+    const master = await connect(host);
+    // Changed meanwhile in the form: then that counts.
+    const now = this.row(id).fields;
+    if (now.host === f.host) this.deps.db.prepare("UPDATE servers SET fields_json = ? WHERE id = ?").run(JSON.stringify({ ...now, host, name: now.name === f.host ? host : now.name }), id);
+    l.note = `It has a new address: ${host}, before ${f.host}.`;
+    return master;
+  }
+
+  /** Who takes ssh in the network. Two that ask at once share the answer. */
+  scan(): Promise<FoundServer[]> {
+    this.scanning ??= this.lan.look(this.list().map((s) => ({ id: s.id, host: s.fields.host, port: s.fields.port, key: this.row(s.id).hostKey }))).finally(() => (this.scanning = null));
+    return this.scanning;
+  }
+  savedHere(): ServerMethods["servers.saved"]["result"] {
+    const used = new Map<string, string[]>();
+    for (const { fields: f } of this.list()) if (f.key !== null) used.set(f.key, [...(used.get(f.key) ?? []), f.name]);
+    return { hosts: savedHosts(), keys: savedKeys(used) };
+  }
+
   async disconnect(id: string): Promise<Server> {
     const l = this.live.get(id);
     if (l) {
@@ -273,7 +325,7 @@ export class Servers {
       this.transfers.stopAll(id);
       await l.connecting?.catch(() => {});
       this.tunnels.closeAll(serverPlace(id));
-      Object.assign(l, { state: "off", problem: null, at: null, asks: null, password: null });
+      Object.assign(l, { state: "off", problem: null, note: null, at: null, asks: null, password: null });
       this.logs.endAll(serverPlace(id));
       await this.deps.terminals.closeOf(serverPlace(id));
       await l.master?.end();

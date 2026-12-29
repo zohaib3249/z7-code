@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ClusterRow, RemoteFile } from "../../../../shared/servers.ts";
-import { offeredAt, agentsText, clusterHref, crumbs, fieldsOf, filesShown, filled, inFolder, longText, memoryText, parentOf, podLine, portText, readFolded, readPlace, readTabs, readThing, rightsText, rowsShown, serverHref, thingText, withoutTab, withTab } from "./view.ts";
+import { fromSaved, keyAt, offeredAt, usualKey, agentsText, clusterHref, crumbs, fieldsOf, filesShown, filled, inFolder, longText, memoryText, parentOf, podLine, portText, readFolded, readPlace, readTabs, readThing, rightsText, rowsShown, serverHref, thingText, withoutTab, withTab } from "./view.ts";
 
 const file = (name: string, more: Partial<RemoteFile> = {}): RemoteFile => ({ name, kind: "file", to: null, size: 1, at: 1, mode: 0o644, owner: "a", group: "a", ...more });
 const row = (name: string, more: Partial<ClusterRow> = {}): ClusterRow => ({ type: "pod", name, namespace: "shop", state: "Running", tone: "good", cells: [], at: null, labels: {}, node: null, cpu: null, memory: null, ...more });
@@ -86,4 +86,24 @@ test("the list remembers what is folded up, and ports are said shortly", () => {
 test("saved commands beside a terminal: those for everywhere and those for this place", () => {
   const c = (id: string, servers: string[] | null) => ({ id, name: id, command: "df", servers });
   assert.deepEqual(offeredAt([c("all", null), c("one", ["s1"]), c("docker", ["docker:here"])], "docker:here").map((x) => x.id), ["all", "docker"]);
+});
+
+const key = (path: string, used: string[] = []) => ({ path, name: path.split("/").at(-1)!, note: null, used });
+const keys = [key("~/keys/shop.pem", ["Shop"]), key("~/.ssh/id_rsa")];
+
+test("a new server has the usual key chosen", () => {
+  assert.equal(usualKey(keys), "~/.ssh/id_rsa");
+  assert.equal(usualKey(keys.slice(0, 1)), "~/keys/shop.pem");
+  assert.equal(usualKey([]), null);
+  assert.equal(keyAt(keys, "/Users/me/keys/shop.pem"), keys[0]);
+  assert.equal(keyAt(keys, "/Users/me/other/keys/shop.pem"), undefined);
+  assert.equal(keyAt(keys, null), undefined);
+});
+
+test("a new server is filled in from the settings of ssh", () => {
+  const host = { name: "shop", host: "203.0.113.5", port: 2222, user: "ubuntu", key: "~/keys/shop.pem", special: false };
+  assert.deepEqual(fromSaved(host, keys), { name: "shop", host: "203.0.113.5", port: 2222, user: "ubuntu", signIn: "key", key: "~/keys/shop.pem" });
+  // Near ones get a key, so they are found again at another address.
+  assert.equal(fromSaved({ ...host, host: "192.168.1.9", key: null }, keys).key, "~/.ssh/id_rsa");
+  for (const h of [{ ...host, special: true }, { ...host, user: "" }, { ...host, key: null }]) assert.deepEqual(fromSaved(h, keys), { name: "shop", host: "shop", port: 22, user: "", signIn: "computer", key: null });
 });

@@ -102,6 +102,8 @@ export interface AutoDeps {
   store: ChatStore;
   bus: ChatBus;
   helpers: Pick<HelperDesk, "check" | "list">;
+  /** Another agent takes the chat over in a moment, and goes on. */
+  switches?: { waits(threadId: string): boolean };
   /** Points of the user are done before anything is sent. */
   checklist?: Pick<Checklist, "left">;
   changes: Changes;
@@ -828,7 +830,7 @@ export class Auto {
       if (round && round.data.ask !== null && !this.isBusy(threadId)) this.deps.store.setBadge(threadId, "question");
       if (round && round.state !== "running") return;
       const last = this.latest(threadId);
-      if (!last || this.isBusy(threadId)) return;
+      if (!last || this.isBusy(threadId) || this.deps.switches?.waits(threadId)) return;
       const edited = last.status === "completed" && this.byUser(last) && this.edits(last.id);
       if (!round) {
         // It changed files without saying that it would.

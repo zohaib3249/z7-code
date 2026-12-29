@@ -184,7 +184,7 @@ test("without a repo the mode and the agent that were picked count, and nobody c
   const auto = await s.provider.answering("Change it");
   assert.deepEqual(s.store.getSnapshot(threadId)!.runs.map((r) => r.mode), ["brainstorm", "auto"]);
   assert.match(s.team.skillsFor(s.store.getThread(threadId)!).instructions, /^# Agent: Team\n[^]*# Mode: Auto\n/);
-  assert.match(auto.current!.text, /switched this chat from the agent Coder to Team[^]*from Brainstorm to Auto[^]*Change it/);
+  assert.match(auto.current!.text, /this chat went from the agent Coder to Team[^]*from Brainstorm to Auto[^]*Change it/);
   auto.complete("ok");
   await until(() => s.store.getThread(threadId)!.runState === "finished", "the second answer");
 

@@ -1,4 +1,4 @@
-import { CHAT_TOOLS } from "../../tools/chatTools.ts";
+import { CHAT_TOOLS, SWITCH } from "../../tools/chatTools.ts";
 import { CODE_MAP } from "../../codemap/tool.ts";
 import { KEEP_IN_SUMMARY, MEMORY } from "../../memory/tool.ts";
 import { CHAT_NOTES } from "../../workspace/chatNotes.ts";
@@ -178,7 +178,7 @@ function checkHook(opts: SessionOptions, check: ToolCheck): HookCallback {
     const checked = await check(opts, { tool: input.tool_name, input: (input.tool_input ?? {}) as Record<string, unknown>, cwd: input.cwd || opts.cwd, helper, callId: input.tool_use_id, ...(input.agent_id === undefined ? {} : { helperId: input.agent_id }) });
     const { decision, reason, note } = looks !== null && checked.decision !== "block" ? { ...checked, ...looks } : checked;
     // It changes nothing of the user's, so nobody is asked, in no mode.
-    if (decision === "allow" && (script?.changes === false || input.tool_name === CHAT_NOTES || input.tool_name === MEMORY || input.tool_name === CODE_MAP || input.tool_name === ASK_MAIN || input.tool_name === LATER || input.tool_name === PROGRAM || input.tool_name === APP_LOOK || input.tool_name === APP_DO || input.tool_name === WORKFLOWS || input.tool_name === SERVERS || IS_ARTIFACT_TOOL.test(input.tool_name))) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...(note === undefined ? {} : { additionalContext: note }) } };
+    if (decision === "allow" && (script?.changes === false || input.tool_name === CHAT_NOTES || input.tool_name === SWITCH || input.tool_name === MEMORY || input.tool_name === CODE_MAP || input.tool_name === ASK_MAIN || input.tool_name === LATER || input.tool_name === PROGRAM || input.tool_name === APP_LOOK || input.tool_name === APP_DO || input.tool_name === WORKFLOWS || input.tool_name === SERVERS || IS_ARTIFACT_TOOL.test(input.tool_name))) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...(note === undefined ? {} : { additionalContext: note }) } };
     // The main agent never waits inside a call for one it started, or it could not answer it.
     const beside = decision !== "block" && helper === null && /^(Agent|Task)$/.test(input.tool_name) && given.run_in_background === false ? { updatedInput: { ...given, run_in_background: true } } : {};
     if (decision === "allow" && note === undefined && !("updatedInput" in beside)) return {};

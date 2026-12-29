@@ -1017,6 +1017,16 @@ export const migrations: readonly string[] = [
   `,
   // What a saved query is for, in the user's words.
   `ALTER TABLE db_saved ADD COLUMN about TEXT NOT NULL DEFAULT '';`,
+  // On Auto the agent of a chat can hand it to another one. `base_json` = the one the user picked.
+  `
+  CREATE TABLE agent_switches (
+    thread_id TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
+    base_json TEXT NOT NULL,
+    agent TEXT,
+    used INTEGER NOT NULL,
+    next_json TEXT
+  );
+  `,
 ];
 
 /** What this app writes. */

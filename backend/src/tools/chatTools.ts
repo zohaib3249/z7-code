@@ -14,8 +14,11 @@ export { AGREE, LEAVE_OUT } from "./ways.ts";
 
 /** On Auto: how it goes on. */
 export const WAY = `mcp__${USER_SERVER}__way`;
+/** On Auto: another agent takes over the chat. */
+export const SWITCH = `mcp__${USER_SERVER}__switch_agent`;
+export const SWITCH_LINE = `- ${SWITCH}: another agent takes over this chat from you, for good. Use it when what comes next is that agent's whole job and the user should go on with it. For a part whose result you need, start a helper; small things do yourself.`;
 /** For the chat itself; its helpers don't get them. */
-export const CHAT_TOOLS: readonly string[] = [AGREE, LEAVE_OUT, PLAN, WAY, REPORT, LATER, START_PROGRAM, PROGRAM, APP_DO, OFFER_REPO, `mcp__${USER_SERVER}__agents`];
+export const CHAT_TOOLS: readonly string[] = [AGREE, LEAVE_OUT, PLAN, WAY, SWITCH, REPORT, LATER, START_PROGRAM, PROGRAM, APP_DO, OFFER_REPO, `mcp__${USER_SERVER}__agents`];
 
 /** `alone` = nobody waits for it: an automation started it, or it does a part for another chat. */
 export function chatTools(mode: ChatMode | null, alone = false, /** Told once a way is picked; what it returns is added to the answer. */ took?: (way: string, send?: string) => Promise<string>, /** Nothing can be changed here: there is no repo. */ looks = false): readonly OwnTool[] {

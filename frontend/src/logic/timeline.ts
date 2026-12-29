@@ -20,6 +20,7 @@ export type Tone = "quiet" | "busy" | "bad";
 export type NoteAction = "stop-limit" | "start" | "again" | null;
 
 export const WAY_TOOL = "mcp__user__way";
+const SWITCH_TOOL = "mcp__user__switch_agent";
 const WAYS = ["answer", "brainstorm", "ask", "plan", "investigate", "debug", "code", "ui"] as const;
 export type Way = (typeof WAYS)[number];
 
@@ -36,6 +37,8 @@ export type TimelineRow =
   /** Something Claude made to look at. `id` null = it is still being made. */
   | { kind: "artifact"; key: string; id: string | null; title: string; runId: string | null }
   /** On Auto: how it goes on, and why. */
+  /** The agent of the chat handed it to another one. */
+  | { kind: "switch"; key: string; agent: string; why: string }
   | { kind: "way"; key: string; way: Way; why: string; repos: string[] }
   /** Claude says the chat needs this repo. */
   | { kind: "offer"; key: string; repo: string; why: string }
@@ -128,7 +131,7 @@ export function timeline(items: readonly Item[], runs: readonly Run[], checkpoin
     const planned = ({ run, rows: [first, ...rest] }: (typeof all)[number]): string | null => {
       const mark = first?.kind === "woken" ? first.mark : first?.kind === "user" ? (first.item.payload as { later?: LaterMark } | null)?.later : undefined;
       const said = rest.filter((r) => r.kind === "text");
-      return mark && run.status === "completed" && said.length > 0 && isQuiet(said.at(-1)!.item.text) && rest.every((r) => ["text", "work", "way", "page", "skill", "used"].includes(r.kind)) ? mark.id : null;
+      return mark && run.status === "completed" && said.length > 0 && isQuiet(said.at(-1)!.item.text) && rest.every((r) => ["text", "work", "way", "switch", "page", "skill", "used"].includes(r.kind)) ? mark.id : null;
     };
     if (!all.some((p) => planned(p) !== null)) return;
     const out = rows.slice(0, parts[0]!.from);
@@ -223,6 +226,10 @@ export function timeline(items: readonly Item[], runs: readonly Run[], checkpoin
         if (tool === WAY_TOOL) {
           const way = WAYS.find((w) => w === input.way);
           if (way && item.status !== "failed") rows.push({ kind: "way", key, way, why: typeof input.why === "string" ? input.why : "", repos: Array.isArray(input.repos) ? input.repos.filter((r) => typeof r === "string") : [] });
+          return;
+        }
+        if (tool === SWITCH_TOOL) {
+          if (item.status === "completed" && typeof input.agent === "string") rows.push({ kind: "switch", key, agent: input.agent, why: typeof input.why === "string" ? input.why : "" });
           return;
         }
         if (tool === OFFER && typeof input.repo === "string") {

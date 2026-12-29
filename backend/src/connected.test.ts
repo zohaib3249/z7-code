@@ -27,7 +27,7 @@ test("every tool an agent is told of is there and open to it, and none is offere
 
 test("every tool of the app has words of its own for the user, in the chat and beside a helper", () => {
   // Those that are drawn as something else in the chat (timeline.ts).
-  const drawn = ["ask", "agree", "leave_out", "report", "way", "offer_repo"].map((t) => `mcp__user__${t}`);
+  const drawn = ["ask", "agree", "leave_out", "report", "way", "switch_agent", "offer_repo"].map((t) => `mcp__user__${t}`);
   const own = everywhere.filter((t) => !t.startsWith("mcp__plugin-") && !drawn.includes(t));
   const input = { question: "a", name: "a", folder: "a", repo: "a", key: "A-1" };
   assert.deepEqual(own.filter((t) => toolTitle(t, input).startsWith("Tool:")), [], "frontend/src/logic/tools.ts");

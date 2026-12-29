@@ -72,7 +72,7 @@ import { LEAD, noRepoText, withHelper, withoutRepo } from "./skills/builtin.ts";
 import { readText } from "./skills/files.ts";
 import { WITHOUT_REPO } from "../../shared/withoutRepo.ts";
 import { looksOnly } from "../../shared/modes.ts";
-import { modeText } from "./tools/chatTools.ts";
+import { SWITCH_LINE, modeText } from "./tools/chatTools.ts";
 import type { AgentSnapshot } from "./skills/types.ts";
 import { Slack } from "./slack/slack.ts";
 import { registerPluginMethods } from "./plugins/methods.ts";
@@ -446,7 +446,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         lead: [mapText, DECISIONS_TEXT, MEMORY_TEXT, memory.startText(thread), noRepo && !opens ? "" : CHECKLIST_TEXT, known ? lookItUpText(team.root, team.start, fetches) : ""].filter(Boolean).join("\n\n"),
         // In a repo it stands with the folders already.
         readTools: [...(codeMap.isOn() ? [CODE_MAP_LINE] : []), ...(fetches && noRepo ? [GET_REPO_LINE] : [])],
-        leadTools: [...((store.startedBy(thread.id) ?? "user") === "user" ? [APP_LINE, LATER_LINE, ...(!noRepo && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [PROGRAMS_LINE] : [])] : [APP_LOOK_LINE]), ...(!noRepo && (thread.mode === "debug" || thread.mode === "auto") && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [USE_PAGE_LINE] : []), ...(noRepo ? [OFFER_REPO_LINE] : snapshot.uses.includes("commands") && has.workflows(thread.projectId) ? [WORKFLOWS_LINE] : []), ...((noRepo || snapshot.uses.includes("commands")) && has.servers() ? [SERVERS_LINE] : [])],
+        leadTools: [...(thread.mode === "auto" && watched ? [SWITCH_LINE] : []), ...((store.startedBy(thread.id) ?? "user") === "user" ? [APP_LINE, LATER_LINE, ...(!noRepo && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [PROGRAMS_LINE] : [])] : [APP_LOOK_LINE]), ...(!noRepo && (thread.mode === "debug" || thread.mode === "auto") && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [USE_PAGE_LINE] : []), ...(noRepo ? [OFFER_REPO_LINE] : snapshot.uses.includes("commands") && has.workflows(thread.projectId) ? [WORKFLOWS_LINE] : []), ...((noRepo || snapshot.uses.includes("commands")) && has.servers() ? [SERVERS_LINE] : [])],
         helperTools: (uses) => (noRepo ? [] : [...(uses.includes("read") ? [APP_LOOK_LINE] : []), ...(uses.includes("commands") && thread.interactionMode !== "plan" && has.workflows(thread.projectId) ? [WORKFLOWS_LINE] : []), ...(uses.includes("commands") && has.servers() ? [SERVERS_LINE] : [])]),
         notes: takesNotes,
         toolLines: (name) => [...toolsOf(name).map(toolLine), ...scriptLines(extras, usesOf(name))],

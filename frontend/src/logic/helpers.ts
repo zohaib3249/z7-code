@@ -75,3 +75,6 @@ export function helperRows(items: readonly Item[], id: string, notes: readonly H
   }
   return timeline(all, [], [], new Map([...letters].map(([at, l]) => [at, l.agent === id ? { ...l, agent: null } : l])));
 }
+
+/** An agent by the name of its file, as the user reads it. */
+export const agentTitle = (name: string): string => (name === "lead" ? "Team" : name.startsWith("ui-") ? `UI ${name.slice(3).replaceAll("-", " ")}` : `${name.slice(0, 1).toUpperCase()}${name.slice(1).replaceAll("-", " ")}`);

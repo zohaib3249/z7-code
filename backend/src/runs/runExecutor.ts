@@ -489,11 +489,11 @@ async function answer(begun: Run, handle: RunHandle, timeline: Timeline, { store
   });
 }
 
-/** Told once: that the user picked another agent, and how the mode goes unless this Claude was told with an earlier message. */
+/** Told once: that another agent has the chat now, and how the mode goes unless this Claude was told with an earlier message. */
 function pickedNote(run: Run, agent: string | null, sessionId: string | null, store: ChatStore, skills: SessionSkills | undefined): string {
   const last = sessionId === null ? null : store.lastAnswerIn(sessionId, run);
   const was = last && (store.db.prepare("SELECT agent FROM runs WHERE id = ?").get(last.id) as { agent: string | null }).agent;
-  const other = !was || agent === null || was === agent ? "" : `${APP_SAYS} the user switched this chat from the agent ${was} to ${agent}. You are ${agent} now, as your instructions say; what you were told about being ${was} is over. What was found out and decided stays.\n\n`;
+  const other = !was || agent === null || was === agent ? "" : `${APP_SAYS} this chat went from the agent ${was} to ${agent}. You are ${agent} now, as your instructions say; what you were told about being ${was} is over. What was found out and decided stays.\n\n`;
   if (last && last.mode === run.mode) return other;
   if (providerOf(run.model) === "claude") return other + modeStart(run.mode, last?.mode ?? null, skills?.alone, skills?.noRepo === true && !skills.opens);
   return other + (last?.mode && run.mode ? `${APP_SAYS} the user switched this chat from the mode ${MODE_NAMES[last.mode]} to ${MODE_NAMES[run.mode]}. What you were told about ${MODE_NAMES[last.mode]} is over; your instructions say how ${MODE_NAMES[run.mode]} goes.\n\n` : "");

@@ -331,6 +331,8 @@ export interface PreviewPart {
   address: string | null;
   lines: string[];
   problem: string | null;
+  /** What it lacks, and what puts it there. */
+  needs: { text: string; command: string } | null;
 }
 export interface PreviewSide {
   /** `copying` = packages and files of this computer. */
@@ -716,7 +718,8 @@ export interface WorkMethods {
   /** `at` = "head", "staged", "start" of the branch, a commit, or a commit and "^" for the one before it. */
   "code.textAt": { params: { threadId: string; path: string; at: string }; result: TextAt };
   "terminal.list": { params: { threadId: string }; result: { terminals: TerminalInfo[] } };
-  "terminal.open": { params: { threadId: string; cols: number; rows: number }; result: { id: string } };
+  /** `preview` = in the folder of one of the preview's programs (null = the first page), with its settings and its command: `run` it, or only have it stand there. */
+  "terminal.open": { params: { threadId: string; cols: number; rows: number; preview?: { part: string | null; run: boolean } }; result: { id: string } };
   "terminal.close": { params: { threadId: string; id: string }; result: Record<string, never> };
   /** `by` = the page that asks; its next search ends this one. `unsaved` = text by path that is searched in place of the file. */
   "code.search": { params: { threadId: string; by: string; query: TextQuery; unsaved: Record<string, string> }; result: TextSearch };

@@ -485,8 +485,10 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
   });
   registry.register("terminal.list", (params) => ({ terminals: work.terminals.list(text(fields(params).threadId)) }), ours);
   registry.register("terminal.open", (params) => {
-    const { threadId, cols, rows } = fields(params);
-    return work.terminals.open(text(threadId), Number(cols), Number(rows));
+    const { threadId, cols, rows, preview } = fields(params);
+    if (preview === undefined) return work.terminals.open(text(threadId), Number(cols), Number(rows));
+    const { part, run } = fields(preview);
+    return work.previews.byHand(text(threadId), part === null ? null : text(part)).then((by) => work.terminals.open(text(threadId), Number(cols), Number(rows), { ...by, run: run === true }));
   }, ours);
   registry.register("terminal.close", async (params) => {
     await work.terminals.close(text(fields(params).threadId), text(fields(params).id));

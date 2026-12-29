@@ -264,7 +264,7 @@ export function Shell({ threadId, id, shown, gone, onEnd, onSelect, hands, over 
 }
 
 /** What is written before the first drawing should already fit. */
-export function sizeFor(panel: HTMLElement | null) {
+export function sizeFor(panel: Pick<HTMLElement, "clientWidth" | "clientHeight"> | null) {
   const pen = document.createElement("canvas").getContext("2d")!;
   pen.font = `13px ${FONT}`;
   const { clientWidth: width = 700, clientHeight: height = 280 } = panel ?? {};

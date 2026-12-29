@@ -60,3 +60,10 @@ export function beside(offers: readonly PreviewOffer[], here: readonly { name: s
     return !here.some((h) => h.folder === p.folder && (o.kind === "app" || h.name === p.name));
   });
 }
+
+/** The line that says what went wrong, out of all a program wrote. */
+export function errorIn(lines: readonly string[]): string | null {
+  const own = lines.filter((l) => !/^\s*(at |npm |\$ )/.test(l) && !/ELIFECYCLE/.test(l));
+  const line = own.findLast((l) => /^\s*(Uncaught )?([\w.]*(Error|Exception))( \[\w+\])?: \S/.test(l)) ?? own.findLast((l) => /\berror\b|not found|cannot find|EADDRINUSE|permission denied/i.test(l));
+  return line === undefined ? null : line.trim().slice(0, 400);
+}

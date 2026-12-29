@@ -76,6 +76,23 @@ test("a shell in the chat's folder, without our own settings; two pages see the 
   assert.equal(terminals.attach("another chat", two.id, null as never), null);
 });
 
+test("one that opens with a command: in its folder, with its settings; run at once or only standing there; pressed again it is the same one", async (t) => {
+  const { terminals, id, watch, dir } = await setup(t);
+  mkdirSync(join(dir, "web"));
+  const by = { cwd: join(dir, "web"), env: { SHOP_NAME: "blue" }, text: 'echo "$SHOP_NAME-in-$(basename $PWD)"' };
+  const ran = watch((await terminals.open(id, 120, 24, { ...by, run: true })).id);
+  await until(() => ran.text.includes("blue-in-web"), "what it says");
+  const other = { ...by, text: "echo it-$((1+1))" };
+  const one = await terminals.open(id, 120, 24, { ...other, run: false });
+  const stands = watch(one.id);
+  await until(() => stands.text.includes("echo it-"), "the command");
+  await new Promise((r) => setTimeout(r, 200));
+  assert.ok(!stands.text.includes("it-2"), "it waits for Enter");
+  assert.equal((await terminals.open(id, 120, 24, { ...other, run: true })).id, one.id);
+  await until(() => stands.text.includes("it-2"), "it runs now");
+  assert.equal(terminals.list(id).length, 2);
+});
+
 test("what runs is named; closing ends it, and also what holds on to life", async (t) => {
   const { terminals, id, watch } = await setup(t);
   const { id: one } = await terminals.open(id, 80, 24);

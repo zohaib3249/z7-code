@@ -177,6 +177,14 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
     leaveFull();
     show({ term: 1 });
   };
+  /** One of the preview's programs in a terminal of its own below, the way the preview starts it. */
+  const inTerminal = async (part: string | null, run: boolean) => {
+    const { sizeFor } = await import("../code/Terminals.tsx");
+    const { id } = await client.request("terminal.open", { threadId, ...sizeFor({ clientWidth: document.querySelector("main")?.clientWidth ?? 700, clientHeight: 280 }), preview: { part, run } });
+    const { terminals } = await client.request("terminal.list", { threadId });
+    leaveFull();
+    show({ ...toPart(null), term: terminals.find((t) => t.id === id)?.number ?? 1 });
+  };
   const termKey = useRef<(() => void) | null>(null);
   termKey.current = hasTerminal ? toggleTerminal : null;
   useEffect(() => {
@@ -445,7 +453,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
         </section>
         {view !== "chat" && (
           <Beside both={view === "both"} full={isFull} leaveFull={leaveFull}>
-            <SidePanel client={client} data={data} connected={connected} place={place} side={side} full={isFull} setFull={setFull} auto={round && auto} show={show} draft={draft} draftOf={draftOf} agents={agentsHere} places={places} pulls={pulls} connect={mayConnect ? () => setConnecting("") : null} toChat={() => (leaveFull(), show({ page: "agent", view: wide ? "both" : "chat" }))} />
+            <SidePanel client={client} data={data} connected={connected} place={place} side={side} full={isFull} setFull={setFull} terminal={hasTerminal ? inTerminal : null} auto={round && auto} show={show} draft={draft} draftOf={draftOf} agents={agentsHere} places={places} pulls={pulls} connect={mayConnect ? () => setConnecting("") : null} toChat={() => (leaveFull(), show({ page: "agent", view: wide ? "both" : "chat" }))} />
           </Beside>
         )}
       </div>

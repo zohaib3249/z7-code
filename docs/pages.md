@@ -432,6 +432,10 @@ No mode of its own any more, a tab in every chat of a repo with a page. Live pre
   They start by themselves only after the user started them once in this repo.
 - Several at once, picked by the user: ticks under "Start together with it" (any app or start of the list, remembered per repo), and
   "Start another" beside what runs. Each can be stopped and started by itself while the others go on; the last one stopped ends the preview.
+  One that lacks its packages says so; the others start.
+- "Output" shows the command, the folder and what the program writes. The terminal button opens a terminal of the chat below, in the program's
+  folder and with its settings: one that is off or failed is run there at once, for one that runs the command only stands there. Pressed
+  again it is the same terminal when nothing runs in it. One that failed shows its error line first, then what can be done, then all it wrote.
 - Each program gets the packages of its own folder. Missing ones: said, with what would run; "Install and start" is the user's click.
 - Which Python (`backend/src/workspace/pythons.ts`), the same for the preview, agents' commands and the user's terminal: the one the
   launch file names, the nearest up from the folder, the only one there is. Several and none belongs: asked once per folder.

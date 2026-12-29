@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type Picked, pagePath, pickedText } from "../../../../shared/pageComment.ts";
 import { idOf, idsOf, setOf } from "../../../../shared/previewSet.ts";
 import type { PreviewCommand, PreviewOffer, PreviewPart, PreviewSide, PreviewView, PythonChoice } from "../../../../shared/work.ts";
-import { beside, type FromPage, pageAddress, portOf, readFromPage } from "../../logic/preview.ts";
+import { beside, errorIn, type FromPage, pageAddress, portOf, readFromPage } from "../../logic/preview.ts";
 import { onDevice } from "../../logic/devices.ts";
 import type { ChatView } from "../../logic/route.ts";
 import { useWho } from "../../logic/who.ts";
@@ -27,6 +27,8 @@ interface Props {
   toChat: () => void;
   /** Escape was pressed in the page while it fills the window. */
   leaveFull: () => void;
+  /** One of the programs (null = the page) in a terminal below: run at once, or only typed. Null = no terminal here. */
+  terminal: ((part: string | null, run: boolean) => Promise<void>) | null;
 }
 
 /** The repo's own page, live, as it is now and as it was before. */
@@ -282,7 +284,7 @@ function PickPython({ client, threadId, connected, asks, change, onDone }: { cli
 const TOGGLE = "min-h-8 rounded-md px-2.5 text-sm disabled:opacity-50";
 const toggled = (on: boolean) => `${TOGGLE} ${on ? "bg-picked" : "text-quiet enabled:hover:text-ink"}`;
 
-function Live({ client, data, connected, place, show, toChat, leaveFull, view, side, start, startError, change }: Props & { view: PreviewView; side: "now" | "before"; start: (install?: boolean) => void; startError: string | null; change: () => void }) {
+function Live({ client, data, connected, place, show, toChat, leaveFull, terminal, view, side, start, startError, change }: Props & { view: PreviewView; side: "now" | "before"; start: (install?: boolean) => void; startError: string | null; change: () => void }) {
   const who = useWho();
   const { thread } = data;
   const threadId = thread.id;
@@ -360,6 +362,10 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, view, s
   /** The rest of the repo that can run beside it. */
   const more = side === "now" && view.command !== null && (view.command.command !== "" || view.command.entry !== undefined) && (view.now.state === "starting" || view.now.state === "ready") ? beside(view.offers, [...parts, ...(view.command.entry === undefined ? [{ name: "", folder: view.command.folder }] : [])]) : [];
   const turn = (id: string, what: "stop" | "start", install = false) => void one.run(async () => void (await client.request("preview.part", { threadId, part: id, what, install })));
+  const off = now.state === "off" || now.state === "failed" || part?.state === "ended";
+  const byHand = terminal === null || side === "before" ? null : () => void one.run(() => terminal(part?.id ?? null, off));
+  const how = now.lines.find((l) => l.startsWith("$ "))?.slice(2) ?? null;
+  const where = (part ?? parts[0])?.folder ?? view.command?.folder ?? "";
   const noBefore = view.beforeIs === null && view.before.state === "off";
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -379,6 +385,9 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, view, s
           <Icon name="comment" size={14} />
           Comment
         </button>
+        <button type="button" aria-pressed={said} disabled={now.state !== "ready" || now.lines.length === 0 || (part !== null && !part.page)} title="How it was started, and what its program writes" onClick={() => setSaid(!said)} className={toggled(said)}>
+          Output
+        </button>
         <form
           className="ml-auto flex min-w-32 flex-1 items-center justify-end gap-0.5"
           onSubmit={(e) => {
@@ -389,7 +398,7 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, view, s
             frames.current[side]?.go(to);
           }}
         >
-          {typed === null && now.address?.startsWith("localhost") && <span className="min-w-0 shrink-[99] truncate font-mono text-xs text-quiet">{now.address}</span>}
+          {typed === null && now.address?.startsWith("localhost") && <span title={`http://${now.address}`} className="shrink-0 font-mono text-xs text-quiet">{now.address.slice("localhost".length)}</span>}
           <input
             aria-label="Address in the page"
             value={typed ?? at}
@@ -405,11 +414,11 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, view, s
             className={`${typed === null ? "field-sizing-content max-w-full" : "flex-1"} min-h-8 min-w-5 rounded-md bg-transparent pr-2 font-mono text-xs text-quiet outline-none hover:text-ink focus:bg-raised focus:px-2 focus:text-ink`}
           />
           <IconButton icon="refresh" label="Load the page again" disabled={now.state !== "ready"} onClick={() => (clear(), setError(null), frames.current[side]?.go(at))} />
+          {byHand && <IconButton icon="terminal" label={off ? "Run it in a terminal" : "Open a terminal for it"} disabled={!connected || one.phase !== "ready"} onClick={byHand} />}
           <Menu
             label="More for the preview"
             items={[
               ...(now.port !== null ? [{ text: "Open in a window of its own", onPick: () => void open(`http://${location.hostname}:${now.port}${at}`, "_blank", "noopener") }] : []),
-              { text: said ? "Hide what its program says" : "Show what its program says", onPick: () => setSaid(!said) },
               { text: "Change how it starts", onPick: change },
               ...(view.now.state !== "off" || view.before.state !== "off"
                 ? [
@@ -533,8 +542,9 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, view, s
         </div>
       )}
       {said && now.lines.length > 0 && now.state === "ready" && (
-        <div className="px-4 pb-2.5">
-          <Exact className="max-h-48 overflow-y-auto text-xs!">{now.lines.join("\n")}</Exact>
+        <div className="flex flex-col gap-1.5 px-4 pb-2.5">
+          <Started how={how} where={where} />
+          <Wrote lines={now.lines} className="max-h-48" />
         </div>
       )}
       <div className="flex min-h-0 flex-1 justify-center px-4 pb-4 in-data-full:p-0">
@@ -566,7 +576,7 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, view, s
         })}
         {now.state === "ready" && now.port === null && part === null && <Output part={{ name: "The program", state: "running", lines: now.lines }} />}
         {part !== null && (!part.page || part.state === "ended") && part.state !== "failed" && <Output part={part} />}
-        {now.state !== "ready" && <NotThere now={now} side={side} elsewhere={isElsewhere(view.command)} noBefore={noBefore} busy={fix.busy} connected={connected} start={part !== null && view[side].state !== "failed" ? (install) => turn(part.id, "start", install) : start} change={change} askFix={askFix} />}
+        {now.state !== "ready" && <NotThere now={now} side={side} elsewhere={isElsewhere(view.command)} noBefore={noBefore} busy={fix.busy} connected={connected} start={part !== null && view[side].state !== "failed" ? (install) => turn(part.id, "start", install) : start} change={change} askFix={askFix} how={how} where={where} byHand={byHand} />}
       </div>
     </div>
   );
@@ -574,7 +584,28 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, view, s
 
 const PART: Record<PreviewPart["state"], string> = { starting: "is starting", ready: "runs", running: "runs", ended: "has ended", failed: "has stopped with a problem" };
 /** One of several programs, as if it ran by itself. */
-const ofPart = (s: PreviewSide, p: PreviewPart): PreviewSide => ({ ...s, state: p.state === "running" || p.state === "ended" ? "ready" : p.state, port: p.port, address: p.address, lines: p.lines, problem: p.problem, needs: p.state === "failed" && /package/.test(p.problem ?? "") ? s.needs : null });
+const ofPart = (s: PreviewSide, p: PreviewPart): PreviewSide => ({ ...s, state: p.state === "running" || p.state === "ended" ? "ready" : p.state, port: p.port, address: p.address, lines: p.lines, problem: p.problem, needs: p.needs });
+
+/** The command it runs with, and where. */
+function Started({ how, where }: { how: string | null; where: string }) {
+  if (how === null) return null;
+  return (
+    <p className="text-sm text-quiet [overflow-wrap:anywhere]">
+      Started with <span className="font-mono text-xs text-ink">{how}</span> in {where === "" ? "the top folder" : <span className="font-mono text-xs text-ink">{where}</span>}
+    </p>
+  );
+}
+
+/** The end of it is what matters, so it stands there. */
+function Wrote({ lines, className }: { lines: readonly string[]; className: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => void box.current?.scrollTo(0, box.current.scrollHeight), [lines.length, lines.at(-1)]);
+  return (
+    <div ref={box} className={`${className} shrink-0 overflow-y-auto rounded-md`}>
+      <Exact className="text-xs!">{lines.join("\n")}</Exact>
+    </div>
+  );
+}
 
 /** A program without a page: what it says is what there is to see. */
 function Output({ part }: { part: Pick<PreviewPart, "name" | "state" | "lines"> & { page?: boolean } }) {
@@ -603,7 +634,7 @@ function Line({ tone = "quiet", onClose, children }: { tone?: "quiet" | "bad"; o
 
 const DOING = { off: "", copying: "Getting the files ready…", installing: "Installing the packages. This can take some minutes…", starting: "The page is starting…", ready: "", failed: "" };
 
-function NotThere({ now, side, elsewhere, noBefore, busy, connected, start, change, askFix }: { now: PreviewSide; side: "now" | "before"; elsewhere: boolean; noBefore: boolean; busy: boolean; connected: boolean; start: (install?: boolean) => void; change: () => void; askFix: (what: string, words: string) => void }) {
+function NotThere({ now, side, elsewhere, noBefore, busy, connected, start, change, askFix, how, where, byHand }: { how: string | null; where: string; /** Null = no terminal here. */ byHand: (() => void) | null; now: PreviewSide; side: "now" | "before"; elsewhere: boolean; noBefore: boolean; busy: boolean; connected: boolean; start: (install?: boolean) => void; change: () => void; askFix: (what: string, words: string) => void }) {
   const who = useWho();
   const slow = useSlow(now.state === "starting" ? now.startedAt : null);
   if (side === "before" && noBefore)
@@ -612,7 +643,7 @@ function NotThere({ now, side, elsewhere, noBefore, busy, connected, start, chan
         <p className="text-quiet">As soon as something is different, you can compare it here.</p>
       </Blank>
     );
-  const lines = now.lines.length > 0 && <Exact className="max-h-72 w-full overflow-y-auto text-xs!">{now.lines.slice(-25).join("\n")}</Exact>;
+  const lines = now.lines.length > 0 && <Wrote lines={now.lines} className="max-h-96 w-full" />;
   if (now.state === "off")
     return (
       <Blank title="The preview is off">
@@ -621,13 +652,14 @@ function NotThere({ now, side, elsewhere, noBefore, busy, connected, start, chan
         </Button>
       </Blank>
     );
+  const error = now.state === "failed" ? errorIn(now.lines) : null;
   if (now.state === "failed")
     return (
       <div className="flex w-full max-w-xl flex-col items-start gap-3 overflow-y-auto pt-4">
         <h2 className="text-lg font-medium">The page is not there</h2>
         <p className="text-quiet">{now.problem}</p>
+        {error !== null && <p className="font-mono text-sm text-bad [overflow-wrap:anywhere]">{error}</p>}
         {now.needs !== null && now.needs.command !== "" && <p className="font-mono text-xs text-quiet [overflow-wrap:anywhere]">{now.needs.command}</p>}
-        {lines}
         <div className="flex flex-wrap gap-2">
           {now.needs !== null && now.needs.command !== "" && (
             <Button look="main" disabled={!connected} title={now.needs.command} onClick={() => start(true)}>
@@ -642,10 +674,17 @@ function NotThere({ now, side, elsewhere, noBefore, busy, connected, start, chan
               Let {who} fix it
             </Button>
           )}
+          {byHand && (
+            <Button disabled={!connected} title="Opens a terminal below, in the right folder, and runs the same command there" onClick={byHand}>
+              Run it in a terminal
+            </Button>
+          )}
           <Button look="quiet" onClick={change}>
             Change how it starts
           </Button>
         </div>
+        <Started how={how} where={where} />
+        {lines}
       </div>
     );
   return (

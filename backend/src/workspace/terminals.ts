@@ -22,6 +22,8 @@ const BATCH_MS = 8;
 const QUIET_MS = 700;
 /** A program that is told to end gets this long. */
 const END_MS = 1500;
+/** A shell that says nothing at its start gets its first line after this. */
+const FIRST_MS = 5000;
 
 /** The other end: a page that shows the terminal. */
 export interface Screen {
@@ -30,6 +32,15 @@ export interface Screen {
   /** Somebody else, or this page, gave it another size. */
   size(cols: number, rows: number): void;
   ended(code: number | null): void;
+}
+
+/** A command that stands in a terminal from the start. */
+export interface ByHand {
+  cwd: string;
+  env: Record<string, string>;
+  /** One line. */
+  text: string;
+  run: boolean;
 }
 
 interface Terminal {
@@ -52,6 +63,10 @@ interface Terminal {
   /** The line being typed, and whether the user said goodbye with it: the shell then ends with the code of whatever ran before. */
   line: string;
   leaving: boolean;
+  /** What is written into it once its shell is ready. */
+  first: string | null;
+  /** Which program of the preview it was opened for. */
+  about: string | null;
   ended: Promise<void>;
   code: number | null | undefined;
 }
@@ -69,7 +84,7 @@ export class Terminals {
     return [...this.all.values()].filter((t) => t.threadId === threadId).map((t) => ({ id: t.id, number: t.number, program: this.programOf(t), busy: this.isBusy(t), over: t.code !== undefined }));
   }
 
-  async open(threadId: string, cols: number, rows: number): Promise<{ id: string }> {
+  async open(threadId: string, cols: number, rows: number, by: ByHand | null = null): Promise<{ id: string }> {
     const { store, files } = this.deps;
     const folderNow = () => {
       const thread = store.getThread(threadId);
@@ -82,9 +97,21 @@ export class Terminals {
     // The chat can have gone away meanwhile.
     const folder = folderNow();
     const mine = [...this.all.values()].filter((t) => t.threadId === threadId);
+    const about = by && `${by.cwd}\n${by.text}`;
+    // Pressed again: the same one, when nothing runs in it.
+    const before = about === null ? undefined : mine.find((t) => t.about === about && t.code === undefined && /^(sh|bash|zsh|fish|dash|ksh)$/.test(this.programOf(t)));
+    if (before && by) {
+      if (before.first === null) {
+        // Whatever stands in the line goes first.
+        before.pty.write(`\x05\x15${by.text}${by.run ? "\r" : ""}`);
+        before.entered ||= by.run;
+      }
+      return { id: before.id };
+    }
     if (mine.length >= MAX_PER_CHAT) throw new AppError("conflict", `${MAX_PER_CHAT} terminals are open in this chat. Close one first.`);
     const { command, args } = this.deps.shell ?? { command: shellOf(), args: argsOf(shellOf(), this.deps.pythonsIn?.(folder)) };
-    const t = await this.begin(threadId, folder, command, args, withFirst(first === null ? cleanEnv() : withoutPython(cleanEnv()), command, this.deps.pythonsIn?.(folder)), cols, rows, first);
+    const t = await this.begin(threadId, folder, command, args, withFirst(first === null ? cleanEnv() : withoutPython(cleanEnv()), command, this.deps.pythonsIn?.(folder)), cols, rows, first, by);
+    if (by) setTimeout(() => this.begun(t), FIRST_MS).unref();
     this.deps.used?.(threadId);
     return { id: t.id };
   }
@@ -105,12 +132,12 @@ export class Terminals {
     return { id: t.id };
   }
 
-  private async begin(threadId: string, folder: string, command: string, args: string[], env: Record<string, string>, cols: number, rows: number, first: string | null): Promise<Terminal> {
+  private async begin(threadId: string, folder: string, command: string, args: string[], env: Record<string, string>, cols: number, rows: number, first: string | null, by: ByHand | null = null): Promise<Terminal> {
     const { changes } = this.deps;
     let pty: IPty;
     try {
       const { spawn } = await loadPty();
-      pty = spawn(command, args, { name: "xterm-256color", cwd: folder, cols: clamp(cols), rows: clamp(rows), env });
+      pty = spawn(command, args, { name: "xterm-256color", cwd: by?.cwd ?? folder, cols: clamp(cols), rows: clamp(rows), env: { ...env, ...by?.env } });
     } catch (err) {
       console.error("no terminal", err);
       throw new AppError("internal", "The terminal could not be started. Close some programs, then try again.");
@@ -119,7 +146,7 @@ export class Terminals {
     const numbers = new Set([...this.all.values()].filter((t) => t.threadId === threadId).map((t) => t.number));
     let number = 1;
     while (numbers.has(number)) number += 1;
-    const t: Terminal = { id: randomUUID(), threadId, folder, pty, number, program: command.split("/").at(-1)!, kept: first ? [first] : [], keptSize: first?.length ?? 0, screens: new Set(), pending: "", batch: undefined, quiet: undefined, held: undefined, entered: false, line: "", leaving: false, ended: new Promise((r) => (over = r)), code: undefined };
+    const t: Terminal = { id: randomUUID(), threadId, folder, pty, number, program: command.split("/").at(-1)!, kept: first ? [first] : [], keptSize: first?.length ?? 0, screens: new Set(), pending: "", batch: undefined, quiet: undefined, held: undefined, entered: false, line: "", first: by && `${by.text}${by.run ? "\r" : ""}`, about: by && `${by.cwd}\n${by.text}`, leaving: false, ended: new Promise((r) => (over = r)), code: undefined };
     this.all.set(t.id, t);
     pty.onData((data) => this.data(t, data));
     pty.onExit(({ exitCode }) => {
@@ -224,8 +251,18 @@ export class Terminals {
     }, 50);
   }
 
+  /** Its shell has said hello. Not when the user was faster. */
+  private begun(t: Terminal): void {
+    const text = t.first;
+    t.first = null;
+    if (text === null || t.code !== undefined || t.line !== "") return;
+    t.pty.write(text);
+    if (text.endsWith("\r")) t.entered = true;
+  }
+
   private calm(t: Terminal): void {
     if (t.code !== undefined) return;
+    this.begun(t);
     const before = t.program;
     if (this.programOf(t) !== before) this.deps.changes.tell("terminals");
     // Git's own folder is not watched, and a commit made here should be seen.

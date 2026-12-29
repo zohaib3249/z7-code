@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { createServer, type IncomingMessage, request } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { idsOf, setOf } from "../../../shared/previewSet.ts";
 import type { PreviewView } from "../../../shared/work.ts";
 import { PROTOCOL_VERSION } from "../../../shared/protocol.ts";
@@ -307,6 +307,9 @@ test("several picked by the user run together; one more is added, stopped and st
 
   await s.previews.part(s.id, shop.id, "stop");
   assert.equal((await parts()).shop!.state, "ended");
+  const hand = await s.previews.byHand(s.id, shop.id);
+  assert.deepEqual([basename(hand.cwd), hand.text], ["shop", "npm run dev"], "the user can run the same in a terminal");
+  assert.equal(basename((await s.previews.byHand(s.id, null)).cwd), "shop", "nothing said: the first page");
   await assert.rejects(fetchRaw(shop.port!));
   assert.match((await fetchRaw(admin.port!)).body, /page of admin/);
   const v = await s.previews.get(s.id);
@@ -315,6 +318,21 @@ test("several picked by the user run together; one more is added, stopped and st
   assert.match((await fetchRaw((await comes("shop", "ready")).port!)).body, /page of shop/);
   for (const p of Object.values(await parts())) await s.previews.part(s.id, p.id, "stop");
   assert.equal((await s.previews.get(s.id)).now.state, "off", "the last one ends the preview");
+});
+
+test("picked together: one without its packages says so, the others start", async (t) => {
+  const app = (name: string) => ({ [`${name}/package.json`]: JSON.stringify({ scripts: { dev: "node server.mjs" }, dependencies: { react: "1" } }), [`${name}/server.mjs`]: SERVER, [`${name}/text`]: `page of ${name}` });
+  const s = await setup(t, { ...app("shop"), ...app("admin"), ".gitignore": "node_modules\npids\nmode\n" });
+  s.put("shop/node_modules/react/index.js", "x", s.own);
+  s.db.prepare("UPDATE threads SET workspace_kind = 'existing', worktree_path = ? WHERE id = ?").run(s.own, s.id);
+  await s.previews.say(s.id, { command: "", folder: "", port: null, withFiles: true, entry: setOf(["app:shop:npm run dev", "app:admin:npm run dev"]) });
+  await s.previews.start(s.id, "now");
+  const part = async (name: string) => (await s.previews.get(s.id)).now.parts.find((p) => p.name === name);
+  for (let i = 0; i < 400 && (await part("shop"))?.state !== "ready"; i++) await new Promise((r) => setTimeout(r, 25));
+  const [shop, admin] = [await part("shop"), await part("admin")];
+  assert.match((await fetchRaw(shop!.port!)).body, /page of shop/);
+  assert.deepEqual([admin!.state, admin!.needs?.command], ["failed", "npm install"]);
+  assert.match(admin!.problem!, /not installed yet/);
 });
 
 test("one that runs alone gets another beside it", async (t) => {

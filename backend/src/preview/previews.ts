@@ -49,6 +49,7 @@ interface Running {
   part: Part;
   step: boolean;
   state: PreviewPart["state"];
+  needs: Need | null;
   /** Above what the program writes: the line it was started with. */
   first: string[];
   program: Program | null;
@@ -309,6 +310,30 @@ export class Previews {
     });
   }
 
+  /** How the user runs one of the programs in a terminal: the folder, the settings and the command it is started with here. Null = the page that is shown first. */
+  async byHand(threadId: string, id: string | null): Promise<{ cwd: string; env: Record<string, string>; text: string }> {
+    const thread = this.thread(threadId);
+    const folder = folderOf(thread);
+    if (folder.state !== "ready") throw new AppError("conflict", "The files of this chat are not here. They come with the first message.");
+    const s = this.all.get(keyOf(folder.path, "now"));
+    const command = s?.command ?? this.commandOf(thread.projectId);
+    const parts = s?.parts.filter((r) => !r.step).map((r) => r.part) ?? [];
+    const known = id === null ? undefined : s?.parts.find((r) => r.id === id && !r.step)?.part;
+    if (id !== null && !known) throw new AppError("conflict", "This does not run any more. Start the preview again.");
+    const own = this.ownFolder(thread, folder.path);
+    const all = parts.length > 0 || command === null ? parts : (planOf(folder.path, command, await this.find(folder.path, own))?.parts ?? []);
+    const part = known ?? all.find((p) => p.page) ?? all[0];
+    if (!part || command === null) return { cwd: folder.path, env: {}, text: "" };
+    if (!isFolder(part.cwd)) throw new AppError("conflict", `The folder ${part.folder} is not there any more. Press “Change how it starts” and pick another way.`);
+    const port = String(part.port ?? (await freePort()));
+    const words = part.python === null ? part.words : part.words.map((w, i) => (i === 0 ? part.python! : w));
+    const text = (command.entry === undefined ? command.command : words.map(inShell).join(" ")).replaceAll("{port}", port);
+    const file = this.fileEnv({ root: folder.path, from: own }, part) ?? {};
+    const env = { ...file };
+    for (const [k, v] of Object.entries(part.env)) env[k] = fillEnv(v, { ...cleanEnv(), ...env });
+    return { cwd: part.cwd, env, text: text.replace(/[\r\n]+/g, " ") };
+  }
+
   /** The step the launch file wants before the start, beside what runs. */
   async step(threadId: string): Promise<void> {
     const folder = folderOf(this.thread(threadId));
@@ -405,7 +430,7 @@ export class Previews {
   /** Its packages and settings, then the program: for one that comes later than the others. */
   private async startPart(s: Side, r: Running, chatFolder: string): Promise<void> {
     if (r.proxy) await r.proxy.close();
-    Object.assign(r, { state: "starting", problem: null, first: [], program: null, proxy: null, at: null, address: null, held: new Held(), over: new AbortController() } satisfies Partial<Running>);
+    Object.assign(r, { state: "starting", problem: null, needs: null, first: [], program: null, proxy: null, at: null, address: null, held: new Held(), over: new AbortController() } satisfies Partial<Running>);
     const signal = AbortSignal.any([s.over.signal, r.over.signal]);
     this.deps.changes.tell("preview");
     try {
@@ -433,7 +458,7 @@ export class Previews {
 
   private failPart(s: Side, r: Running, err: unknown): void {
     if (!(err instanceof AppError)) console.error("a program of the preview failed", err);
-    if (err instanceof Missing) s.needs ??= err.need;
+    if (err instanceof Missing) [s.needs, r.needs] = [s.needs ?? err.need, err.need];
     [r.state, r.problem] = ["failed", err instanceof AppError ? err.message : `${r.part.name} could not be started. Try again.`];
     void this.programs.stop(r.program ?? NEVER);
     this.deps.changes.tell("preview");
@@ -597,9 +622,13 @@ export class Previews {
     if (signal.aborted) return;
     // The files from before have no packages of their own in git; Python's are used where they are.
     const pythons = parts.map((p, i) => (p.kind === "python" ? this.pythonOf(s.which === "now" ? s.root : chatFolder, s.which === "now" ? p : moved(s.plan!, s.root, chatFolder).parts[i]!) : null));
-    const needs = parts.map((p, i) => (s.which === "before" && pythons[i] ? null : this.needOf(s.root, null, p))).filter((n): n is Need => n !== null);
+    const each = parts.map((p, i) => (s.which === "before" && pythons[i] ? null : this.needOf(s.root, null, p)));
+    const never = (n: Need | null): n is Need => n !== null && (n.steps.length === 0 || !this.canInstall(s, n));
+    // Picked one by one by the user: what is missing for one does not keep the others from starting.
+    const alone = idsOf(s.command.entry) !== null && !each.every(never);
+    const needs = each.filter((n): n is Need => n !== null && !(alone && never(n)));
     for (const need of needs.filter((n, i) => needs.findIndex((o) => o.at === n.at && o.command === n.command) === i)) {
-      if (need.steps.length === 0 || !this.canInstall(s, need)) throw new Missing(need);
+      if (never(need)) throw new Missing(need);
       await this.install(s, need);
       if (signal.aborted) return;
     }
@@ -619,8 +648,10 @@ export class Previews {
       held = now;
     }, 1000);
     s.watch.unref();
-    const each = s.parts.map((r) => {
+    const all = s.parts.map((r) => {
       const at = parts.indexOf(r.part);
+      const need = each[at] ?? null;
+      if (alone && never(need)) return this.failPart(s, r, new Missing(need));
       const python = pythons[at] ?? null;
       return this.runPart(s, r, python && "env" in python ? python.env : null).catch((err: unknown) => {
         if (signal.aborted || r.over.signal.aborted) return;
@@ -629,7 +660,7 @@ export class Previews {
         this.failPart(s, r, err);
       });
     });
-    await Promise.all(each);
+    await Promise.all(all);
     if (signal.aborted) return;
     if (s.parts.every((r) => r.state === "failed")) throw new AppError("internal", "None of the programs could be started.");
   }
@@ -752,7 +783,7 @@ export class Previews {
   }
 
   /** Null = the file it names is not there. What is in it goes to its program and nowhere else. */
-  private fileEnv(s: Side, part: Part): Record<string, string> | null {
+  private fileEnv(s: Pick<Side, "root" | "from">, part: Part): Record<string, string> | null {
     if (part.envFile === null) return {};
     // Not in the copy: the user's own folder has it. Never one from outside of both.
     for (const [root, path] of [[s.root, part.envFile], ...(s.from === null ? [] : [[s.from, join(s.from, relative(s.root, part.envFile))]])] as [string, string][]) {
@@ -1027,7 +1058,9 @@ function moved(plan: Plan, from: string, to: string): Plan {
   const at = (text: string) => (text === from ? to : text.replaceAll(`${from}/`, `${to}/`));
   return { ...plan, parts: plan.parts.map((p) => ({ ...p, cwd: at(p.cwd), words: p.words.map(at), python: p.python && at(p.python), envFile: p.envFile && at(p.envFile), env: Object.fromEntries(Object.entries(p.env).map(([k, v]) => [k, at(v)])) })) };
 }
-const running = (part: Part, id: string): Running => ({ id, part, step: id === "step", state: "starting", first: [], program: null, proxy: null, at: null, known: part.port, address: null, problem: null, held: new Held(), over: new AbortController() });
+const running = (part: Part, id: string): Running => ({ id, part, step: id === "step", state: "starting", first: [], program: null, proxy: null, at: null, known: part.port, address: null, problem: null, needs: null, held: new Held(), over: new AbortController() });
+/** As it is typed. What the shell fills in stays to be filled in. */
+const inShell = (w: string) => (/^[\w@%+=:,./-]+$/.test(w) ? w : w.includes("${env:") ? `"${w.replace(/["\\`]|\$(?!\{env:)/g, "\\$&").replace(/\$\{env:([^}]+)\}/g, "${$1}")}"` : `'${w.replaceAll("'", "'\\''")}'`);
 const isSame = (a: Part, b: Part) => a.cwd === b.cwd && a.words.join(" ") === b.words.join(" ");
 const NEVER = { id: "" } as Program;
 /** For the user: without the long way to the repo. */
@@ -1038,7 +1071,7 @@ const nodeModules = (root: string, folder: string): string | null => {
 };
 const shell = () => (/\/(zsh|bash)$/.test(process.env.SHELL ?? "") && existsSync(process.env.SHELL!) ? process.env.SHELL! : ["/bin/zsh", "/bin/bash", "/bin/sh"].find((x) => existsSync(x))!);
 
-const partView = (r: Running): PreviewPart => ({ id: r.id, name: r.part.name, folder: r.part.folder, state: r.state, page: r.part.page, step: r.step, port: r.state === "ready" ? (r.proxy?.port ?? null) : null, address: r.state === "ready" ? r.address : null, lines: [...r.first, ...(r.program?.lines ?? [])].slice(-SHOWN_LINES), problem: r.problem });
+const partView = (r: Running): PreviewPart => ({ id: r.id, name: r.part.name, folder: r.part.folder, state: r.state, page: r.part.page, step: r.step, port: r.state === "ready" ? (r.proxy?.port ?? null) : null, address: r.state === "ready" ? r.address : null, lines: [...r.first, ...(r.program?.lines ?? [])].slice(-SHOWN_LINES), problem: r.problem, needs: r.needs && { text: r.needs.text, command: r.needs.command } });
 
 function view(s: Side | undefined): PreviewSide {
   if (s === undefined) return { state: "off", port: null, address: null, lines: [], problem: null, startedAt: null, parts: [], notes: [], needs: null };

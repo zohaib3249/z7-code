@@ -118,8 +118,8 @@ export function registerDatabaseMethods(registry: MethodRegistry, dbs: Databases
 
   add("db.saved", () => ({ saved: dbs.saved() }));
   add("db.keep", (params) => {
-    const { id, name, sql, connectionId, database } = fields(params);
-    return dbs.keep({ id: orNull(id), name: textOf(name), sql: textOf(sql, MAX_SQL), connectionId: orNull(connectionId), database: orNull(database) });
+    const { id, name, about, sql, connectionId, database } = fields(params);
+    return dbs.keep({ id: orNull(id), name: textOf(name), ...(about === undefined ? {} : { about: orNull(about, 10_000) ?? "" }), sql: textOf(sql, MAX_SQL), connectionId: orNull(connectionId), database: orNull(database) });
   });
   add("db.forget", (params) => (dbs.forget(idOf(params)), {}));
   add("db.past", (params) => ({ past: dbs.past({ id: orNull(fields(params).id), text: textOf(fields(params).text) }) }));

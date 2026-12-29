@@ -1015,6 +1015,8 @@ export const migrations: readonly string[] = [
     DELETE FROM memories_words WHERE rowid = old.n;
   END;
   `,
+  // What a saved query is for, in the user's words.
+  `ALTER TABLE db_saved ADD COLUMN about TEXT NOT NULL DEFAULT '';`,
 ];
 
 /** What this app writes. */

@@ -145,15 +145,12 @@ export function QueryTab({ tab, onHistory }: { tab: Query; onHistory: (what: "sa
             <Button look="quiet" className={SMALL} title={`Lay the SQL out in lines (${keyName("⇧⌥F", "Shift+Alt+F")})`} onClick={layOut}>
               Format
             </Button>
+            <Button look="quiet" className={SMALL} disabled={tab.sql.trim() === ""} title={`${tab.savedId ? `Save what you changed in “${tab.title}”` : "Keep this query under a name, with a description"} (${keyName("⌘S", "Ctrl+S")})`} onClick={() => void save()}>
+              Save
+            </Button>
+            <IconButton icon="bookmark" label="Saved queries" className="size-7! pointer-coarse:size-10!" onClick={() => onHistory("saved")} />
             <IconButton icon="clock" label="What ran before" className="size-7! pointer-coarse:size-10!" onClick={() => onHistory("past")} />
-            <Menu
-              label="More for this query"
-              items={[
-                { text: tab.savedId ? `Save (${keyName("⌘S", "Ctrl+S")})` : `Save this query (${keyName("⌘S", "Ctrl+S")})`, onPick: () => void save() },
-                ...(tab.savedId ? [{ text: "Save under another name", onPick: () => setSaving(true) }] : []),
-                { text: "Saved queries", onPick: () => onHistory("saved") },
-              ]}
-            />
+            {tab.savedId && <Menu label="More for this query" items={[{ text: "Save under another name", onPick: () => setSaving(true) }]} />}
           </div>
         </Bar>
         {isOpen && !busy && (
@@ -183,7 +180,7 @@ export function QueryTab({ tab, onHistory }: { tab: Query; onHistory: (what: "sa
         )}
       </div>
       {run?.phase === "asks" && connection && <Statements title={run.checks.length === 1 ? "Run this change?" : "Run these statements?"} connection={connection} database={tab.database} checks={run.checks} note={run.asked.schema ? `Names without a schema are looked for in ${run.asked.schema}.` : undefined} onYes={(typed) => runs.yes(tab.id, typed)} onNo={() => (runs.no(tab.id), setTimeout(() => handle.current?.focus()))} />}
-      {saving && <SaveDialog tab={tab} onClose={() => setSaving(false)} onSaved={(s) => patch({ savedId: s.id, title: s.name })} />}
+      {saving && <SaveDialog of={{ id: null, name: /^Query \d+$/.test(tab.title) ? "" : tab.title, about: "", sql: tab.sql, connectionId: tab.connectionId, database: tab.database }} onClose={() => setSaving(false)} onSaved={(s) => patch({ savedId: s.id, title: s.name })} />}
     </div>
   );
 }

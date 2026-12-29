@@ -855,7 +855,8 @@ Look at, ask, change and manage databases: Postgres, MySQL, SQLite and SQL Serve
   not over a change somebody else made meanwhile. No key, no edits.
 - **Queries:** tabs, each with its own session, so a transaction stays with its tab. Stop ends it in the database. Errors show the place.
   The button says what it runs: what is marked, the statement at the cursor, or all. Rows read at most (100 to 10,000), Format, in Postgres
-  the schema that names are looked for in; the plan of a statement; saved queries; the last 2,000 that ran.
+  the schema that names are looked for in; the plan of a statement; saved queries, each with a name and a description, both searched
+  and changed in the list (Save and the list stand in the bar of the query); the last 2,000 that ran.
 - **Grid,** for tables and results: mark cells, rows and columns with mouse or keys (Shift, ⌘, ⌘A), several places too; their count, sum, average
   and range stand below. Copy as text, with names, CSV, JSON, INSERT, Markdown or a list for IN. Columns are sorted, moved, kept at the left,
   hidden; kept per table. Search in what is here (⌘F), one value or one row beside it. A result is sorted and filtered among the rows that

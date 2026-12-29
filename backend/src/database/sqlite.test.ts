@@ -159,6 +159,19 @@ test("a file that is none, or not there, is not made into one", async () => {
   assert.deepEqual(app.dbs.files({ path: app.home, like: "sqlite" }).files.map((f) => f.name), ["notes.db", "shop ü.db"]);
 });
 
+test("a saved query has a name and what it is for; saving its text again keeps both", () => {
+  const { dbs } = app;
+  const one = dbs.keep({ id: null, name: " Big pets ", about: " Who has more than one.\nFor the vet. ", sql: "SELECT 1", connectionId: ask, database: null });
+  assert.deepEqual([one.name, one.about], ["Big pets", "Who has more than one.\nFor the vet."]);
+  dbs.keep({ id: one.id, name: "Big pets", sql: "SELECT 2", connectionId: ask, database: null });
+  assert.deepEqual(dbs.saved().map((s) => [s.id, s.name, s.about, s.sql]), [[one.id, "Big pets", one.about, "SELECT 2"]]);
+  dbs.keep({ ...dbs.saved()[0]!, name: "Pets", about: "" });
+  assert.deepEqual(dbs.saved().map((s) => [s.name, s.about, s.sql]), [["Pets", "", "SELECT 2"]]);
+  assert.throws(() => dbs.keep({ id: null, name: "Long", about: "x".repeat(2_001), sql: "SELECT 1", connectionId: null, database: null }), /description is too long/);
+  dbs.forget(one.id);
+  assert.deepEqual(dbs.saved(), []);
+});
+
 test("the history keeps the last 2,000", () => {
   const add = app.db.prepare("INSERT INTO db_past (sql, connection_id, at, ms, ok) VALUES (?, 'x', '', 1, 1)");
   for (let i = 0; i < 2_100; i += 1) add.run(`select ${i}`);

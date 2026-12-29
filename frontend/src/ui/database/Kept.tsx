@@ -8,9 +8,11 @@ import { Button, Dialog, ErrorText, IconButton, TextField } from "../bits.tsx";
 import { useAnswer, useNow } from "../hooks.ts";
 import { useBench } from "./desk.tsx";
 
-export function SaveDialog({ tab, onClose, onSaved }: { tab: QueryTab; onClose: () => void; onSaved: (saved: DbSaved) => void }) {
+/** `of.id` = one that is saved already: only what it is called and what it is for change. */
+export function SaveDialog({ of, onClose, onSaved }: { of: Omit<DbSaved, "id" | "at"> & { id: string | null }; onClose: () => void; onSaved: (saved: DbSaved) => void }) {
   const { desk, say } = useBench();
-  const [name, setName] = useState(/^Query \d+$/.test(tab.title) ? "" : tab.title);
+  const [name, setName] = useState(of.name);
+  const [about, setAbout] = useState(of.about);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
@@ -18,7 +20,7 @@ export function SaveDialog({ tab, onClose, onSaved }: { tab: QueryTab; onClose: 
     if (busy || name.trim() === "") return;
     setBusy(true);
     try {
-      onSaved(await desk.client.request("db.keep", { id: null, name: name.trim(), sql: tab.sql, connectionId: tab.connectionId, database: tab.database }));
+      onSaved(await desk.client.request("db.keep", { ...of, name: name.trim(), about: about.trim() }));
       say(`Saved as ${name.trim()}`);
       onClose();
     } catch (err) {
@@ -27,11 +29,15 @@ export function SaveDialog({ tab, onClose, onSaved }: { tab: QueryTab; onClose: 
     }
   };
   return (
-    <Dialog title="Save this query" onClose={onClose}>
+    <Dialog title={of.id === null ? "Save this query" : "Name and description"} onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-4 p-4">
         <label className="flex flex-col gap-1.5 text-sm text-quiet">
           Name
           <TextField autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Orders of last month" autoComplete="off" />
+        </label>
+        <label className="flex flex-col gap-1.5 text-sm text-quiet">
+          Description (if you like)
+          <textarea value={about} maxLength={2000} onChange={(e) => setAbout(e.target.value)} placeholder="What it shows, and when you need it" className="field min-h-20 field-sizing-content max-h-[40vh] resize-none" />
         </label>
         <ErrorText>{error}</ErrorText>
         <div className="flex justify-end gap-2">
@@ -51,6 +57,7 @@ export function KeptDialog({ what, onWhat, onClose }: { what: "saved" | "past"; 
   const [typed, setTyped] = useState("");
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<DbSaved | null>(null);
   const now = useNow();
   useEffect(() => {
     const timer = setTimeout(() => setText(typed), 200);
@@ -59,7 +66,7 @@ export function KeptDialog({ what, onWhat, onClose }: { what: "saved" | "past"; 
   const saved = useAnswer(desk.client, "db.saved", what === "saved" ? {} : null, ["databases"]);
   const past = useAnswer(desk.client, "db.past", what === "past" ? { id: null, text } : null, []);
   const nameOf = (id: string | null) => connections.find((c) => c.id === id)?.fields.name ?? null;
-  const has = (s: DbSaved) => `${s.name} ${s.sql}`.toLowerCase().includes(text.trim().toLowerCase());
+  const has = (s: DbSaved) => `${s.name} ${s.about} ${s.sql}`.toLowerCase().includes(text.trim().toLowerCase());
   const open = (o: { sql: string; connectionId: string | null; database: string | null }, s?: DbSaved) => {
     desk.setTabs((t) => openQuery(t, { sql: o.sql, connectionId: nameOf(o.connectionId) === null ? null : o.connectionId, database: o.database, ...(s && { savedId: s.id, title: s.name }) }));
     onClose();
@@ -92,24 +99,40 @@ export function KeptDialog({ what, onWhat, onClose }: { what: "saved" | "past"; 
       <div className="min-h-0 flex-1 overflow-y-auto px-2">
         <ErrorText>{error ?? saved.error ?? past.error}</ErrorText>
         {!list && !saved.error && !past.error && <p className="p-3 text-sm text-quiet">Loading…</p>}
-        {list?.length === 0 && <p className="p-3 text-sm text-quiet">{text.trim() ? `Nothing found for “${text.trim()}”` : what === "saved" ? "Nothing saved yet. In a query, open the three dots and save it under a name." : "Nothing ran yet."}</p>}
+        {list?.length === 0 && <p className="p-3 text-sm text-quiet">{text.trim() ? `Nothing found for “${text.trim()}”` : what === "saved" ? "Nothing saved yet. Write a query and press Save." : "Nothing ran yet."}</p>}
         <ul>
           {list?.map((o) => (
             <li key={o.id} className="flex items-center border-b border-line hover:bg-raised">
               <button type="button" className={row} onClick={() => ("name" in o ? open(o, o) : open(o))}>
                 {"name" in o && <span className="w-full truncate text-sm font-medium">{o.name}</span>}
+                {"name" in o && o.about !== "" && <span className="line-clamp-2 w-full text-sm whitespace-pre-line [overflow-wrap:anywhere]">{o.about}</span>}
                 <span className={`w-full truncate font-mono text-xs ${"name" in o ? "text-quiet" : ""}`}>{o.sql.replace(/\s+/g, " ")}</span>
                 <span className="flex w-full gap-2 text-xs text-quiet">
-                  <span className="truncate">{where(o)}</span>
+                  {where(o) !== "" && <span className="truncate">{where(o)}</span>}
                   <span className="shrink-0">{age(o.at, now)}</span>
                   {"ok" in o && (o.ok ? <span className="shrink-0">{[o.rows !== null && countText(o.rows, "row"), timeText(o.ms)].filter(Boolean).join(", ")}</span> : <span className="shrink-0 text-bad">Failed</span>)}
                 </span>
               </button>
+              {"name" in o && (
+                <Button look="quiet" className="shrink-0 text-xs!" aria-label={`Change the name and description of ${o.name}`} onClick={() => setEditing(o)}>
+                  Change
+                </Button>
+              )}
               {"name" in o && <IconButton icon="close" label={`Remove ${o.name} from the saved ones`} onClick={() => void forget(o)} />}
             </li>
           ))}
         </ul>
       </div>
+      {editing && (
+        <SaveDialog
+          of={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(s) => {
+            desk.setTabs((t) => t.all.reduce((all, tab) => (tab.kind === "query" && tab.savedId === s.id ? change<QueryTab>(all, tab.id, { title: s.name }) : all), t));
+            saved.refresh();
+          }}
+        />
+      )}
     </Dialog>
   );
 }

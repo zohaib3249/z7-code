@@ -7,6 +7,7 @@ import type { Ran } from "./runs.ts";
 
 const MAX_PAST = 2_000;
 const MAX_KEPT_TEXT = 100_000;
+const MAX_ABOUT = 2_000;
 
 /** Queries the user saved, and the last ones that ran. */
 export class Kept {
@@ -16,17 +17,19 @@ export class Kept {
   }
 
   saved(): DbSaved[] {
-    return this.db.prepare("SELECT id, name, sql, connection_id AS connectionId, database, at FROM db_saved ORDER BY name COLLATE NOCASE").all() as unknown as DbSaved[];
+    return this.db.prepare("SELECT id, name, about, sql, connection_id AS connectionId, database, at FROM db_saved ORDER BY name COLLATE NOCASE").all() as unknown as DbSaved[];
   }
-  keep({ id, name, sql, connectionId, database }: { id: string | null; name: string; sql: string; connectionId: string | null; database: string | null }): DbSaved {
+  keep({ id, name, about, sql, connectionId, database }: { id: string | null; name: string; about?: string; sql: string; connectionId: string | null; database: string | null }): DbSaved {
     const title = name.trim();
     if (title === "" || title.length > 200) throw new AppError("bad_request", "Give the query a name of up to 200 letters.");
     if (sql.trim() === "") throw new AppError("bad_request", "There is nothing to save yet. Write the query first.");
     if (holdsPassword(sql, true)) throw new AppError("bad_request", "This query has a password in it, and saved queries are not hidden. Take it out and save it again.");
-    const saved: DbSaved = { id: id ?? randomUUID(), name: title, sql, connectionId, database, at: new Date().toISOString() };
+    if (about !== undefined && about.trim().length > MAX_ABOUT) throw new AppError("bad_request", `The description is too long. Keep it under ${MAX_ABOUT.toLocaleString("en")} letters.`);
+    const before = id === null ? undefined : (this.db.prepare("SELECT about FROM db_saved WHERE id = ?").get(id) as { about: string } | undefined);
+    const saved: DbSaved = { id: id ?? randomUUID(), name: title, about: about?.trim() ?? before?.about ?? "", sql, connectionId, database, at: new Date().toISOString() };
     this.db
-      .prepare("INSERT INTO db_saved (id, name, sql, connection_id, database, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, sql = excluded.sql, connection_id = excluded.connection_id, database = excluded.database, at = excluded.at")
-      .run(saved.id, saved.name, saved.sql, saved.connectionId, saved.database, saved.at);
+      .prepare("INSERT INTO db_saved (id, name, about, sql, connection_id, database, at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, about = excluded.about, sql = excluded.sql, connection_id = excluded.connection_id, database = excluded.database, at = excluded.at")
+      .run(saved.id, saved.name, saved.about, saved.sql, saved.connectionId, saved.database, saved.at);
     return saved;
   }
   forget(id: string): void {

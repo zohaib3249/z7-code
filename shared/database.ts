@@ -210,7 +210,7 @@ export type DbTask =
   | { do: "index.drop"; schema: string | null; table: string; name: string }
   | { do: "session.stop"; id: string; /** False = only its statement. */ whole: boolean };
 
-export interface DbSaved { id: string; name: string; sql: string; connectionId: string | null; database: string | null; at: string }
+export interface DbSaved { id: string; name: string; /** What it is for, "" = nothing written. */ about: string; sql: string; connectionId: string | null; database: string | null; at: string }
 export interface DbPast { id: string; sql: string; connectionId: string; database: string | null; at: string; ms: number; ok: boolean; rows: number | null }
 
 export interface KubeTarget { kind: "service" | "deployment" | "statefulset" | "pod"; name: string; containers: string[]; ports: number[]; ready: boolean }
@@ -294,7 +294,8 @@ export interface DatabaseMethods {
   "db.importLook": { params: { path: string }; result: { columns: string[]; rows: string[][] } };
 
   "db.saved": { params: Record<string, never>; result: { saved: DbSaved[] } };
-  "db.keep": { params: { id: string | null; name: string; sql: string; connectionId: string | null; database: string | null }; result: DbSaved };
+  /** `about` left out = as it was. */
+  "db.keep": { params: { id: string | null; name: string; about?: string; sql: string; connectionId: string | null; database: string | null }; result: DbSaved };
   "db.forget": { params: { id: string }; result: Record<string, never> };
   "db.past": { params: { id: string | null; text: string }; result: { past: DbPast[] } };
 

@@ -132,6 +132,7 @@ function agentsText(all: readonly HelperSnapshot[]): string {
   return `# Helpers (sub-agents) you can start
 A helper and a sub-agent are the same: another agent that you start with the Agent tool and that works for you. The tool lists them, each with what it is for; only those are here.${made.length > 0 ? ` Made for this repo: ${names(made)}. When the job is what one of them is for, or a page links to its file (agents/<name>/…), start it before you open code yourself.` : ""}${others.length > 0 ? ` For other repos, only to look there: ${names(others)}.` : ""}${general ? ` ${HELPER} looks up facts; send independent questions to one ${HELPER} each, all in one message.` : ""}
 - Split the work. When a job has parts that don't need each other, start one helper for each, all in one message, and they work at the same time: looking in several places, building parts in separate files, testing beside a review. Give each its own files, because two that change the same file overwrite each other. Do one part yourself, or put the parts together when they are back.
+- Pick each by the kind of work, and give it a direction of its own: which part is its, where that ends and who has the rest, what to look for first, and what you want back. The same agent can be started several times, each with another part: three reviewers for three areas. Name the part in the description, because the user tells them apart by it.
 - Also start one when you need only the conclusion of a lot of reading, or when finished work should be checked by somebody who didn't do it. What takes you a few steps, do yourself: starting one costs more than that, and you see only its report.
 - It knows only what you write: the goal, what was found (names, files, lines), what the user decided, the rules and the skill that fit, by name, what must stay as it is, and what you want back.
 - It works beside you, and you are told when it is done. Until then do what doesn't depend on it, or end your turn with one short sentence. Don't poll, sleep or do its work yourself.
@@ -163,8 +164,10 @@ const toLookUp = (lines: readonly string[]) => (lines.length === 0 ? "" : `# Too
 /** How many helpers one helper may start, and all of them together in one answer. */
 export const MOST_STARTS = 4;
 export const MOST_IN_ANSWER = 12;
-const startsText = (starts: readonly string[] = [], /** Every agent of the chat. */ all = false) => (starts.length === 0 ? "" : `# Your own helpers (sub-agents)
-You may start ${all ? "any agent the Agent tool lists" : starts.join(", ")} with the Agent tool, at most ${MOST_STARTS}, all in one message so that they work at the same time: for a separate part, for what another knows better, or to check your finished work. They know only what you write: the goal, what is known, where to look, the rules that fit, what you want back. They may do no more than you, change no files and start nobody. Say in your answer what they found.`);
+/** One that changes no files can hand parts of a big job to more of its own kind. One that does can't: what it starts changes nothing. */
+const ownKind = (h: Pick<HelperSnapshot, "uses" | "starts">) => (h.starts?.length ?? 0) > 0 && !h.uses.includes("change");
+const startsText = (starts: readonly string[] = [], /** Every agent of the chat. */ all = false, /** Its own name, when it may start more of its kind. */ own: string | null = null) => (starts.length === 0 ? "" : `# Your own helpers (sub-agents)
+You may start ${all ? "any agent the Agent tool lists" : starts.join(", ")} with the Agent tool, at most ${MOST_STARTS}, all in one message so that they work at the same time: for a separate part, for what another knows better, or to check your finished work.${own === null ? "" : ` When your own job is too big for one, split it and start another ${own} for each part, not an agent that is made for other work.`} Give each one part, with its borders, so that no two do the same. They know only what you write: the goal, what is known, where to look, the rules that fit, what you want back. They may do no more than you, change no files and start nobody. Say in your answer what they found.`);
 
 /** The chat's agent as the provider needs it, and what it may read outside the repo. First who it is and the mode, as the user picked them; then what it can call on, each only by what it is for; then the rules and the place. */
 export function agentForSession(snapshot: AgentSnapshot, { copies, rules, connected = "", ticket = "", place = null, nowhere = "", mode = "", changing = "", gives, lead = "", leadTools = [], helperTools, readTools = [], notes = false, toolLines = () => [], toolsOf = () => [], skills = [], byItself = false }: SessionParts): Pick<SessionSkills, "agent" | "instructions" | "readFolders"> {
@@ -188,7 +191,7 @@ export function agentForSession(snapshot: AgentSnapshot, { copies, rules, connec
     helpers: snapshot.helpers.map((h) => {
       const { prompt, folder } = promptOf(h, copies, h.uses, true);
       folders.push(folder, ...(h.of?.folders ?? []));
-      return { name: h.name, title: h.title, description: h.description, prompt: [prompt, HELPER_NOTES_TEXT, startsText(h.starts, h.starts?.length === snapshot.helpers.filter((o) => o !== h && !o.of).length), ...(h.of ? [h.of.text, ticket] : [told(h, [], true)])].filter(Boolean).join("\n\n"), model: h.model, uses: h.uses, tools: toolsOf(h.name), never: h.never ?? [], ask: h.ask ?? [], skills: (h.skills ?? []).filter((n) => skills.some((s) => s.name === n)), ...(h.starts?.length ? { starts: h.starts } : {}), ...(h.of === undefined ? {} : { repo: h.of.repo }), ...(h.of?.root === undefined ? {} : { root: h.of.root }) };
+      return { name: h.name, title: h.title, description: h.description, prompt: [prompt, HELPER_NOTES_TEXT, startsText(h.starts, h.starts?.length === snapshot.helpers.filter((o) => o !== h && !o.of).length, ownKind(h) ? h.name : null), ...(h.of ? [h.of.text, ticket] : [told(h, [], true)])].filter(Boolean).join("\n\n"), model: h.model, uses: h.uses, tools: toolsOf(h.name), never: h.never ?? [], ask: h.ask ?? [], skills: (h.skills ?? []).filter((n) => skills.some((s) => s.name === n)), ...(h.starts?.length ? { starts: ownKind(h) && !h.starts.includes(h.name) ? [...h.starts, h.name] : h.starts } : {}), ...(h.of === undefined ? {} : { repo: h.of.repo }), ...(h.of?.root === undefined ? {} : { root: h.of.root }) };
     }),
   };
   const others = [...new Set(snapshot.helpers.flatMap((h) => h.uses))].filter((u) => !snapshot.uses.includes(u));
@@ -203,7 +206,7 @@ export function agentForSession(snapshot: AgentSnapshot, { copies, rules, connec
 export function asStarted(agent: SessionAgent | null, { helper, above: names = [] }: ToolCall): { agent: SessionAgent | null; above: SessionHelper[] } {
   const me = agent?.helpers.find((h) => h.name === helper);
   if (!agent || !me) return { agent, above: [] };
-  const above = agent.helpers.filter((h) => (names === null ? h !== me && h.starts?.includes(me.name) : names.includes(h.name)));
+  const above = agent.helpers.filter((h) => (names === null ? (h !== me || !h.uses.includes("change")) && h.starts?.includes(me.name) : names.includes(h.name)));
   if (names !== null && names.some((n) => !above.some((h) => h.name === n))) return { agent: { ...agent, helpers: agent.helpers.filter((h) => h !== me) }, above }; // by one that is not in the chat
   if (above.length === 0) return { agent, above };
   const all = (test: (h: SessionHelper) => boolean) => above.every(test);
@@ -276,7 +279,7 @@ function helperStarts(agent: SessionAgent | null, { tool, input, helper, above, 
   if (above == null) return `Blocked: it is not clear who started ${who.title}, so it can't start another helper. ${instead}`;
   if (above.length > 0) return `Blocked: ${who.title} was started by a helper, and goes no deeper. ${instead}`;
   const wanted = typeof input.subagent_type === "string" ? input.subagent_type : "";
-  if (wanted === who.name || !who.starts.includes(wanted) || !agent!.helpers.some((h) => h.name === wanted)) return `Blocked: ${who.title} may only start ${who.starts.join(", ")}. ${instead}`;
+  if ((wanted === who.name && who.uses.includes("change")) || !who.starts.includes(wanted) || !agent!.helpers.some((h) => h.name === wanted)) return `Blocked: ${who.title} may only start ${who.starts.join(", ")}. ${instead}`;
   if ((before?.mine ?? 0) >= MOST_STARTS) return `Blocked: ${who.title} already started ${MOST_STARTS} helpers, and more are not allowed. ${instead}`;
   if ((before?.inAnswer ?? 0) >= MOST_IN_ANSWER) return `Blocked: the helpers in this answer already started ${MOST_IN_ANSWER} more, and that is the most. ${instead}`;
   return null;

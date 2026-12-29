@@ -18,7 +18,7 @@ const isHelper = (r: ApiRequest, name: string) => wordsOf(r.system).includes(`Yo
 const toolsOf = (r: ApiRequest) => (r.tools ?? []).map((t) => t.name);
 
 /** `lead` and `helper` = what each does next, one step per request. */
-async function start(t: TestContext, plan: (dir: string) => { helper: string; lead: ApiBlock[]; does: ApiBlock[]; others?: Record<string, ApiBlock[]> }, by: { agent: string | null; title: string; mode?: "default" | "plan"; /** What the user added before. */ before?: (home: ReturnType<typeof rulesHome>) => Promise<void> } = { agent: "lead", title: "Team" }) {
+async function start(t: TestContext, plan: (dir: string) => { helper: string; lead: ApiBlock[]; does: ApiBlock[]; others?: Record<string, ApiBlock[] | ((r: ApiRequest) => ApiBlock[])> }, by: { agent: string | null; title: string; mode?: "default" | "plan"; /** What the user added before. */ before?: (home: ReturnType<typeof rulesHome>) => Promise<void> } = { agent: "lead", title: "Team" }) {
   let session: ClaudeSession | undefined;
   let api: Awaited<ReturnType<typeof fakeClaudeApi>> | undefined;
   // Before its folder goes away: Claude Code still writes there until it has ended.
@@ -35,9 +35,9 @@ async function start(t: TestContext, plan: (dir: string) => { helper: string; le
   mkdirSync(join(dir, "config"));
   const lead = [...steps.lead];
   const does = [...steps.does];
-  const others = Object.entries(steps.others ?? {}).map(([name, next]) => ({ name, next: [...next] }));
+  const others = Object.entries(steps.others ?? {}).map(([name, next]) => ({ name, next: typeof next === "function" ? next : ((all) => () => all.splice(0, 1))([...next]) }));
   const other = (r: ApiRequest) => others.find((o) => isHelper(r, o.name));
-  api = await fakeClaudeApi((r) => (other(r) ? [other(r)!.next.shift() ?? { text: "HELPER-DONE" }] : isHelper(r, steps.helper) ? [does.shift() ?? { text: "HELPER-DONE" }] : isHelper(r, by.title) ? [lead.shift() ?? { text: "All done." }] : [{ text: "ok" }]));
+  api = await fakeClaudeApi((r) => (other(r) ? ((say) => (say.length > 0 ? say : [{ text: "HELPER-DONE" }]))(other(r)!.next(r)) : isHelper(r, steps.helper) ? [does.shift() ?? { text: "HELPER-DONE" }] : isHelper(r, by.title) ? [lead.shift() ?? { text: "All done." }] : [{ text: "ok" }]));
   const provider = new ClaudeProvider({
     env: { PATH: process.env.PATH, HOME: join(dir, "home"), CLAUDE_CONFIG_DIR: join(dir, "home/.claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
     check: (opts, call) => team.check(opts, call),
@@ -88,7 +88,7 @@ test("the lead opens a skill and a page by itself, and a helper asks the user a 
   assert.doesNotMatch(told, /You lead the work|PERSONAL/);
   assert.ok(["Read", "Skill", "mcp__user__ask"].every((n) => toolsOf(helper[0]!).includes(n)));
   assert.deepEqual(toolsOf(helper[0]!).filter((n) => ["Edit", "Write", "Bash", "WebFetch", "Agent", "Task", "Workflow"].includes(n)), ["Agent"]);
-  assert.match(wordsOf(helper[1]!.messages.at(-1)), /Blocked: Points investigator may only start [^.]*helper\./, "nobody that is not in the chat");
+  assert.match(wordsOf(helper[1]!.messages.at(-1)), /Blocked: Points investigator may only start [^.]*helper, points-investigator\./, "nobody that is not in the chat");
   assert.equal(by("Coder").length, 0);
   assert.match(wordsOf(helper[2]!.messages.at(-1)), /The user answered:\ndev, please/);
   assert.match(wordsOf(lead.at(-1)!.messages.at(-1)), /HELPER-DONE/, "its result comes back");
@@ -113,6 +113,17 @@ test("a helper asks before it changes a file; a no is told to it and Stop ends i
   assert.equal(existsSync(join(dir, "demo-rewards/a.txt")) || existsSync(join(dir, "demo-rewards/b.txt")), false);
 });
 
+test("a big job of one that changes nothing: it starts more of its own kind, and those start nobody", { timeout: 90_000 }, async (t) => {
+  const part = (n: number) => ({ tool: "Agent", input: { subagent_type: "planner", description: `Part ${n}`, prompt: `PART-${n}` } });
+  const { events, session, by } = await start(t, () => ({ helper: "Coder", lead: [part(0)], does: [], others: { Planner: (r) => (/tool_result/.test(wordsOf(r.messages)) ? [] : /PART-0/.test(wordsOf(r.messages)) ? [part(1), part(2)] : [part(3)]) } }));
+  const done = (await ask(session, "Plan it")).at(-1)!;
+  assert.ok(done.type === "turn.done" && done.status === "completed");
+  const all = by("Planner").map((r) => wordsOf(r.messages));
+  const first = all.filter((w) => w.includes("PART-0")).at(-1)!;
+  assert.doesNotMatch(first, /Blocked/);
+  for (const n of [1, 2]) assert.match(all.filter((w) => w.includes(`PART-${n}`) && !w.includes("PART-0")).at(-1)!, /No such tool available: Agent/);
+});
+
 // Four levels are tried: the lead, the coder, its tester, and whom that one wants.
 test("a helper starts its own, one level deep: who started whom is known, and the deeper one changes nothing", { timeout: 90_000 }, async (t) => {
   const agent = (type: string) => ({ tool: "Agent", input: { subagent_type: type, description: type, prompt: "Check it" } });
@@ -131,6 +142,8 @@ test("a helper starts its own, one level deep: who started whom is known, and th
   assert.equal(coder.match(/Blocked: Coder may only start planner, debugger, tester, reviewer, ui-designer, points-investigator, helper\./g)?.length, 3);
   assert.equal(coder.match(/HELPER-DONE/g)?.length, 4);
   assert.match(coder, /Blocked: Coder already started 4 helpers/);
+  const refused = events.flatMap((e) => (e.type === "tool.done" && e.isError && /Coder (may only|already)/.test(e.output) ? [e.output] : []));
+  assert.ok(refused.length >= 4 && refused.every((o) => o.startsWith("Blocked: ")), "without the words of Claude Code before it");
   const tester = wordsOf(by("Tester").find((r) => r.messages.length > 8)!.messages);
   assert.doesNotMatch(tester, /HELPER-DONE/);
   assert.match(tester, /Tester changes no files when another helper started it/);

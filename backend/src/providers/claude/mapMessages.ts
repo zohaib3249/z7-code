@@ -15,6 +15,8 @@ const tokensOf = (u: Usage): Tokens => ({ input: u.input_tokens ?? 0, output: u.
 const NO_TOKENS: Tokens = { input: 0, output: 0, cacheWritten: 0, cacheRead: 0 };
 const plus = (a: Tokens, b: Tokens): Tokens => ({ input: a.input + b.input, output: a.output + b.output, cacheWritten: a.cacheWritten + b.cacheWritten, cacheRead: a.cacheRead + b.cacheRead });
 /** "claude-haiku-5-5" is "claude-haiku-5-5-20260101". */
+/** Claude Code writes this before what our own check says. */
+const BY_HOOK = /^PreToolUse:\S+ hook error:\s*/;
 const isModel = (a: string, b: string) => a.startsWith(b) || b.startsWith(a);
 /** When what a helper wrote can't be told apart: about this many letters are one token. */
 const LETTERS_PER_TOKEN = 3.5;
@@ -244,7 +246,7 @@ export class MessageMapper {
       if (block.is_error === true) this.failedCalls.add(block.tool_use_id);
       // Only the new step of a list is of use in parts; the rest is text already.
       const data = (msg.tool_use_result as { task?: unknown } | null | undefined)?.task === undefined ? undefined : msg.tool_use_result;
-      out.push({ type: "tool.done", toolUseId: block.tool_use_id, output: resultText(block.content), isError: block.is_error === true, ...(data === undefined ? {} : { data }) });
+      out.push({ type: "tool.done", toolUseId: block.tool_use_id, output: block.is_error === true ? resultText(block.content).replace(BY_HOOK, "") : resultText(block.content), isError: block.is_error === true, ...(data === undefined ? {} : { data }) });
     }
     return out;
   }

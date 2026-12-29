@@ -2,6 +2,16 @@
 
 What is new in each version of Z7 Code, the newest first.
 
+## Not released yet
+
+### Better
+
+- **Big jobs are split better.** A reviewer or planner can hand parts of its job to more of its own kind, and each agent gets a direction of its own.
+
+### Fixed
+
+- A refused step showed technical words before the reason, and a refused start of an agent counted as a real one.
+
 ## 0.4.0 (29 December 2026)
 
 ### New

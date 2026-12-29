@@ -78,7 +78,7 @@ const team: SessionAgent = {
   helpers: [
     helperOf("coder", ["read", "change", "commands"], { starts: ["tester", "looker", "gone", "coder"], tools: ["db"], never: ["run psql"] }),
     helperOf("tester", ["read", "change", "commands"], { starts: ["looker"], tools: ["db", "chart"] }),
-    helperOf("planner", ["read"], { starts: ["tester"] }),
+    helperOf("planner", ["read"], { starts: ["tester", "planner"] }),
     helperOf("looker", ["read", "web"]),
   ],
 };
@@ -89,7 +89,9 @@ test("a helper starts only who is on its list, one level deep, and only a few", 
   assert.equal(start("looker", "tester"), null);
   assert.match(start("planner", "coder")!, /may only start tester/);
   assert.match(start("gone", "coder")!, /may only start/, "on the list, but not in this chat");
-  assert.match(start("coder", "coder")!, /may only start/, "never itself");
+  assert.match(start("coder", "coder")!, /may only start/, "it would change nothing");
+  assert.equal(start("planner", "planner"), null, "a part of its own job");
+  assert.match(start("planner", "planner", { above: ["planner"] })!, /goes no deeper/);
   for (const odd of ["general-purpose", "fork", "Tester", "", undefined]) assert.match(start(odd, "coder")!, /may only start/, String(odd));
   assert.match(start("tester", "looker")!, /can't start another/);
   assert.match(start("tester", "stranger")!, /can't start another/);

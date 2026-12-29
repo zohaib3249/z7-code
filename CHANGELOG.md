@@ -2,13 +2,17 @@
 
 What is new in each version of Z7 Code, the newest first.
 
-## Not released yet
+## 0.5.1 (29 December 2026)
 
 ### Better
 
 - **Claude accounts you don’t use stay signed in.** While the app is open, it renews the sign-in of each account several times a day, also when no chat uses it.
 - **Much smaller downloads.** The Mac app is about 240 MB instead of 394, and the one for Windows no longer carries Claude Code twice.
 - **No warning from Apple.** The Mac app is installed and updated with one line in Terminal, which the app shows you, so “Apple could not verify…” does not come up.
+
+  ```
+  gh api -H "Accept: application/vnd.github.raw" repos/zohaib3249/z7-code/contents/desktop/install-mac.sh | bash
+  ```
 
 ### Fixed
 

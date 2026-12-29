@@ -559,15 +559,19 @@ Never, Ask me first, Stop at. Add, change, remove (built-in ones can't be remove
 ### 15. Inbox (`Inbox`)
 Every decision in one list, oldest danger first, with its own page: allow something, answer a question, plan ready, a
 drafted reply or review to send, a ticket that is due, something Claude was asked to do in the app (5). Below: what agents do now and did today.
+- **One list, newest first** (asked for by the user on 29 Dec; `backend/src/inbox/feed.ts`, `frontend/src/pages/Inbox.tsx`): "Needs you" on top, then Today, Yesterday, This week, Older. One row for each
+  pull request, issue, ticket or chat, however much happened there. What is new is bold until it was opened. Tabs: All, Needs you, Mentions, Archived.
+- **Archive** takes a row out of the way until something new happens there; then it comes back by itself. What needs the user can't be lost that way: it stays under Automations too.
+- **Mentions** are found wherever the user's name stands: issues, pull requests (also closed ones), discussions, and text and comments of Jira tickets, 30 days back the first time.
+  Those from before start no automation. Mentions of a whole team are not looked for.
 - A decision is one record. Answered in the chat, it leaves the Inbox, and the other way round.
 - Edge: answered twice; the chat ended meanwhile; pull request merged meanwhile; empty; 100 items; ticket moved to
   someone else; sending fails (the draft stays).
 
 ### 16. Automations (`Automations`), changed by the user on 22 Dec, build this version
-Left: "Connected", a tree: Jira, its boards, their tickets (18), and GitHub, what waits for your review (20), accounts, repos,
-pull requests. Every level folds and remembers it, and says how many below it need you; so does the left bar.
-Middle: the picked one, what happened, and a drafted reply with Send, Edit, Skip. Below: automations with
-on/off, Run now, Edit (what it does, where, when to stop), recent runs, and "Add your own" in plain words.
+Four tabs since 29 Dec, because all of it on one page was too much: **Automations** (on/off, Run now, Edit, "Add your own" in plain words, ideas folded), **Activity** (what ran),
+**Pull requests** ("Waiting for your review" first (20), then by repo) and **Tickets** (Jira, its boards (18)). A number says how many need the user.
+A picked pull request or ticket shows what happened, and a drafted reply with Send, Edit, Skip.
 - The five built-in ones on the page. Own ones: Claude turns the sentence into when/what/where, the user sees that
   before it turns on.
 - **Chats that start by themselves** are normal chats: in the left bar with a sign "started by …", they open, can be
@@ -618,9 +622,11 @@ file of the repo and changes nothing there.
 - **Drawings in a page** (`frontend/src/kit/diagrams.tsx`): `Architecture`, the parts of a system in layers with numbered lines that
   are told below; its lines never run through a box (`lines.ts`), and pointing at a part shows what belongs to it. `Diagram`, all
   that Mermaid can: sequence, tables, classes, states, flows, in the page's colours. Both work on a phone and in a saved file.
-- **Designs:** the agent is told what belongs in a high-level (HLD) and a low-level design (LLD), and that every part in it is read
-  in the code. The tab Artifacts has "New" with HLD, LLD, step by step, map of the database, flow and report: a click puts the first
-  words into the message.
+- **Anything** (asked for by the user on 29 Dec, in place of fixed kinds of designs): a tool, prototype, dashboard, game, slides, simulation, editor. The agent gets no template, only
+  how to find the form for a wish. For a design every part in it is read in the code. "New" in the tab offers a few beginnings; a click puts the first words into the message.
+- **It remembers:** what is ticked, typed or moved in one is there the next time, also in its next version (`useSaved`, or `localStorage` in a page). It is kept in the app for that
+  artifact only, up to 500 KB, and the agent sees it when it reads the artifact.
+- **It talks back:** a button in it can put words into the user's message (`say`), only after a press in it. The user reads and sends them.
 - **Own page "Artifacts", in the list of Settings:** all of them with small pictures, search, by repo and chat, pin, rename, delete
   (can be brought back for 30 days). Full window with its own address.
 - **Versions:** every change is a version; look back, compare, go back to one.
@@ -651,7 +657,7 @@ No page of its own: Jira is the first part of the tree in Automations. Old addre
   folder for each chat, gone with the chat (`backend/src/jira/ticketFolder.ts`): pictures, PDF and text, up to 10 MB each, 40 MB
   together, the newest 20. What could not be fetched is said in the chat. The sign-in only goes to the connected Jira. Looked at
   again before a message, at most every 30 seconds, and only read again when the ticket changed.
-- Only the user's click writes in Jira, never an agent.
+- An agent writes in Jira only when the user asked for it in the chat, and only after the user pressed yes on a card that shows the exact words or the change.
 - Edge: Jira not connected (link to Settings), signed out, away (what was there stays), no boards (it says so, own tickets
   stay), 40 boards (search, "Show more"), a board with hundreds of tickets, wrong number, someone else moved it meanwhile,
   phone width.
@@ -721,7 +727,9 @@ and one opens in the middle there. Old addresses `/reviews` and `/reviews/<key>`
 in the chat a press on it shows what was said.
 - **Meeting:** drop, choose or paste a transcript (Google Meet, Google Docs, .docx, .txt, .vtt, .srt, .md), no account needed.
   Look first: name, day, people, length. Take all of it, certain people, or a stretch of time; a short summary with it or instead.
-- **Google Meet (optional):** the newest transcripts from the user's Drive, through a Google app of their own. It sees only files Meet made.
+- **Google Meet (optional):** the newest transcripts from the user's Drive, with the user's Google sign-in. It sees only files Meet made.
+  **Signing in** (easier since 29 Dec): one press, when the app was built with a registration at Google (`backend/src/google/client.json`, from the secret `GOOGLE_CLIENT` of the
+  repo, a file "client_secret_….json" of the type Desktop app). Else three links and that file dropped in; colleagues can use the same one.
 - **Slack:** a thread by its link, a stretch of a channel, or a search, with the user's own token. A Slack link in the message
   offers "Add this Slack thread"; nothing is read before the press.
 - **Resources:** a tab beside the chat once it was given something, before that behind "+", also without a repo: its ticket, meetings, Slack and files, with when they were added, their
@@ -830,7 +838,12 @@ Connect to servers over ssh and to Kubernetes clusters, look at them, work on th
   Stopping and removing ask first. Volumes are only removed one by one, never by clearing up. When Docker is set to work on another computer, the page says so.
   Agents use it with the tool `servers`: on a server by the switch of that server, on this computer by its own. Until the user picks something there, they look, and ask
   before each change with that tool; `docker` in Bash goes by the guardrails of the chat. Once the user picked, that also holds for `docker` in Bash.
-- **The list** has three parts that fold up and stay so: Servers (VPS), Kubernetes (EKS), Docker. A search looks into folded ones too.
+- **Keys and servers of ssh** (asked for by the user on 29 Dec; `backend/src/servers/keep.ts`): the form lists the keys on this computer with what they are used for, and the servers from the
+  settings of ssh; one that is only reached over another server is signed in to "like in my terminal". Of a key only its first line is looked at. "Another file" for the rest.
+- **Local network** (29 Dec; `backend/src/servers/lan.ts`, `ui/servers/LocalNetwork.tsx`): servers with an address of the local network have their own part in the list. "Find computers" asks each address
+  nearby whether it takes ssh, on a press only, and says which are saved. A saved one is tried at its last address first; when it isn't there, or somebody else is, it is looked for by its fingerprint and the new address
+  is kept. With another fingerprint it is never taken for the same. Not over a VPN, and not for "like in my terminal".
+- **The list** has four parts that fold up and stay so: Servers (VPS), Local network, Kubernetes (EKS), Docker. A search looks into folded ones too.
 - **Commands:** saved ones with fields like `{{service}}`, on one or several servers, output per server. They also stand beside every open terminal of a server,
   a container or a pod (`ui/servers/Saved.tsx`), each with Paste (written, not run) and Run; New, or marked text of the terminal, saves one. Each is for everywhere or for chosen places.
 - **Clusters:** those in the user's Kubernetes settings, grouped by AWS account and region. "Add" by profile, region and name writes into a file of the app.

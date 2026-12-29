@@ -10,7 +10,9 @@ import { pipeline } from "node:stream/promises";
 const NOT_THESE = /^(docker-desktop|rancher-desktop|podman)/i;
 /** Every one of them is there after `NEEDS`. `gh` may be missing: the app says how to get it. */
 const COMMANDS = ["bwrap", "lsof", "git", "ps", "tar"];
-const PACKAGES = "bubblewrap lsof git procps tar ca-certificates zip";
+/** What the Node of the app is linked to. A fresh Ubuntu does not have all of it. */
+const LIBRARIES = { "libatomic.so.1": "libatomic1", "libstdc++.so.6": "libstdc++6" };
+const PACKAGES = `bubblewrap lsof git procps tar ca-certificates zip ${Object.values(LIBRARIES).join(" ")}`;
 
 /** For the user: what is wrong, what to do, and what this app can do about it. */
 export class Missing extends Error {
@@ -58,6 +60,8 @@ echo "z7-uid=$(id -u)"
 echo "z7-kernel=$(uname -r)"
 missing=
 for c in ${COMMANDS.join(" ")}; do command -v $c >/dev/null 2>&1 || missing="$missing $c"; done
+libs=$(/sbin/ldconfig -p 2>/dev/null)
+for l in ${Object.keys(LIBRARIES).join(" ")}; do case "$libs" in ""|*"$l"*) ;; *) missing="$missing $l" ;; esac; done
 echo "z7-missing=$missing"
 command -v apt-get >/dev/null 2>&1 && echo z7-apt=yes
 command -v gh >/dev/null 2>&1 && echo z7-gh=yes

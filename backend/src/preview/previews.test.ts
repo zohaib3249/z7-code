@@ -15,6 +15,7 @@ import { startTestServer, TestClient } from "../test/wsHarness.ts";
 import { until } from "../test/fakeClaude.ts";
 import { guessCommands, usualPort, withPort, wordsOf } from "./command.ts";
 import { browserPath, lookTool } from "./look.ts";
+import { usePageTool } from "./usePage.ts";
 import { Previews } from "./previews.ts";
 import { startProxy } from "./proxy.ts";
 
@@ -415,4 +416,24 @@ test("Claude looks at the page: a picture, its errors, and only pages of the rep
   s.put("mode", "fails");
   await s.previews.stop(s.id);
   await assert.rejects(tool.run({ page: "/", width: "wide" }), /did not start[\s\S]*no database/);
+});
+
+test("Claude uses the page: types, picks, presses, and hears where it got stuck", { skip: browserPath() === null && "no browser here" }, async (t) => {
+  const s = await setup(t);
+  s.put("text", `<title>Shop</title><label>Name <input id=n></label><label>Size<select id=z><option>Small<option>Large</select></label><button disabled>Pay</button><button onclick="document.getElementById('o').textContent='Hello '+n.value+', '+z.value">Save it</button><p id=o></p><a href="https://example.com/">Away</a>
+<input placeholder="Search" onkeydown="if(event.key==='Enter')document.title='Found '+this.value">`);
+  await s.say();
+  const tool = usePageTool(s.previews, s.id);
+  assert.equal(tool.changes, true, "so the chat's mode decides whether the user is asked");
+  const use = async (steps: unknown, page = "/") => (await tool.run({ page, steps } as never)) as { text: string; jpeg: string };
+  const good = await use([{ do: "type", on: "Name", text: "Ada" }, { do: "type", on: "Size", text: "large" }, { do: "click", on: "save it" }, { do: "see", text: "Hello Ada, Large" }, { do: "type", on: "Search", text: "hat" }, { do: "press", text: "Enter" }]);
+  assert.match(good.text, /^All 6 steps done\.\nNow at \/\. Title: "Found hat"\.\nNo errors in the page\.\nThe page says:\n[\s\S]*Hello Ada, Large/);
+  assert.equal(Buffer.from(good.jpeg, "base64").subarray(0, 2).toString("hex"), "ffd8");
+  assert.match((await use([{ do: "click", on: "Buy" }])).text, /^Stopped at step 1 of 1: “Buy” was not found\. What is there: [^\n]*Save it/);
+  assert.match((await use([{ do: "click", on: "Pay" }])).text, /switched off/);
+  assert.match((await use([{ do: "type", on: "Name", text: "x" }, { do: "see", text: "Goodbye" }])).text, /^Stopped at step 2 of 2: “Goodbye” is not on the page/);
+  assert.match((await use([{ do: "go", text: "/b" }])).text, /Now at \/b\./);
+  await assert.rejects(use([{ do: "go", text: "//example.com" }]), /Step 1: /);
+  await assert.rejects(use([{ do: "press", text: "F13" }]), /Step 1: /);
+  await assert.rejects(use([]), /at least one/);
 });

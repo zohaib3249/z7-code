@@ -70,6 +70,7 @@ export type TimelineRow =
 const QUESTIONS = new Set(["AskUserQuestion", "mcp__user__ask", "mcp__user__agree", "mcp__user__leave_out", "mcp__user__report"]);
 
 const LOOK = "mcp__user__look";
+const USE_PAGE = "mcp__user__use_page";
 const OFFER = "mcp__user__offer_repo";
 
 export const isActive = (r: Pick<Run, "status">) => r.status === "starting" || r.status === "running" || r.status === "waiting";
@@ -363,7 +364,7 @@ export function workSummary(steps: readonly Step[]): string {
   const tool = (s: Step) => (s.item.payload as Partial<ToolPayload> | null)?.tool;
   const files = (tools: string[]) => new Set(steps.filter((s) => s.asked !== "refused" && tools.includes(tool(s) ?? "")).map((s) => fileOf(s.item))).size;
   const [read, changed, ran, looked, web] = [files(["Read"]), files(["Edit", "Write", "NotebookEdit"]), count((s) => s.item.type === "command" && s.asked !== "refused"), count((s) => tool(s) === "Grep" || tool(s) === "Glob"), count((s) => tool(s) === "WebFetch" || tool(s) === "WebSearch")];
-  const known = new Set(["Read", "Edit", "Write", "NotebookEdit", "Bash", "Grep", "Glob", "WebFetch", "WebSearch", LOOK]);
+  const known = new Set(["Read", "Edit", "Write", "NotebookEdit", "Bash", "Grep", "Glob", "WebFetch", "WebSearch", LOOK, USE_PAGE]);
   const others = count((s) => s.item.type === "tool_call" && s.asked !== "refused" && !known.has(tool(s) ?? ""));
   const many = (n: number, one: string, more: string) => (n === 0 ? [] : [n === 1 ? one : more.replace("#", String(n))]);
   const parts = [
@@ -373,6 +374,7 @@ export function workSummary(steps: readonly Step[]): string {
     ...many(ran, "ran a command", "ran # commands"),
     ...many(web, "looked on the web", "looked on the web # times"),
     ...many(count((s) => tool(s) === LOOK), "looked at the page", "looked at the page # times"),
+    ...many(count((s) => tool(s) === USE_PAGE), "tried the page", "tried the page # times"),
     ...many(others, "used a tool", "used # tools"),
   ];
   const text = parts.join(", ") || (steps.some((s) => s.asked === "refused") ? "did not get to do something" : "thought about it");

@@ -17,6 +17,12 @@ function toolName(tool: string): string {
 }
 
 /** One line for a finished or running tool. */
+/** "press “Save”, fill in “Name”" */
+function pageSteps(steps: unknown): string {
+  const words = (Array.isArray(steps) ? (steps as { do?: unknown; on?: unknown; text?: unknown }[]) : []).map((s) => (s.do === "click" ? `press “${s.on}”` : s.do === "type" ? `fill in “${s.on}”` : s.do === "press" ? `the key ${s.text}` : s.do === "go" ? `go to ${s.text}` : `look for “${s.text}”`));
+  return words.length > 4 ? `${words.slice(0, 3).join(", ")} and ${words.length - 3} more` : words.join(", ");
+}
+
 export function toolTitle(tool: string, input: Record<string, unknown>, folder: string | null = null): string {
   const about = (words: string, ...keys: string[]) => {
     const what = keys.map((k) => str(input[k])).find((v) => v !== null);
@@ -74,6 +80,8 @@ export function toolTitle(tool: string, input: Record<string, unknown>, folder: 
         return about("Plan to look again:", "why") ?? (input.remove === undefined ? "Look up what is planned" : "Take out what was planned");
       case "mcp__user__look":
         return `Look at ${input.page === "/" ? "the page" : (str(input.page) ?? "the page")}${input.width === "phone" ? ", phone width" : ""}`;
+      case "mcp__user__use_page":
+        return `Use ${input.page === "/" ? "the page" : (str(input.page) ?? "the page")}: ${pageSteps(input.steps)}`;
       case "mcp__user__app_look":
         return about("Look up in this app:", "what") ?? "Look up what this app can do";
       case "mcp__user__app_do":

@@ -11,6 +11,8 @@ import type { Previews } from "./previews.ts";
 
 /** Claude looks at the page it works on. */
 export const LOOK = `mcp__${USER_SERVER}__look`;
+/** Claude clicks and types there. */
+export const USE_PAGE = `mcp__${USER_SERVER}__use_page`;
 export const WIDTHS = { phone: [390, 844], wide: [1280, 900] } as const;
 
 const ON_A_MAC = ["Google Chrome.app/Contents/MacOS/Google Chrome", "Chromium.app/Contents/MacOS/Chromium", "Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "Brave Browser.app/Contents/MacOS/Brave Browser"];
@@ -33,8 +35,16 @@ export interface Seen {
   tooWide: boolean;
 }
 
-/** Opens a page in a browser nobody sees, with nothing of the user's in it, and takes a picture. */
-export async function lookAt(browser: string, url: string, [width, height]: readonly [number, number], signal?: AbortSignal): Promise<Seen> {
+/** The open page, for what is done in it. */
+export interface OpenPage {
+  ask(method: string, params?: object): Promise<Record<string, any>>;
+  value(expression: string): Promise<unknown>;
+  /** Until nothing is loading any more. */
+  calm(): Promise<void>;
+}
+
+/** Opens a page in a browser nobody sees, with nothing of the user's in it, does what is asked there, and takes a picture. */
+export async function lookAt(browser: string, url: string, [width, height]: readonly [number, number], signal?: AbortSignal, act?: (page: OpenPage) => Promise<void>): Promise<Seen> {
   const home = mkdtempSync(join(tmpdir(), "z7-look-"));
   const child = spawn(browser, ["--headless=new", "--remote-debugging-pipe", `--user-data-dir=${home}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--disable-background-networking", "--disable-component-update", "--mute-audio", "--hide-scrollbars", "about:blank"], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], detached: true });
   if (child.pid !== undefined) live.add(child.pid);
@@ -96,8 +106,20 @@ export async function lookAt(browser: string, url: string, [width, height]: read
         const went = await ask("Page.navigate", { url });
         if (went.errorText) throw new Error(String(went.errorText));
         // Live connections stay open for ever, so calm is enough.
-        for (const start = Date.now(); Date.now() - start < 30_000; await new Promise((r) => setTimeout(r, 100))) if (loaded && Date.now() - quietSince > (open === 0 ? 700 : 2500)) break;
-        const value = async (expression: string) => ((await ask("Runtime.evaluate", { expression, returnByValue: true })).result as { value?: unknown }).value;
+        const calm = async (most = 30_000) => {
+          for (const start = Date.now(); Date.now() - start < most; await new Promise((r) => setTimeout(r, 100))) if (loaded && Date.now() - quietSince > (open === 0 ? 700 : 2500)) break;
+        };
+        await calm();
+        const value = async (expression: string) => ((await ask("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result as { value?: unknown }).value;
+        await act?.({
+          ask,
+          value,
+          calm: async () => {
+            // What was pressed may only begin to load now.
+            quietSince = Date.now();
+            await calm(10_000);
+          },
+        });
         const title = String((await value("document.title")) ?? "").slice(0, 200);
         const tooWide = (await value(`document.documentElement.scrollWidth > ${width + 1}`)) === true;
         const { data } = await ask("Page.captureScreenshot", { format: "jpeg", quality: 75 });
@@ -109,6 +131,19 @@ export async function lookAt(browser: string, url: string, [width, height]: read
   }
 }
 
+/** The page in the preview, started when it has to be. Throws what the agent should know when there is none. */
+export async function opened(previews: Pick<Previews, "address" | "get">, threadId: string, browser: () => string | null, { page = "/", width = "wide", app }: Record<string, string | undefined>): Promise<{ program: string; url: string; size: readonly [number, number]; also?: string | undefined }> {
+  if (!page.startsWith("/") || page.startsWith("//")) throw new OwnToolError("Give the address in the app, starting with one /. Other addresses are not opened.");
+  if (width !== "phone" && width !== "wide") throw new OwnToolError("The width is phone or wide.");
+  const program = browser();
+  if (!program) throw new OwnToolError("There is no Chrome, Edge, Brave or Chromium on this computer, so you can't look. Say that you did not see the page.");
+  const now = await previews.get(threadId);
+  if (now.command === null) throw new OwnToolError(`The user has not said yet how the page is started.${now.offers.length === 0 ? "" : ` The Preview tab offers: ${now.offers.slice(0, 6).map((o) => o.name).join("; ")}.`} Ask them to press Start in the Preview tab beside the chat, and say that you did not see the page. Don't start it yourself.`);
+  const at = await previews.address(threadId, undefined, app?.trim() || undefined);
+  if ("problem" in at) throw new OwnToolError(`The page did not start. This is what its program wrote:\n${at.problem}`);
+  return { program, url: `http://localhost:${at.port}${page}`, size: WIDTHS[width], also: at.also };
+}
+
 export function lookTool(previews: Pick<Previews, "address" | "get">, threadId: string, browser: () => string | null = browserPath): OwnTool {
   return {
     name: "look",
@@ -117,22 +152,15 @@ export function lookTool(previews: Pick<Previews, "address" | "get">, threadId: 
     takes: { page: "The address in the app, starting with /, for example /reports?month=5", width: "phone or wide" },
     mayTake: { app: "Only when several apps with a page run together: the name or folder of the one to look at" },
     run: async ({ page = "/", width = "wide", app }) => {
-      if (!page.startsWith("/") || page.startsWith("//")) throw new OwnToolError("Give the address in the app, starting with one /. Other addresses are not opened.");
-      if (width !== "phone" && width !== "wide") throw new OwnToolError("The width is phone or wide.");
-      const program = browser();
-      if (!program) throw new OwnToolError("There is no Chrome, Edge, Brave or Chromium on this computer, so you can't look. Say that you did not see the page.");
-      const now = await previews.get(threadId);
-      if (now.command === null) throw new OwnToolError(`The user has not said yet how the page is started.${now.offers.length === 0 ? "" : ` The Preview tab offers: ${now.offers.slice(0, 6).map((o) => o.name).join("; ")}.`} Ask them to press Start in the Preview tab beside the chat, and say that you did not see the page. Don't start it yourself.`);
-      const at = await previews.address(threadId, undefined, app?.trim() || undefined);
-      if ("problem" in at) throw new OwnToolError(`The page did not start. This is what its program wrote:\n${at.problem}`);
+      const at = await opened(previews, threadId, browser, { page, width, app });
       let seen: Seen;
       try {
-        seen = await lookAt(program, `http://localhost:${at.port}${page}`, WIDTHS[width]);
+        seen = await lookAt(at.program, at.url, at.size);
       } catch (err) {
         console.error("could not look at the page", err);
         throw new OwnToolError("The picture could not be made. Try it once more; if it fails again, say that you did not see the page.");
       }
-      return { text: [`${page} at ${WIDTHS[width][0]} pixels wide. Title: ${JSON.stringify(seen.title)}.`, ...(seen.tooWide ? ["It is wider than the screen, so it scrolls sideways."] : []), ...(seen.errors.length === 0 ? ["No errors in the page."] : ["Errors in the page:", ...seen.errors.map((e) => `- ${e}`)]), ...(at.also === undefined ? [] : [`What runs together:\n${at.also}`])].join("\n"), jpeg: seen.jpeg };
+      return { text: [`${page} at ${at.size[0]} pixels wide. Title: ${JSON.stringify(seen.title)}.`, ...(seen.tooWide ? ["It is wider than the screen, so it scrolls sideways."] : []), ...(seen.errors.length === 0 ? ["No errors in the page."] : ["Errors in the page:", ...seen.errors.map((e) => `- ${e}`)]), ...(at.also === undefined ? [] : [`What runs together:\n${at.also}`])].join("\n"), jpeg: seen.jpeg };
     },
   };
 }
@@ -141,6 +169,7 @@ export const UI_TEXT = `# This chat works on pages
 The user sees the page live beside the chat, as it is before and after your last change, and points at things in it.
 - After you changed something that is seen, look at it with ${LOOK}, once wide and once with phone width, and put right what is wrong. If you could not look, say so.
 - If you have the UI designer as a helper, it makes the change; a change of a few words or one colour you do yourself.
+- To see whether something works that has to be pressed or filled in, do it with ${USE_PAGE}: it clicks and types there and shows you how the page looks after.
 - Change only what the user pointed at or asked for, with the colours, sizes and components the repo has.
 - Don't start the page's programs, or a script that starts the project, yourself; the preview does that and shows changes by itself.
 - At the end say in one or two sentences what looks different now.`;

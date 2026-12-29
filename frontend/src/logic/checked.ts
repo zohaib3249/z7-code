@@ -21,7 +21,7 @@ export interface JobCard {
   first: { path: string; why: string }[];
 }
 
-const LOOK = "mcp__user__look";
+const LOOKS = ["mcp__user__look", "mcp__user__use_page"];
 const UI_FILE = /\.(tsx|jsx|vue|svelte|astro|css|scss|sass|less|html?)$/i;
 const TEST_FILE = /(^|\/)(tests?|__tests__|__snapshots__|e2e|specs?)\/|[._](test|spec)\.\w+$|(^|\/)(test_[^/]*|conftest)\.py$/i;
 const WORDS_ONLY = /\.(mdx?|txt|rst|png|jpe?g|gif|svg|webp|ico|pdf)$|(^|\/)(LICENSE|\.gitignore)$/i;
@@ -197,7 +197,7 @@ export function jobCard(items: readonly Item[], files: readonly CheckpointFile[]
       const { input = {} } = (i.payload ?? {}) as Partial<ToolPayload>;
       const path = input.file_path ?? input.notebook_path;
       if (typeof path === "string" && code.some((f) => path === f.path || path.endsWith(`/${f.path}`))) since.add(path);
-    } else if (i.type === "tool_call" && i.status === "completed" && (i.payload as Partial<ToolPayload> | null)?.tool === LOOK) looked = true;
+    } else if (i.type === "tool_call" && i.status === "completed" && (i.payload as Partial<ToolPayload> | null)?.tool !== undefined && LOOKS.includes((i.payload as Partial<ToolPayload>).tool!)) looked = true;
   }
   const missing: string[] = [];
   if (!checks.some((c) => c.kind === "tests" && c.result !== "none")) missing.push(checks.some((c) => c.kind === "tests") ? "No test was found to run" : "No tests were run");

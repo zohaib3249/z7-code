@@ -381,6 +381,8 @@ export function doing(tool: string, text: string | null): string {
       return "Runs or looks at workflows";
     case "mcp__user__look":
       return "Looks at the page";
+    case "mcp__user__use_page":
+      return "Tries the page";
     case "mcp__Artifacts__create":
     case "mcp__Artifacts__update":
       return "Makes an artifact";

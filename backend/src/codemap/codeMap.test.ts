@@ -216,3 +216,23 @@ test("the page gets the files with their links, one file, and one part with who 
   await assert.rejects(call("codemap.get", { threadId: "t", path: "/etc" }), /not there any more/);
   await assert.rejects(call("codemap.file", { threadId: "t", path: repo, file: "../secret.ts" }), /not there/);
 });
+
+test("the APIs by their address, and nothing in an answer that was not asked for", async (t) => {
+  const { ask, put } = home(t);
+  put("api/app.py", 'from fastapi import FastAPI\napp = FastAPI()\n\n@app.get("/api/bills/{id}")\ndef bill(id: int):\n    """One bill."""\n    return secret_sum(id)\n\nclass Bill(BaseModel):\n    n: int\n');
+  put("src/load.ts", 'export const load = (id: number) => fetch(`/api/bills/${id}`);\n');
+  const all = await ask({ do: "overview" });
+  assert.match(all, /What is in it: data shapes 1, components 1\./);
+  assert.match(all, /APIs, 1 in all, 1 of them asked for by other code here: \/api\/bills \(1\)\./);
+  assert.doesNotMatch(all, /money\.ts|secret_sum/, "no files, no code");
+  assert.match(await ask({ do: "apis" }), /^- GET \/api\/bills\/\{id\} → bill \(api\/app\.py:4\) ← load\n/);
+  assert.match(await ask({ do: "apis", words: "GET /api/bills/7" }), /→ bill/);
+  assert.match(await ask({ do: "apis", words: "nothing" }), /No address here/);
+  const shown = await ask({ do: "show", name: "bill" });
+  assert.match(shown, /It answers:\n- GET \/api\/bills\/\{id\}[\s\S]*src\/load\.ts:1 load asks for it/);
+  assert.doesNotMatch(shown, /secret_sum/);
+  assert.match(await ask({ do: "code", name: "bill" }), /secret_sum\(id\)/);
+  assert.match(await ask({ do: "uses", name: "bill" }), /src\/load\.ts:1 load asks for it/);
+  assert.match(await ask({ do: "find", group: "data shapes" }), /^- Bill \(api\/app\.py:9\)$/);
+  await assert.rejects(ask({ do: "find", group: "birds" }), /There are: data shapes, components/);
+});

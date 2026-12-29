@@ -236,7 +236,7 @@ export class View {
       const top = here.filter((s) => s.parent === null);
       if (top.length > 0) return top;
       const named = imports.find((i) => i.as === name && i.name !== "*");
-      if (named) return this.filesOf(named).flatMap((f) => this.handed(f, named.name)).slice(0, 4);
+      if (named && !FAMILY[langOf(path)!]) return this.filesOf(named).flatMap((f) => this.handed(f, named.name)).slice(0, 4);
       for (const i of imports) if (i.as === "*") for (const f of this.filesOf(i)) {
         const hit = this.handed(f, name);
         if (hit.length > 0) return hit;
@@ -275,6 +275,10 @@ export class View {
       const inFile = (this.byName.get(name) ?? []).filter((s) => s.kind === "function" && new RegExp(`(^|/)${last.replace(/\W/g, "")}(\\.\\w+|/mod\\.rs|/lib\\.rs)$`).test(s.path));
       if (inFile.length > 0) return inFile.slice(0, 3);
       return langOf(path) === "rust" ? null : orUnknown(this.near(path, name).filter((s) => s.kind === "function"));
+    }
+    if (FAMILY[langOf(path)!] && /(^|\.)[A-Z]\w*$/.test(on)) {
+      const type = this.near(path, on.split(".").at(-1)!);
+      return type.length > 0 ? orUnknown(this.inside(type, name)) : [];
     }
     // api.users.save: `api` was imported, the rest hangs on it.
     const [first = "", ...rest] = on.split(".");

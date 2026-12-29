@@ -5,6 +5,15 @@ javascript.wasm              tree-sitter-javascript 0.25.0
 typescript.wasm, tsx.wasm    tree-sitter-typescript 0.23.2
 dart.wasm                    tree-sitter-dart, built by tree-sitter-wasms 0.1.13 (Unlicense)
 go.wasm                      tree-sitter-go, built by @vscode/tree-sitter-wasm 0.3.1
+rust.wasm                    tree-sitter-rust 0.24.0
+csharp.wasm                  tree-sitter-c-sharp 0.25.1
+java.wasm                    tree-sitter-java 0.23.5
+php.wasm                     tree-sitter-php 0.24.2
+ruby.wasm                    tree-sitter-ruby 0.23.1
+c.wasm, cpp.wasm             tree-sitter-c 0.24.1, tree-sitter-cpp 0.23.4
+scala.wasm                   tree-sitter-scala 0.24.0
+kotlin.wasm                  @tree-sitter-grammars/tree-sitter-kotlin 1.1.0
+swift.wasm                   tree-sitter-swift, built by tree-sitter-wasms 0.1.13 (Unlicense)
 
 MIT License
 

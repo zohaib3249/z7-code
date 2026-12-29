@@ -19,6 +19,7 @@ const PER_WRITE = 24;
 const PATIENCE_MS = 20_000;
 const MOST_VIEWS = 4;
 const IDLE_MS = 60_000;
+const CALM_MS = 60_000;
 /** The text for the start of a chat may be so old: making it takes a moment in a big repo. */
 const ABOUT_MS = 10 * 60_000;
 const SWEEP_MS = 6 * 60 * 60_000;
@@ -37,6 +38,8 @@ interface Folder {
   usedAt: number;
   /** When its text for new chats was made. */
   toldAt: number;
+  /** When all its files were compared with the disk for the last time. */
+  lookedAt: number;
 }
 
 export interface CodeMapDeps {
@@ -63,7 +66,7 @@ export class CodeMap {
   private idle: NodeJS.Timeout | undefined;
   private timers: NodeJS.Timeout[] = [];
   /** Files that change while nobody asks: the page shows it, and the next answer has nothing left to read. */
-  private readonly watch = new FolderWatch((folders) => folders.forEach((f) => this.soon(f)), { most: MOST_WATCHED, quietMs: 700, everyMs: 4_000, counts: (name) => !NOISE.test(name) && (isOwnCode(name.replaceAll("\\", "/")) || !/\.\w+$/.test(name)) });
+  private readonly watch = new FolderWatch((folders, names) => folders.forEach((f) => this.soon(f, names.get(f))), { most: MOST_WATCHED, quietMs: 150, everyMs: 1_500, counts: (name) => !NOISE.test(name) && (isOwnCode(name.replaceAll("\\", "/")) || NAMED.test(name) || !/\.\w+$/.test(name)) });
   private readonly waits = new Map<number, (m: Hashed | Told) => void>();
   private readonly failed = new Set<(err: Error) => void>();
   private next = 1;
@@ -122,8 +125,8 @@ export class CodeMap {
   }
 
   /** Read ahead: somebody will ask soon. A new copy of a repo has nearly the same files, so little is left to read. */
-  soon(folder: string): void {
-    if (!this.over && this.isOn() && existsSync(folder)) void this.fresh(folder).catch((err: unknown) => this.over || console.error("the code of a folder could not be looked through", err));
+  soon(folder: string, only?: ReadonlySet<string> | null): void {
+    if (!this.over && this.isOn() && existsSync(folder)) void this.fresh(folder, only ?? null).catch((err: unknown) => this.over || console.error("the code of a folder could not be looked through", err));
   }
 
   /** The folder is put away. */
@@ -168,8 +171,13 @@ export class CodeMap {
     return about;
   }
 
-  /** The code of a folder as it is now. */
-  async view(folder: string): Promise<{ view: View; named: readonly string[] }> {
+  /** The code of a folder as it is now. `calm` = for a page, which is told of every change: it needs no look at all files each time. */
+  async view(folder: string, calm = false): Promise<{ view: View; named: readonly string[] }> {
+    const before = this.known.get(folder);
+    if (calm && before?.view && before.going === null && Date.now() - before.lookedAt < CALM_MS && this.watch.isQuiet(folder)) {
+      before.usedAt = Date.now();
+      return { view: before.view, named: before.named };
+    }
     this.watch.look(folder);
     const reading = this.fresh(folder);
     let timer: NodeJS.Timeout | undefined;
@@ -192,11 +200,11 @@ export class CodeMap {
   }
 
   /** Compared with the disk. Asked twice at once, the second one looks after the first: a file may have changed in between. */
-  private fresh(folder: string): Promise<void> {
-    const state = this.known.get(folder) ?? { going: null, done: 0, total: 0, named: [], view: null, usedAt: 0, toldAt: 0 };
+  private fresh(folder: string, only: ReadonlySet<string> | null = null): Promise<void> {
+    const state = this.known.get(folder) ?? { going: null, done: 0, total: 0, named: [], view: null, usedAt: 0, toldAt: 0, lookedAt: 0 };
     this.known.set(folder, state);
     const before = state.going;
-    const mine: Promise<void> = (before === null ? Promise.resolve() : before.catch(() => {})).then(() => this.compare(folder, state)).finally(() => {
+    const mine: Promise<void> = (before === null ? Promise.resolve() : before.catch(() => {})).then(() => this.compare(folder, state, only)).finally(() => {
       if (state.going === mine) state.going = null;
       state.total = 0;
     });
@@ -204,14 +212,18 @@ export class CodeMap {
     return mine;
   }
 
-  private async compare(folder: string, state: Folder): Promise<void> {
-    const all = await filesOfAll(folder);
+  private async compare(folder: string, state: Folder, only: ReadonlySet<string> | null = null): Promise<void> {
+    // Files that are known already need no look at the others: what git ignores is not among them.
+    const known = only && state.lookedAt > 0 && this.store.isRead(folder) !== null ? new Set(this.store.files(this.store.folder(folder)).map((f) => f.path)) : null;
+    const some = known && [...only!].every((p) => known.has(p)) ? only : null;
+    const all = some ? [...some] : await filesOfAll(folder);
     if (this.over) return;
+    if (!some) state.lookedAt = Date.now();
     const paths = all.filter((p) => isOwnCode(p) && !isSecretPath(p)).slice(0, MOST_FILES);
-    const named = all.filter((p) => NAMED.test(p) && !/(^|\/)(node_modules|\.?venv|site-packages)\//.test(p)).sort((a, b) => a.length - b.length).slice(0, 200);
+    const named = some ? state.named : all.filter((p) => NAMED.test(p) && !/(^|\/)(node_modules|\.?venv|site-packages)\//.test(p)).sort((a, b) => a.length - b.length).slice(0, 200);
     const { store } = this;
     const id = store.folder(folder);
-    const old = new Map(store.files(id).map((f) => [f.path, f]));
+    const old = new Map(store.files(id).filter((f) => !some || some.has(f.path)).map((f) => [f.path, f]));
     const rowOf: ReadonlyMap<string, FileRow> = new Map(old);
     const changed: { path: string; size: number; mtime: number }[] = [];
     const gone: string[] = [];

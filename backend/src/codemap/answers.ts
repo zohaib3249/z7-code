@@ -135,9 +135,9 @@ export function overview(view: View, folder: string, named: readonly string[], w
     `${view.files.size} ${view.files.size === 1 ? "file" : "files"} of code: ${languages(view)}.${withWords(folder, named)}`,
     list("What is in it", groupsOf(view).map((g) => `${g.name.toLowerCase()} ${g.all.length}`)),
     ...answersAt(view, 25),
-    list("Folders, with how many files", folders(view, 30)),
+    list("Folders, with how many files", folders(view, 20)),
     list("It starts in", starts(view)),
-    list("Used most", mostUsed(view, 20).map(({ s }) => s.name)),
+    list("Used most", mostUsed(view, 12).map(({ s }) => s.name)),
     'One folder or file: `path`. One of these groups: do "find" with `group`. All APIs or pages: do "apis".',
   ].filter(Boolean).join("\n\n");
 }
@@ -159,7 +159,7 @@ function answersAt(view: View, most: number): string[] {
     return count;
   };
   // "/api" alone says nothing.
-  const count = [1, 2, 3].map(below).find((c, i) => i === 2 || c.size > 3)!;
+  const count = [1, 2, 3].map(below).find((c, i) => i === 2 || Math.max(0, ...c.values()) < apis.length * 0.6)!;
   const top = [...count].sort((a, b) => b[1] - a[1]);
   const shown = top.slice(0, most).sort((a, b) => a[0].localeCompare(b[0])).map(([at, n]) => `${at} (${n})`);
   return [
@@ -185,7 +185,8 @@ export function apiList(view: View, words: string, kind: string): string {
   const line = (a: Api): string => {
     const who = [...new Set(a.users.map((u) => (u.by === null ? basename(u.path) : fullName(view, view.byId.get(u.by)!))))];
     const at = a.handlers[0];
-    return `${apiText(a)}${answerOf(a) ? ` → ${answerOf(a)}` : ""}${few ? ` (${at ? placeOf(at) : `${a.file}:${a.line}`})` : ""}${who.length > 0 ? ` ← ${who.slice(0, few ? 12 : 3).join(", ")}${who.length > (few ? 12 : 3) ? ` and ${who.length - (few ? 12 : 3)} more` : ""}` : ""}`;
+    const by = at && a.handlers.length === 1 ? fullName(view, at) : answerOf(a);
+    return `${apiText(a)}${by ? ` → ${by}` : ""}${few ? ` (${at ? placeOf(at) : `${a.file}:${a.line}`})` : ""}${who.length > 0 ? ` ← ${who.slice(0, few ? 12 : 3).join(", ")}${who.length > (few ? 12 : 3) ? ` and ${who.length - (few ? 12 : 3)} more` : ""}` : ""}`;
   };
   return `${all.slice(0, MOST_APIS).map((a) => `- ${line(a)}`).join("\n")}${all.length > MOST_APIS ? `\n${all.length - MOST_APIS} more. Give \`words\`, for example a part of the address.` : ""}\n→ who answers, ← who asks for it here.${few ? "" : " Where one stands: do \"show\" with its name, or ask for less."}`;
 }

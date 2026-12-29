@@ -7,6 +7,8 @@ What is new in each version of Z7 Code, the newest first.
 ### New
 
 - **Code map.** Agents know the code before they open a file: which functions, classes, components, APIs and pages there are, what each is for, who uses it and what a change reaches. It is on from the start, works in every worktree by itself, and notices changed and deleted files. The switch is in Settings, under General.
+- **It knows your languages and frameworks:** Python, JavaScript, TypeScript, Vue, Svelte, Astro, Dart, Go, Rust, C#, Java, Kotlin, PHP, Ruby, Swift, Scala, C and C++; with Django, FastAPI, Flask, Next, Nuxt, React, Angular, Express, Nest, Hono, Flutter, Spring, ASP.NET, Laravel, Rails and more.
+- **All APIs in one list:** each with its full address, the function that answers, and which page or screen asks for it, also when the server is written in another language.
 - **The map beside each chat,** in the tab Code map: the folder this chat works in, and every other worktree of its repos to pick from. Folders and files as a picture, all APIs, each function with its code and who uses it, a search, and a list of what just changed.
 
 ## 0.3.0 (29 December 2026)

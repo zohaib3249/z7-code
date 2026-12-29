@@ -33,7 +33,7 @@ export function soleFile(text: string, lang: "vue" | "svelte" | "astro", name: s
     grammar: /<script\b[^>]*lang=["'][jt]sx/.test(text) ? "tsx" : "typescript",
     script,
     finish: (file) => {
-      const component = name.replace(/\.\w+$/, "").replace(/^index$/, "Index");
+      const component = name.replace(/\.\w+$/, "").replace(/^index$/, "Index").replace(/^\[+\.*([\w-]+)\]+$/, "$1");
       const said = /^\s*<!--([\s\S]*?)-->/.exec(text)?.[1]?.trim() ?? "";
       const lines = file.lines;
       const shift = (n: number | null) => (n === null ? 0 : n + 1);

@@ -249,23 +249,34 @@ chat / No, Stop.
 - **Code map** (asked for by the user on 29 Dec; `codemap/`, own file `codemap.db`): what stands where in the code, so an agent doesn't have
   to open many files to find its way. On from the start; the switch is in Settings, General. The map itself is a tab beside each chat (`ui/codemap/MapPanel.tsx`), for
   the folder the chat works in, with every other worktree of its repos to pick: each has its own map.
-  - A repo opens its own page (`ui/codemap/`): what it is made with, and its map. Folders are areas, files are dots (bigger with more in them),
-    lines say which file uses which. Press a folder to go in and a file to see what is in it, who uses it and what it uses; a function shows
-    its code and its users. The list beside the map does the same without the picture. Below: what changed, what is used the most, where it starts.
-  - Read with tree-sitter in a thread of its own (`read.ts`, `worker.ts`): classes, functions, methods, components, hooks, widgets, types,
-    constants and routes with their heads, comments and docstrings; imports; and each place that calls, shows or extends something. Python,
-    JavaScript, TypeScript, React, Dart, Flutter and Go. Half a file, or one with a mistake in it, is read as far as it goes.
+  - Map: folders are areas, files are dots (bigger with more in them), lines say which file uses which, in another colour which file asks
+    which one over the network. Press a folder to go in and a file to see what is in it, who uses it and what it uses; a function shows its
+    code and its users. The list beside the map does the same without the picture. APIs: every address, who answers and who asks for it.
+    File changes: what changed last. Overview: what it is made with, what kinds of parts there are, what is used the most.
+  - Read with tree-sitter in a thread of its own (`worker.ts`): classes, functions, methods, components, hooks, widgets, types and
+    constants with their heads, comments and docstrings; imports; and each place that calls, shows or extends something. `read.ts` reads
+    Python (also notebooks), JavaScript, TypeScript, React, Dart and Go; `more.ts` Rust, C#, Java, Kotlin, PHP, Ruby, Swift, Scala, C and C++;
+    `sole.ts` Vue, Svelte and Astro. Half a file, or one with a mistake in it, is read as far as it goes.
+  - Each framework has its own way to say an address, so each is read in its own way. On the server: Django with REST framework, FastAPI,
+    Starlette, Flask, aiohttp, Litestar, Falcon, Tornado (`pythonWeb.ts`); Express, Hono, Fastify, Koa, Elysia, Nest, tRPC (`scriptWeb.ts`); gin,
+    echo, chi, fiber, gorilla (`read.ts`); axum, actix, Rocket, ASP.NET, Spring, JAX-RS, Ktor, Laravel, Symfony, Rails, Sinatra, Vapor (`more.ts`).
+    In the browser: React Router, TanStack Router, Vue Router, Angular, go_router; and pages named by their file: Next, Nuxt, SvelteKit, Astro,
+    Remix, Expo (`apis.ts`). Links and calls: fetch, axios and the like, SWR, RTK Query, Angular's client, dio, requests, httpx, Retrofit, Feign …
+  - `apis.ts` puts them together: a router that hangs on another one in the next file, prefixes from constants and settings, and which code asks
+    for which address, also from one language to another. What kind of part something is (model, service, job …) is in `groups.ts`.
+    `web.test.ts` has a small app for each framework with the whole list it has to give.
   - Which files: what git knows or would add, so nothing that is ignored; also never installed packages, build output, made files and files
     with keys. Nothing is written into a repo.
   - Always as the disk is: before each answer the list of files, their size and time are compared, only what differs is read, and what is
     gone goes from the map too. So an answer is never old, whoever changed the files. A tenth of a second in a repo
     of 1,300 files; the first time 4 seconds.
-  - The folders of the repos, and copies that were just used, are also watched (`workspace/watch.ts`, up to 24): the page changes by itself and
-    keeps a list of files that are new, changed, moved or deleted, with the functions that came, changed or went. Changes from while the app
+  - The folders of the repos, and copies that were just used, are also watched (`workspace/watch.ts`, up to 24): the page changes by itself within
+    half a second and     keeps a list of files that are new, changed, moved or deleted, with the functions that came, changed or went. Changes from while the app
     was closed are found at its next start.
   - A chat's own copy of a repo: the contents are kept once by what is in them, so a new copy only costs the list of its files. It is read
     when the chat gets its folder. A folder that is gone is forgotten.
-  - One tool, `code_map`: overview, find, show, uses, reach. It says where to look next (`file:line`). A use that can't be told for certain
+  - One tool, `code_map`: overview, apis, find, show, code, uses, reach. Answers are short: the overview and long lists name no files, and code
+    comes only when it is asked for. Of a few it says where to look next (`file:line`). A use that can't be told for certain
     from the text (a method called on something unknown) says "maybe". The start of a chat has a short overview, the same for the whole chat.
     Helpers and other programs than Claude have the tool too. Code that a guardrail closes is not shown.
   - Edge: a very big repo that is not read yet (it says how far it is, and to search as usual until then); two answers at once; a file that

@@ -1,6 +1,6 @@
 import { hash } from "node:crypto";
 import type { Node } from "web-tree-sitter";
-import { askedPath, joinPath } from "./paths.ts";
+import { askedPath, joinPath, plainPath } from "./paths.ts";
 import type { ReadFile, ReadSymbol, SymbolKind, UseKind } from "./types.ts";
 
 // What every reader of a language writes into, and what they share.
@@ -63,7 +63,7 @@ export class Out implements ReadFile {
 
   /** An address this code answers. `verb` "" = any, or a page. */
   route(by: number | null, { verb = "", path, group = "", ...rest }: Omit<New, "name" | "kind"> & { verb?: string; path: string }): number {
-    const at = joinPath(...this.within, path);
+    const at = plainPath(joinPath(...this.within, path)) || "/";
     return this.add(by, { ...rest, name: verb === "" ? at : `${verb.toUpperCase()} ${at}`, kind: "route", group });
   }
 
@@ -78,7 +78,7 @@ export class Out implements ReadFile {
 
   /** What hangs on `name` answers under `prefix` of `into`. Null = `name` itself says it of all that hangs on it. */
   join(by: number | null, into: string | null, name: string, prefix: string, at: Node): void {
-    if (name !== "" && name !== into) this.joins.push({ by, into, name, prefix: prefix === "" ? joinPath(...this.within, "") : joinPath(...this.within, prefix), line: at.startPosition.row + 1 });
+    if (name !== "" && name !== into) this.joins.push({ by, into, name, prefix: plainPath(joinPath(...this.within, prefix)), line: at.startPosition.row + 1 });
   }
 
   /** It calls an address: of this repo, maybe. `text` has {} where something is put in; "@NAME.KEY" is looked up. */
@@ -116,7 +116,7 @@ export class Out implements ReadFile {
 
   /** What a function was given is not the one of the same name elsewhere. */
   withoutOwnNames(): void {
-    const given = this.symbols.map((s) => (s.kind === "class" || s.kind === "constant" ? new Set<string>() : givenTo(s.sign)));
+    const given = this.symbols.map((s) => (/^(class|constant|route)$/.test(s.kind) ? new Set<string>() : givenTo(s.sign)));
     const isGiven = (by: number | null, name: string): boolean => {
       for (let at = by; at !== null; at = this.symbols[at]!.parent) if (given[at]!.has(name)) return true;
       return false;

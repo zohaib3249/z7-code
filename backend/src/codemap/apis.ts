@@ -45,6 +45,9 @@ export class Apis {
   private readonly view: View;
   private readonly hangs = new Map<string, Hang[]>();
   private readonly own = new Map<string, Join[]>();
+  /** Said once for a whole app: app.setGlobalPrefix("api") */
+  private readonly everywhere: Join[] = [];
+  private readonly ends = new Map<string, string | null>();
   private readonly known = new Map<string, string[]>();
   private readonly texts: Map<string, Map<string, string>>;
   private readonly byLength = new Map<number, Api[]>();
@@ -57,8 +60,13 @@ export class Apis {
   constructor(view: View, joins: readonly Join[], texts: Map<string, Map<string, string>>, asks: readonly Use[]) {
     this.view = view;
     this.texts = texts;
+    for (const all of texts.values()) for (const [key, text] of all) {
+      const end = key.slice(key.lastIndexOf(".") + 1);
+      this.ends.set(end, this.ends.has(end) && this.ends.get(end) !== text ? null : text);
+    }
     for (const j of joins) {
-      if (j.into === null) push(this.own, j.path, j);
+      if (j.into === null && j.name.startsWith("#")) this.everywhere.push(j);
+      else if (j.into === null) push(this.own, j.path, j);
       else for (const { file, ...rest } of this.meant(j)) push(this.hangs, file, { join: j, from: j.path, ...rest });
     }
     for (const s of [...view.byFile.values()].flat()) if (s.kind === "route" && !isTestFile(s.path)) this.route(s);
@@ -78,9 +86,10 @@ export class Apis {
   answers(u: Use): Api[] {
     let text = u.name;
     if (text.startsWith("@")) {
-      const found = this.textOf(u.path, text.slice(1), u);
-      if (found === null) return [];
-      text = found;
+      const [, name = "", rest = ""] = /^@([\w$.]+)(.*)$/.exec(text) ?? [];
+      const found = this.textOf(u.path, name, u);
+      if (found === null && !rest.startsWith("/")) return [];
+      text = (found ?? "") + rest;
     }
     const key = `${u.on} ${text}`;
     let hit = this.asked.get(key);
@@ -88,9 +97,26 @@ export class Apis {
     return hit;
   }
 
+  /** "/@settings.API/users": a part that is kept under a name. */
+  private said(file: string, by: number | null, path: string): string {
+    return !path.includes("@") ? path : path.replace(/\/?@([\w$.]+)/g, (all, name: string) => {
+      const text = this.textOf(file, name, { path: file, by, how: "names", name, on: "", line: 0 }) ?? this.ends.get(name.slice(name.lastIndexOf(".") + 1)) ?? null;
+      return text !== null ? joinPath(text) : /[A-Z.]/.test(name) ? `/{${name}}` : all;
+    });
+  }
+
   /** API.USERS.ONE → what is written there. */
   private textOf(path: string, name: string, use: Use): string | null {
     const [first = ""] = name.split(".");
+    const mine = /^(?:self|cls|this|static)\.(\w+)$/.exec(name)?.[1];
+    if (mine) {
+      // Kept in its own class, or in one it extends.
+      for (let at = use.by; at !== null; at = this.view.byId.get(at)?.parent ?? null) {
+        const text = this.texts.get(path)?.get(`${this.view.byId.get(at)!.name}.${mine}`);
+        if (text !== undefined) return text;
+      }
+      return null;
+    }
     const own = this.texts.get(path)?.get(name);
     if (own !== undefined) return own;
     for (const s of this.view.meant({ ...use, how: "names", name: first, on: "" }) ?? []) {
@@ -141,15 +167,54 @@ export class Apis {
     const [verb, path] = cut ? [cut[1]!, cut[2]!] : ["", s.name];
     const page = s.group === PAGE;
     const handlers = this.handlersOf(s);
-    // A class that answers with its methods get(), post(), …
-    const verbs = verb !== "" || page ? verb : handlers.filter((h) => h.kind === "class").flatMap((h) => (this.view.byFile.get(h.path) ?? []).filter((m) => m.parent === h.id && VERB.test(m.name.toUpperCase())).map((m) => m.name.toUpperCase())).join("|");
+    const verbs = verb !== "" || page ? verb : this.verbsOf(handlers, /#(list|detail)$/.exec(s.note)?.[1] ?? "");
     const prefixes = this.prefixes(s.path, s.group, s.parent, s.line, []);
     if (s.group.startsWith(IF_USED) && prefixes.length === 0) return;
-    for (const p of prefixes.length > 0 ? prefixes : [""]) this.add({ verb: verbs, path: joinPath(usualPrefix(s.path), p, path) || "/", page, answer: s.note, file: s.path, line: s.line, s, handlers });
+    const app = s.group.startsWith("#") ? this.everywhere.filter((j) => j.name === s.group).sort((a, b) => shared(b.path, s.path) - shared(a.path, s.path))[0] : undefined;
+    for (const p of prefixes.length > 0 ? prefixes : [""]) this.add({ verb: verbs, path: joinPath(usualPrefix(s.path), app ? this.said(app.path, app.by, app.prefix) : "", p, this.said(s.path, s.parent, path)) || "/", page, answer: s.note, file: s.path, line: s.line, s, handlers });
+  }
+
+  /** Where the address doesn't say it: from the class or function that answers. */
+  private verbsOf(handlers: readonly Sym[], set: string): string {
+    const out = new Set<string>();
+    for (const h of handlers) {
+      if (h.kind === "function" || h.kind === "method") {
+        for (const m of h.note.matchAll(/@(?:api_view|require_http_methods)\(([^)]*)\)|@require_(GET|POST|safe)\b/g)) for (const v of m[2] === "safe" ? ["GET"] : (m[1] ?? m[2] ?? "").match(/[A-Z]{3,}/g) ?? []) out.add(v);
+        continue;
+      }
+      const has = new Set<string>();
+      const above = this.above(h, has);
+      if (set !== "") {
+        const all = SETS[set]!;
+        const usual = above.has("ModelViewSet") ? Object.keys(all) : above.has("ReadOnlyModelViewSet") ? ["list", "retrieve"] : [...above].flatMap((b) => MIXINS[b] ?? []);
+        for (const [name, v] of Object.entries(all)) if (has.has(name) || usual.includes(name)) out.add(v);
+        continue;
+      }
+      for (const name of has) {
+        const v = name.replace(/^on_/, "").toUpperCase();
+        if (VERB.test(v)) out.add(v);
+      }
+      for (const b of above) for (const v of VIEWS.find(([re]) => re.test(b))?.[1] ?? []) out.add(v);
+    }
+    return ORDER.filter((v) => out.has(v)).join("|");
+  }
+
+  /** The names of all it extends; `has` gets the methods of those in this repo. */
+  private above(s: Sym, has: Set<string>, deep = 0): Set<string> {
+    const names = new Set<string>();
+    for (const m of this.view.byFile.get(s.path) ?? []) if (m.parent === s.id && m.kind === "method") has.add(m.name);
+    if (deep > 5) return names;
+    for (const b of this.view.bases().get(keyOf(s)) ?? []) {
+      names.add(b);
+      const own = (this.view.byName.get(b) ?? []).filter((o) => o.kind === "class" && o.id !== s.id);
+      const near = own.find((o) => o.path === s.path) ?? own[0];
+      if (near) for (const n of this.above(near, has, deep + 1)) names.add(n);
+    }
+    return names;
   }
 
   private handlersOf(s: Sym): Sym[] {
-    const text = s.note.replace(/@|::|#/g, ".").replace(/\(.*$/, "");
+    const text = s.note.replace(/#(list|detail)$/, "").replace(/@|::|#/g, ".").replace(/\(.*$/, "");
     if (!/^[\w$.\\]+$/.test(text)) return [];
     const [name = "", ...before] = text.split(".").reverse();
     const on = before.reverse().join(".");
@@ -192,18 +257,27 @@ export class Apis {
     const known = this.known.get(key);
     if (known) return known;
     const { view } = this;
-    const own = (this.own.get(file) ?? []).filter((j) => j.name === group && (j.by === null || view.isInside(by, j.by))).map((j) => j.prefix).at(-1) ?? "";
+    /** A group that is kept under a name holds for all beside that name. */
+    const within = (id: number | null): number | null => {
+      const s = id === null ? undefined : view.byId.get(id);
+      return s?.kind === "constant" ? within(s.parent) : id;
+    };
+    const own = (this.own.get(file) ?? []).filter((j) => j.name === group && (within(j.by) === null || view.isInside(by, within(j.by)!))).map((j) => this.said(file, j.by, j.prefix)).at(-1) ?? "";
     const out = new Set<string>();
     for (const h of this.hangs.get(file) ?? []) {
       if (seen.includes(h.join)) continue;
       const fits =
-        h.all ||
+        (h.all && (group === "" || group === PAGE || !(this.hangs.get(file) ?? []).some((o) => o.from === file && o.group === group))) ||
         (h.sym
-          ? h.sym.kind === "constant" ? h.sym.name === group : view.isInside(by, h.sym.id) || (line >= h.sym.line && line <= h.sym.end)
-          : h.group === group && (h.from !== file || h.join.by === null || view.isInside(by, h.join.by)));
+          ? h.sym.kind === "constant" ? h.sym.name === group || view.isInside(by, h.sym.id) : view.isInside(by, h.sym.id) || (line >= h.sym.line && line <= h.sym.end)
+          : h.group === group && (h.from !== file || within(h.join.by) === null || view.isInside(by, within(h.join.by)!)));
       if (!fits) continue;
       const above = this.prefixes(h.from, h.join.into!, h.join.by, h.join.line, [...seen, h.join]);
-      for (const a of above.length > 0 ? above : [""]) if (out.size < MOST_PREFIXES) out.add(joinPath(a, h.join.prefix, own));
+      for (const a of above.length > 0 ? above : [""]) if (out.size < MOST_PREFIXES) {
+        const prefix = this.said(h.from, h.join.by, h.join.prefix);
+        // Flask: what is said here counts in place of what the blueprint says of itself.
+        out.add(/^\/?!/.test(prefix) ? joinPath(a, prefix.replace(/^\/?!/, "")) : joinPath(a, prefix, own));
+      }
     }
     const all = out.size > 0 ? [...out] : own !== "" ? [own] : [];
     // In the middle of a ring it would be only half of the truth.
@@ -212,6 +286,21 @@ export class Apis {
   }
 }
 
+const ORDER = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
+/** Django REST framework: what a set of views answers, at the list and at one of it. */
+const SETS: Record<string, Record<string, string>> = { list: { list: "GET", create: "POST" }, detail: { retrieve: "GET", update: "PUT", partial_update: "PATCH", destroy: "DELETE" } };
+const MIXINS: Record<string, string[]> = { ListModelMixin: ["list"], CreateModelMixin: ["create"], RetrieveModelMixin: ["retrieve"], UpdateModelMixin: ["update", "partial_update"], DestroyModelMixin: ["destroy"] };
+const VIEWS: readonly [RegExp, string[]][] = [
+  [/^ListCreateAPIView$/, ["GET", "POST"]], [/^RetrieveUpdateDestroyAPIView$/, ["GET", "PUT", "PATCH", "DELETE"]], [/^RetrieveUpdateAPIView$/, ["GET", "PUT", "PATCH"]], [/^RetrieveDestroyAPIView$/, ["GET", "DELETE"]],
+  [/^(List|Retrieve)APIView$/, ["GET"]], [/^CreateAPIView$/, ["POST"]], [/^UpdateAPIView$/, ["PUT", "PATCH"]], [/^DestroyAPIView$/, ["DELETE"]],
+  [/^(TemplateView|ListView|DetailView|RedirectView)$/, ["GET"]], [/^(FormView|CreateView|UpdateView|DeleteView|LoginView)$/, ["GET", "POST"]], [/^(TokenObtain\w*View|TokenRefresh\w*View)$/, ["POST"]],
+];
+const shared = (a: string, b: string): number => {
+  const [x, y] = [a.split("/"), b.split("/")];
+  let n = 0;
+  while (n < x.length && x[n] === y[n]) n++;
+  return n;
+};
 export const keyOf = (s: Pick<Sym, "path" | "id">) => `${s.path}\0${s.id}`;
 
 /** Laravel says it nowhere in the file. */

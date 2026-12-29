@@ -35,7 +35,7 @@ const SPEC: Record<More, Spec> = {
 };
 
 const COMMENTS = ["comment", "line_comment", "block_comment", "multiline_comment", "documentation_comment", "doc_comment"];
-const LEAF = /^(\w*identifier|name|constant|variable_name|self|this|self_expression|this_expression)$/;
+const LEAF = /^((?!scoped_|qualified_)\w*identifier|name|constant|variable_name|self|this|self_expression|this_expression)$/;
 const BODY = /(^|_)(body|block|members|declaration_list|field_declaration_list|enumerator_list|enum_variant_list|template_body|compound_statement|accessor_list|arrow_expression_clause)$/;
 const STRING = /^(\w*string\w*|encapsed_string|template_string)$/;
 const VERB = /^(get|post|put|patch|delete|head|options|any|all)$/i;
@@ -426,7 +426,7 @@ export function more(lang: More): (root: Node, out: Out) => void {
     const prefixesOf = (note: string, name: string): string[] => {
       const found = attributes(note).filter((a) => /^(RequestMapping|Path|Route|RoutePrefix|Controller|HttpExchange|FeignClient)$/.test(a.name));
       const own = name.replace(/(Controller|Resource)$/, "");
-      const all = found.filter((a) => a.name !== "FeignClient").flatMap((a) => a.texts).map((t) => t.replace("[controller]", own.toLowerCase()).replace("[area]", "{area}"));
+      const all = found.flatMap((a) => (a.name === "FeignClient" ? [...a.args.matchAll(/\bpath\s*=\s*"([^"]*)"/g)].map((m) => m[1]!) : a.texts)).map((t) => t.replace("[controller]", own.toLowerCase()).replace("[area]", "{area}"));
       return all.length > 0 ? all : [""];
     };
     const attributeRoutes = (n: Node, by: number | null, me: number, name: string, note: string) => {

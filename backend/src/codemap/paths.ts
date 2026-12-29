@@ -7,6 +7,18 @@ export function joinPath(...parts: readonly string[]): string {
   return out === "" ? "" : `/${out.replace(/^\/+/, "").replace(/\/{2,}/g, "/")}`;
 }
 
+/** Every framework writes its places in another way: <int:id>, :id, {id:int}, (?P<id>\\d+), [id]. Here all are {id}, and {id*} for all that follows. */
+export function plainPath(path: string): string {
+  return path
+    .replace(/\(\?P?<(\w+)>(?:[^()]|\([^()]*\))*\)/g, "{$1}")
+    .replace(/<path:(\w+)>/g, "{$1*}")
+    .replace(/<(?:[\w.()"', |]+:)?(\w+)>/g, "{$1}")
+    .replace(/\{(\w+):path\}|\{\*+(\w+)\}/g, (_, a: string, b: string) => `{${a ?? b}*}`)
+    .replace(/\{(\w+)(?::[^{}]*(?:\{[^}]*\}[^{}]*)*|\?|=[^}]*)\}/g, "{$1}")
+    .replace(/(^|\/):(\w+)(?:\((?:[^()]|\([^()]*\))*\))?([*+])?\??/g, (_, before: string, name: string, all: string) => `${before}{${name}${all ? "*" : ""}}`)
+    .replace(/\/\*(\w+)$/, "/{$1*}");
+}
+
 /** What is asked for, without its server and what stands behind "?". Null = no address, or somebody else's. */
 export function askedPath(text: string): string | null {
   let path = text.trim();
@@ -15,7 +27,8 @@ export function askedPath(text: string): string | null {
     if (host[1] !== "" && !/^(localhost|127\.0\.0\.1|0\.0\.0\.0|testserver|test|10\.0\.2\.2)(:|$)/.test(host[1]!)) return null;
     path = path.slice(host[0].length).replace(/^\{\}(:?(\d+|\{\}))?/, "");
   } else path = path.replace(/^(\{\})+(?=\/)/, "");
-  path = path.replace(/[?#].*$/, "");
+  // What is put in right behind a word is what stands behind "?".
+  path = path.replace(/[?#].*$/, "").replace(/([\w-])(\{\})+$/, "$1");
   if (!/^\/?[\w@{}\-.:/~%*[\]$]*$/.test(path) || !/[A-Za-z]/.test(path.replaceAll("{}", ""))) return null;
   return path.startsWith("/") ? path : path.startsWith("{}") || path.includes(":") ? null : `/${path}`;
 }

@@ -23,7 +23,7 @@ const PAGES: Record<string, readonly [string, string]> = {
   plugins: ["/settings/plugins", "Settings, Plugins"],
   skills: ["/settings/skills", "Settings, Skills"],
   memory: ["/settings/memory", "Settings, Memory"],
-  code_map: ["/settings/code-map", "Settings, Code map"],
+  code_map: ["/settings/general", "Settings, General"],
   mcp_servers: ["/settings/mcp", "Settings, MCP servers"],
   apps: ["/settings/apps", "Settings, Apps"],
   folders: ["/settings/folders", "Settings, Folders and copies"],

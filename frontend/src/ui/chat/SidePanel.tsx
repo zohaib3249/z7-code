@@ -21,10 +21,11 @@ import { Decisions } from "./Decisions.tsx";
 import { PlanPanel } from "./PlanPanel.tsx";
 import { PreviewPanel } from "./PreviewPanel.tsx";
 import { PullCount, PullList, PullPanel, type Pulls } from "../pull/PullPanel.tsx";
+import { MapPanel } from "../codemap/MapPanel.tsx";
 import { ChatFlows } from "../workflows/ChatFlows.tsx";
 import { OfPart, showIn } from "./Parts.tsx";
 
-const WORDS: Record<SideTab, string> = { steps: "Steps", checklist: "Checklist", agents: "Agents", resources: "Resources", plan: "Plan", decisions: "Memory", changes: "Changes", preview: "Preview", pull: "Pull request", workflows: "Workflows", artifacts: "Artifacts" };
+const WORDS: Record<SideTab, string> = { steps: "Steps", checklist: "Checklist", agents: "Agents", resources: "Resources", plan: "Plan", decisions: "Memory", changes: "Changes", map: "Code map", preview: "Preview", pull: "Pull request", workflows: "Workflows", artifacts: "Artifacts" };
 /** What is not there yet needs a word more. */
 const OFFER: Record<SideTab, string> = {
   steps: "Steps",
@@ -34,6 +35,7 @@ const OFFER: Record<SideTab, string> = {
   plan: "Plan: what will change, before it does",
   decisions: "Memory: what is decided and remembered",
   changes: "Changes: what is different in the files",
+  map: "Code map: the parts of the code and how they connect",
   preview: "Preview: this repo's page, live",
   pull: "Pull request",
   workflows: "Workflows: this repo's checks, run here",
@@ -104,7 +106,7 @@ export function SidePanel({ client, data, connected, place, side: { tabs, more, 
         )}
         {offers.length > 0 && <Menu label="Open something else here" icon="plus" items={offers} className="h-auto! w-auto! rounded-none! px-1!" />}
         <span className="min-w-0 flex-1" />
-        {tab === "preview" && (
+        {(tab === "preview" || tab === "map") && (
           <button type="button" aria-label={full ? "Back beside the chat" : "Fill the whole window"} title={full ? "Back beside the chat (Esc)" : "Fill the whole window"} onClick={() => setFull(!full)}>
             <Icon name={full ? "unfull" : "full"} />
           </button>
@@ -123,7 +125,7 @@ export function SidePanel({ client, data, connected, place, side: { tabs, more, 
         </Blank>
       ) : tab === "steps" && auto ? <StepsPanel client={client} threadId={thread.id} view={auto} connected={connected} openPlan={() => show({ tab: "plan" })} openChecklist={() => show({ tab: "checklist" })} openAgent={(agent) => show({ tab: "agents", agent })} /> : tab === "checklist" ? <ChecklistPanel client={client} data={data} connected={connected} /> : tab === "agents" ? <AgentsPanel client={client} data={data} connected={connected} agent={place.agent} list={agents.data} error={agents.error} repo={places.find((p) => p.part === null)?.repo ?? null} draftOf={draftOf} show={show} toChat={toChat} /> : tab === "plan" ? <PlanPanel client={client} data={data} connected={connected} place={place} show={show} open={open} toChat={toChat} /> : tab === "decisions" ? <Decisions client={client} data={data} connected={connected} /> : tab === "changes" ? (
         <Changes key={thread.id} client={client} thread={thread} places={places} at={place.part} open={(repo, path) => show({ ...toPart(repo === thread.id ? null : repo), page: "code", open: path, at: null, diff: null })} locked={thread.archivedAt !== null} toChat={toChat} toAgent={(agent) => show({ tab: "agents", agent })} connect={connect} />
-      ) : tab === "preview" ? <PreviewPanel client={client} data={data} connected={connected} place={place} show={show} toChat={toChat} leaveFull={() => setFull(false)} /> : tab === "pull" ? (
+      ) : tab === "map" ? <MapPanel key={thread.id} client={client} threadId={thread.id} open={(repo, path, line) => show({ ...toPart(repo === thread.id ? null : repo), page: "code", open: path, at: line, diff: null })} /> : tab === "preview" ? <PreviewPanel client={client} data={data} connected={connected} place={place} show={show} toChat={toChat} leaveFull={() => setFull(false)} /> : tab === "pull" ? (
         !many ? <PullPanel client={client} data={data} connected={connected} toChat={toChat} pr={place.pr} show={show} draft={draft} /> : place.part === null || !at ? <PullList places={places} pulls={pulls} open={(id) => show(toPart(id))} /> : (
           <>
             <Which>

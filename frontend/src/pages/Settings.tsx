@@ -27,8 +27,6 @@ import { JIRA_STATE, JiraDialog } from "../ui/settings/JiraDialog.tsx";
 import { ProvidersSection } from "../ui/settings/Providers.tsx";
 import { SavedMessagesSection } from "../ui/settings/SavedMessages.tsx";
 import { SkillsRepoPicker, SkillsRepoSection } from "../ui/settings/SkillsRepo.tsx";
-import { CodeRepo } from "../ui/codemap/Repo.tsx";
-import { CodeMapSection } from "../ui/settings/CodeMap.tsx";
 import { MemorySection } from "../ui/settings/Memory.tsx";
 import { McpSection } from "../ui/settings/McpServers.tsx";
 import { PluginsSection } from "../ui/settings/Plugins.tsx";
@@ -57,6 +55,7 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
   const own = useSave(client);
   const flagged = useSave(client);
   const raw = useSave(client);
+  const map = useSave(client);
 
   if (!saved.data) {
     return (
@@ -74,7 +73,6 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
   const folder = async (patch: { workingFolder: string } | { copiesFolder: string }) => (await client.request("settings.update", { patch, make: true })).notes;
   const jiraState = jira.data && JIRA_STATE[jira.data.state];
 
-  if (page === "code-map" && rest[1] !== undefined) return <CodeRepo key={rest[1]} client={client} path={rest[1]} />;
   return (
     <SettingsFrame page={page} end={page in ADD && <Button look="main" onClick={() => setAdding(true)}>{ADD[page as keyof typeof ADD]}</Button>}>
       <ErrorText>{saved.error}</ErrorText>
@@ -86,6 +84,7 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
           </Row>
           <NoticesRow client={client} setting={settings.notices} />
           <CheckRow title="Don’t keep flagged messages in the chat" about="When Claude’s safety check stops a message, it leaves this chat and Claude doesn’t read it again here. Anthropic may still keep its own record." on={settings.dropFlagged} saver={flagged} onChange={(on) => void flagged.save({ dropFlagged: on })} />
+          <CheckRow title="Agents use the code map" about="They know which functions, pages and APIs there are and who uses them, so they open fewer files. You see it beside each chat, under Code map." on={settings.codeMap} saver={map} onChange={(on) => void map.save({ codeMap: on })} />
           <CheckRow title="Show the raw context in chats" about="For finding out why an agent did something: a link below each chat opens all that the model has in view, word for word, with the system prompt, tools, messages and results" on={settings.rawContext} saver={raw} onChange={(on) => void raw.save({ rawContext: on })} />
         </Section>
         <FreeSection client={client} settings={settings} />
@@ -122,7 +121,6 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
       )}
       {page === "plugins" && <PluginsSection key="plugin" client={client} kind="plugin" adding={adding} onAdding={setAdding} />}
       {page === "skills" && <PluginsSection key="skill" client={client} kind="skill" adding={adding} onAdding={setAdding} />}
-      {page === "code-map" && <CodeMapSection client={client} settings={settings} />}
       {page === "memory" && <MemorySection client={client} at={rest[1] ?? null} adding={adding} onAdding={setAdding} />}
       {page === "mcp" && <McpSection client={client} adding={adding} onAdding={setAdding} />}
       {page === "apps" && (

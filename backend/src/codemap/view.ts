@@ -1,10 +1,11 @@
 import { dirname } from "node:path";
 import { ImportPaths } from "./imports.ts";
 import type { Bring, MapStore, Sym, Use } from "./store.ts";
-import { isTestFile, langOf } from "./types.ts";
+import { Apis, type Api, keyOf } from "./apis.ts";
+import { FAMILY, isTestFile, langOf } from "./types.ts";
 
 const DEEPEST = 6;
-const OWN = new Set(["this", "self", "cls", "super", "super()"]);
+const OWN = new Set(["Self", "static", "parent", "base", "this", "self", "cls", "super", "super()"]);
 
 export interface User {
   use: Use;
@@ -26,6 +27,12 @@ export class View {
   private readonly folders = new Map<string, string[]>();
   readonly files: ReadonlySet<string>;
   private counts: Map<string, number> | null = null;
+  private routing: Apis | null = null;
+  private based: Map<string, string[]> | null = null;
+  /** Made by groups.ts. */
+  groups: { name: string; all: Sym[] }[] | null = null;
+  /** Methods written beside their type: Go, Rust, and C++ in another file. */
+  private beside: Map<string, Sym[]> | null = null;
 
   constructor(store: MapStore, folder: number, root: string, named: readonly string[]) {
     this.store = store;
@@ -55,8 +62,46 @@ export class View {
     return this.store.all<{ doc: string }>("SELECT b.doc FROM files f JOIN blobs b ON b.id = f.blob WHERE f.folder = ? AND f.path = ?", this.folder, path)[0]?.doc ?? "";
   }
 
-  routes(): Sym[] {
-    return [...this.byFile.values()].flatMap((all) => all.filter((s) => s.kind === "route" && !isTestFile(s.path)));
+  /** Everything that answers under an address, and who asks for it. */
+  get addresses(): Apis {
+    return (this.routing ??= new Apis(this, this.store.joins(this.folder), this.store.texts(this.folder), this.store.usesHow(this.folder, "asks")));
+  }
+
+  apis(): readonly Api[] {
+    return this.addresses.all;
+  }
+
+  /** The addresses of a route or of the function that answers. */
+  apisOf(s: Sym): readonly Api[] {
+    return this.addresses.of.get(keyOf(s)) ?? [];
+  }
+
+  /** Which file asks which one. */
+  askLinks(): [string, string][] {
+    const seen = new Set<string>();
+    return this.apis().flatMap((a) => {
+      const to = a.handlers[0]?.path ?? a.file;
+      return a.users.flatMap((u) => {
+        const key = `${u.path}\0${to}`;
+        if (u.path === to || seen.has(key)) return [];
+        seen.add(key);
+        return [[u.path, to] as [string, string]];
+      });
+    });
+  }
+
+  /** The project of this file has this package. */
+  uses(file: string, name: string): boolean {
+    return this.paths.has(file, name);
+  }
+
+  /** What each class extends, by its last name. */
+  bases(): ReadonlyMap<string, string[]> {
+    if (!this.based) {
+      this.based = new Map();
+      for (const u of this.store.usesHow(this.folder, "extends")) if (u.by !== null) push(this.based, `${u.path}\0${u.by}`, u.name);
+    }
+    return this.based;
   }
 
   /** How many files name it, its own too. */
@@ -85,19 +130,48 @@ export class View {
     return this.paths.of(i.path, i.from);
   }
 
-  importersOf(path: string): string[] {
-    if (!this.users) {
-      this.users = new Map();
-      for (const list of this.imports.values()) for (const i of list) for (const f of i.from === "=" ? [] : this.filesOf(i)) {
-        const all = this.users.get(f) ?? new Set();
-        this.users.set(f, all.add(i.path));
-      }
+  private linked(): Map<string, Set<string>> {
+    if (this.users) return this.users;
+    const users = (this.users = new Map<string, Set<string>>());
+    const link = (by: string, to: string) => by !== to && users.set(to, (users.get(to) ?? new Set()).add(by));
+    for (const list of this.imports.values()) for (const i of list) for (const f of i.from === "=" ? [] : this.filesOf(i)) link(i.path, f);
+    // Where a name counts everywhere, a file uses another one by naming what is in it.
+    for (const { path, name, on } of this.store.namesUsed(this.folder, Object.keys(FAMILY))) {
+      const first = on === "" ? name : on.replace(/^:/, "").split(".")[0]!;
+      for (const s of this.near(path, first)) link(path, s.path);
     }
-    return [...(this.users.get(path) ?? [])].filter((p) => p !== path).sort();
+    return users;
+  }
+
+  importersOf(path: string): string[] {
+    return [...(this.linked().get(path) ?? [])].sort();
+  }
+
+  /** The files it uses. */
+  usedFiles(path: string): string[] {
+    return [...this.linked()].flatMap(([to, by]) => (by.has(path) ? [to] : [])).sort();
+  }
+
+  /** In these languages a name is not tied to a file: the one that is closest. */
+  private near(path: string, name: string): Sym[] {
+    const family = FAMILY[langOf(path)!];
+    if (!family) return [];
+    const all = (this.byName.get(name) ?? []).filter((s) => s.kind !== "method" && s.kind !== "route" && FAMILY[langOf(s.path)!] === family && (s.parent === null || s.kind !== "constant"));
+    if (all.length < 2) return all;
+    const from = this.importsOf(path).filter((i) => i.as === name || i.name === "*").flatMap((i) => i.from.split(/[./\\:]+/));
+    const mine = path.split("/");
+    const worth = (s: Sym) => {
+      const parts = s.path.split("/");
+      let share = 0;
+      while (share < mine.length - 1 && parts[share] === mine[share]) share++;
+      return (s.path === path ? 1000 : 0) + (dirname(s.path) === dirname(path) ? 100 : 0) + parts.filter((p) => from.includes(p.replace(/\.\w+$/, ""))).length * 20 + share - (isTestFile(s.path) ? 50 : 0);
+    };
+    const best = Math.max(...all.map(worth));
+    return all.filter((s) => worth(s) === best).slice(0, 3);
   }
 
   /** What a file hands out under a name, also when it only hands it on. */
-  private handed(path: string, name: string, deep = 0): Sym[] {
+  handed(path: string, name: string, deep = 0): Sym[] {
     if (deep > DEEPEST) return [];
     const own = (this.byFile.get(path) ?? []).filter((s) => s.parent === null && s.name === name && s.kind !== "route");
     if (own.length > 0) return own;
@@ -113,22 +187,47 @@ export class View {
   }
 
   private inside(all: readonly Sym[], name: string, deep = 0): Sym[] {
-    const hit = all.flatMap((s) => (this.byFile.get(s.path) ?? []).filter((c) => c.parent === s.id && c.name === name && c.kind !== "route"));
+    const hit = all.flatMap((s) => (this.byFile.get(s.path) ?? []).filter((c) => c.parent === s.id && c.name === name && c.kind !== "route").concat(s.kind === "constant" ? [] : this.besideOf(s, name)));
     if (hit.length > 0 || deep > DEEPEST) return hit;
     // From the class it extends.
     const above = all.filter((s) => s.kind !== "constant").flatMap((s) => this.store.usesIn(this.folder, s.path).filter((u) => u.by === s.id && u.how === "extends").flatMap((u) => this.meant(u) ?? [])).filter((s) => !all.includes(s));
     return above.length === 0 ? [] : this.inside(above, name, deep + 1);
   }
 
+  private besideOf(s: Sym, name: string): Sym[] {
+    if (!this.beside) {
+      this.beside = new Map();
+      for (const all of this.byFile.values()) for (const m of all) {
+        const type = m.kind === "method" && m.parent === null ? /^\([^)]*?(\w+)(?:\[[^\]]*\])?\)/.exec(m.note)?.[1] : undefined;
+        if (type) push(this.beside, `${type}.${m.name}`, m);
+      }
+    }
+    return (this.beside.get(`${s.name}.${name}`) ?? []).filter((m) => langOf(m.path) === langOf(s.path) || FAMILY[langOf(m.path)!] === FAMILY[langOf(s.path)!]);
+  }
+
+  /** The type of a method that is written beside it. */
+  ownerOf(s: Sym): string | null {
+    return s.kind === "method" && s.parent === null ? (/^\([^)]*?(\w+)(?:\[[^\]]*\])?\)/.exec(s.note)?.[1] ?? null) : null;
+  }
+
   /** The class or object it stands in. */
   private around(id: number | null): Sym | null {
-    for (let at = id === null ? undefined : this.byId.get(id); at; at = at.parent === null ? undefined : this.byId.get(at.parent)) if (/^(class|widget|enum|interface|constant)$/.test(at.kind)) return at;
+    for (let at = id === null ? undefined : this.byId.get(id); at; at = at.parent === null ? undefined : this.byId.get(at.parent)) {
+      if (/^(class|widget|enum|interface|constant|component)$/.test(at.kind)) return at;
+      const owner = this.ownerOf(at);
+      if (owner) return this.typeNamed(at.path, owner);
+    }
     return null;
+  }
+
+  private typeNamed(path: string, name: string): Sym | null {
+    return this.meant({ path, by: null, name, on: "", how: "names", line: 0 })?.find((s) => /^(class|interface|enum|type)$/.test(s.kind)) ?? null;
   }
 
   /** Whom a name means. Empty = something from outside. Null = can't be known from the text. */
   meant(use: Use): Sym[] | null {
     const { path, name, on } = use;
+    if (use.how === "asks") return this.addresses.answers(use).flatMap((a) => (a.handlers.length > 0 ? a.handlers : a.s ? [a.s] : []));
     const imports = this.importsOf(path);
     if (on === "") {
       const here = (this.byFile.get(path) ?? []).filter((s) => s.name === name && s.kind !== "method" && s.kind !== "route");
@@ -149,12 +248,33 @@ export class View {
         const hit = this.handed(f, name);
         if (hit.length > 0) return hit;
       }
+      if (lang && FAMILY[lang]) {
+        // Without saying "this": a method of its own class.
+        const own = use.how === "calls" ? this.around(use.by) : null;
+        const mine = own ? this.inside([own], name) : [];
+        return mine.length > 0 ? mine : this.near(path, name);
+      }
       return [];
     }
+    if (on.startsWith(":")) {
+      // What it is called on is known by its type.
+      const dot = on.lastIndexOf(".");
+      const type = this.meant({ ...use, how: "names", name: on.slice(dot === -1 ? 1 : dot + 1), on: dot === -1 ? "" : on.slice(1, dot) });
+      return type === null ? null : type.length === 0 ? [] : orUnknown(this.inside(type, name));
+    }
     if (OWN.has(on) || (langOf(path) === "go" && on.length <= 3 && this.receives(use.by, on))) {
-      const own = langOf(path) === "go" ? null : this.around(use.by);
+      const own = this.around(use.by);
       const hit = own ? this.inside([own], name) : [];
       return hit.length > 0 ? hit : null;
+    }
+    if (/^(rust|cpp|c)$/.test(langOf(path)!)) {
+      // db.put(): from the file or folder that is called that.
+      const last = on.split(".").at(-1)!;
+      const type = this.near(path, last);
+      if (type.length > 0) return orUnknown(this.inside(type, name));
+      const inFile = (this.byName.get(name) ?? []).filter((s) => s.kind === "function" && new RegExp(`(^|/)${last.replace(/\W/g, "")}(\\.\\w+|/mod\\.rs|/lib\\.rs)$`).test(s.path));
+      if (inFile.length > 0) return inFile.slice(0, 3);
+      return langOf(path) === "rust" ? null : orUnknown(this.near(path, name).filter((s) => s.kind === "function"));
     }
     // api.users.save: `api` was imported, the rest hangs on it.
     const [first = "", ...rest] = on.split(".");
@@ -180,7 +300,7 @@ export class View {
     return s?.kind === "method" && s.note.startsWith(`(${name} `);
   }
 
-  private isInside(id: number | null, of: number): boolean {
+  isInside(id: number | null, of: number): boolean {
     for (let at = id; at !== null; at = this.byId.get(at)?.parent ?? null) if (at === of) return true;
     return false;
   }
@@ -214,6 +334,17 @@ export class View {
       }
     }
     for (const name of names) take(this.store.usesOf(this.folder, name));
+    // Called through what it stands for: orders is an IOrders, and this is its Orders.
+    if (s.kind === "method" && s.parent !== null) {
+      const type = this.byId.get(s.parent);
+      const above = type ? (this.bases().get(`${type.path}\0${type.id}`) ?? []).flatMap((b) => this.near(s.path, b).concat(this.typeNamed(s.path, b) ?? [])).filter((t) => t.kind === "interface" || t.kind === "class") : [];
+      const same = new Set(this.inside([...new Set(above)], s.name).map(keyOf));
+      if (same.size > 0) for (const use of this.store.usesOf(this.folder, s.name)) {
+        if (!use.on.startsWith(":") || out.some((o) => o.use.path === use.path && o.use.line === use.line)) continue;
+        if (this.meant(use)?.some((w) => same.has(keyOf(w)))) out.push({ use, sure: true });
+      }
+    }
+    for (const use of this.addresses.askers.get(keyOf(s)) ?? []) out.push({ use, sure: true });
     // Only one is called that, so it is most likely the one.
     const only = (this.byName.get(s.name) ?? []).filter((o) => o.kind !== "route").length === 1;
     return out.map((u) => (u.sure || !only || COMMON.has(s.name) ? u : { ...u, sure: true })).sort((a, b) => Number(b.sure) - Number(a.sure));
@@ -222,6 +353,7 @@ export class View {
   /** What it uses of this repo, with what stands inside of it. */
   usedBy(s: Sym): Sym[] {
     const out = new Map<string, Sym>();
+    if (s.kind === "route") for (const h of this.apisOf(s).flatMap((a) => a.handlers)) out.set(keyOf(h), h);
     for (const u of this.store.usesIn(this.folder, s.path)) {
       if (!this.isInside(u.by, s.id)) continue;
       let who = this.meant(u);
@@ -229,7 +361,7 @@ export class View {
         const all = (this.byName.get(u.name) ?? []).filter((o) => o.kind === "method");
         who = all.length === 1 ? all : [];
       }
-      for (const w of who ?? []) if (w.id !== s.id && !this.isInside(w.id, s.id)) out.set(`${w.path}:${w.id}`, w);
+      for (const w of who ?? []) if (w.id !== s.id && !this.isInside(w.id, s.id)) out.set(keyOf(w), w);
     }
     return [...out.values()];
   }

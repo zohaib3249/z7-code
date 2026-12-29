@@ -16,20 +16,20 @@ const tabs = (chat: Partial<InChat>) => sideTabs({ ...NOTHING, ...chat }).tabs.m
 const more = (chat: Partial<InChat>) => sideTabs({ ...NOTHING, ...chat }).more.join();
 
 test("beside a chat stands only what has something in it, the rest is behind the plus", () => {
-  assert.equal(tabs({}), "changes");
+  assert.equal(tabs({}), "changes,map");
   assert.equal(more({}), "checklist,agents,resources,plan,decisions,preview,pull,artifacts");
-  assert.equal(tabs({ page: true, filled: { agents: true, plan: true, steps: true } }), "steps,agents,plan,changes,preview");
+  assert.equal(tabs({ page: true, filled: { agents: true, plan: true, steps: true } }), "steps,agents,plan,changes,map,preview");
   assert.equal(tabs({ plain: true }), "");
   assert.equal(more({ plain: true }), "checklist,agents,resources,plan,decisions,artifacts");
-  assert.equal(tabs({ plain: true, parts: true, filled: { agents: true, pull: true } }), "agents,changes,pull");
+  assert.equal(tabs({ plain: true, parts: true, filled: { agents: true, pull: true } }), "agents,changes,map,pull");
   assert.ok(!more({ noGit: true }).includes("pull"));
-  assert.equal(tabs({ flows: true }), "changes,workflows", "as soon as the repo has some");
+  assert.equal(tabs({ flows: true }), "changes,map,workflows", "as soon as the repo has some");
 });
 
 test("one that was opened by hand or by its address is there and can be closed, until it has something", () => {
-  assert.equal(tabs({ opened: ["plan"], asked: "artifacts" }), "plan x,changes,artifacts x");
-  assert.equal(tabs({ opened: ["plan"], filled: { plan: true } }), "plan,changes");
-  assert.equal(tabs({ asked: "steps" }), "changes", "without steps there is nothing to open");
+  assert.equal(tabs({ opened: ["plan"], asked: "artifacts" }), "plan x,changes,map,artifacts x");
+  assert.equal(tabs({ opened: ["plan"], filled: { plan: true } }), "plan,changes,map");
+  assert.equal(tabs({ asked: "steps" }), "changes,map", "without steps there is nothing to open");
   assert.equal(tabs({ plain: true, asked: "pull", opened: ["changes"] }), "", "not without a repo");
 });
 

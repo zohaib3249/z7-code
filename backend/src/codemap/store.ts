@@ -8,7 +8,7 @@ import type { Lang, ReadFile, SymbolKind, UseKind } from "./types.ts";
 // repo costs next to nothing, and a file that is gone is gone with its one row.
 
 /** Another number = all is read again. */
-const SHAPE = 2;
+const SHAPE = 3;
 /** So many changes of files are kept for each folder. */
 const MOST_NEWS = 200;
 
@@ -25,6 +25,16 @@ export interface Sym {
   doc: string;
   open: number;
   note: string;
+  /** Of a route: what it hangs on. */
+  group: string;
+}
+export interface Join {
+  path: string;
+  by: number | null;
+  into: string | null;
+  name: string;
+  prefix: string;
+  line: number;
 }
 export interface Use {
   path: string;
@@ -62,7 +72,7 @@ export interface News {
   gone: string[];
 }
 
-const SYM = "s.id, s.blob, f.path, s.name, s.kind, s.parent, s.line, s.end, s.sign, s.doc, s.open, s.note";
+const SYM = "s.id, s.blob, f.path, s.name, s.kind, s.parent, s.line, s.end, s.sign, s.doc, s.open, s.note, s.hangs AS \"group\"";
 
 export class MapStore {
   readonly db: DatabaseSync;
@@ -88,12 +98,12 @@ export class MapStore {
 
   private fresh(db: DatabaseSync): void {
     db.exec(`
-      DROP TABLE IF EXISTS news; DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS imports; DROP TABLE IF EXISTS uses; DROP TABLE IF EXISTS symbols; DROP TABLE IF EXISTS files; DROP TABLE IF EXISTS blobs; DROP TABLE IF EXISTS folders;
+      DROP TABLE IF EXISTS joins; DROP TABLE IF EXISTS texts; DROP TABLE IF EXISTS news; DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS imports; DROP TABLE IF EXISTS uses; DROP TABLE IF EXISTS symbols; DROP TABLE IF EXISTS files; DROP TABLE IF EXISTS blobs; DROP TABLE IF EXISTS folders;
       CREATE TABLE folders (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, at TEXT, about TEXT NOT NULL DEFAULT '');
       CREATE TABLE blobs (id INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE, lang TEXT NOT NULL, lines INTEGER NOT NULL, doc TEXT NOT NULL);
       CREATE TABLE files (folder INTEGER NOT NULL, path TEXT NOT NULL, blob INTEGER NOT NULL, size INTEGER NOT NULL, mtime REAL NOT NULL, PRIMARY KEY (folder, path)) WITHOUT ROWID;
       CREATE INDEX files_blob ON files(blob, folder);
-      CREATE TABLE symbols (id INTEGER PRIMARY KEY, blob INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, parent INTEGER, line INTEGER NOT NULL, end INTEGER NOT NULL, sign TEXT NOT NULL, doc TEXT NOT NULL, open INTEGER NOT NULL, note TEXT NOT NULL, sum TEXT NOT NULL);
+      CREATE TABLE symbols (id INTEGER PRIMARY KEY, blob INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, parent INTEGER, line INTEGER NOT NULL, end INTEGER NOT NULL, sign TEXT NOT NULL, doc TEXT NOT NULL, open INTEGER NOT NULL, note TEXT NOT NULL, sum TEXT NOT NULL, hangs TEXT NOT NULL);
       CREATE INDEX symbols_blob ON symbols(blob);
       CREATE INDEX symbols_name ON symbols(name COLLATE NOCASE);
       CREATE TABLE uses (blob INTEGER NOT NULL, by INTEGER, name TEXT NOT NULL, how TEXT NOT NULL, line INTEGER NOT NULL, dot TEXT NOT NULL);
@@ -102,6 +112,11 @@ export class MapStore {
       CREATE TABLE imports (blob INTEGER NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL, alias TEXT NOT NULL, line INTEGER NOT NULL, handed INTEGER NOT NULL);
       CREATE INDEX imports_blob ON imports(blob);
       CREATE INDEX imports_name ON imports(name);
+      CREATE TABLE joins (blob INTEGER NOT NULL, by INTEGER, upon TEXT, name TEXT NOT NULL, prefix TEXT NOT NULL, line INTEGER NOT NULL);
+      CREATE INDEX joins_blob ON joins(blob);
+      CREATE TABLE texts (blob INTEGER NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL);
+      CREATE INDEX texts_blob ON texts(blob);
+      CREATE INDEX uses_how ON uses(how, blob) WHERE how IN ('asks', 'extends');
       CREATE TABLE news (id INTEGER PRIMARY KEY, folder INTEGER NOT NULL, path TEXT NOT NULL, kind TEXT NOT NULL, was TEXT, at TEXT NOT NULL, parts TEXT NOT NULL);
       CREATE INDEX news_folder ON news(folder, id);
       CREATE VIRTUAL TABLE words USING fts5(name, about, content='', contentless_delete=1, tokenize="porter unicode61");
@@ -207,11 +222,11 @@ export class MapStore {
     const known = this.blob(hash);
     if (known !== null) return known;
     const blob = Number(this.db.prepare("INSERT INTO blobs (hash, lang, lines, doc) VALUES (?, ?, ?, ?)").run(hash, lang, file.lines, file.doc).lastInsertRowid);
-    const symbol = this.db.prepare("INSERT INTO symbols (blob, name, kind, parent, line, end, sign, doc, open, note, sum) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    const symbol = this.db.prepare("INSERT INTO symbols (blob, name, kind, parent, line, end, sign, doc, open, note, sum, hangs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
     const words = this.db.prepare("INSERT INTO words (rowid, name, about) VALUES (?, ?, ?)");
     const ids: number[] = [];
     for (const s of file.symbols) {
-      const id = Number(symbol.run(blob, s.name, s.kind, s.parent === null ? null : ids[s.parent]!, s.line, s.end, s.sign, s.doc, s.open ? 1 : 0, s.note, s.sum).lastInsertRowid);
+      const id = Number(symbol.run(blob, s.name, s.kind, s.parent === null ? null : ids[s.parent]!, s.line, s.end, s.sign, s.doc, s.open ? 1 : 0, s.note, s.sum, s.group).lastInsertRowid);
       ids.push(id);
       words.run(id, `${s.name} ${inWords(s.name)}`, `${s.doc} ${s.note}`);
     }
@@ -219,6 +234,10 @@ export class MapStore {
     for (const u of file.uses) use.run(blob, u.by === null ? null : ids[u.by]!, u.name, u.how, u.line, u.on);
     const bring = this.db.prepare("INSERT INTO imports (blob, source, name, alias, line, handed) VALUES (?, ?, ?, ?, ?, ?)");
     for (const i of file.imports) bring.run(blob, i.from, i.name, i.as, i.line, i.out ? 1 : 0);
+    const join = this.db.prepare("INSERT INTO joins (blob, by, upon, name, prefix, line) VALUES (?, ?, ?, ?, ?, ?)");
+    for (const j of file.joins) join.run(blob, j.by === null ? null : ids[j.by]!, j.into, j.name, j.prefix, j.line);
+    const text = this.db.prepare("INSERT INTO texts (blob, name, text) VALUES (?, ?, ?)");
+    for (const t of file.texts) text.run(blob, t.key, t.text);
     return blob;
   }
 
@@ -228,7 +247,7 @@ export class MapStore {
       const old = this.all<{ id: number }>("SELECT id FROM blobs WHERE id NOT IN (SELECT blob FROM files)");
       for (const { id } of old) {
         this.db.prepare("DELETE FROM words WHERE rowid IN (SELECT id FROM symbols WHERE blob = ?)").run(id);
-        for (const table of ["symbols", "uses", "imports"]) this.db.prepare(`DELETE FROM ${table} WHERE blob = ?`).run(id);
+        for (const table of ["symbols", "uses", "imports", "joins", "texts"]) this.db.prepare(`DELETE FROM ${table} WHERE blob = ?`).run(id);
         this.db.prepare("DELETE FROM blobs WHERE id = ?").run(id);
       }
     });
@@ -254,6 +273,26 @@ export class MapStore {
 
   usesIn(folder: number, path: string): Use[] {
     return this.all(`SELECT f.path, u.by, u.name, u.how, u.line, u.dot AS "on" FROM files f JOIN uses u ON u.blob = f.blob WHERE f.folder = ? AND f.path = ? ORDER BY u.line`, folder, path);
+  }
+
+  joins(folder: number): Join[] {
+    return this.all(`SELECT f.path, j.by, j.upon AS "into", j.name, j.prefix, j.line FROM files f JOIN joins j ON j.blob = f.blob WHERE f.folder = ?`, folder);
+  }
+
+  /** Addresses kept under a name, by file. */
+  texts(folder: number): Map<string, Map<string, string>> {
+    const out = new Map<string, Map<string, string>>();
+    for (const t of this.all<{ path: string; name: string; text: string }>("SELECT f.path, t.name, t.text FROM files f JOIN texts t ON t.blob = f.blob WHERE f.folder = ?", folder)) out.set(t.path, (out.get(t.path) ?? new Map()).set(t.name, t.text));
+    return out;
+  }
+
+  usesHow(folder: number, how: "asks" | "extends"): Use[] {
+    return this.all(`SELECT f.path, u.by, u.name, u.how, u.line, u.dot AS "on" FROM uses u JOIN files f ON f.blob = u.blob AND f.folder = ? WHERE u.how = ${how === "asks" ? "'asks'" : "'extends'"} ORDER BY f.path, u.line`, folder);
+  }
+
+  /** Each name a file of these languages uses, once. */
+  namesUsed(folder: number, langs: readonly string[]): { path: string; name: string; on: string }[] {
+    return this.all(`SELECT DISTINCT f.path, u.name, u.dot AS "on" FROM files f JOIN blobs b ON b.id = f.blob JOIN uses u ON u.blob = f.blob WHERE f.folder = ? AND u.how <> 'asks' AND b.lang IN (${langs.map(() => "?").join(", ")})`, folder, ...langs);
   }
 
   imports(folder: number): Bring[] {

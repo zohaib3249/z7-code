@@ -7,8 +7,10 @@ import { longTextsOf } from "./chats/attachments.ts";
 import { CHECKLIST_TEXT, OWN_LIST_TEXT } from "./checklist/checklist.ts";
 import { registerMemoryMethods } from "./memory/methods.ts";
 import { Memory } from "./memory/memory.ts";
+import type { CodeMapPlace } from "../../shared/codemap.ts";
 import { CodeMap } from "./codemap/codeMap.ts";
 import { registerCodeMapMethods } from "./codemap/methods.ts";
+import { mapPlaces } from "./codemap/places.ts";
 import { CODE_MAP_LINE, codeMapText } from "./codemap/tool.ts";
 import { MEMORY_AT_COMMIT, MEMORY_TEXT } from "./memory/tool.ts";
 import { DECISIONS_TEXT } from "./workspace/agreed.ts";
@@ -141,6 +143,8 @@ export interface Team {
   connect(github: OnGitHub): void;
   /** What stands where in the code, for agents. */
   codeMap: CodeMap;
+  /** The folders a chat's map can show. */
+  mapPlaces(threadId: string): Promise<CodeMapPlace[]>;
   /** What agents made to look at. */
   artifacts: Artifacts;
   /** Facts kept for later chats. */
@@ -329,6 +333,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
     artifacts,
     memory,
     codeMap,
+    mapPlaces: (threadId) => mapPlaces(store, threadId),
     skillFiles,
     repoMap,
     mapView: () => mapView({ map: repoMap, teamRepo: settings.get().teamRepo, agents, skillFiles, folderOf: (repo) => otherRepos.folderOf(repo), projects: store.listProjects() }),
@@ -507,7 +512,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
 
 export function registerTeamMethods(registry: MethodRegistry, team: Team): void {
   registerMemoryMethods(registry, team.memory);
-  registerCodeMapMethods(registry, team.codeMap);
+  registerCodeMapMethods(registry, team.codeMap, (threadId) => team.mapPlaces(threadId));
   registerSettingsMethods(registry, team.settings);
   registerDecisionMethods(registry, team.decisions, team.automationsOn);
   registerAgentMethods(registry, team.agents, team.agentDrafts);

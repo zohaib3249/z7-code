@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import type { Api } from "./apis.ts";
+import { groupsOf } from "./groups.ts";
 import type { Sym } from "./store.ts";
 import { inWords } from "./store.ts";
 import { isTestFile, langOf } from "./types.ts";
@@ -12,6 +14,13 @@ const MADE_WITH: [RegExp, string][] = [
   [/^django$/i, "Django"], [/^djangorestframework$/i, "Django REST framework"], [/^fastapi$/i, "FastAPI"], [/^flask$/i, "Flask"], [/^celery$/i, "Celery"], [/^sqlalchemy$/i, "SQLAlchemy"], [/^pyspark$/i, "Spark"], [/^pandas$/i, "pandas"], [/^pydantic$/i, "Pydantic"], [/^pytest$/i, "pytest"], [/^streamlit$/i, "Streamlit"],
   [/^next$/, "Next.js"], [/^react$/, "React"], [/^react-native$/, "React Native"], [/^expo$/, "Expo"], [/^vue$/, "Vue"], [/^svelte$/, "Svelte"], [/^express$/, "Express"], [/^hono$/, "Hono"], [/^fastify$/, "Fastify"], [/^@nestjs\/core$/, "NestJS"], [/^vite$/, "Vite"], [/^tailwindcss$/, "Tailwind"], [/^electron$/, "Electron"], [/^prisma$/, "Prisma"], [/^drizzle-orm$/, "Drizzle"], [/^zustand$/, "Zustand"], [/^@reduxjs\/toolkit$/, "Redux"], [/^@tanstack\/react-query$/, "TanStack Query"], [/^vitest$/, "Vitest"], [/^jest$/, "Jest"],
   [/^flutter$/, "Flutter"], [/^flutter_riverpod$|^hooks_riverpod$/, "Riverpod"], [/^flutter_bloc$/, "Bloc"], [/^provider$/, "Provider"], [/^get$/, "GetX"], [/^go_router$/, "go_router"], [/^dio$/, "Dio"], [/^drift$/, "Drift"], [/^sqflite$/, "sqflite"],
+  [/^starlette$/i, "Starlette"], [/^aiohttp$/i, "aiohttp"], [/^litestar$/i, "Litestar"], [/^tornado$/i, "Tornado"], [/^falcon$/i, "Falcon"], [/^sanic$/i, "Sanic"], [/^airflow$|^apache-airflow$/i, "Airflow"], [/^dbt-core$/i, "dbt"], [/^torch$/i, "PyTorch"], [/^langchain$/i, "LangChain"],
+  [/^@angular\/core$/, "Angular"], [/^nuxt$/, "Nuxt"], [/^@sveltejs\/kit$/, "SvelteKit"], [/^astro$/, "Astro"], [/^solid-js$/, "Solid"], [/^preact$/, "Preact"], [/^react-router(-dom)?$/, "React Router"], [/^@tanstack\/react-router$/, "TanStack Router"], [/^@remix-run\/react$/, "Remix"], [/^vue-router$/, "Vue Router"], [/^pinia$/, "Pinia"], [/^koa$/, "Koa"], [/^elysia$/, "Elysia"], [/^@trpc\/server$/, "tRPC"], [/^graphql$/, "GraphQL"], [/^@prisma\/client$/, "Prisma"], [/^mongoose$/, "Mongoose"], [/^axios$/, "axios"], [/^swr$/, "SWR"], [/^@playwright\/test$/, "Playwright"],
+  [/^axum$/, "Axum"], [/^actix-web$/, "Actix"], [/^rocket$/, "Rocket"], [/^tokio$/, "Tokio"], [/^sqlx$/, "SQLx"], [/^diesel$/, "Diesel"], [/^tauri$/, "Tauri"],
+  [/^Microsoft\.NET\.Sdk\.Web$|^Microsoft\.AspNetCore/, "ASP.NET Core"], [/^Microsoft\.EntityFrameworkCore/, "Entity Framework"], [/^xunit$/, "xUnit"],
+  [/^spring-boot/, "Spring Boot"], [/^quarkus-/, "Quarkus"], [/^ktor-/, "Ktor"], [/^androidx\.compose|^compose-/, "Jetpack Compose"], [/^hibernate/, "Hibernate"], [/^retrofit$/, "Retrofit"], [/^play$/, "Play"],
+  [/^laravel\/framework$/, "Laravel"], [/^symfony\/framework-bundle$/, "Symfony"], [/^slim\/slim$/, "Slim"], [/^rails$/, "Rails"], [/^sinatra$/, "Sinatra"], [/^rspec/, "RSpec"], [/^sidekiq$/, "Sidekiq"], [/^vapor$/, "Vapor"], [/^Alamofire$/i, "Alamofire"],
+  [/gin-gonic\/gin$/, "Gin"], [/labstack\/echo/, "Echo"], [/go-chi\/chi/, "chi"], [/gofiber\/fiber/, "Fiber"], [/gorilla\/mux/, "Gorilla"], [/^gorm\.io\/gorm$/, "GORM"],
 ];
 
 export const placeOf = (s: Pick<Sym, "path" | "line">) => `${s.path}:${s.line}`;
@@ -44,24 +53,23 @@ export function madeWith(folder: string, named: readonly string[]): string[] {
         for (const key of ["dependencies", "devDependencies"]) for (const n of Object.keys(p[key] ?? {})) names.add(n);
       } catch { /* being written */ }
     } else if (path.endsWith("pubspec.yaml")) for (const m of text.matchAll(/^ {2}([a-z_0-9]+):/gm)) names.add(m[1]!);
+    else if (path.endsWith("Cargo.toml")) for (const m of text.matchAll(/^([\w-]+)\s*=|^\[(?:[\w-]+\.)*dependencies\.([\w-]+)\]/gm)) names.add((m[1] ?? m[2])!);
+    else if (path.endsWith(".csproj")) for (const m of text.matchAll(/(?:Include|Sdk)="([\w.]+)"/g)) names.add(m[1]!);
+    else if (path.endsWith("pom.xml")) for (const m of text.matchAll(/<artifactId>([\w.-]+)</g)) names.add(m[1]!);
+    else if (/\.gradle(\.kts)?$|libs\.versions\.toml$|build\.sbt$/.test(path)) for (const m of text.matchAll(/["']([\w.-]+)["']?\s*%{1,2}\s*["']([\w.-]+)|["']([\w.-]+):([\w.-]+)/g)) [m[1], m[2], m[3], m[4]].forEach((n) => n && names.add(n));
+    else if (path.endsWith("composer.json")) for (const m of text.matchAll(/"([\w.-]+\/[\w.-]+)"\s*:/g)) names.add(m[1]!);
+    else if (/(Gemfile|Podfile)$/.test(path)) for (const m of text.matchAll(/^\s*(?:gem|pod)\s+["']([\w\/-]+)/gm)) names.add(m[1]!);
+    else if (path.endsWith("Package.swift")) for (const m of text.matchAll(/\/([\w.-]+?)(?:\.git)?"/g)) names.add(m[1]!);
+    else if (path.endsWith("go.mod")) for (const m of text.matchAll(/^\s*(?:require\s+)?([\w.-]+\.\w+\/\S+?)(?:\/v\d+)?\s+v/gm)) names.add(m[1]!);
     else if (/requirements|pyproject|Pipfile/.test(path)) for (const m of text.matchAll(/^\s*["']?([A-Za-z][\w.-]*)/gm)) names.add(m[1]!);
   }
   return [...new Set(MADE_WITH.flatMap(([re, word]) => ([...names].some((n) => re.test(n)) ? [word] : [])))];
 }
 
-/** Pages that Next.js makes from where a file lies. */
-export function pageRoutes(view: View): { route: string; file: string }[] {
-  return [...view.byFile.keys()].flatMap((p) => {
-    const app = /^(?:.*\/)?(?:src\/)?app\/(.*?)\/?(page|route)\.[jt]sx?$/.exec(p);
-    const path = app ? app[1]!.split("/").filter((x) => !/^\(.*\)$|^@/.test(x)).join("/") : null;
-    return path === null ? [] : [{ route: `/${path}`, file: p }];
-  }).sort((a, b) => a.route.localeCompare(b.route));
-}
-
 export function starts(view: View): string[] {
-  const usual = /(^|\/)(main|manage|app|wsgi|asgi|server|index|cli|__main__)\.(py|[cm]?[jt]sx?|dart|go)$/;
+  const usual = /(^|\/)((main|manage|app|wsgi|asgi|server|index|cli|__main__)\.(py|[cm]?[jt]sx?|dart|go|rs|php|swift|kt|c|cc|cpp)|(App|main)\.(vue|svelte)|(Program|Startup)\.cs|Main\.(java|kt|scala)|\w*App(lication)?\.(java|kt|swift))$/;
   return [...view.byFile.keys()]
-    .filter((p) => !isTestFile(p) && usual.test(p) && p.split("/").length <= 4 && (!/index\.|app\.|cli\./.test(basename(p)) || p.split("/").length <= 3))
+    .filter((p) => !isTestFile(p) && usual.test(p) && (p.split("/").length <= 4 || /\.(java|kt|scala)$/.test(p)) && (!/index\.|app\.|cli\./.test(basename(p)) || p.split("/").length <= 3))
     .sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b))
     .slice(0, 8);
 }
@@ -97,12 +105,11 @@ function folders(view: View, most: number): string[] {
 /** Short, for the start of every chat in this repo. */
 export function aboutText(view: View, folder: string, named: readonly string[]): string {
   if (view.files.size === 0) return "";
-  const routes = view.routes().length + pageRoutes(view).length;
   return [
     `${view.files.size} ${view.files.size === 1 ? "file" : "files"} of code: ${languages(view)}.${withWords(folder, named)}`,
     list("Folders", folders(view, 14)),
     list("It starts in", starts(view)),
-    routes > 0 ? `Routes: ${routes}.` : "",
+    ...answersAt(view, 12),
     list("Used most", mostUsed(view, 10).map(({ s }) => `${s.name} (${placeOf(s)})`)),
   ].filter(Boolean).join("\n");
 }
@@ -123,16 +130,64 @@ const languages = (view: View): string => langCounts(view).map((l) => `${l.name}
 
 export function overview(view: View, folder: string, named: readonly string[], within: string): string {
   if (within !== "") return inFolder(view, within);
-  if (view.files.size === 0) return "There is no code in here that the map can read. It reads Python, JavaScript, TypeScript, React, Dart, Flutter and Go.";
-  const routes = [...view.routes().map((r) => `${r.name}${r.note ? ` → ${r.note}` : ""} (${placeOf(r)})`), ...pageRoutes(view).map((r) => `${r.route} → ${r.file}`)];
+  if (view.files.size === 0) return "There is no code in here that the map can read.";
   return [
     `${view.files.size} ${view.files.size === 1 ? "file" : "files"} of code: ${languages(view)}.${withWords(folder, named)}`,
-    block("Folders, with how many files", folders(view, 40)),
-    block("It starts in", starts(view)),
-    block(`Routes${routes.length > 40 ? `, the first 40 of ${routes.length}` : ""}`, routes.slice(0, 40)),
-    block("Used in most files", mostUsed(view, 25).map(({ s, files }) => `${lineOf(view, s)} (${files} files)`)),
-    "Look into one folder with `path`.",
+    list("What is in it", groupsOf(view).map((g) => `${g.name.toLowerCase()} ${g.all.length}`)),
+    ...answersAt(view, 25),
+    list("Folders, with how many files", folders(view, 30)),
+    list("It starts in", starts(view)),
+    list("Used most", mostUsed(view, 20).map(({ s }) => s.name)),
+    'One folder or file: `path`. One of these groups: do "find" with `group`. All APIs or pages: do "apis".',
   ].filter(Boolean).join("\n\n");
+}
+export const apiText = (a: Pick<Api, "verb" | "path" | "page">): string => `${a.page ? "page " : a.verb === "" ? "" : `${a.verb} `}${a.path}`;
+export const answerOf = (a: Api): string => a.answer.replace(/#(list|detail)$/, "");
+
+/** How many answer below which address, and whether the pages ask for them. */
+function answersAt(view: View, most: number): string[] {
+  const all = view.apis();
+  const apis = all.filter((a) => !a.page);
+  const pages = all.length - apis.length;
+  const asked = apis.filter((a) => a.users.length > 0).length;
+  const below = (deep: number) => {
+    const count = new Map<string, number>();
+    for (const a of apis) {
+      const at = `/${a.path.split("/").filter(Boolean).slice(0, deep).filter((p) => !/[{<:*(]/.test(p)).join("/")}`;
+      count.set(at, (count.get(at) ?? 0) + 1);
+    }
+    return count;
+  };
+  // "/api" alone says nothing.
+  const count = [1, 2, 3].map(below).find((c, i) => i === 2 || c.size > 3)!;
+  const top = [...count].sort((a, b) => b[1] - a[1]);
+  const shown = top.slice(0, most).sort((a, b) => a[0].localeCompare(b[0])).map(([at, n]) => `${at} (${n})`);
+  return [
+    apis.length === 0 ? "" : `APIs, ${apis.length} in all${asked > 0 ? `, ${asked} of them asked for by other code here` : ""}: ${shown.join(", ")}${top.length > most ? " …" : ""}.`,
+    pages === 0 ? "" : `Pages the user sees: ${pages}.`,
+  ].filter(Boolean);
+}
+
+const MOST_APIS = 80;
+/** By their address. `words` = a part of it, or who answers. Only a few: with where they stand. */
+export function apiList(view: View, words: string, kind: string): string {
+  const parts = words.toLowerCase().split(/\s+/).filter(Boolean);
+  const verb = parts.find((p) => /^(get|post|put|patch|delete)$/.test(p));
+  const rest = parts.filter((p) => p !== verb);
+  const pages = kind === "pages";
+  let all = view.apis().filter((a) => (kind === "" || a.page === pages) && (verb === undefined || a.verb === "" || a.verb.toLowerCase().includes(verb)));
+  const said = rest.join(" ");
+  const asked = said.startsWith("/") ? view.addresses.answers({ path: "", by: null, how: "asks", name: said, on: verb?.toUpperCase() ?? "", line: 0 }) : [];
+  if (asked.length > 0 && !all.some((a) => a.path.toLowerCase().startsWith(`${said}/`))) all = asked;
+  else if (rest.length > 0) all = all.filter((a) => rest.every((p) => `${a.path} ${answerOf(a)}`.toLowerCase().includes(p)));
+  if (all.length === 0) return view.apis().length === 0 ? "This code answers under no address that the map knows." : `No address here has ${JSON.stringify(words)} in it. Without \`words\` you get all of them.`;
+  const few = all.length <= 6;
+  const line = (a: Api): string => {
+    const who = [...new Set(a.users.map((u) => (u.by === null ? basename(u.path) : fullName(view, view.byId.get(u.by)!))))];
+    const at = a.handlers[0];
+    return `${apiText(a)}${answerOf(a) ? ` → ${answerOf(a)}` : ""}${few ? ` (${at ? placeOf(at) : `${a.file}:${a.line}`})` : ""}${who.length > 0 ? ` ← ${who.slice(0, few ? 12 : 3).join(", ")}${who.length > (few ? 12 : 3) ? ` and ${who.length - (few ? 12 : 3)} more` : ""}` : ""}`;
+  };
+  return `${all.slice(0, MOST_APIS).map((a) => `- ${line(a)}`).join("\n")}${all.length > MOST_APIS ? `\n${all.length - MOST_APIS} more. Give \`words\`, for example a part of the address.` : ""}\n→ who answers, ← who asks for it here.${few ? "" : " Where one stands: do \"show\" with its name, or ask for less."}`;
 }
 export const block = (title: string, all: readonly string[]) => (all.length === 0 ? "" : `${title}:\n${all.map((l) => `- ${l}`).join("\n")}`);
 
@@ -218,7 +273,7 @@ export function userLines(view: View, users: readonly User[], most: number): str
     groups.set(key, g);
   }
   const all = [...groups.values()].sort((a, b) => Number(b.sure) - Number(a.sure) || Number(isTestFile(a.path)) - Number(isTestFile(b.path)) || a.path.localeCompare(b.path));
-  const line = (g: (typeof all)[number]) => `${g.path}:${[...new Set(g.lines)].slice(0, 6).join(",")} ${g.by ? `${fullName(view, g.by)} ` : "at the top "}${g.how === "names" ? "names it" : `${g.how} it`}${g.sure ? "" : ", maybe: it is called on something of an unknown kind"}`;
+  const line = (g: (typeof all)[number]) => `${g.path}:${[...new Set(g.lines)].slice(0, 6).join(",")} ${g.by ? `${fullName(view, g.by)} ` : "at the top "}${g.how === "names" ? "names it" : g.how === "asks" ? "asks for it" : `${g.how} it`}${g.sure ? "" : ", maybe: it is called on something of an unknown kind"}`;
   return [...all.slice(0, most).map(line), ...(all.length > most ? [`${all.length - most} more places`] : [])];
 }
 export const fullName = (view: View, s: Sym): string => {

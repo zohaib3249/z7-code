@@ -282,7 +282,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   /** Also one that is empty and was opened by hand, or is named in the address. */
   const isAny = tabs.some((t) => filled[t.id] || t.closes) || (tab !== null && tab === place.tab);
   const view = wide ? (place.view ?? (isAny ? "both" : "chat")) : place.view === "side" ? "side" : "chat";
-  const isFull = full && !isCode && view !== "chat" && tab === "preview";
+  const isFull = full && !isCode && view !== "chat" && (tab === "preview" || tab === "map");
   if (full && !isFull) setFull(false);
   const side = {
     tabs,

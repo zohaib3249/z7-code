@@ -1,7 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
-import type { CodeMapFolder } from "../../../shared/codemap.ts";
 import { AppError } from "../lib/errors.ts";
 import { isSecretPath } from "../tools/guards.ts";
 import { filesOfAll } from "../workspace/files.ts";
@@ -25,7 +24,7 @@ const ABOUT_MS = 10 * 60_000;
 const SWEEP_MS = 6 * 60 * 60_000;
 /** The user's repos and the copies agents work in. */
 const MOST_WATCHED = 24;
-const NAMED = /(^|\/)(package\.json|[tj]sconfig(\.[\w-]+)?\.json|pubspec\.yaml|go\.mod|pyproject\.toml|requirements[\w.-]*\.txt|Pipfile)$/;
+const NAMED = /(^|\/)(package\.json|[tj]sconfig(\.[\w-]+)?\.json|pubspec\.yaml|go\.mod|pyproject\.toml|requirements[\w.-]*\.txt|Pipfile|Cargo\.toml|[\w.-]+\.csproj|pom\.xml|build\.gradle(\.kts)?|libs\.versions\.toml|build\.sbt|composer\.json|Gemfile|Podfile|Package\.swift)$/;
 
 interface Folder {
   /** The one that goes on now. */
@@ -148,13 +147,9 @@ export class CodeMap {
     this.store.sweep();
   }
 
-  list(): CodeMapFolder[] {
-    const rows = this.store.all<{ path: string; at: string | null; files: number; symbols: number }>("SELECT d.path, d.at, (SELECT COUNT(*) FROM files WHERE folder = d.id) AS files, (SELECT COUNT(*) FROM files f JOIN symbols s ON s.blob = f.blob WHERE f.folder = d.id) AS symbols FROM folders d");
-    return this.deps.repos().map(({ title, path }) => {
-      const row = rows.find((r) => r.path === path);
-      const now = this.known.get(path);
-      return { path, title, files: row?.files ?? 0, symbols: row?.symbols ?? 0, at: row?.at ?? null, reading: now?.going && now.total > 0 ? { done: now.done, total: now.total } : null, there: existsSync(path) };
-    });
+  /** When something in it was different for the last time. */
+  changedAt(path: string): string | null {
+    return this.store.folders().find((f) => f.path === path)?.at ?? null;
   }
 
   /** For the instructions of a chat. A copy that is just being made has the code of the repo it is made from. */
@@ -299,7 +294,7 @@ export class CodeMap {
         } else {
           const { file } = (await this.ask(n, { id: n, read: true })) as Told;
           // What can't be read stands there without anything in it, so it is not tried again until it changes.
-          ready.push(() => store.put(id, row(store.keep(hash, lang, file ?? { lines: 0, doc: "", symbols: [], uses: [], imports: [] }))));
+          ready.push(() => store.put(id, row(store.keep(hash, lang, file ?? { lines: 0, doc: "", symbols: [], uses: [], imports: [], joins: [], texts: [] }))));
         }
         state.done++;
         if (ready.length >= PER_WRITE) write();

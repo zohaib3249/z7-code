@@ -25,7 +25,7 @@ interface View {
 }
 
 /** The repo from above: folders are areas, files are dots, lines say which file uses which. */
-export function Picture({ files, links, at, lit, fresh, found, onFolder, onFile }: { files: readonly { path: string; parts: number }[]; links: readonly (readonly [number, number])[]; /** The folder that is open. */ at: string; lit: Lit | null; /** Changed a moment ago. */ fresh: ReadonlySet<string>; /** Null = nothing is searched. */ found: ReadonlySet<string> | null; onFolder: (path: string) => void; onFile: (path: string) => void }) {
+export function Picture({ files, links, asks, at, lit, fresh, found, onFolder, onFile }: { files: readonly { path: string; parts: number }[]; links: readonly (readonly [number, number])[]; /** Over the network, or a page it leads to. */ asks: readonly (readonly [number, number])[]; /** The folder that is open. */ at: string; lit: Lit | null; /** Changed a moment ago. */ fresh: ReadonlySet<string>; /** Null = nothing is searched. */ found: ReadonlySet<string> | null; onFolder: (path: string) => void; onFile: (path: string) => void }) {
   const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [view, setView] = useState<View | null>(null);
@@ -33,16 +33,16 @@ export function Picture({ files, links, at, lit, fresh, found, onFolder, onFile 
   const [theme, setTheme] = useState(0);
   const spots = useMemo(() => layout(files), [files]);
   const of = useMemo(() => new Map(spots.map((s) => [s.path, s])), [spots]);
-  const lines = useMemo(
-    () =>
-      links.flatMap(([a, b]) => {
+  const [lines, calls] = useMemo(() => {
+    const drawn = (all: typeof links) =>
+      all.flatMap(([a, b]) => {
         const [from, to] = [of.get(files[a]!.path), of.get(files[b]!.path)];
         if (!from || !to) return [];
         const c = bend(of, from, to) ?? from;
         return [{ from, to, cx: (from.x + to.x) * 0.2 + c.x * 0.6, cy: (from.y + to.y) * 0.2 + c.y * 0.6 }];
-      }),
-    [links, files, of],
-  );
+      });
+    return [drawn(links), drawn(asks)];
+  }, [links, asks, files, of]);
 
   useEffect(() => {
     if (!canvas) return;
@@ -155,10 +155,12 @@ export function Picture({ files, links, at, lit, fresh, found, onFolder, onFile 
       c.lineWidth = width;
       c.stroke();
     };
-    const pointed: Lit | null = lit ?? (hover?.files === null ? { file: hover.path, by: new Set(lines.filter((l) => l.to === hover).map((l) => l.from.path)), to: new Set(lines.filter((l) => l.from === hover).map((l) => l.to.path)) } : null);
+    const pointed: Lit | null = lit ?? (hover?.files === null ? { file: hover.path, by: new Set([...lines, ...calls].filter((l) => l.to === hover).map((l) => l.from.path)), to: new Set([...lines, ...calls].filter((l) => l.from === hover).map((l) => l.to.path)) } : null);
     if (!pointed) {
       c.globalAlpha = Math.max(0.12, Math.min(0.45, 160 / Math.max(1, lines.length))) * (found ? 0.3 : 1);
       draw(lines, quiet, 1);
+      c.globalAlpha = Math.max(0.2, Math.min(0.6, 220 / Math.max(1, calls.length))) * (found ? 0.3 : 1);
+      draw(calls, accent, 1);
       c.globalAlpha = 1;
     }
     const me = pointed && of.get(pointed.file);
@@ -236,7 +238,7 @@ export function Picture({ files, links, at, lit, fresh, found, onFolder, onFile 
     }
     if (!pointed) for (const s of spots) if (s.files === null && s.r * k > 13 && seen(s) && (!found || found.has(s.path))) name(s.name, X(s.x), Y(s.y) + (s.r * k > 34 ? 0 : s.r * k + 8), { px: 11 });
     c.strokeStyle = edge;
-  }, [canvas, size, view, spots, of, lines, lit, over, fresh, found, theme, at]);
+  }, [canvas, size, view, spots, of, lines, calls, lit, over, fresh, found, theme, at]);
 
   const zoom = (by: number, x = (size?.w ?? 0) / 2, y = (size?.h ?? 0) / 2) => {
     const v = viewRef.current;

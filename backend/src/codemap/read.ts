@@ -1,18 +1,19 @@
-import { hash } from "node:crypto";
 import { join } from "node:path";
 import { Language, type Node, Parser } from "web-tree-sitter";
-import type { Lang, ReadFile, ReadSymbol, SymbolKind, UseKind } from "./types.ts";
+import { commentAbove, cut, field, is, isRoute, kids, LONGEST_DOC, oneLine, Out, plainComment, unquoted, VERBS } from "./core.ts";
+import { more } from "./more.ts";
+import { type SoleFile, soleFile } from "./sole.ts";
+import type { Lang, ReadFile, SymbolKind } from "./types.ts";
+
+/** Vue, Svelte and Astro files are read as the script in them. */
+type Grammar = Exclude<Lang, "vue" | "svelte" | "astro">;
 
 // What stands in one file of code: its classes, functions and routes with their heads and comments, whom each one calls,
 // and what the file imports. Only the file itself is looked at; who is meant by a name is found out in codeMap.ts.
 
-const LONGEST_SIGN = 260;
-const LONGEST_DOC = 600;
-const MOST_USES = 20_000;
-
 let ready: Promise<void> | null = null;
-const parsers = new Map<Lang, Promise<Parser>>();
-function parserOf(lang: Lang): Promise<Parser> {
+const parsers = new Map<Grammar, Promise<Parser>>();
+function parserOf(lang: Grammar): Promise<Parser> {
   ready ??= Parser.init();
   const known = parsers.get(lang);
   if (known) return known;
@@ -25,149 +26,25 @@ function parserOf(lang: Lang): Promise<Parser> {
   return made;
 }
 
-export async function readCode(text: string, lang: Lang): Promise<ReadFile> {
-  const parser = await parserOf(lang);
-  const tree = parser.parse(text);
+/** `name` = what the file is called: a Vue file is a component of that name. */
+export async function readCode(text: string, lang: Lang, name = ""): Promise<ReadFile> {
+  const sole: SoleFile | null = lang === "vue" || lang === "svelte" || lang === "astro" ? soleFile(text, lang, name) : null;
+  const plain = sole?.script ?? text;
+  const grammar = sole?.grammar ?? (lang as Grammar);
+  const parser = await parserOf(grammar);
+  const tree = parser.parse(plain);
   if (!tree) throw new Error("the file could not be read");
   try {
-    const out = new Out(text);
-    WALKS[lang](tree.rootNode, out);
+    const out = new Out(plain);
+    WALKS[grammar](tree.rootNode, out);
+    out.withKinds();
     out.withoutOwnNames();
-    return { lines: text === "" ? 0 : text.split("\n").length, doc: out.fileDoc, symbols: out.symbols, uses: out.uses, imports: out.imports };
+    const file: ReadFile = { lines: text === "" ? 0 : text.split("\n").length, doc: out.fileDoc, symbols: out.symbols, uses: out.uses, imports: out.imports, joins: out.joins, texts: out.texts };
+    return sole ? sole.finish(file) : file;
   } finally {
     tree.delete();
   }
 }
-
-interface New {
-  name: string;
-  kind: SymbolKind;
-  /** All of it, with its decorators. */
-  node: Node;
-  /** Where its body begins; its head is what stands before. */
-  body?: Node | null;
-  head?: Node;
-  end?: Node;
-  doc?: string;
-  open?: boolean;
-  note?: string;
-  sign?: string;
-}
-
-class Out implements ReadFile {
-  readonly symbols: ReadSymbol[] = [];
-  readonly uses: ReadFile["uses"] = [];
-  readonly imports: ReadFile["imports"] = [];
-  readonly lines = 0;
-  doc = "";
-  fileDoc = "";
-  readonly text: string;
-  private readonly seen = new Set<string>();
-
-  constructor(text: string) {
-    this.text = text;
-  }
-
-  add(parent: number | null, { name, kind, node, body, head = node, end = node, doc = "", open = true, note = "", sign }: New): number {
-    const from = head.startIndex;
-    const to = body ? body.startIndex : head.endIndex;
-    this.symbols.push({ name, kind, parent, line: node.startPosition.row + 1, end: end.endPosition.row + 1, sign: cut(sign ?? oneLine(this.text.slice(from, Math.min(to, from + 2_000))).replace(/\s*(=>|[{:=])$/, ""), LONGEST_SIGN), doc: cut(doc, LONGEST_DOC), open, sum: hash("md5", this.text.slice(node.startIndex, end.endIndex), "hex").slice(0, 12), note: cut(note, LONGEST_SIGN) });
-    return this.symbols.length - 1;
-  }
-
-  use(by: number | null, how: UseKind, name: string, at: Node, on = ""): void {
-    const line = at.startPosition.row + 1;
-    const key = `${by}:${how}:${name}:${on}:${line}`;
-    if (name === "" || this.seen.has(key) || this.uses.length >= MOST_USES) return;
-    this.seen.add(key);
-    this.uses.push({ by, how, name, line, on: cut(on, 80) });
-  }
-
-  /** What a function was given is not the one of the same name elsewhere. */
-  withoutOwnNames(): void {
-    const given = this.symbols.map((s) => (s.kind === "class" || s.kind === "constant" ? new Set<string>() : givenTo(s.sign)));
-    const isGiven = (by: number | null, name: string): boolean => {
-      for (let at = by; at !== null; at = this.symbols[at]!.parent) if (given[at]!.has(name)) return true;
-      return false;
-    };
-    const kept = this.uses.filter((u) => u.on !== "" || u.how === "extends" || !isGiven(u.by, u.name));
-    this.uses.splice(0, this.uses.length, ...kept);
-  }
-
-  bring(from: string, name: string, as: string, at: Node, out = false): void {
-    if (from !== "") this.imports.push({ from, name, as, line: at.startPosition.row + 1, out });
-  }
-}
-
-/** The names between its brackets: (a: number, { b, c }: D, int e) */
-function givenTo(sign: string): Set<string> {
-  const names = new Set<string>();
-  const start = sign.indexOf("(");
-  if (start === -1) return names;
-  let depth = 0;
-  let from = start + 1;
-  const take = (part: string) => {
-    const text = part.trim().replace(/^[*.@]+/, "");
-    if (text.startsWith("{") || text.startsWith("[")) {
-      for (const one of text.slice(1).split(/[}\]]/)[0]!.split(",")) names.add(/([\w$]+)\s*(=.*)?$/.exec(one.trim())?.[1] ?? "");
-      return;
-    }
-    const head = text.split(/[:=]/)[0]!.trim();
-    // Python, TypeScript and Go say the name first, Dart says it last.
-    names.add(/^[\w$]+/.exec(head)?.[0] ?? "");
-    if (/^[\w<>,?$ ]+ [\w$]+$/.test(head)) names.add(/[\w$]+$/.exec(head)![0]);
-  };
-  for (let i = start; i < sign.length; i++) {
-    const c = sign[i]!;
-    if ("([{<".includes(c)) depth++;
-    else if (")]}".includes(c) || (c === ">" && sign[i - 1] !== "=")) {
-      if (--depth === 0) {
-        take(sign.slice(from, i));
-        break;
-      }
-    } else if (c === "," && depth === 1) {
-      take(sign.slice(from, i));
-      from = i + 1;
-    }
-  }
-  // A type that Go and Dart write beside the name is meant itself.
-  for (const n of names) if (n === "" || /^[A-Z]/.test(n)) names.delete(n);
-  return names;
-}
-
-const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-const kids = (node: Node): Node[] => node.namedChildren.filter((n): n is Node => n !== null);
-const field = (node: Node, name: string) => node.childForFieldName(name);
-/** So a "no" doesn't mean that there is no node. */
-type Found = Node & { readonly found: true };
-const is = (node: Node | null | undefined, ...types: string[]): node is Found => node !== null && node !== undefined && types.includes(node.type);
-const unquoted = (text: string) => text.replace(/^[a-zA-Z]{0,2}("""|'''|["'`])/, "").replace(/("""|'''|["'`])$/, "");
-const isRoute = (text: string) => /^\/[^\s]*$/.test(text) && text.length < 200;
-const VERBS = new Set(["get", "post", "put", "patch", "delete", "options", "head", "all", "websocket", "api_route", "route", "ws"]);
-
-/** The comment right above, without its signs. */
-function commentAbove(node: Node, types: readonly string[]): string {
-  const parts: string[] = [];
-  for (let at = node.previousNamedSibling, below = node.startPosition.row; at && types.includes(at.type); at = at.previousNamedSibling) {
-    // A blank line between them: it is about something else. What ends its line itself counts as one line more.
-    if (below - at.endPosition.row > 1) break;
-    // Beside code of the line before.
-    const before = at.previousNamedSibling;
-    if (before && !types.includes(before.type) && before.endPosition.row === at.startPosition.row) break;
-    parts.unshift(at.text);
-    below = at.startPosition.row;
-  }
-  return plainComment(parts.join("\n"));
-}
-const plainComment = (text: string) =>
-  text
-    .split("\n")
-    .map((l) => l.replace(/^\s*(\/\*\*?|\*\/|\/\/\/?|\*(?!\*)|#+)\s?/, "").replace(/\s*\*\/\s*$/, "").trim())
-    // A line drawn over a part of the file, with or without its title, is about no single thing in it.
-    .filter((l) => l !== "" && !/^([─━═=\-*_#~]{2,}|[─━═=\-]{2,}.*[─━═=\-]{2,})$/.test(l) && !/^(eslint|prettier|@ts-|noqa|type: ignore|biome|istanbul|ignore_for_file|go:)/.test(l))
-    .join("\n")
-    .trim();
 
 // ---------- Python ----------
 
@@ -769,4 +646,4 @@ function go(root: Node, out: Out): void {
   walk(root, null);
 }
 
-const WALKS: Record<Lang, (root: Node, out: Out) => void> = { python, javascript: script, typescript: script, tsx: script, dart, go };
+const WALKS = { python, javascript: script, typescript: script, tsx: script, dart, go, rust: more("rust"), csharp: more("csharp"), java: more("java"), kotlin: more("kotlin"), php: more("php"), ruby: more("ruby"), swift: more("swift"), scala: more("scala"), c: more("c"), cpp: more("cpp") } satisfies Record<Grammar, (root: Node, out: Out) => void>;

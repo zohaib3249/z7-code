@@ -80,11 +80,12 @@ test("what is changed, renamed, deleted or ignored later is right in the next an
 test("after a start nothing is read again, and the page doesn't say that something changed", async (t) => {
   const { ask, map, root, repo } = home(t);
   await ask({ do: "overview" });
-  const [before] = map.list();
+  const before = map.changedAt(repo);
   map.stop();
   const next = new CodeMap({ file: join(root, "map.db"), isOn: () => true, repos: () => [{ title: "shop", path: repo }], tell: () => {} });
   await next.view(repo);
-  assert.deepEqual(next.list(), [before]);
+  assert.ok(before !== null);
+  assert.equal(next.changedAt(repo), before);
   next.stop();
 });
 
@@ -123,7 +124,7 @@ test("the start of a chat: short, the same for the whole chat, and nothing when 
 test("code that a guardrail closes is not shown, files with keys are not in it, wrong questions say what to do", async (t) => {
   const { ask, closed, repo, put } = home(t);
   closed.add(join(repo, "src/money.ts"));
-  const said = await ask({ do: "show", name: "withTax" });
+  const said = await ask({ do: "code", name: "withTax" });
   assert.match(said, /closed to you by a guardrail/);
   assert.doesNotMatch(said, /n \* 2/);
   put(".env.ts", "export const KEY = 'made up';\n");
@@ -197,21 +198,21 @@ test("a damaged file of the map is made anew, and one that can't be made stops n
 test("the page gets the files with their links, one file, and one part with who uses it", async (t) => {
   const { map, repo } = home(t);
   const registry = new MethodRegistry();
-  registerCodeMapMethods(registry, map);
+  registerCodeMapMethods(registry, map, async () => [{ path: repo, repo: "shop", branch: "main", here: true, main: true, chats: [], threadId: "t" }]);
   const call = async <M extends keyof CodeMapMethods>(method: M, params: CodeMapMethods[M]["params"]) => {
     const said = await registry.call(method, params);
     if (!said.ok) throw new Error(said.error.message);
     return said.result as CodeMapMethods[M]["result"];
   };
-  const all = await call("codemap.get", { path: repo });
+  const all = await call("codemap.get", { threadId: "t", path: repo });
   assert.deepEqual(all.files.map((f) => f.path), ["src/Bill.tsx", "src/bill.test.ts", "src/index.ts", "src/money.ts"]);
   assert.deepEqual(all.links.map(([a, b]) => `${all.files[a]!.path} ${all.files[b]!.path}`).sort(), ["src/Bill.tsx src/index.ts", "src/bill.test.ts src/money.ts", "src/index.ts src/money.ts"]);
-  const file = await call("codemap.file", { path: repo, file: "src/money.ts" });
+  const file = await call("codemap.file", { threadId: "t", path: repo, file: "src/money.ts" });
   assert.deepEqual([file.parts.map((p) => p.name), file.usedBy], [["withTax", "unused"], ["src/bill.test.ts", "src/index.ts"]]);
-  const one = await call("codemap.part", { path: repo, file: "src/money.ts", name: "withTax", line: 9 });
+  const one = await call("codemap.part", { threadId: "t", path: repo, file: "src/money.ts", name: "withTax", line: 9 });
   assert.match(one.code, /^export function withTax/);
   assert.deepEqual(one.users.map((u) => [u.file, u.by?.name ?? null, u.sure]).sort(), [["src/Bill.tsx", "Bill", true], ["src/bill.test.ts", null, true]]);
-  assert.equal((await call("codemap.find", { path: repo, words: "tax" })).parts[0]!.name, "withTax");
-  await assert.rejects(call("codemap.get", { path: "/etc" }), /not in the app/);
-  await assert.rejects(call("codemap.file", { path: repo, file: "../secret.ts" }), /not there/);
+  assert.equal((await call("codemap.find", { threadId: "t", path: repo, words: "tax" })).parts[0]!.name, "withTax");
+  await assert.rejects(call("codemap.get", { threadId: "t", path: "/etc" }), /not there any more/);
+  await assert.rejects(call("codemap.file", { threadId: "t", path: repo, file: "../secret.ts" }), /not there/);
 });

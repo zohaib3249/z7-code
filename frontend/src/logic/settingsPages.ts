@@ -3,7 +3,7 @@ import { HREF, type Route } from "./route.ts";
 
 /** The pages of Settings, in the order the left bar has them. `find` = other words for what is on it. */
 export const SETTINGS_PAGES = [
-  { id: "general", title: "General", icon: "sliders", about: "How chats start, what the app tells you, and what agents may do.", find: "bypass permissions restrictions allow everything passwords secrets env redact hidden raw context debug debugger system prompt notices notifications browser start mode flagged refused safety messages keep remove privacy saved snippets templates prompts version update newest download" },
+  { id: "general", title: "General", icon: "sliders", about: "How chats start, what the app tells you, and what agents may do.", find: "bypass permissions restrictions allow everything passwords secrets env redact hidden raw context debug debugger system prompt notices notifications browser start mode flagged refused safety messages keep remove privacy saved snippets templates prompts version update newest download code map index graph symbols functions classes docstrings" },
   { id: "appearance", title: "Appearance", icon: "contrast", about: "Colours, text and movement. Everything counts at once.", find: "light dark theme look color colour glow contrast font letters text size corners round width animation motion" },
   { id: "providers", title: "Providers", icon: "spark", about: "The programs and models your chats can work with.", find: "claude codex cursor gemini antigravity google grok opencode api key base url openai anthropic openrouter ollama local model sign in account own settings" },
   { id: "limits", title: "Limits", icon: "gauge", about: "How much is used, and where all agents stop.", find: "usage percent stop weekly 5-hour cost minutes" },
@@ -12,7 +12,6 @@ export const SETTINGS_PAGES = [
   { id: "skills", title: "Skills", icon: "brainstorm", about: "A skill tells agents how to do one kind of work. They open it when a task needs it, or you pick it in a chat with “/”.", find: "install claude code slash commands" },
   { id: "agents", title: "Agents and rules", icon: "book", about: "Who works for you, what they are told in every chat, and what they may never do.", find: "agent subagent helpers guardrails coder reviewer planner forbidden" },
   { id: "memory", title: "Memory", icon: "archive", about: "What agents remember for every repo, for one repo and in single chats, the most important first.", find: "remember remembered facts decisions forget learn notes priority knowledge" },
-  { id: "code-map", title: "Code map", icon: "code", about: "What agents know about your code before they open a file.", find: "index graph ast symbols functions classes methods docstrings search understand project context reindex cortex" },
   { id: "mcp", title: "MCP servers", icon: "plug", about: "Programs and web services Claude can use as tools.", find: "install tools connect api key claude code" },
   { id: "apps", title: "Apps", icon: "flows", about: "Read and used for you, each with its own sign-in.", find: "connected connect jira slack google meet tickets" },
   { id: "databases", title: "Databases", icon: "database", about: "The connections of the page Databases.", find: "postgres mysql sqlite sql server kubernetes" },
@@ -32,6 +31,8 @@ const OVER: Record<string, SettingsPage> = {
   "skills-repo": "team",
   // An address from before.
   "team-rules": "team",
+  // It stands beside each chat now.
+  "code-map": "general",
   jira: "apps",
   slack: "apps",
   google: "apps",

@@ -93,7 +93,7 @@ export const ticketHref = (number: string) => watchedHref(`ticket:${number}`);
 /** Names on GitHub and numbers in Jira are the same in capitals and without. */
 const watchedKey = (key: string) => (key.startsWith("ticket:") ? `ticket:${key.slice(7).trim().toUpperCase()}` : key.toLowerCase());
 /** Beside the chat, kept in the address. */
-export const SIDE_TABS = ["steps", "checklist", "agents", "plan", "decisions", "changes", "preview", "pull", "workflows", "artifacts", "resources"] as const;
+export const SIDE_TABS = ["steps", "checklist", "agents", "plan", "decisions", "changes", "map", "preview", "pull", "workflows", "artifacts", "resources"] as const;
 /** Those of a chat without a repo. */
 export const PLAIN_TABS: readonly string[] = ["checklist", "agents", "resources", "plan", "decisions", "artifacts"];
 export type SideTab = (typeof SIDE_TABS)[number];

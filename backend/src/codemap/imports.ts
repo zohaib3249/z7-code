@@ -4,24 +4,26 @@ import { langOf } from "./types.ts";
 
 // Which file of the repo an import means. Null = it comes from outside, or can't be known.
 
-const SCRIPT = ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".d.ts", "/index.ts", "/index.tsx", "/index.js", "/index.jsx", "/index.mjs"];
+const SCRIPT = ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".d.ts", ".vue", ".svelte", "/index.ts", "/index.tsx", "/index.js", "/index.jsx", "/index.mjs"];
 
 export class ImportPaths {
   private readonly files: ReadonlySet<string>;
   private readonly folder: string;
-  /** Endings of Python files: "jobs/run.py" → where it is. */
+  /** Endings of files that are named by a part of their path: "jobs/run.py" → where it is. */
   private readonly endings = new Map<string, string[]>();
   private readonly known = new Map<string, string[]>();
   private readonly aliases: { from: string; before: string; after: string; to: string[] }[] = [];
   /** Packages of this repo itself, by name. */
   private readonly packages = new Map<string, string>();
   private readonly dart = new Map<string, string>();
+  /** What each package.json asks for, by its folder. */
+  private readonly needs = new Map<string, ReadonlySet<string>>();
   private go: { name: string; at: string }[] = [];
 
   constructor(folder: string, files: readonly string[], /** Files that say what packages are called. */ named: readonly string[]) {
     this.folder = folder;
     this.files = new Set(files);
-    for (const f of files) if (langOf(f) === "python") for (let at = f; ; at = at.slice(at.indexOf("/") + 1)) {
+    for (const f of files) if (/^(python|c|cpp|php|ruby)$/.test(langOf(f) ?? "")) for (let at = f; ; at = at.slice(at.indexOf("/") + 1)) {
       const all = this.endings.get(at);
       if (all) all.push(f);
       else this.endings.set(at, [f]);
@@ -46,7 +48,8 @@ export class ImportPaths {
       if (name) this.go.push({ name, at });
     } else if (path.endsWith("package.json")) {
       try {
-        const { name } = JSON.parse(text) as { name?: unknown };
+        const { name, ...rest } = JSON.parse(text) as { name?: unknown; dependencies?: object; devDependencies?: object };
+        this.needs.set(at, new Set([...Object.keys(rest.dependencies ?? {}), ...Object.keys(rest.devDependencies ?? {})]));
         if (typeof name === "string") this.packages.set(name, at);
       } catch { /* being written */ }
     } else {
@@ -61,6 +64,14 @@ export class ImportPaths {
         }
         if (o?.baseUrl) this.aliases.push({ from: at, before: "", after: "", to: [normalize(join(base, "*"))] });
       } catch { /* being written */ }
+    }
+  }
+
+  /** Whether the project a file is in has this package; a project may be a folder of the repo. */
+  has(file: string, name: string): boolean {
+    for (let at = dirname(file); ; at = dirname(at)) {
+      if (this.needs.get(at === "." ? "" : at)?.has(name)) return true;
+      if (at === "." || at === "/") return false;
     }
   }
 
@@ -88,8 +99,25 @@ export class ImportPaths {
         const at = join(mod.at, source.slice(mod.name.length + 1));
         return [...this.files].filter((f) => f.endsWith(".go") && (dirname(f) === "." ? "" : dirname(f)) === (at === "." ? "" : at));
       }
-      default:
+      case "c":
+      case "cpp":
+      case "php":
+      case "ruby": {
+        const name = /\.\w+$/.test(source) || langOf(from) !== "ruby" ? source : `${source}.rb`;
+        const beside = normalize(join(here, name));
+        if (this.files.has(beside)) return [beside];
+        const all = this.endings.get(name.replace(/^(\.{1,2}\/)+/, "").replace(/^\//, "")) ?? [];
+        return [...all].sort((a, b) => a.length - b.length).slice(0, 1);
+      }
+      case "javascript":
+      case "typescript":
+      case "tsx":
+      case "vue":
+      case "svelte":
+      case "astro":
         return this.script(here, source);
+      default:
+        return [];
     }
   }
 

@@ -247,7 +247,8 @@ chat / No, Stop.
   - The user sees, changes and forgets it: beside a chat in the tab Memory, under its decisions, and all of it on the page
     Memory of Settings, by place: every repo, each repo, each chat. "Keep" beside a decision saves it for later chats. Files `remembered.md` from before still count, as rules.
 - **Code map** (asked for by the user on 29 Dec; `codemap/`, own file `codemap.db`): what stands where in the code, so an agent doesn't have
-  to open many files to find its way. On from the start; the switch and the list of repos are on the page Code map of Settings.
+  to open many files to find its way. On from the start; the switch is in Settings, General. The map itself is a tab beside each chat (`ui/codemap/MapPanel.tsx`), for
+  the folder the chat works in, with every other worktree of its repos to pick: each has its own map.
   - A repo opens its own page (`ui/codemap/`): what it is made with, and its map. Folders are areas, files are dots (bigger with more in them),
     lines say which file uses which. Press a folder to go in and a file to see what is in it, who uses it and what it uses; a function shows
     its code and its users. The list beside the map does the same without the picture. Below: what changed, what is used the most, where it starts.

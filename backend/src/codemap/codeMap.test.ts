@@ -265,3 +265,21 @@ test("the APIs by their address, and nothing in an answer that was not asked for
   assert.match(await ask({ do: "find", group: "data shapes" }), /^Bill \(api\/app\.py:9\)$/);
   await assert.rejects(ask({ do: "find", group: "birds" }), /There are: data shapes, components/);
 });
+
+test("a project in a folder of the repo can be named like a repo", async (t) => {
+  const { ask, put, repo } = home(t);
+  put("shop-be/app/income.ts", "export class Income {\n  reverse() { return 1; }\n}\nexport const undo = () => new Income().reverse();\n");
+  put("shop-fe/src/income.ts", "export class Income {\n  reverse() { return 2; }\n}\n");
+  for (const name of ["shop-be", "Shop-BE/", "./shop-be", "shop/shop-be", join(repo, "shop-be")]) assert.match(await ask({ do: "uses", name: "Income.reverse", repo: name }), /^Income\.reverse \(shop-be\/app\/income\.ts:2\) is used here:\nshop-be/, name);
+  assert.match(await ask({ do: "code", name: "Income", repo: "shop-fe" }), /^shop-fe\/src\/income\.ts:1/);
+  assert.match(await ask({ do: "show", name: "app/income.ts", repo: "shop-be" }), /reverse/);
+  const [top, below, whole] = [await ask({ do: "tree", repo: "shop-be" }), await ask({ do: "tree", repo: "shop-be", path: "app" }), await ask({ do: "tree", repo: "shop-be", path: "shop-be/app" })];
+  assert.ok(top.includes("app") && !top.includes("money.ts"));
+  assert.equal(below, whole);
+  const found = await ask({ do: "find", words: "income", repo: "shop-fe" });
+  assert.ok(found.includes("shop-fe/") && !found.includes("shop-be/"), found);
+  assert.match(await ask({ do: "apis", repo: "shop-be" }), /^This is for all of shop; shop-be is a folder in it\./);
+  mkdirSync(join(repo, "shop-app"));
+  await assert.rejects(ask({ do: "overview", repo: "shop-app" }), /shop-app in shop is empty here/);
+  await assert.rejects(ask({ do: "overview", repo: "shop-x" }), /There are: shop, copy\. Leave `repo` out for shop/);
+});

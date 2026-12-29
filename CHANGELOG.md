@@ -12,6 +12,7 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Fixed
 
+- **The code map failed in a repo with several projects in it,** when an agent named one by its folder, like the backend. It now finds that folder and looks there first.
 - **A second Claude account that was brought over but did not work.** A saved sign-in can stop working once another copy of the app has used it. The app now tries it first. When Claude no longer takes it, the account stays in the list with its name, and one press on “Sign in” makes it work again.
 
 ## 0.5.0 (29 December 2026)

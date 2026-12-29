@@ -30,5 +30,7 @@ test("the page may, a program without an address may not, and one that Z7 Code s
     console.log(JSON.stringify(await c.waitFor((m) => m.t === "res")));
     process.exit(0);`;
   const { stdout } = await promisify(execFile)("sh", ["-c", `"$0" --experimental-strip-types --input-type=module -e "$1"; exit 0`, process.execPath, script]);
-  assert.match(stdout, /Only the page of Z7 Code/);
+  // On Linux it does not even get as far as asking.
+  if (process.platform === "linux") assert.equal(stdout, "");
+  else assert.match(stdout, /Only the page of Z7 Code/);
 });

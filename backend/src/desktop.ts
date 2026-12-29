@@ -1,19 +1,26 @@
-/** What the Mac app (desktop/src/main.ts) and the backend it starts tell each other. */
-export type ToDesktop = { ready: number } | { problem: string } | { atWork: number };
-export type FromDesktop = "atWork?";
+import { createInterface } from "node:readline";
+import { type FromDesktop, LINE, type ToDesktop } from "../../shared/desktop.ts";
 
 // Taken away at once: nothing the backend starts is to think it was started by the app.
-export const inApp = process.env.Z7_DESKTOP === "1" && process.send !== undefined;
+const way = process.env.Z7_DESKTOP === "1" && process.send !== undefined ? "ipc" : process.env.Z7_DESKTOP === "lines" ? "lines" : null;
 delete process.env.Z7_DESKTOP;
+export const inApp = way !== null;
 
 /** Does nothing when no app is there. */
-export const tellDesktop = (message: ToDesktop): Promise<void> => new Promise((done) => (inApp ? process.send!(message, () => done()) : done()));
+export const tellDesktop = (message: ToDesktop): Promise<void> =>
+  new Promise((done) => {
+    if (way === "ipc") process.send!(message, () => done());
+    else if (way === "lines") process.stdout.write(`${LINE}${JSON.stringify(message)}\n`, () => done());
+    else done();
+  });
 
 export function answerDesktop({ atWork }: { atWork: () => number }): void {
-  if (!inApp) return;
-  process.on("message", (asked: FromDesktop) => {
+  const close = () => void process.kill(process.pid, "SIGTERM");
+  const hear = (asked: FromDesktop) => {
     if (asked === "atWork?") void tellDesktop({ atWork: atWork() });
-  });
-  // The app is gone without a word: close as with Ctrl-C.
-  process.once("disconnect", () => process.kill(process.pid, "SIGTERM"));
+    else if (asked === "stop") close();
+  };
+  // The app may be gone without a word: close as with Ctrl-C.
+  if (way === "ipc") process.on("message", hear).once("disconnect", close);
+  else if (way === "lines") createInterface({ input: process.stdin }).on("line", (line) => hear(line.trim() as FromDesktop)).once("close", close);
 }

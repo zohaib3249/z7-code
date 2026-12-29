@@ -9,7 +9,7 @@ import { OLD_DB, OLD_NAME } from "./oldName.ts";
 import type { Closes } from "../guardrails/rules.ts";
 import { VITE_DEV_PORT } from "../ws/origin.ts";
 import { DATABASE_PORTS, SERVER_PORTS } from "./databasePorts.ts";
-import { BWRAP, bwrapArgs } from "./lockLinux.ts";
+import { BWRAP, bwrapArgs, makeStartFiles, START_FOLDERS } from "./lockLinux.ts";
 import { realPath } from "./realPath.ts";
 
 // What an agent starts runs closed off from the app: Claude, the commands it runs, the page of a repo, and git (a
@@ -24,6 +24,9 @@ const STARTED_BY_NAME = ["node", "git", "gh", "claude", "cp", "ps", "lsof", "sec
 /** Read by every shell the user opens, the terminal in the app too. */
 const SHELL_FILES = [".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout", ".bash_profile", ".bash_login", ".bashrc", ".profile"];
 const APP_CODE = ["backend", "frontend", "shared", "desktop", "remote", "node_modules", "package.json"].map((name) => join(import.meta.dirname, "../../..", name));
+/** Inside of Windows: the folder the app is unpacked to (desktop/src/wsl.ts), with a Node of its own. A later one comes beside it. */
+const UNPACKED = join(import.meta.dirname, "../../../../..");
+const PACKED = basename(UNPACKED) === ".z7-code-app" ? [UNPACKED] : [];
 /** As the Mac app all of it lies in one bundle, with the window and a Node of its own. */
 const BUNDLE = bundleOf(import.meta.dirname);
 /** What the window of the Mac app keeps in the app's folder: parts of chats could be in there. */
@@ -97,6 +100,7 @@ let failed = 0;
 /** Call at start-up. Until then the lock is around what the settings say. */
 export function lockAround(dataDir: string, port: number, devicesPort: number = DEVICES_PORT): void {
   app = { dataDir, ports: [port, devicesPort] };
+  if (process.platform === "linux") makeStartFiles(homedir());
   known = [];
 }
 
@@ -140,7 +144,7 @@ function linuxProblem(why: string, without: string): string | null {
 }
 const linuxArgs = (open: readonly string[], closed?: Closed): string[] => {
   const { dataDir } = place();
-  return bwrapArgs({ dataDir, open, hidden: [...PRIVATE, WINDOW, NETWORK_FOLDER, BACKUPS_FOLDER], fixed: [...APP_CODE, ...SHELL_FILES.map((f) => join(homedir(), f))], accounts: accountsOf(dataDir), servers: sshFolderOf(dataDir), ...(closed?.free ? { free: true } : {}) });
+  return bwrapArgs({ dataDir, open, hidden: [...PRIVATE, WINDOW, NETWORK_FOLDER, BACKUPS_FOLDER], fixed: [...APP_CODE, ...PACKED, ...[...SHELL_FILES, ...START_FOLDERS].map((f) => join(homedir(), f))], accounts: accountsOf(dataDir), servers: sshFolderOf(dataDir), ...(closed?.free ? { free: true } : {}) });
 };
 
 /** False = the user chose to do without. */
@@ -176,6 +180,7 @@ function place(): NonNullable<typeof app> {
   if (!app) {
     const { dataDir, port, devicesPort } = readConfig();
     app = { dataDir, ports: [port, devicesPort] };
+  if (process.platform === "linux") makeStartFiles(homedir());
   }
   return app;
 }

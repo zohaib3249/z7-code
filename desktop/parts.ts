@@ -1,0 +1,163 @@
+// What the apps for the Mac and for Windows are both made of. See build.ts and buildWindows.ts.
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join, relative } from "node:path";
+import { flipFuses, FuseV1Options, FuseVersion } from "@electron/fuses";
+
+export const HERE = import.meta.dirname;
+export const ROOT = join(HERE, "..");
+export const OUT = join(HERE, "dist");
+/** Downloads, kept for the next time. */
+export const KEPT = join(HERE, "node_modules/.cache/z7");
+export const about = JSON.parse(readFileSync(join(HERE, "package.json"), "utf8")) as { productName: string; version: string; devDependencies: Record<string, string> };
+export const NAME = about.productName;
+
+/** The Node the backend is made and tested with. Electron has another one, see README.md. */
+const NODE = { version: "26.0.0", sha256: { "darwin-arm64": "880cf6f35eb9dea84b2373adba13b6023b50cc0decbad47b57824d146373265a", "linux-x64": "345d558514c62622b5c7d1f7b5f2a19c31ab1405d217df49f010c5ea8decc0f4" } };
+
+export const say = (text: string) => console.log(text);
+export const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args, { cwd, stdio: ["ignore", "ignore", "inherit"] });
+const isTest = (path: string) => /(\.test\.tsx?|\/src(\/.*)?\/test)$/.test(path);
+export function stop(why: string): never {
+  console.error(why);
+  process.exit(1);
+}
+
+/** A folder to work in, beside what comes out: from there it is only renamed. */
+export function workFolder(): string {
+  mkdirSync(KEPT, { recursive: true });
+  mkdirSync(OUT, { recursive: true });
+  // What a build left that was broken off.
+  for (const name of readdirSync(OUT)) if (name.startsWith(".making-")) rmSync(join(OUT, name), { recursive: true, force: true });
+  return mkdtempSync(join(OUT, ".making-"));
+}
+
+export function makePage(inside: string): void {
+  mkdirSync(inside);
+  // Not into frontend/dist: `pnpm start` may be showing that one.
+  run(process.execPath, [join(ROOT, "frontend/node_modules/vite/bin/vite.js"), "build", "--logLevel", "error", "--outDir", join(inside, "frontend/dist")], join(ROOT, "frontend"));
+}
+
+/** `programs` = of our own, from the root of the repo. */
+export function makeBackend(inside: string, programs: readonly string[] = []): void {
+  for (const part of ["package.json", "backend/package.json", "backend/src", "shared", "frontend/package.json", "frontend/src", "docs/licences", ...programs]) {
+    mkdirSync(dirname(join(inside, part)), { recursive: true });
+    copy(join(ROOT, part), join(inside, part), (path) => !isTest(path));
+  }
+  copyPackages(inside);
+  for (const program of programs) chmodSync(join(inside, program), 0o755);
+}
+
+/** What `@electron/packager` is told for every kind of computer. */
+export const packing = () =>
+  ({
+    name: NAME,
+    electronVersion: about.devDependencies.electron!,
+    // Held against the list in the npm package, which the lockfile pins.
+    download: { cacheRoot: join(KEPT, "electron"), checksums: JSON.parse(readFileSync(join(HERE, "node_modules/electron/checksums.json"), "utf8")) as Record<string, string> },
+    asar: true,
+    prune: false,
+    quiet: true,
+    appVersion: about.version,
+  }) as const;
+
+export const closeDoors = (program: string) =>
+  flipFuses(program, {
+    version: FuseVersion.V1,
+    // The app can't be started as a plain Node, be given code by its environment, or be opened with a debugger.
+    [FuseV1Options.RunAsNode]: false,
+    [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
+    [FuseV1Options.EnableNodeCliInspectArguments]: false,
+    [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: true,
+    [FuseV1Options.OnlyLoadAppFromAsar]: true,
+    [FuseV1Options.GrantFileProtocolExtraPrivileges]: false,
+    // Would need the Keychain.
+    [FuseV1Options.EnableCookieEncryption]: false,
+  });
+
+/**
+ * Only what the backend needs to run, from what is installed here, so the app has exactly the versions of the lockfile.
+ * It keeps pnpm's own layout: every package is there once, and links lead to it.
+ */
+export function copyPackages(inside: string): void {
+  const store = join(ROOT, "node_modules/.pnpm");
+  const from = (part: string, names?: string[]) => names ?? Object.keys((JSON.parse(readFileSync(join(ROOT, part, "package.json"), "utf8")) as { dependencies: Record<string, string> }).dependencies);
+  // Of the page only what artifacts are made with when they are shown (backend/src/artifacts/component.ts).
+  const wanted: [string, string[]][] = [["backend", from("backend")], ["frontend", ["react", "react-dom", "@fontsource-variable/geist"]]];
+  const seen = new Set<string>();
+  const follow = (link: string): void => {
+    const id = relative(store, realpathSync(link)).split("/")[0]!;
+    if (seen.has(id)) return;
+    seen.add(id);
+    const beside = join(store, id, "node_modules");
+    for (const name of namesIn(beside)) {
+      const path = join(beside, name);
+      // A link that leads nowhere is a package for another kind of computer.
+      if (lstatSync(path).isSymbolicLink() && existsSync(path)) follow(path);
+    }
+    mkdirSync(join(inside, "node_modules/.pnpm", id), { recursive: true });
+    copy(beside, join(inside, "node_modules/.pnpm", id, "node_modules"), (path) => !isNotNeeded(path));
+  };
+  for (const [part, names] of wanted) {
+    for (const name of names) {
+      const link = join(ROOT, part, "node_modules", name);
+      follow(link);
+      const to = join(inside, part, "node_modules", name);
+      mkdirSync(dirname(to), { recursive: true });
+      copy(link, to);
+    }
+  }
+}
+
+/** Links stay links. The file itself is shared on the disk until one of the two changes; `cpSync` would copy it whole. */
+export function copy(from: string, to: string, take: (path: string) => boolean = () => true): void {
+  if (!take(from)) return;
+  const what = lstatSync(from);
+  if (what.isSymbolicLink()) return symlinkSync(readlinkSync(from), to);
+  if (!what.isDirectory()) return copyFileSync(from, to, constants.COPYFILE_FICLONE);
+  mkdirSync(to, { recursive: true });
+  for (const name of readdirSync(from)) copy(join(from, name), join(to, name), take);
+}
+
+function namesIn(folder: string): string[] {
+  return readdirSync(folder).flatMap((n) => (n === ".bin" ? [] : n.startsWith("@") ? readdirSync(join(folder, n)).map((m) => join(n, m)) : [n]));
+}
+
+/** Large, and only for writing code with a package, for finding mistakes in it, or for other computers. */
+function isNotNeeded(path: string): boolean {
+  if (/\.(map|d\.[cm]?ts|tsbuildinfo)$/.test(path) || path.endsWith("/node_modules/.bin")) return true;
+  if (/\/node-pty\/(src|deps|third_party|scripts|node_modules)$/.test(path)) return true;
+  // For a Mac the program of it is there ready-made, for Linux it is made when it is installed.
+  if (process.platform === "darwin" ? /\/node-pty\/prebuilds\/(?!darwin-arm64)[^/]+$/.test(path) : /\/node-pty\/(prebuilds|build\/(?!Release$)[^/]+|build\/Release\/(?!pty\.node$)[^/]+)$/.test(path)) return true;
+  // Links to packages that are not here would break the signature.
+  return lstatSync(path).isSymbolicLink() && !existsSync(path);
+}
+
+export async function getNode(kind: keyof typeof NODE.sha256, work: string): Promise<string> {
+  const name = `node-v${NODE.version}-${kind}`;
+  const program = join(KEPT, name);
+  if (existsSync(program)) return program;
+  say(`     getting Node ${NODE.version} from nodejs.org`);
+  const r = await fetch(`https://nodejs.org/dist/v${NODE.version}/${name}.tar.xz`);
+  if (!r.ok) stop("Node could not be downloaded from nodejs.org. Look at your internet connection and try again.");
+  const packed = Buffer.from(await r.arrayBuffer());
+  if (createHash("sha256").update(packed).digest("hex") !== NODE.sha256[kind]) stop("The Node that was downloaded is not the one expected. Try again; if it stays so, don't build.");
+  const file = join(work, "node.tar.xz");
+  writeFileSync(file, packed);
+  run("tar", ["-xJf", file, "-C", work, `${name}/bin/node`]);
+  rmSync(file);
+  renameSync(join(work, name, "bin/node"), program);
+  rmSync(join(work, name), { recursive: true });
+  return program;
+}
+
+export async function bundleMain(to: string): Promise<void> {
+  mkdirSync(to);
+  // The backend has it already.
+  const { rolldown } = createRequire(join(ROOT, "backend/package.json"))("rolldown") as typeof import("../backend/node_modules/rolldown/dist/index.mjs");
+  await using bundle = await rolldown({ input: join(HERE, "src/main.ts"), platform: "node", external: ["electron"], logLevel: "warn" });
+  await bundle.write({ file: join(to, "main.js"), format: "esm" });
+  writeFileSync(join(to, "package.json"), JSON.stringify({ name: "z7-code", productName: NAME, version: about.version, type: "module", main: "main.js" }));
+}

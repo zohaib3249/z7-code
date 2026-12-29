@@ -2,11 +2,11 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTestServer } from "../test/wsHarness.ts";
 import { lockAround, locked, lockProblem, SAVED_SIGN_INS, SIGN_IN_KEY } from "./lock.ts";
-import { bwrapArgs, childHolds, socketsAt } from "./lockLinux.ts";
+import { bwrapArgs, childHolds, makeStartFiles, pinned, socketsAt } from "./lockLinux.ts";
 
 const onLinux = { skip: process.platform !== "linux" };
 const top = realpathSync(mkdtempSync(join(tmpdir(), "z7-linux-")));
@@ -63,6 +63,21 @@ test("in the app's folder only the chat's own copy is written, and what is secre
   for (const word of ["--unshare-pid", "--die-with-parent"]) assert.ok(args.includes(word));
 });
 
+test("folders above what is closed are held in place, from the top down", () => {
+  assert.deepEqual(pinned([copy], (p) => p.startsWith(top)), [top, data, join(data, "worktrees"), join(data, "worktrees/shop")]);
+});
+
+test("start-up files that are not there are made, and what is there stays", () => {
+  const home = join(top, "home");
+  mkdirSync(home);
+  writeFileSync(join(home, ".bashrc"), "mine");
+  makeStartFiles(home, false);
+  makeStartFiles(home, false);
+  assert.equal(readFileSync(join(home, ".bashrc"), "utf8"), "mine");
+  assert.match(readFileSync(join(home, ".bash_profile"), "utf8"), /\.profile/);
+  assert.ok(existsSync(join(home, ".config/systemd")) && !existsSync(join(home, ".zshrc")));
+});
+
 const inside = (command: string, open = [copy]) => {
   const { stdout, stderr } = spawnSync(...locked("sh", ["-c", command], { open, cwd: copy }), { cwd: copy, encoding: "utf8" });
   return stdout + stderr;
@@ -70,9 +85,11 @@ const inside = (command: string, open = [copy]) => {
 
 test("Linux: what is secret can't be read, other chats and start-up files can't be changed, its own copy can", onLinux, () => {
   assert.equal(lockProblem("It"), null);
-  const said = inside(`cat '${join(data, SIGN_IN_KEY)}' '${join(data, SAVED_SIGN_INS)}' '${join(data, "z7.db")}'; ls -a '${data}'; echo mine > new; echo x > '${other}/x'; echo x > '${data}/x'; mv '${data}' '${top}/y'; touch '${join(import.meta.dirname, "lock.ts")}'; umount '${data}'; echo ended`);
+  const said = inside(`cat '${join(data, SIGN_IN_KEY)}' '${join(data, SAVED_SIGN_INS)}' '${join(data, "z7.db")}'; ls -a '${data}'; echo mine > new; echo x > '${other}/x'; echo x > '${data}/x'; mv '${data}' '${top}/y'; mv '${top}' '${top}2'; echo x >> ~/.bash_profile; mkdir ~/.config/systemd/user; mv ~/.config ~/.config2; touch '${join(import.meta.dirname, "lock.ts")}'; umount '${data}'; echo ended`);
   assert.match(said, /ended/);
   assert.doesNotMatch(said, /THE-KEY|SEALED|CHATS/);
+  assert.ok(existsSync(top) && !existsSync(`${top}2`) && !existsSync(join(homedir(), ".config2")) && !existsSync(join(homedir(), ".config/systemd/user")));
+  assert.doesNotMatch(readFileSync(join(homedir(), ".bash_profile"), "utf8"), /^x$/m);
   assert.match(said, /lock\.ts.*Read-only/);
   assert.equal(readFileSync(join(copy, "new"), "utf8"), "mine\n");
   assert.ok(!existsSync(join(other, "x")) && !existsSync(join(data, "x")) && existsSync(data));

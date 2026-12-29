@@ -11,6 +11,7 @@
     "test": "pnpm -r test",
     "try": "node dev/try.mjs",
     "app:build": "node desktop/build.ts",
+    "app:build:windows": "node desktop/buildWindows.ts",
     "remote:build": "node remote/build.ts"
   }
 }

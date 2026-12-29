@@ -1,0 +1,88 @@
+# The Windows app as an installer. On a tag like v0.1.0 it goes to the release; on a branch build/… or started by hand it is kept with the run for a week.
+# It is built on Linux, because its backend runs in the Linux inside of Windows, and then tried on a Windows.
+name: Windows app
+on:
+  push:
+    tags: ["v*"]
+    branches: ["build/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    # An older one: what is compiled here also runs in an older Ubuntu.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag and desktop/package.json name the same version
+        if: github.ref_type == 'tag'
+        run: |
+          version="v$(node -p 'require("./desktop/package.json").version')"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but desktop/package.json says $version. Change the version there, then make the tag again."
+            exit 1
+          fi
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.0.0
+          cache: pnpm
+      - run: sudo apt-get update -q && sudo apt-get install -yq bubblewrap lsof nsis
+      - run: pnpm install --frozen-lockfile
+      - name: The lock around agents on Linux
+        working-directory: backend
+        run: node --test src/lib/lockLinux.test.ts src/lib/keychain.test.ts "src/ws/*.test.ts"
+      - run: pnpm --filter @z7/desktop test
+      - run: pnpm app:build:windows
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: z7-code-windows
+          path: desktop/dist/z7-code-windows.exe
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+  try:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: z7-code-windows
+      - name: Install it, open it, look at it, close it
+        shell: pwsh
+        run: ./desktop/windows/try.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-seen
+          path: seen/
+          retention-days: 7
+  release:
+    if: github.ref_type == 'tag'
+    needs: try
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: z7-code-windows
+      - name: Put it into the release
+        run: |
+          # The other apps come from their own workflows, so the release may be there already.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Z7 Code $GITHUB_REF_NAME" --generate-notes || gh release view "$GITHUB_REF_NAME" >/dev/null
+          gh release upload "$GITHUB_REF_NAME" z7-code-windows.exe --clobber

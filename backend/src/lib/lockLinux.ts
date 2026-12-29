@@ -1,5 +1,5 @@
-import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
-import { join, sep } from "node:path";
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
 import { realPath } from "./realPath.ts";
 
 // The lock of `lock.ts` for Linux, also the one inside of Windows (WSL), made of bubblewrap. It can't close single ports. In its place nothing
@@ -50,6 +50,9 @@ export function bwrapArgs({ dataDir, open, hidden, fixed, accounts, servers, fre
   const mine = open.map(realPath);
   const isIn = (path: string, folder: string) => path === folder || path.startsWith(folder + sep);
   const args = ["--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "--die-with-parent"];
+  const shut = [data, accounts, ...(free ? [] : fixed.filter(isThere))].map(realPath);
+  // A folder that something is laid over can't be renamed. Else one further up could be moved away, and another put in its place.
+  for (const path of pinned(shut)) args.push("--bind", path, path);
   const fix = (path: string) => args.push("--ro-bind", path, path);
   const empty = (path: string) => isThere(path) && args.push("--tmpfs", path);
   // Others that would run something for it, outside: Windows, the user's own services, an open tmux.
@@ -71,6 +74,41 @@ export function bwrapArgs({ dataDir, open, hidden, fixed, accounts, servers, fre
   for (const path of new Set(mine)) if (existsSync(path) && (isIn(path, data) || isIn(path, realPath(accounts)) || path === realPath(servers) || fixed.some((f) => isIn(path, realPath(f))))) args.push("--bind", path, path);
   return [...args, "--"];
 }
+
+/** The folders above these that could be renamed, from the top down. */
+export function pinned(paths: readonly string[], movable: (path: string) => boolean = (path) => canWrite(dirname(path))): string[] {
+  const above = new Set<string>();
+  for (const path of paths) for (let at = dirname(path); at !== dirname(at); at = dirname(at)) above.add(at);
+  return [...above].filter((path) => existsSync(path) && movable(path)).sort((a, b) => a.length - b.length);
+}
+
+/**
+ * Only what is there can be closed off. So what a shell or the system would read when it starts is made here, saying nothing new,
+ * before an agent could make it with its own words.
+ */
+export function makeStartFiles(home: string, zsh = existsSync("/bin/zsh") || existsSync("/usr/bin/zsh")): void {
+  const make = (name: string, text = "") => {
+    try {
+      if (!isThere(join(home, name))) writeFileSync(join(home, name), text, { flag: "wx" });
+    } catch {
+      // A home folder nobody can write in needs none.
+    }
+  };
+  make(".bashrc");
+  make(".profile");
+  // Bash reads the first of these it finds, and .profile only when there is none.
+  if (!isThere(join(home, ".bash_login"))) make(".bash_profile", "[ -f ~/.profile ] && . ~/.profile\n");
+  if (zsh) for (const name of [".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout"]) make(name);
+  for (const name of START_FOLDERS) {
+    try {
+      mkdirSync(join(home, name), { recursive: true });
+    } catch {
+      // As above.
+    }
+  }
+}
+/** What is in there is started with the user's session. */
+export const START_FOLDERS = [".config/systemd", ".config/autostart", ".config/fish"];
 
 /** Folders of Windows where a file is started by itself, or where this app lies. */
 function startsWithWindows(): string[] {

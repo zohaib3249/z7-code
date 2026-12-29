@@ -15,7 +15,7 @@ startTheme();
 const start = startAt(location, (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload", kept);
 if (start.back !== null) history.replaceState(null, "", start.back);
 // The Mac app has no bar of its own: the page makes room for the buttons of the window.
-if (navigator.userAgent.includes(" Electron/")) document.documentElement.dataset.window = "app";
+if (/Macintosh.* Electron\//.test(navigator.userAgent)) document.documentElement.dataset.window = "app";
 startLook();
 const client = new WsClient({ url: `${location.origin.replace(/^http/, "ws")}/ws` });
 

@@ -55,7 +55,8 @@ ls "$at/z7/node_modules/.pnpm" | grep claude-agent-sdk-linux
 "$at"/z7/node_modules/.pnpm/*claude-agent-sdk-linux-x64@*/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude --version
 "$at/node" -e 'require("node:module").createRequire(process.argv[1] + "/z7/backend/src/index.ts")("node-pty").spawn("/bin/sh", ["-c", "echo a terminal works"], {}).onData((d) => console.log(d))' "$at"
 '@
-$probe.Replace("`r", "") | wsl -d Ubuntu-24.04 --exec bash -s
+# PowerShell ends what it hands over with a line end of Windows: that one lands behind the "#".
+($probe.Replace("`r", "") + "`n#") | wsl -d Ubuntu-24.04 --exec bash -s
 if ($LASTEXITCODE -ne 0) { throw "The lock around agents does not hold" }
 
 # Closed like a user does. Nothing may stay behind.

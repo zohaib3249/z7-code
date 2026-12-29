@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { CodeMap } from "./codeMap.ts";
+import type { CodeMapMethods } from "../../../shared/codemap.ts";
+import { registerCodeMapMethods } from "./methods.ts";
+import { MethodRegistry } from "../ws/methods.ts";
 import { rulesHome } from "../test/rulesRepo.ts";
 import { CODE_MAP_LINE, codeMapTool } from "./tool.ts";
 
@@ -145,4 +148,70 @@ test("every chat of a repo knows the map and starts with what is there; helpers 
   assert.ok(told.agent!.helpers.filter((a) => a.uses.includes("read") && !a.repo).every((a) => a.prompt.includes(CODE_MAP_LINE)));
   h.team.settings.update({ codeMap: false });
   assert.ok(!h.team.skillsFor(chat()).instructions.includes("code_map"));
+});
+
+test("what happened to files is written down: new, changed with which parts, moved, gone", async (t) => {
+  const { ask, put, repo, map } = home(t);
+  await ask({ do: "overview" });
+  const news = () => map.store.news(map.store.folders()[0]!.id, 10).map(({ at: _, ...n }) => n);
+  assert.deepEqual(news(), [], "the first look is no change");
+  const none = { was: null, added: [], changed: [], gone: [] };
+  put("src/money.ts", "/** Adds the tax. */\nexport function withTax(n: number) { return n * 3; }\nexport class Till { open() {} }\n");
+  await ask({ do: "overview" });
+  assert.deepEqual(news(), [{ ...none, path: "src/money.ts", kind: "changed", added: ["Till", "Till.open"], changed: ["withTax"], gone: ["unused"] }]);
+  renameSync(join(repo, "src/money.ts"), join(repo, "src/till.ts"));
+  await ask({ do: "overview" });
+  assert.deepEqual(news()[0], { ...none, path: "src/till.ts", kind: "moved", was: "src/money.ts" });
+  rmSync(join(repo, "src/Bill.tsx"));
+  put("src/fresh.py", "def fresh(): pass\n");
+  await ask({ do: "overview" });
+  assert.deepEqual(news().slice(0, 2).sort((a, b) => a.kind.localeCompare(b.kind)), [{ ...none, path: "src/Bill.tsx", kind: "gone", gone: ["Bill"] }, { ...none, path: "src/fresh.py", kind: "new", added: ["fresh"] }]);
+});
+
+test("a change is noticed by itself, without anybody asking", async (t) => {
+  const { ask, put, map } = home(t);
+  await ask({ do: "overview" });
+  const seen = () => map.store.all<{ n: number }>("SELECT COUNT(*) AS n FROM symbols WHERE name = 'byItself'")[0]!.n;
+  for (let i = 0; i < 60 && seen() === 0; i++) {
+    // The first moments of a watcher may miss one.
+    if (i % 15 === 0) put("src/self.ts", `export function byItself() { return ${i}; }\n`);
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.ok(seen() > 0);
+});
+
+test("a damaged file of the map is made anew, and one that can't be made stops no chat", async (t) => {
+  const { root, repo } = home(t);
+  const file = join(root, "bad.db");
+  writeFileSync(file, "this is no database, and it is long enough to be looked at as one".repeat(50));
+  const map = new CodeMap({ file, isOn: () => true, repos: () => [], tell: () => {} });
+  assert.equal((await map.view(repo)).view.files.size, 4);
+  map.stop();
+  writeFileSync(join(root, "in-the-way"), "");
+  const none = new CodeMap({ file: join(root, "in-the-way", "map.db"), isOn: () => true, repos: () => [], tell: () => {} });
+  t.mock.method(console, "error", () => {});
+  assert.equal(none.startText("a", repo, repo), "");
+  none.stop();
+});
+
+test("the page gets the files with their links, one file, and one part with who uses it", async (t) => {
+  const { map, repo } = home(t);
+  const registry = new MethodRegistry();
+  registerCodeMapMethods(registry, map);
+  const call = async <M extends keyof CodeMapMethods>(method: M, params: CodeMapMethods[M]["params"]) => {
+    const said = await registry.call(method, params);
+    if (!said.ok) throw new Error(said.error.message);
+    return said.result as CodeMapMethods[M]["result"];
+  };
+  const all = await call("codemap.get", { path: repo });
+  assert.deepEqual(all.files.map((f) => f.path), ["src/Bill.tsx", "src/bill.test.ts", "src/index.ts", "src/money.ts"]);
+  assert.deepEqual(all.links.map(([a, b]) => `${all.files[a]!.path} ${all.files[b]!.path}`).sort(), ["src/Bill.tsx src/index.ts", "src/bill.test.ts src/money.ts", "src/index.ts src/money.ts"]);
+  const file = await call("codemap.file", { path: repo, file: "src/money.ts" });
+  assert.deepEqual([file.parts.map((p) => p.name), file.usedBy], [["withTax", "unused"], ["src/bill.test.ts", "src/index.ts"]]);
+  const one = await call("codemap.part", { path: repo, file: "src/money.ts", name: "withTax", line: 9 });
+  assert.match(one.code, /^export function withTax/);
+  assert.deepEqual(one.users.map((u) => [u.file, u.by?.name ?? null, u.sure]).sort(), [["src/Bill.tsx", "Bill", true], ["src/bill.test.ts", null, true]]);
+  assert.equal((await call("codemap.find", { path: repo, words: "tax" })).parts[0]!.name, "withTax");
+  await assert.rejects(call("codemap.get", { path: "/etc" }), /not in the app/);
+  await assert.rejects(call("codemap.file", { path: repo, file: "../secret.ts" }), /not there/);
 });

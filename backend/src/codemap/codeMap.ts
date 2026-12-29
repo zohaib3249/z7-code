@@ -5,8 +5,9 @@ import type { CodeMapFolder } from "../../../shared/codemap.ts";
 import { AppError } from "../lib/errors.ts";
 import { isSecretPath } from "../tools/guards.ts";
 import { filesOfAll } from "../workspace/files.ts";
+import { FolderWatch, NOISE } from "../workspace/watch.ts";
 import { aboutText } from "./answers.ts";
-import { type FileRow, MapStore } from "./store.ts";
+import { type FileRow, MapStore, type News } from "./store.ts";
 import { isOwnCode, langOf } from "./types.ts";
 import { View } from "./view.ts";
 import type { Hashed, Job, Told } from "./worker.ts";
@@ -22,6 +23,8 @@ const IDLE_MS = 60_000;
 /** The text for the start of a chat may be so old: making it takes a moment in a big repo. */
 const ABOUT_MS = 10 * 60_000;
 const SWEEP_MS = 6 * 60 * 60_000;
+/** The user's repos and the copies agents work in. */
+const MOST_WATCHED = 24;
 const NAMED = /(^|\/)(package\.json|[tj]sconfig(\.[\w-]+)?\.json|pubspec\.yaml|go\.mod|pyproject\.toml|requirements[\w.-]*\.txt|Pipfile)$/;
 
 interface Folder {
@@ -60,6 +63,8 @@ export class CodeMap {
   private worker: Worker | null = null;
   private idle: NodeJS.Timeout | undefined;
   private timers: NodeJS.Timeout[] = [];
+  /** Files that change while nobody asks: the page shows it, and the next answer has nothing left to read. */
+  private readonly watch = new FolderWatch((folders) => folders.forEach((f) => this.soon(f)), { most: MOST_WATCHED, quietMs: 700, everyMs: 4_000, counts: (name) => !NOISE.test(name) && (isOwnCode(name.replaceAll("\\", "/")) || !/\.\w+$/.test(name)) });
   private readonly waits = new Map<number, (m: Hashed | Told) => void>();
   private readonly failed = new Set<(err: Error) => void>();
   private next = 1;
@@ -102,7 +107,9 @@ export class CodeMap {
   async readAll(): Promise<void> {
     for (const { path } of this.deps.repos()) {
       if (this.over || !this.isOn()) return;
-      if (existsSync(path)) await this.fresh(path).catch((err: unknown) => this.over || console.error("the code of a repo could not be looked through", err));
+      if (!existsSync(path)) continue;
+      this.watch.look(path);
+      await this.fresh(path).catch((err: unknown) => this.over || console.error("the code of a repo could not be looked through", err));
     }
   }
 
@@ -110,6 +117,7 @@ export class CodeMap {
     if (this.over) return;
     this.over = true;
     for (const t of this.timers) clearTimeout(t);
+    this.watch.stop();
     this.endWorker();
     this.open?.close();
   }
@@ -154,13 +162,20 @@ export class CodeMap {
     if (!this.isOn()) return "";
     const known = this.told.get(threadId);
     if (known !== undefined) return known;
-    const about = [folder, repo].flatMap((f) => (f === null ? [] : [this.store.about(f)])).find((t) => t !== "") ?? "";
+    let about = "";
+    try {
+      about = [folder, repo].flatMap((f) => (f === null ? [] : [this.store.about(f)])).find((t) => t !== "") ?? "";
+    } catch (err) {
+      // A chat works without it too.
+      console.error("the code map could not be opened", err);
+    }
     this.told.set(threadId, about);
     return about;
   }
 
   /** The code of a folder as it is now. */
   async view(folder: string): Promise<{ view: View; named: readonly string[] }> {
+    this.watch.look(folder);
     const reading = this.fresh(folder);
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<"late">((r) => (timer = setTimeout(() => r("late"), PATIENCE_MS)));
@@ -202,6 +217,7 @@ export class CodeMap {
     const { store } = this;
     const id = store.folder(folder);
     const old = new Map(store.files(id).map((f) => [f.path, f]));
+    const rowOf: ReadonlyMap<string, FileRow> = new Map(old);
     const changed: { path: string; size: number; mtime: number }[] = [];
     const gone: string[] = [];
     for (const path of paths) {
@@ -212,6 +228,7 @@ export class CodeMap {
         if (row) gone.push(path);
       } else if (!row || row.size !== now.size || row.mtime !== now.mtimeMs) changed.push({ path, size: now.size, mtime: now.mtimeMs });
     }
+    const before = new Map([...changed.map((c) => c.path), ...gone, ...old.keys()].flatMap((p) => (rowOf.has(p) ? [[p, rowOf.get(p)!.blob] as const] : [])));
     // Deleted, renamed, or ignored by git from now on.
     gone.push(...old.keys());
     if (gone.length > 0) store.atOnce(() => gone.forEach((p) => store.drop(id, p)));
@@ -221,6 +238,7 @@ export class CodeMap {
       await this.read(folder, id, state, changed);
     }
     const first = store.isRead(folder) === null;
+    if (!first && !this.over) this.note(id, changed, gone, before);
     const differs = first || gone.length > 0 || changed.length > 0;
     // Also the first time after a start: what they are called is not kept.
     if (differs || named.join("\n") !== state.named.join("\n")) {
@@ -234,6 +252,27 @@ export class CodeMap {
       }
       this.deps.tell();
     }
+  }
+
+  /** What is different, for the page. A file that is gone and one that is new with the same content is one that moved. */
+  private note(id: number, changed: readonly { path: string; mtime: number }[], gone: readonly string[], before: ReadonlyMap<string, number>): void {
+    if (changed.length + gone.length === 0) return;
+    const { store } = this;
+    const now = new Map(store.files(id).map((f) => [f.path, f.blob]));
+    const left = new Map(gone.flatMap((p) => (before.has(p) ? [[before.get(p)!, p] as const] : [])));
+    const at = new Date();
+    const news: News[] = [];
+    for (const { path, mtime } of changed) {
+      const [was, is] = [before.get(path), now.get(path)];
+      if (is === undefined || was === is) continue; // only touched
+      const from = was === undefined ? left.get(is) : undefined;
+      left.delete(is);
+      const when = new Date(Math.min(at.getTime(), mtime)).toISOString();
+      if (from !== undefined) news.push({ path, kind: "moved", was: from, at: at.toISOString(), added: [], changed: [], gone: [] });
+      else news.push({ path, kind: was === undefined ? "new" : "changed", was: null, at: was === undefined ? at.toISOString() : when, ...different(was === undefined ? [] : store.partsOf(was), store.partsOf(is)) });
+    }
+    for (const path of left.values()) news.push({ path, kind: "gone", was: null, at: at.toISOString(), added: [], changed: [], gone: store.partsOf(before.get(path)!).map((p) => p.name) });
+    if (news.length > 0) store.atOnce(() => store.addNews(id, news));
   }
 
   private async read(folder: string, id: number, state: Folder, changed: readonly { path: string; size: number; mtime: number }[]): Promise<void> {
@@ -311,3 +350,18 @@ export class CodeMap {
   }
 }
 
+
+type Part = ReturnType<MapStore["partsOf"]>[number];
+/** By name. Of one that was changed only the innermost: a method, not its class too. */
+export function different(was: readonly Part[], is: readonly Part[]): Pick<News, "added" | "changed" | "gone"> {
+  const sums = (all: readonly Part[]) => {
+    const by = new Map<string, Set<string>>();
+    for (const p of all) by.set(p.name, (by.get(p.name) ?? new Set()).add(p.sum));
+    return by;
+  };
+  const [old, now] = [sums(was), sums(is)];
+  const other = is.filter((p) => !old.get(p.name)?.has(p.sum));
+  const changed = other.filter((p) => old.has(p.name) && !other.some((o) => o !== p && o.line >= p.line && o.end <= p.end && o.end - o.line < p.end - p.line));
+  const names = (all: readonly Part[]) => [...new Set(all.map((p) => p.name))].slice(0, 40);
+  return { added: names(is.filter((p) => !old.has(p.name))), changed: names(changed), gone: names(was.filter((p) => !now.has(p.name))) };
+}

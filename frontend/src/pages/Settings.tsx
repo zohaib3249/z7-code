@@ -27,6 +27,7 @@ import { JIRA_STATE, JiraDialog } from "../ui/settings/JiraDialog.tsx";
 import { ProvidersSection } from "../ui/settings/Providers.tsx";
 import { SavedMessagesSection } from "../ui/settings/SavedMessages.tsx";
 import { SkillsRepoPicker, SkillsRepoSection } from "../ui/settings/SkillsRepo.tsx";
+import { CodeRepo } from "../ui/codemap/Repo.tsx";
 import { CodeMapSection } from "../ui/settings/CodeMap.tsx";
 import { MemorySection } from "../ui/settings/Memory.tsx";
 import { McpSection } from "../ui/settings/McpServers.tsx";
@@ -73,6 +74,7 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
   const folder = async (patch: { workingFolder: string } | { copiesFolder: string }) => (await client.request("settings.update", { patch, make: true })).notes;
   const jiraState = jira.data && JIRA_STATE[jira.data.state];
 
+  if (page === "code-map" && rest[1] !== undefined) return <CodeRepo key={rest[1]} client={client} path={rest[1]} />;
   return (
     <SettingsFrame page={page} end={page in ADD && <Button look="main" onClick={() => setAdding(true)}>{ADD[page as keyof typeof ADD]}</Button>}>
       <ErrorText>{saved.error}</ErrorText>

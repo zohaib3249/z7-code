@@ -29,7 +29,7 @@ export function lineOf(view: View, s: Sym): string {
 }
 
 /** What the repo is made with, from the files that name its packages. */
-function madeWith(folder: string, named: readonly string[]): string[] {
+export function madeWith(folder: string, named: readonly string[]): string[] {
   const names = new Set<string>();
   for (const path of named.slice(0, 40)) {
     let text: string;
@@ -50,15 +50,15 @@ function madeWith(folder: string, named: readonly string[]): string[] {
 }
 
 /** Pages that Next.js makes from where a file lies. */
-export function pageRoutes(view: View): string[] {
+export function pageRoutes(view: View): { route: string; file: string }[] {
   return [...view.byFile.keys()].flatMap((p) => {
     const app = /^(?:.*\/)?(?:src\/)?app\/(.*?)\/?(page|route)\.[jt]sx?$/.exec(p);
     const path = app ? app[1]!.split("/").filter((x) => !/^\(.*\)$|^@/.test(x)).join("/") : null;
-    return path === null ? [] : [`/${path} → ${p}`];
-  }).sort();
+    return path === null ? [] : [{ route: `/${path}`, file: p }];
+  }).sort((a, b) => a.route.localeCompare(b.route));
 }
 
-function starts(view: View): string[] {
+export function starts(view: View): string[] {
   const usual = /(^|\/)(main|manage|app|wsgi|asgi|server|index|cli|__main__)\.(py|[cm]?[jt]sx?|dart|go)$/;
   return [...view.byFile.keys()]
     .filter((p) => !isTestFile(p) && usual.test(p) && p.split("/").length <= 4 && (!/index\.|app\.|cli\./.test(basename(p)) || p.split("/").length <= 3))
@@ -67,7 +67,7 @@ function starts(view: View): string[] {
 }
 
 /** By how many files name them. Only what one thing in the repo is called, else it would count for another. */
-function mostUsed(view: View, most: number): { s: Sym; files: number }[] {
+export function mostUsed(view: View, most: number): { s: Sym; files: number }[] {
   const real: { s: Sym; files: number }[] = [];
   for (const all of view.byName.values()) {
     const [s, other] = all.filter((s) => s.kind !== "route");
@@ -111,19 +111,20 @@ const withWords = (folder: string, named: readonly string[]) => {
   const all = madeWith(folder, named);
   return all.length === 0 ? "" : ` Made with ${all.join(", ")}.`;
 };
-function languages(view: View): string {
+export function langCounts(view: View): { name: string; files: number }[] {
   const count = new Map<string, number>();
   for (const f of view.files) {
     const word = LANG_WORDS[langOf(f) ?? ""] ?? "other";
     count.set(word, (count.get(word) ?? 0) + 1);
   }
-  return [...count].sort((a, b) => b[1] - a[1]).map(([w, n]) => `${w} ${n}`).join(", ");
+  return [...count].sort((a, b) => b[1] - a[1]).map(([name, files]) => ({ name, files }));
 }
+const languages = (view: View): string => langCounts(view).map((l) => `${l.name} ${l.files}`).join(", ");
 
 export function overview(view: View, folder: string, named: readonly string[], within: string): string {
   if (within !== "") return inFolder(view, within);
   if (view.files.size === 0) return "There is no code in here that the map can read. It reads Python, JavaScript, TypeScript, React, Dart, Flutter and Go.";
-  const routes = [...view.routes().map((r) => `${r.name}${r.note ? ` → ${r.note}` : ""} (${placeOf(r)})`), ...pageRoutes(view)];
+  const routes = [...view.routes().map((r) => `${r.name}${r.note ? ` → ${r.note}` : ""} (${placeOf(r)})`), ...pageRoutes(view).map((r) => `${r.route} → ${r.file}`)];
   return [
     `${view.files.size} ${view.files.size === 1 ? "file" : "files"} of code: ${languages(view)}.${withWords(folder, named)}`,
     block("Folders, with how many files", folders(view, 40)),

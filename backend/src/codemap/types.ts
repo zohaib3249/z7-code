@@ -15,6 +15,8 @@ export interface ReadSymbol {
   doc: string;
   /** Others may use it. */
   open: boolean;
+  /** Of its text: another one = it was changed. */
+  sum: string;
   /** Decorators, and for a route who answers it. */
   note: string;
 }

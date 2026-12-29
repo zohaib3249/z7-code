@@ -1,3 +1,5 @@
+import { mkdirSync, rmSync } from "node:fs";
+import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Lang, ReadFile, SymbolKind, UseKind } from "./types.ts";
 
@@ -6,7 +8,9 @@ import type { Lang, ReadFile, SymbolKind, UseKind } from "./types.ts";
 // repo costs next to nothing, and a file that is gone is gone with its one row.
 
 /** Another number = all is read again. */
-const SHAPE = 1;
+const SHAPE = 2;
+/** So many changes of files are kept for each folder. */
+const MOST_NEWS = 200;
 
 export interface Sym {
   id: number;
@@ -46,26 +50,50 @@ export interface FileRow {
   mtime: number;
 }
 
+/** What happened to a file. The lists are names of what stands in it: "Orders.save". */
+export interface News {
+  path: string;
+  kind: "new" | "changed" | "moved" | "gone";
+  /** Where it was before it moved. */
+  was: string | null;
+  at: string;
+  added: string[];
+  changed: string[];
+  gone: string[];
+}
+
 const SYM = "s.id, s.blob, f.path, s.name, s.kind, s.parent, s.line, s.end, s.sign, s.doc, s.open, s.note";
 
 export class MapStore {
   readonly db: DatabaseSync;
 
   constructor(file: string) {
-    this.db = new DatabaseSync(file);
-    this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = OFF; PRAGMA busy_timeout = 5000;");
-    const { user_version: shape } = this.db.prepare("PRAGMA user_version").get() as { user_version: number };
-    if (shape !== SHAPE) this.fresh();
+    if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });
+    try {
+      this.db = this.opened(file);
+    } catch {
+      // Damaged. Nothing is lost: it is made from the code again.
+      for (const end of ["", "-wal", "-shm"]) rmSync(`${file}${end}`, { force: true });
+      this.db = this.opened(file);
+    }
   }
 
-  private fresh(): void {
-    this.db.exec(`
-      DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS imports; DROP TABLE IF EXISTS uses; DROP TABLE IF EXISTS symbols; DROP TABLE IF EXISTS files; DROP TABLE IF EXISTS blobs; DROP TABLE IF EXISTS folders;
+  private opened(file: string): DatabaseSync {
+    const db = new DatabaseSync(file);
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = OFF; PRAGMA busy_timeout = 5000;");
+    const { user_version: shape } = db.prepare("PRAGMA user_version").get() as { user_version: number };
+    if (shape !== SHAPE) this.fresh(db);
+    return db;
+  }
+
+  private fresh(db: DatabaseSync): void {
+    db.exec(`
+      DROP TABLE IF EXISTS news; DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS imports; DROP TABLE IF EXISTS uses; DROP TABLE IF EXISTS symbols; DROP TABLE IF EXISTS files; DROP TABLE IF EXISTS blobs; DROP TABLE IF EXISTS folders;
       CREATE TABLE folders (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, at TEXT, about TEXT NOT NULL DEFAULT '');
       CREATE TABLE blobs (id INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE, lang TEXT NOT NULL, lines INTEGER NOT NULL, doc TEXT NOT NULL);
       CREATE TABLE files (folder INTEGER NOT NULL, path TEXT NOT NULL, blob INTEGER NOT NULL, size INTEGER NOT NULL, mtime REAL NOT NULL, PRIMARY KEY (folder, path)) WITHOUT ROWID;
       CREATE INDEX files_blob ON files(blob, folder);
-      CREATE TABLE symbols (id INTEGER PRIMARY KEY, blob INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, parent INTEGER, line INTEGER NOT NULL, end INTEGER NOT NULL, sign TEXT NOT NULL, doc TEXT NOT NULL, open INTEGER NOT NULL, note TEXT NOT NULL);
+      CREATE TABLE symbols (id INTEGER PRIMARY KEY, blob INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, parent INTEGER, line INTEGER NOT NULL, end INTEGER NOT NULL, sign TEXT NOT NULL, doc TEXT NOT NULL, open INTEGER NOT NULL, note TEXT NOT NULL, sum TEXT NOT NULL);
       CREATE INDEX symbols_blob ON symbols(blob);
       CREATE INDEX symbols_name ON symbols(name COLLATE NOCASE);
       CREATE TABLE uses (blob INTEGER NOT NULL, by INTEGER, name TEXT NOT NULL, how TEXT NOT NULL, line INTEGER NOT NULL, dot TEXT NOT NULL);
@@ -74,6 +102,8 @@ export class MapStore {
       CREATE TABLE imports (blob INTEGER NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL, alias TEXT NOT NULL, line INTEGER NOT NULL, handed INTEGER NOT NULL);
       CREATE INDEX imports_blob ON imports(blob);
       CREATE INDEX imports_name ON imports(name);
+      CREATE TABLE news (id INTEGER PRIMARY KEY, folder INTEGER NOT NULL, path TEXT NOT NULL, kind TEXT NOT NULL, was TEXT, at TEXT NOT NULL, parts TEXT NOT NULL);
+      CREATE INDEX news_folder ON news(folder, id);
       CREATE VIRTUAL TABLE words USING fts5(name, about, content='', contentless_delete=1, tokenize="porter unicode61");
       PRAGMA user_version = ${SHAPE};
     `);
@@ -128,7 +158,31 @@ export class MapStore {
 
   forget(folder: number): void {
     this.db.prepare("DELETE FROM files WHERE folder = ?").run(folder);
+    this.db.prepare("DELETE FROM news WHERE folder = ?").run(folder);
     this.db.prepare("DELETE FROM folders WHERE id = ?").run(folder);
+  }
+
+  addNews(folder: number, all: readonly News[]): void {
+    const add = this.db.prepare("INSERT INTO news (folder, path, kind, was, at, parts) VALUES (?, ?, ?, ?, ?, ?)");
+    for (const { path, kind, was, at, added, changed, gone } of all.slice(-MOST_NEWS)) add.run(folder, path, kind, was, at, JSON.stringify([added, changed, gone]));
+    this.db.prepare("DELETE FROM news WHERE folder = ? AND id NOT IN (SELECT id FROM news WHERE folder = ? ORDER BY id DESC LIMIT ?)").run(folder, folder, MOST_NEWS);
+  }
+
+  /** The newest first. */
+  news(folder: number, most: number): News[] {
+    return this.all<{ path: string; kind: News["kind"]; was: string | null; at: string; parts: string }>("SELECT path, kind, was, at, parts FROM news WHERE folder = ? ORDER BY at DESC, id DESC LIMIT ?", folder, most).map(({ parts, ...n }) => {
+      const [added, changed, gone] = JSON.parse(parts) as [string[], string[], string[]];
+      return { ...n, added, changed, gone };
+    });
+  }
+
+  /** What stands in a content: its name with its class, and what its text was. */
+  partsOf(blob: number): { name: string; sum: string; line: number; end: number }[] {
+    return this.all("SELECT CASE WHEN p.name IS NULL THEN s.name ELSE p.name || '.' || s.name END AS name, s.sum, s.line, s.end FROM symbols s LEFT JOIN symbols p ON p.id = s.parent WHERE s.blob = ? AND s.kind <> 'route'", blob);
+  }
+
+  linesOf(folder: number): Map<string, number> {
+    return new Map(this.all<{ path: string; lines: number }>("SELECT f.path, b.lines FROM files f JOIN blobs b ON b.id = f.blob WHERE f.folder = ?", folder).map((r) => [r.path, r.lines]));
   }
 
   files(folder: number): FileRow[] {
@@ -153,11 +207,11 @@ export class MapStore {
     const known = this.blob(hash);
     if (known !== null) return known;
     const blob = Number(this.db.prepare("INSERT INTO blobs (hash, lang, lines, doc) VALUES (?, ?, ?, ?)").run(hash, lang, file.lines, file.doc).lastInsertRowid);
-    const symbol = this.db.prepare("INSERT INTO symbols (blob, name, kind, parent, line, end, sign, doc, open, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    const symbol = this.db.prepare("INSERT INTO symbols (blob, name, kind, parent, line, end, sign, doc, open, note, sum) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
     const words = this.db.prepare("INSERT INTO words (rowid, name, about) VALUES (?, ?, ?)");
     const ids: number[] = [];
     for (const s of file.symbols) {
-      const id = Number(symbol.run(blob, s.name, s.kind, s.parent === null ? null : ids[s.parent]!, s.line, s.end, s.sign, s.doc, s.open ? 1 : 0, s.note).lastInsertRowid);
+      const id = Number(symbol.run(blob, s.name, s.kind, s.parent === null ? null : ids[s.parent]!, s.line, s.end, s.sign, s.doc, s.open ? 1 : 0, s.note, s.sum).lastInsertRowid);
       ids.push(id);
       words.run(id, `${s.name} ${inWords(s.name)}`, `${s.doc} ${s.note}`);
     }

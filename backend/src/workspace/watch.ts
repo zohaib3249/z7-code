@@ -4,17 +4,20 @@ import { watch, type FSWatcher } from "node:fs";
 const MAX_WATCHED = 8;
 const QUIET_MS = 300;
 const AT_LEAST_EVERY_MS = 2000;
-const NOISE = /(^|[/\\])(\.git|node_modules)([/\\]|$)/;
+export const NOISE = /(^|[/\\])(\.git|node_modules)([/\\]|$)/;
 
 /** Tells when something changes in the folders somebody looks at. */
 export class FolderWatch {
-  private readonly tell: () => void;
+  private readonly tell: (folders: readonly string[]) => void;
+  private readonly how: { most: number; quietMs: number; everyMs: number; counts: (name: string) => boolean };
+  private readonly now = new Set<string>();
   private readonly watched = new Map<string, FSWatcher>();
   private timer: NodeJS.Timeout | undefined;
   private since: number | null = null;
 
-  constructor(tell: () => void) {
+  constructor(tell: (folders: readonly string[]) => void, how: Partial<FolderWatch["how"]> = {}) {
     this.tell = tell;
+    this.how = { most: MAX_WATCHED, quietMs: QUIET_MS, everyMs: AT_LEAST_EVERY_MS, counts: (name) => !NOISE.test(name), ...how };
   }
 
   /** Somebody asked about this folder. */
@@ -27,7 +30,7 @@ export class FolderWatch {
     }
     try {
       const watcher = watch(folder, { recursive: true, persistent: false }, (_, name) => {
-        if (name === null || !NOISE.test(name)) this.changed();
+        if (name === null || this.how.counts(name)) this.changed(folder);
       });
       // The folder was deleted, or there are too many watchers: the page still asks again on its own.
       watcher.on("error", () => this.drop(folder));
@@ -35,7 +38,7 @@ export class FolderWatch {
     } catch {
       return;
     }
-    if (this.watched.size > MAX_WATCHED) this.drop(this.watched.keys().next().value!);
+    if (this.watched.size > this.how.most) this.drop(this.watched.keys().next().value!);
   }
 
   stop(): void {
@@ -44,13 +47,16 @@ export class FolderWatch {
   }
 
   /** Once things are quiet, but not much later than they began. */
-  private changed(): void {
+  private changed(folder: string): void {
+    this.now.add(folder);
     this.since ??= Date.now();
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.since = null;
-      this.tell();
-    }, Math.max(0, Math.min(QUIET_MS, this.since + AT_LEAST_EVERY_MS - Date.now())));
+      const folders = [...this.now];
+      this.now.clear();
+      this.tell(folders);
+    }, Math.max(0, Math.min(this.how.quietMs, this.since + this.how.everyMs - Date.now())));
     this.timer.unref();
   }
 

@@ -247,15 +247,21 @@ chat / No, Stop.
   - The user sees, changes and forgets it: beside a chat in the tab Memory, under its decisions, and all of it on the page
     Memory of Settings, by place: every repo, each repo, each chat. "Keep" beside a decision saves it for later chats. Files `remembered.md` from before still count, as rules.
 - **Code map** (asked for by the user on 29 Dec; `codemap/`, own file `codemap.db`): what stands where in the code, so an agent doesn't have
-  to open many files to find its way. On from the start; the switch, the list of repos and "Read again" are on the page Code map of Settings.
+  to open many files to find its way. On from the start; the switch and the list of repos are on the page Code map of Settings.
+  - A repo opens its own page (`ui/codemap/`): what it is made with, and its map. Folders are areas, files are dots (bigger with more in them),
+    lines say which file uses which. Press a folder to go in and a file to see what is in it, who uses it and what it uses; a function shows
+    its code and its users. The list beside the map does the same without the picture. Below: what changed, what is used the most, where it starts.
   - Read with tree-sitter in a thread of its own (`read.ts`, `worker.ts`): classes, functions, methods, components, hooks, widgets, types,
     constants and routes with their heads, comments and docstrings; imports; and each place that calls, shows or extends something. Python,
     JavaScript, TypeScript, React, Dart, Flutter and Go. Half a file, or one with a mistake in it, is read as far as it goes.
   - Which files: what git knows or would add, so nothing that is ignored; also never installed packages, build output, made files and files
     with keys. Nothing is written into a repo.
   - Always as the disk is: before each answer the list of files, their size and time are compared, only what differs is read, and what is
-    gone goes from the map too. So there is nothing to watch and nothing to start, whoever changed the files. A tenth of a second in a repo
+    gone goes from the map too. So an answer is never old, whoever changed the files. A tenth of a second in a repo
     of 1,300 files; the first time 4 seconds.
+  - The folders of the repos, and copies that were just used, are also watched (`workspace/watch.ts`, up to 24): the page changes by itself and
+    keeps a list of files that are new, changed, moved or deleted, with the functions that came, changed or went. Changes from while the app
+    was closed are found at its next start.
   - A chat's own copy of a repo: the contents are kept once by what is in them, so a new copy only costs the list of its files. It is read
     when the chat gets its folder. A folder that is gone is forgotten.
   - One tool, `code_map`: overview, find, show, uses, reach. It says where to look next (`file:line`). A use that can't be told for certain

@@ -7,6 +7,7 @@ What is new in each version of Z7 Code, the newest first.
 ### New
 
 - **Code map.** Agents know the code before they open a file: which functions, classes, components, widgets and routes there are, what each is for, who uses it and what a change reaches. It reads Python, JavaScript, TypeScript, React, Dart, Flutter and Go, is on from the start, works in every copy of a repo by itself, and notices changed and deleted files. You see it in Settings, under Code map.
+- **A map of each repo.** Press a repo there: folders and files as a picture, lines for who uses what, each function with its code and its users, a search, and a list of what just changed, by itself while you work.
 
 ## 0.3.0 (29 December 2026)
 

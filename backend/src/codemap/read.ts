@@ -1,3 +1,4 @@
+import { hash } from "node:crypto";
 import { join } from "node:path";
 import { Language, type Node, Parser } from "web-tree-sitter";
 import type { Lang, ReadFile, ReadSymbol, SymbolKind, UseKind } from "./types.ts";
@@ -70,7 +71,7 @@ class Out implements ReadFile {
   add(parent: number | null, { name, kind, node, body, head = node, end = node, doc = "", open = true, note = "", sign }: New): number {
     const from = head.startIndex;
     const to = body ? body.startIndex : head.endIndex;
-    this.symbols.push({ name, kind, parent, line: node.startPosition.row + 1, end: end.endPosition.row + 1, sign: cut(sign ?? oneLine(this.text.slice(from, Math.min(to, from + 2_000))).replace(/\s*(=>|[{:=])$/, ""), LONGEST_SIGN), doc: cut(doc, LONGEST_DOC), open, note: cut(note, LONGEST_SIGN) });
+    this.symbols.push({ name, kind, parent, line: node.startPosition.row + 1, end: end.endPosition.row + 1, sign: cut(sign ?? oneLine(this.text.slice(from, Math.min(to, from + 2_000))).replace(/\s*(=>|[{:=])$/, ""), LONGEST_SIGN), doc: cut(doc, LONGEST_DOC), open, sum: hash("md5", this.text.slice(node.startIndex, end.endIndex), "hex").slice(0, 12), note: cut(note, LONGEST_SIGN) });
     return this.symbols.length - 1;
   }
 

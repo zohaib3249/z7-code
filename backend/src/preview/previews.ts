@@ -37,6 +37,7 @@ const START_MS = 5 * 60_000;
 /** Nobody looks at it: it ends, and starts again when somebody does. */
 const IDLE_MS = 10 * 60_000;
 const POLL_MS = 250;
+const WAS_MS = 400;
 /** A page that somebody else started: how often it is looked whether it is still there. */
 const THERE_MS = 5000;
 
@@ -97,6 +98,18 @@ interface Side {
   closes: Closes[];
 }
 
+type Was = { sha: string; is: "answer" | "branch" } | null;
+interface Looked {
+  was: Was;
+  /** What the page was last told. */
+  given: Was;
+  on: Promise<void> | null;
+  /** Asked again while it looked. */
+  again: boolean;
+  /** Not looked again before this. */
+  rest: number;
+}
+
 export interface PreviewsDeps {
   db: DatabaseSync;
   store: ChatStore;
@@ -129,6 +142,8 @@ export class Previews {
   private readonly stopped = new Set<string>();
   /** Copies whose inner repos were looked after since the app started. */
   private readonly filled = new Map<string, Promise<string[]>>();
+  /** What was there before, as last looked up. In a big repo that takes seconds, and the page does not wait for it. */
+  private readonly befores = new Map<string, Looked>();
   private readonly timer: NodeJS.Timeout;
 
   constructor(deps: PreviewsDeps) {
@@ -158,8 +173,7 @@ export class Previews {
     for (const s of [now, before]) if (s) s.seen = Date.now();
     const own = this.ownFolder(thread, path);
     const aside = own === null ? [] : await this.fill(threadId, path);
-    const found = await this.find(path, own);
-    const inner = own === null ? [] : await emptyInner(path);
+    const [found, inner] = await Promise.all([this.find(path, own), own === null ? [] : emptyInner(path)]);
     const saved = off.command;
     const picked = saved === null || isElsewhere(saved) ? null : planOf(path, saved, found);
     // Said once for the repo, but not in the files of this chat: another way is offered in its place.
@@ -169,7 +183,7 @@ export class Previews {
     for (const f of inner) if (gone === null || !gone.includes(` ${f} `)) aside.push(`The code of ${f} is not in this chat's copy: it is a repo of its own that could not be brought along.`);
     const left = leftOutText(found.leftOut);
     if (left) aside.push(left);
-    const was = await this.was(thread, path);
+    const was = await this.wasSoon(thread, path);
     // It shows what was there before the newest change, also when that changed.
     if (before && before.sha !== null && was && was.sha !== before.sha && (before.state === "ready" || before.state === "starting")) {
       before.sha = was.sha;
@@ -544,6 +558,10 @@ export class Previews {
       const ended = this.spawn(s, words.map((w) => fillEnv(w, env)), part.cwd, { ...env, ...more }, { name: part.name, held: r.held, hide: hide ?? [], started: (p) => (r.program = p) });
       const failed = (code: number | null, words: string) => {
         const lines = r.program?.lines.slice(-30) ?? [];
+        if (lines.some((l) => /could not find a production build|did you build your project/i.test(l))) {
+          const said = s.command.entry === undefined ? s.command.command : part.words.join(" ");
+          return new AppError("conflict", `“${said}” shows a finished build of the page, and there is none here yet. Press “Change how it starts” and pick ${hasDev(part.cwd) ? "the one with “dev”" : "another way"}, or build the page first.`);
+        }
         const module = lines.map((l) => /No module named '?([\w-]+)/.exec(l)?.[1]).findLast(Boolean);
         const need = module && part.kind === "python" && !existsSync(join(part.cwd, module)) && s.which === "now" ? pythonNeed(s.root, this.placeOf(s.root, part), part.name, true) : null;
         if (need) return new Missing({ ...need, text: python ? `${part.name} needs the Python package “${module}”, which is not in ${python.name}. ${need.command === "" ? "" : "It can be installed now."}`.trim() : need.text });
@@ -808,12 +826,45 @@ export class Previews {
   }
 
   /** Before the last answer that changed files; without one, how the branch began. */
-  private async was(thread: Thread, folder: string): Promise<{ sha: string; is: "answer" | "branch" } | null> {
-    const { store, snapshots } = this.deps;
-    const snapshot = store.getSnapshot(thread.id);
+  private wasAnswered(thread: Thread): Was {
+    const snapshot = this.deps.store.getSnapshot(thread.id);
     const changed = new Set(snapshot?.checkpoints.filter((c) => c.kind === "after" && (c.files?.length ?? 0) > 0).map((c) => c.runId));
     const run = snapshot?.runs.findLast((r) => changed.has(r.id) && r.undoneAt === null && r.checkpointBefore !== null);
-    if (run) return { sha: run.checkpointBefore!, is: "answer" };
+    return run ? { sha: run.checkpointBefore!, is: "answer" } : null;
+  }
+
+  /** The same without a long wait: what was known last, and the page is told when it turns out to be different. */
+  private async wasSoon(thread: Thread, folder: string): Promise<Was> {
+    const answer = this.wasAnswered(thread);
+    if (answer) return answer;
+    const key = `${thread.id}:${folder}`;
+    let known = this.befores.get(key);
+    if (!known) this.befores.set(key, (known = { was: null, given: null, on: null, again: false, rest: 0 }));
+    const it = known;
+    const look = () => {
+      const began = Date.now();
+      it.again = false;
+      it.on = this.was(thread, folder)
+        .catch((err: unknown) => (console.error("could not look what was there before", err), it.was))
+        .then((was) => {
+          const took = Date.now() - began;
+          // A program that writes a lot asks with every line.
+          it.rest = took > 1000 ? Date.now() + 5 * took : 0;
+          [it.was, it.on] = [was, null];
+          if (it.again && it.rest === 0) look();
+          if (was?.sha !== it.given?.sha) this.deps.changes.tell("preview");
+        });
+    };
+    if (it.on) it.again = true;
+    else if (Date.now() >= it.rest) look();
+    if (it.on) await Promise.race([it.on, new Promise((r) => setTimeout(r, WAS_MS).unref())]);
+    return (it.given = it.was);
+  }
+
+  private async was(thread: Thread, folder: string): Promise<Was> {
+    const answer = this.wasAnswered(thread);
+    if (answer) return answer;
+    const { snapshots } = this.deps;
     const start = await snapshots.startOf(thread.id);
     if (start === null) return null;
     const moved = await snapshots.changedSince(folder, start);
@@ -826,6 +877,7 @@ const isElsewhere = (c: PreviewCommand) => c.command === "" && c.port !== null &
 const keyOf = (folder: string, which: Which) => `${which}:${folder}`;
 const folderName = (folder: string) => (folder === "" ? "index.html" : `${folder}/index.html`);
 const filesIn = async (path: string): Promise<string[]> => (await git(path, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"], { maxBytes: 256 * 1024 * 1024 })).stdout.split("\0").filter(Boolean);
+const hasDev = (folder: string) => /"dev"\s*:/.test(readSmall(join(folder, "package.json")));
 const isFolder = (path: string) => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 
 function folderOf(thread: Thread): { state: "none" } | { state: "missing" | "ready"; path: string } {

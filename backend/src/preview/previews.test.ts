@@ -219,6 +219,8 @@ test("before: the files as they were before the last answer, with their own serv
   await s.say();
   await assert.rejects(s.previews.start(s.id, "before"), /Nothing is different yet/);
   s.put("text", "second");
+  // It is looked up beside the page.
+  for (let i = 0; i < 200 && (await s.previews.get(s.id)).beforeIs === null; i++) await new Promise((r) => setTimeout(r, 25));
   assert.equal((await s.previews.get(s.id)).beforeIs, "branch");
   const answer = async (text: string, to: string) => {
     await s.runs.dispatch({ commandId: text, threadId: s.id, text });
@@ -238,6 +240,36 @@ test("before: the files as they were before the last answer, with their own serv
   await s.previews.get(s.id);
   assert.match((await fetchRaw(before.before.port!)).body, />thirdKEY/);
   assert.match(execFileSync("git", ["status", "--porcelain"], { cwd: s.dir, encoding: "utf8" }), /^ M text\n$/, "the chat's folder is as it was");
+});
+
+test("a slow look at what was there before does not hold up the page, and is told when it is done", async (t) => {
+  const s = await setup(t);
+  await s.say();
+  s.put("text", "second");
+  const real = s.work.snapshots.changedSince.bind(s.work.snapshots);
+  let looks = 0;
+  s.work.snapshots.changedSince = async (...given) => {
+    looks++;
+    await new Promise((r) => setTimeout(r, 1500));
+    return real(...given);
+  };
+  const began = Date.now();
+  const first = await s.previews.get(s.id);
+  assert.ok(Date.now() - began < 1400, "it did not wait");
+  assert.equal(first.beforeIs, null);
+  for (let i = 0; i < 20; i++) void s.previews.get(s.id);
+  await new Promise((r) => setTimeout(r, 1800));
+  assert.equal((await s.previews.get(s.id)).beforeIs, "branch");
+  assert.ok(looks <= 2, `looked ${looks} times`);
+});
+
+test("a command that shows a finished build says so when there is none", async (t) => {
+  const s = await setup(t);
+  s.put("package.json", JSON.stringify({ scripts: { dev: "node server.mjs", start: "node nobuild.mjs" } }));
+  s.put("nobuild.mjs", 'console.error("Error: Could not find a production build in the .next directory."); process.exit(1);');
+  await s.say("npm run start");
+  await s.previews.start(s.id, "now");
+  await assert.rejects(s.sideIs("ready"), /“npm run start” shows a finished build[\s\S]*the one with “dev”/);
 });
 
 test("ends with the chat, with the app, when nobody looks, and after a crash of the app", async (t) => {

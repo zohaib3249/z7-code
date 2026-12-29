@@ -174,6 +174,8 @@ export function useAnswer<M extends MethodName>(client: WsClient, method: M, par
   const key = JSON.stringify([method, params, about]);
   const [state, setState] = useState<{ data: MethodResult<M> | null; error: string | null }>(() => ({ data: AGAIN.has(method) ? ((lastAnswer(key, method, params) as MethodResult<M> | undefined) ?? null) : null, error: null }));
   const latest = useRef(0);
+  /** The newest question that was answered. A later one may still be on its way: with a slow answer, one always is. */
+  const answered = useRef(0);
   const connected = useConnection(client) === "open";
   const refresh = useCallback(() => {
     const [m, p] = JSON.parse(key) as [M, MethodParams<M> | null];
@@ -181,7 +183,8 @@ export function useAnswer<M extends MethodName>(client: WsClient, method: M, par
     const mine = ++latest.current;
     client.request(m, p).then(
       (data) => {
-        if (mine !== latest.current) return;
+        if (mine <= answered.current) return;
+        answered.current = mine;
         if (AGAIN.has(m)) {
           answers.delete(key);
           answers.set(key, data);
@@ -200,7 +203,7 @@ export function useAnswer<M extends MethodName>(client: WsClient, method: M, par
     const off = client.onChanged((what) => what !== null && topics.includes(what) && refresh());
     window.addEventListener("focus", refresh);
     return () => {
-      latest.current += 1;
+      answered.current = ++latest.current;
       off();
       window.removeEventListener("focus", refresh);
     };
@@ -215,15 +218,20 @@ export function useAnswers<M extends "code.review" | "changes.get" | "comments.l
   const topics = about.join(" ");
   const [of, setOf] = useState<Answers<MethodResult<M>>>({});
   const latest = useRef(new Map<string, number>());
+  const answered = useRef(new Map<string, number>());
   const connected = useConnection(client) === "open";
   const refresh = useCallback((only?: string) => {
     for (const threadId of only === undefined ? ids.split(" ").filter(Boolean) : [only]) {
       const mine = (latest.current.get(threadId) ?? 0) + 1;
       latest.current.set(threadId, mine);
-      const put = (next: (was: { data: MethodResult<M> | null; error: string | null }) => { data: MethodResult<M> | null; error: string | null }) => mine === latest.current.get(threadId) && setOf((s) => ({ ...s, [threadId]: next(s[threadId] ?? { data: null, error: null }) }));
+      const put = (next: (was: { data: MethodResult<M> | null; error: string | null }) => { data: MethodResult<M> | null; error: string | null }) => setOf((s) => ({ ...s, [threadId]: next(s[threadId] ?? { data: null, error: null }) }));
       client.request(method, { threadId } as MethodParams<M>).then(
-        (data) => put(() => ({ data, error: null })),
-        (err: unknown) => put(({ data }) => ({ data, error: plainError(err) })),
+        (data) => {
+          if (mine <= (answered.current.get(threadId) ?? 0)) return;
+          answered.current.set(threadId, mine);
+          put(() => ({ data, error: null }));
+        },
+        (err: unknown) => mine === latest.current.get(threadId) && put(({ data }) => ({ data, error: plainError(err) })),
       );
     }
   }, [client, method, ids]);
@@ -233,9 +241,9 @@ export function useAnswers<M extends "code.review" | "changes.get" | "comments.l
     all();
     const off = client.onChanged((what) => what !== null && topics.split(" ").includes(what) && all());
     window.addEventListener("focus", all);
-    const asked = latest.current;
+    const [asked, had] = [latest.current, answered.current];
     return () => {
-      for (const [id, n] of asked) asked.set(id, n + 1);
+      for (const [id, n] of asked) (asked.set(id, n + 1), had.set(id, n + 1));
       off();
       window.removeEventListener("focus", all);
     };

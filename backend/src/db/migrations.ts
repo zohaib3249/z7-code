@@ -978,6 +978,43 @@ export const migrations: readonly string[] = [
     data TEXT NOT NULL,
     at TEXT NOT NULL
   );`,
+  // Facts for later (memory/memory.ts). `owner` '' = every repo. `memories_words` is what is searched.
+  `
+  CREATE TABLE memories (
+    n INTEGER PRIMARY KEY AUTOINCREMENT,
+    level TEXT NOT NULL CHECK (level IN ('app', 'repo', 'chat')),
+    owner TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    topic_key TEXT NOT NULL,
+    text TEXT NOT NULL,
+    priority INTEGER NOT NULL CHECK (priority BETWEEN 1 AND 3),
+    said_by TEXT NOT NULL CHECK (said_by IN ('user', 'agent')),
+    files TEXT NOT NULL DEFAULT '{}',
+    thread_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    gone_at TEXT
+  );
+  CREATE UNIQUE INDEX memories_topic ON memories(level, owner, topic_key) WHERE gone_at IS NULL;
+  CREATE INDEX memories_thread ON memories(thread_id);
+  CREATE TABLE memories_before (
+    memory INTEGER NOT NULL REFERENCES memories(n) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    said_by TEXT NOT NULL,
+    at TEXT NOT NULL
+  );
+  CREATE INDEX memories_before_memory ON memories_before(memory);
+  CREATE VIRTUAL TABLE memories_words USING fts5(topic, text, tokenize = 'porter unicode61 remove_diacritics 2');
+  CREATE TRIGGER memories_new AFTER INSERT ON memories BEGIN
+    INSERT INTO memories_words (rowid, topic, text) VALUES (new.n, new.topic, new.text);
+  END;
+  CREATE TRIGGER memories_other AFTER UPDATE OF topic, text ON memories BEGIN
+    UPDATE memories_words SET topic = new.topic, text = new.text WHERE rowid = new.n;
+  END;
+  CREATE TRIGGER memories_out AFTER DELETE ON memories BEGIN
+    DELETE FROM memories_words WHERE rowid = old.n;
+  END;
+  `,
 ];
 
 /** What this app writes. */

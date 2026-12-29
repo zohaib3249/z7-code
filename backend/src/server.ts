@@ -151,7 +151,7 @@ export function startServer(deps: ServerDeps, opts: ServerOptions): Promise<Runn
   deps.automations?.register(methods);
   if (deps.auto) registerAutoMethods(methods, deps.auto);
   if (deps.checklist) registerChecklistMethods(methods, deps.checklist);
-  registerThreadHas(methods, { store: deps.store, plans: deps.work.plans, agreed: deps.work.agreed, artifacts: deps.team.artifacts, tickets: deps.team.tickets, checklist: deps.checklist });
+  registerThreadHas(methods, { store: deps.store, plans: deps.work.plans, agreed: deps.work.agreed, memory: deps.team.memory, artifacts: deps.team.artifacts, tickets: deps.team.tickets, checklist: deps.checklist });
   if (deps.helpers) registerHelperMethods(methods, deps.helpers);
   if (deps.laters && deps.running) registerLaterMethods(methods, deps.laters, deps.running, deps.work);
   if (deps.stops) registerLimitMethods(methods, { db: deps.db, limits: deps.team.guard.limits, stops: deps.stops, runs: deps.runs, accounts: deps.work.accounts, others: deps.otherLimits });

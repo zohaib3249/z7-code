@@ -86,7 +86,7 @@ test("a chat reads what it decided, its plan, one step and its files; not what w
   assert.ok(existsSync(at));
   assert.ok(s.work.asks.readable(id, at) && !s.work.asks.readable(s.chat("Other"), at), "also when its folder is newer than the process");
   for (const read of ["step 9", "file 7", "ghost.txt"]) await assert.rejects(s.look(id, { read }), /There is no/);
-  assert.equal(s.work.chatNotes.reminder(id, "shortened"), `This chat was shortened. It has 2 decisions and plan version 2 (waits for the user's OK). Read them with ${CHAT_NOTES} before you go on.\n\nIf you don't see any more how the way goes that you are on, call mcp__user__way again with it.`);
+  assert.equal(s.work.chatNotes.reminder(id, "shortened"), `This chat was shortened. It has 2 decisions and plan version 2 (waits for the user's OK). Read the plan with ${CHAT_NOTES} before you go on.\n\nDecided by agents, or noted without who:\n1. Which rows? Only the filtered ones\n2. Which separator? Semicolon\n\nNot part of this work: Excel files\n\nIf you don't see any more how the way goes that you are on, call mcp__user__way again with it.`);
 });
 
 test("a part sees the decisions and plan of the chat that leads it, and the other way round; nobody else across repos", async (t) => {
@@ -124,16 +124,17 @@ test("find: other chats of this repo only, the newest first, at most 20, marked 
   s.agree(s.chat("Elsewhere", { projectId: there.id }), "Which separator?", "OTHER-REPO");
   s.agree(now, "Which separator?", "OWN");
 
-  const found = await s.look(now, { find: "Separator" });
+  const others = (id: string, words: string) => s.work.chatNotes.others(id, words);
+  const found = others(now, "Separator");
   assert.match(found, /may be outdated[\s\S]*<other_chats>\n- \d{4}-\d\d-\d\d, chat "Older export": Which separator\? Comma\n- [^\n]*"Export"[^\n]*Semicolon/);
   assert.doesNotMatch(found, /DELETED|OTHER-REPO|OWN/);
-  assert.doesNotMatch(await s.look(now, { find: "separator excel" }), /Comma/, "those with every word");
-  assert.match(await s.look(now, { find: "tabs" }), /^No other chat/);
+  assert.doesNotMatch(others(now, "separator excel"), /Comma/, "those with every word");
+  assert.equal(others(now, "tabs"), "");
   assert.doesNotMatch(await s.look(now), /Semicolon/, "not in the list of this chat");
   for (let i = 0; i < 25; i++) s.agree(old, `Limit ${i}?`, "yes");
-  const many = await s.look(now, { find: "limit" });
+  const many = others(now, "limit");
   assert.deepEqual([many.match(/\n- /g)!.length, /5 more fit/.test(many)], [20, true]);
-  assert.match(await s.look(s.chat("Plain", { projectId: WITHOUT_REPO }), { find: "separator" }), /no repo/);
+  assert.equal(others(s.chat("Plain", { projectId: WITHOUT_REPO }), "separator"), "");
 });
 
 test("the start text stays the same whatever is decided; everybody may look, in every mode", async (t) => {
@@ -200,5 +201,7 @@ test("the real Claude Code: a helper looks it up in Detail without asking, and a
   assert.match(wordsOf(api.requests.filter((r) => isHelper(r, "Planner"))[1]!.messages.at(-1)), /Which separator\? SEMICOLON/);
   const last = wordsOf(api.requests.filter((r) => isHelper(r, "Team")).at(-1)!.messages);
   assert.match(last, /SHORT-STORY/, "it was shortened");
-  assert.match(last, /This chat was shortened\. It has 1 decision\. Read them with mcp__user__chat_notes[^]*# How the plan is made/);
+  assert.match(last, /This chat was shortened\. It has 1 decision\.\n[^]*Which separator\? SEMICOLON[^]*# How the plan is made/, "the decision itself, at once");
+  const asked = api.requests.find((r) => /Respond with TEXT|summary of the conversation/i.test(wordsOf(r.messages.at(-1))))!;
+  assert.match(wordsOf(asked.messages.at(-1)), /Under the heading "Learned"/, "what is not saved yet is asked for in the summary");
 });

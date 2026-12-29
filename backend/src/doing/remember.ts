@@ -1,52 +1,32 @@
-import type { RuleFields, RuleRef } from "../rules/types.ts";
-import { type Ctx, type Do, exact, fact, Stopped, str, wrong } from "./kinds.ts";
+import { PRIORITIES, type MemoryPriority } from "../../../shared/memory.ts";
+import { type Do, exact, fact, str, wrong } from "./kinds.ts";
 
-const LONGEST = 500;
-const MOST_LETTERS = 12_000;
-const TITLE = "# Remembered\n\nWhat the user corrected before. Follow it without being told again.\n";
-
-/** One file for all of it, so the user finds and tidies it in one place. */
-const refFor = (place: RuleRef["place"]): RuleRef => ({ place, path: place === "repo" ? "rules/remembered.md" : "remembered.md" });
-
-async function place(ctx: Ctx, everywhere: boolean): Promise<{ ref: RuleRef; projectId: string | null; now: { text: string; version: string } | null }> {
-  const projectId = everywhere ? null : ctx.projectId;
-  const { rules } = await ctx.read("rules.list", { projectId });
-  // With a folder for it in the skills repo, that is where its rules are; else in the repo itself.
-  const ref = refFor(projectId === null ? "computer" : rules.some((r) => r.place === "teamRepo") ? "teamRepo" : "repo");
-  const is = rules.find((r) => r.place === ref.place && r.path === ref.path);
-  if (is?.broken) throw wrong(`The file with what is remembered can't be read: ${is.broken} The user can look at it on the page Rules.`);
-  return { ref, projectId, now: is ? await ctx.read("rules.get", { projectId, rule: ref }) : null };
-}
-
-const WHERE = { computer: "In the app’s own folder, only on this computer", teamRepo: "In the skills repo, in a file you commit when you want your team to have it", repo: "In .code/rules of this repo, in a file you commit when you want others to have it" } as const;
-
+/** For every repo, so the user is asked: it is told to all chats from then on. What is about one repo goes through the tool `memory`. */
 export const rememberRule: Do = {
   kind: "ask",
   name: "remember_rule",
-  group: "Rules",
-  methods: ["rules.save"],
-  about: "Remember how the user wants things done, for every later chat in this repo",
-  takes: { rule: "One short sentence that says what to do, clear without this chat", "everywhere?": "true = in all repos, when it is not about this one" },
+  group: "Memory",
+  methods: ["memory.save"],
+  about: "Remember how the user wants things done, for later chats in every repo. What is about one repo is saved with the tool memory",
+  takes: { topic: "What it is about, in two to five words, for example: Commit messages", rule: "One short sentence that says what to do, clear without this chat", "priority?": '"always" (usual) = told to every chat, "important", or "needed" = found when a message is about it' },
   prepare: async (given, ctx) => {
-    const rule = str(given, "rule", LONGEST).replace(/\s+/g, " ").replace(/^[-*] /, "");
-    const everywhere = given.everywhere === true || ctx.projectId === null;
-    const { ref, projectId, now } = await place(ctx, everywhere);
-    const before = now?.text.trimEnd() ?? TITLE.trimEnd();
-    if (before.split("\n").some((l) => l.replace(/^[-*] /, "").trim().toLowerCase() === rule.toLowerCase())) throw wrong("That is remembered already. Follow it, and don't ask again.");
-    const text = `${before}\n${/^[-*] /.test(before.split("\n").at(-1)!) ? "" : "\n"}- ${rule}\n`;
-    if (text.length > MOST_LETTERS) throw wrong("So much is remembered already that agents would not read all of it. Tell the user to tidy up “Remembered” on the page Rules.");
+    const topic = str(given, "topic", 80).replace(/\s+/g, " ");
+    const text = str(given, "rule", 400).replace(/\s+/g, " ").replace(/^[-*] /, "");
+    const priority = (given.priority ?? "always") as MemoryPriority;
+    if (!PRIORITIES.includes(priority)) throw wrong(`\`priority\` is one of: ${PRIORITIES.join(", ")}.`);
+    const { facts } = await ctx.read("memory.list", { level: "app", owner: null });
+    const old = facts.find((f) => f.topic.toLowerCase() === topic.toLowerCase());
+    if (facts.some((f) => f.text.toLowerCase() === text.toLowerCase())) throw wrong("That is remembered already. Follow it, and don't ask again.");
     return {
-      words: everywhere ? "Remember this for every repo" : `Remember this for ${ctx.repoName(projectId!)}`,
+      words: "Remember this for every repo",
       yes: "Remember",
-      facts: [exact("Agents are told", rule), fact("Kept", WHERE[ref.place as keyof typeof WHERE])],
-      with: { projectId, ref, text, version: now?.version ?? null },
+      facts: [fact("About", topic), exact("Agents are told", text), ...(old ? [exact("In place of", old.text)] : []), fact("When", { always: "In every new chat", important: "In new chats, as long as there is room", needed: "When a message is about it" }[priority])],
+      with: { id: old?.id ?? null, topic, text, priority },
     };
   },
   run: async (step, ctx) => {
-    const { projectId, ref, text, version } = step.with as { projectId: string | null; ref: RuleRef; text: string; version: string | null };
-    const fields: RuleFields = { when: "always", files: [], about: null, text };
-    const r = await ctx.call("rules.save", { projectId, rule: ref, fields, version });
-    if (!r.saved) throw new Stopped("The file with what is remembered changed just now, so nothing was added. Ask for it once more.");
-    return { said: "New chats follow it from now on.", href: "/skills/rules" };
+    const { id, topic, text, priority } = step.with as { id: number | null; topic: string; text: string; priority: MemoryPriority };
+    await ctx.call("memory.save", { id, level: "app", owner: null, topic, text, priority });
+    return { said: "It is remembered for every repo.", href: "/settings/memory" };
   },
 };

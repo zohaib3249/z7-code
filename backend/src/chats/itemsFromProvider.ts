@@ -363,6 +363,8 @@ export function doing(tool: string, text: string | null): string {
       return "Looks up which repos use it";
     case "mcp__user__chat_notes":
       return "Looks up what was decided";
+    case "mcp__user__memory":
+      return "Uses what is remembered";
     case "mcp__user__get_repo":
       return "Gets the code of another repo";
     case "mcp__user__start_program":

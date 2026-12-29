@@ -24,7 +24,7 @@ import { PullCount, PullList, PullPanel, type Pulls } from "../pull/PullPanel.ts
 import { ChatFlows } from "../workflows/ChatFlows.tsx";
 import { OfPart, showIn } from "./Parts.tsx";
 
-const WORDS: Record<SideTab, string> = { steps: "Steps", checklist: "Checklist", agents: "Agents", resources: "Resources", plan: "Plan", decisions: "Decisions", changes: "Changes", preview: "Preview", pull: "Pull request", workflows: "Workflows", artifacts: "Artifacts" };
+const WORDS: Record<SideTab, string> = { steps: "Steps", checklist: "Checklist", agents: "Agents", resources: "Resources", plan: "Plan", decisions: "Memory", changes: "Changes", preview: "Preview", pull: "Pull request", workflows: "Workflows", artifacts: "Artifacts" };
 /** What is not there yet needs a word more. */
 const OFFER: Record<SideTab, string> = {
   steps: "Steps",
@@ -32,7 +32,7 @@ const OFFER: Record<SideTab, string> = {
   agents: "Agents: who works on it",
   resources: "Resources: files, tickets, meetings",
   plan: "Plan: what will change, before it does",
-  decisions: "Decisions: what you agreed on",
+  decisions: "Memory: what is decided and remembered",
   changes: "Changes: what is different in the files",
   preview: "Preview: this repo's page, live",
   pull: "Pull request",

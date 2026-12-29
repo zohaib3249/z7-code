@@ -66,6 +66,8 @@ export function toolTitle(tool: string, input: Record<string, unknown>, folder: 
         return str(input.uses) ? `Look up which repos use ${str(input.uses)}` : str(input.repo) ? `Look up what ${str(input.repo)} shares with other repos` : "Look up how the repos hang together";
       case "mcp__user__chat_notes":
         return about("Look in other chats of this repo for", "find") ?? about("Look again at", "read") ?? "Look up what was decided, planned and added in this chat";
+      case "mcp__user__memory":
+        return input.do === "save" ? about("Remember:", "topic") : input.do === "change" ? (about("Change what is remembered about", "topic") ?? "Change what is remembered") : input.do === "forget" ? "Forget something that is no longer true" : (about("Look in memory for", "words") ?? "Look at what is remembered");
       case "mcp__user__get_repo":
         return about("Get the code of", "repo");
       case "mcp__user__add_folder":

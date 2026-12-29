@@ -10,7 +10,7 @@ test("what there is beside a chat: nothing at first, then what came, and only ye
   const { store, work, team, threadId } = s;
   const points: unknown[] = [];
   const m = new MethodRegistry();
-  registerThreadHas(m, { store, plans: work.plans, agreed: work.agreed, artifacts: team.artifacts, tickets: team.tickets, checklist: { view: () => ({ points }) as never } });
+  registerThreadHas(m, { store, plans: work.plans, agreed: work.agreed, memory: team.memory, artifacts: team.artifacts, tickets: team.tickets, checklist: { view: () => ({ points }) as never } });
   const has = async (id = threadId) => {
     const r = await m.call("thread.has", { threadId: id });
     return r.ok ? r.result : r.error.code;
@@ -22,5 +22,7 @@ test("what there is beside a chat: nothing at first, then what came, and only ye
   const file = work.attachments.add("a.txt", Buffer.from("hello"));
   await s.runs.dispatch({ commandId: "c1", threadId, text: "Look at this", attachments: work.attachments.known([file.id]) });
   assert.deepEqual(await has(), { ...nothing, checklist: true, resources: true });
+  team.memory.save({ level: "chat", owner: threadId, topic: "Cause", text: "The lock.", by: "agent" });
+  assert.deepEqual(await has(), { ...nothing, checklist: true, resources: true, decisions: true });
   assert.equal(await has("nobody"), "not_found");
 });

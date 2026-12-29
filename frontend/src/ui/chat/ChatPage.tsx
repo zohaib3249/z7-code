@@ -144,7 +144,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   const page = useAnswer(client, "preview.has", data !== null && !plain ? { threadId } : null, ["preview", "files"]).data?.page;
   const flowsOf = here && hasGit(here) ? (here.part?.projectId ?? projectId) : undefined;
   const flows = useAnswer(client, "workflows.get", flowsOf === undefined ? null : { projectId: flowsOf, ...(here?.branch ? { branch: here.branch } : {}) }, ["workflows", "files"]).data;
-  const has = useAnswer(client, "thread.has", { threadId }, ["plans", "checklist", "artifacts", "writing", "tickets", "decisions"]);
+  const has = useAnswer(client, "thread.has", { threadId }, ["plans", "checklist", "artifacts", "writing", "tickets", "decisions", "memory"]);
   // What it was given and what was settled comes with the messages.
   const said = useMemo(() => data && `${data.runs.length} ${settledStamp(data)}`, [data]);
   const { refresh: lookAgain } = has;

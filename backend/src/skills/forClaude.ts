@@ -10,6 +10,7 @@ import { PAGES } from "../rules/rules.ts";
 import { ARTIFACTS_LINE, IS_ARTIFACT_TOOL } from "../artifacts/tool.ts";
 import { APP_LOOK } from "../doing/names.ts";
 import { LOOK, USE_PAGE } from "../preview/look.ts";
+import { MEMORY } from "../memory/tool.ts";
 import { CHAT_NOTES, HELPER_NOTES_TEXT } from "../workspace/chatNotes.ts";
 import { ADD_FOLDER } from "../workspace/folders.ts";
 import { WORKFLOWS } from "../workflows/tool.ts";
@@ -247,7 +248,7 @@ export function agentRefusal(agent: SessionAgent | null, call: Pick<ToolCall, "t
   if (!agent || ALWAYS_FINE.includes(call.tool)) return null;
   const who = call.helper === null ? agent : agent.helpers.find((h) => h.name === call.helper);
   if (!who) return "Blocked: this helper is not one the user set up.";
-  if (call.tool === ASK_USER || call.tool === ASK_MAIN || (call.tool === "SendMessage" && call.helper === null) || call.tool === NOTE || call.tool === LOOK || call.tool === CONNECTIONS || call.tool === CHAT_NOTES || IS_ARTIFACT_TOOL.test(call.tool)) return null;
+  if (call.tool === ASK_USER || call.tool === ASK_MAIN || (call.tool === "SendMessage" && call.helper === null) || call.tool === NOTE || call.tool === LOOK || call.tool === CONNECTIONS || call.tool === CHAT_NOTES || call.tool === MEMORY || IS_ARTIFACT_TOOL.test(call.tool)) return null;
   if (call.tool === USE_PAGE) return who.uses.includes("commands") ? null : `Blocked: ${who.title} may not ${WORDS.commands}. Look at the page with ${LOOK}, and say in your answer what has to be tried there.`;
   if (call.tool === WORKFLOWS) return who.uses.includes("commands") ? null : `Blocked: ${who.title} may not ${WORDS.commands}. Say in your answer which workflow should be run.`;
   if (call.tool === SERVERS) return who.uses.includes("commands") || (call.helper === null && agent.servers) ? null : `Blocked: ${who.title} may not ${WORDS.commands}. Say in your answer what has to be looked up on which server.`;

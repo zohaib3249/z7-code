@@ -1,4 +1,5 @@
 import { CHAT_TOOLS } from "../../tools/chatTools.ts";
+import { KEEP_IN_SUMMARY, MEMORY } from "../../memory/tool.ts";
 import { CHAT_NOTES } from "../../workspace/chatNotes.ts";
 import { ADD_FOLDER } from "../../workspace/folders.ts";
 import type { AgentDefinition, CanUseTool, HookCallback, HookJSONOutput, Options } from "@anthropic-ai/claude-agent-sdk";
@@ -124,7 +125,7 @@ export function buildQueryOptions(opts: SessionOptions, deps: QueryDeps): Option
     // The skills of the rules repo and the repo, as real skills; tools and hooks in there are left out (`SkillFiles.plugin`).
     ...(plugin === null ? {} : { plugins: [{ type: "local" as const, path: plugin, skipMcpDiscovery: true }] }),
     // Runs before every tool call, full access included. If the check itself breaks, the call is refused.
-    hooks: withPlugins({ PreToolUse: [{ hooks: [checkHook(opts, deps.check ?? builtInCheck)], onFailure: "block", timeout: CHECK_SECONDS }], PostToolUse: [...(deps.helperBack === undefined ? [] : [{ matcher: "Agent|Task|SendMessage", hooks: [backHook(opts, deps.helperBack)] }]), { hooks: [resultHook(opts, deps)] }], ...(deps.helperDone === undefined ? {} : { SubagentStop: [{ hooks: [doneHook(deps.helperDone)] }] }), ...(deps.reminder === undefined ? {} : { SessionStart: [{ matcher: "compact", hooks: [remindHook(opts, deps.reminder)] }], SubagentStart: [{ hooks: [remindHook(opts, deps.reminder)] }] }), ...(deps.ending === undefined ? {} : { Stop: [{ hooks: [endHook(opts, deps.ending)] }] }) }, opts, deps.pluginHook),
+    hooks: withPlugins({ PreToolUse: [{ hooks: [checkHook(opts, deps.check ?? builtInCheck)], onFailure: "block", timeout: CHECK_SECONDS }], PostToolUse: [...(deps.helperBack === undefined ? [] : [{ matcher: "Agent|Task|SendMessage", hooks: [backHook(opts, deps.helperBack)] }]), { hooks: [resultHook(opts, deps)] }], ...(deps.helperDone === undefined ? {} : { SubagentStop: [{ hooks: [doneHook(deps.helperDone)] }] }), ...(deps.reminder === undefined ? {} : { PreCompact: [{ hooks: [async () => ({ systemMessage: KEEP_IN_SUMMARY })] }], SessionStart: [{ matcher: "compact", hooks: [remindHook(opts, deps.reminder)] }], SubagentStart: [{ hooks: [remindHook(opts, deps.reminder)] }] }), ...(deps.ending === undefined ? {} : { Stop: [{ hooks: [endHook(opts, deps.ending)] }] }) }, opts, deps.pluginHook),
     // Claude refuses to start with this flag when a managed MCP file exists (that file already excludes others).
     // With their own settings the user also wants their own connected tools.
     ...(deps.managedMcp || ownSettings ? {} : { strictMcpConfig: true }),
@@ -176,7 +177,7 @@ function checkHook(opts: SessionOptions, check: ToolCheck): HookCallback {
     const checked = await check(opts, { tool: input.tool_name, input: (input.tool_input ?? {}) as Record<string, unknown>, cwd: input.cwd || opts.cwd, helper, callId: input.tool_use_id, ...(input.agent_id === undefined ? {} : { helperId: input.agent_id }) });
     const { decision, reason, note } = looks !== null && checked.decision !== "block" ? { ...checked, ...looks } : checked;
     // It changes nothing of the user's, so nobody is asked, in no mode.
-    if (decision === "allow" && (script?.changes === false || input.tool_name === CHAT_NOTES || input.tool_name === ASK_MAIN || input.tool_name === LATER || input.tool_name === PROGRAM || input.tool_name === APP_LOOK || input.tool_name === APP_DO || input.tool_name === WORKFLOWS || input.tool_name === SERVERS || IS_ARTIFACT_TOOL.test(input.tool_name))) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...(note === undefined ? {} : { additionalContext: note }) } };
+    if (decision === "allow" && (script?.changes === false || input.tool_name === CHAT_NOTES || input.tool_name === MEMORY || input.tool_name === ASK_MAIN || input.tool_name === LATER || input.tool_name === PROGRAM || input.tool_name === APP_LOOK || input.tool_name === APP_DO || input.tool_name === WORKFLOWS || input.tool_name === SERVERS || IS_ARTIFACT_TOOL.test(input.tool_name))) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...(note === undefined ? {} : { additionalContext: note }) } };
     // The main agent never waits inside a call for one it started, or it could not answer it.
     const beside = decision !== "block" && helper === null && /^(Agent|Task)$/.test(input.tool_name) && given.run_in_background === false ? { updatedInput: { ...given, run_in_background: true } } : {};
     if (decision === "allow" && note === undefined && !("updatedInput" in beside)) return {};

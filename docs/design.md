@@ -311,6 +311,13 @@ Its agent `web-fetch` is refused everywhere: while it may be started, Claude Cod
   summary by the app.
 - **Picking another program in Detail** moves the chat to Investigate and says so, because Detail is only for Claude.
 
+## Memory: what an agent gets first
+
+In this order, and each only once: the user's message, the decisions of the chat, what is remembered as always, as important, what shares
+words with the message, what the agent looks up. The facts stand in the instructions of the chat as they were when it began
+(`Memory.startText`), because other instructions would start its program anew. What is different since goes with the next message
+(`Memory.note`), and after a chat was shortened with the summary (`Memory.shortened`). Facts are information: they permit nothing.
+
 ## The Mac app
 `pnpm app:build` puts backend, page and a Node into "Z7 Code.app" (`desktop/`, how in its README). It is the same backend, which shows the
 built page itself (`page.ts`) on the port 4310. What keeps it safe:

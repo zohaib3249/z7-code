@@ -86,7 +86,7 @@ setting or link kept with Code or UI is Auto), agent picker, branch list, attach
   With a skills repo it also knows the skills for every repo, the start page, `connections` over all repos, and reads the skills repo and
   the code of its repos without asking (a repo that is not here is fetched when its code is needed). It says from which date the pages
   are. When something has to change in a repo it offers a button that connects the chat to it. Anything else on the computer it reads only after the user's yes.
-  Beside it, as beside every chat, is what it has: Agents, Checklist, Resources, Decisions, Artifacts. The tabs that need a repo come with the repo.
+  Beside it, as beside every chat, is what it has: Agents, Checklist, Resources, Memory, Artifacts. The tabs that need a repo come with the repo.
 - **Connect a repo** (asked for by the user on 23 Dec), at any time: in the head, in Resources, or on Claude's button. Pick the repo
   (also one that is only on GitHub), then the branch as for a new chat. From the next message the same chat works there, in Auto with
   the Team; address, messages, ticket, resources, artifacts and what Claude knows stay (`chats.connect`). Not while Claude answers.
@@ -160,7 +160,7 @@ here yet; then the chat starts by itself. So no "Clone" button in the left bar a
 ### 5. A chat that changes files (`Code`)
 Auto, and Debug once the cause is proven. Chat left, right side: what this chat has. Files are in "Code"; every file name opens there. Step list, the question card with Allow / Always in this
 chat / No, Stop.
-- **Beside the chat** (asked for by the user on 24 Dec; `logic/tabs.ts`, `ui/chat/Beside.tsx`): Steps, Checklist, Agents, Resources, Plan, Decisions,
+- **Beside the chat** (asked for by the user on 24 Dec; `logic/tabs.ts`, `ui/chat/Beside.tsx`): Steps, Checklist, Agents, Resources, Plan, Memory,
   Pull request and Artifacts are there only when this chat has something in them; Changes in every chat with a repo, Preview when the repo
   has a page. "+" lists the others. One opened that way stays for this chat until its cross is pressed. New things get their tab by
   themselves and what is looked at stays. With nothing at all the chat has the whole width; "Both" or "Details" opens the panel.
@@ -221,13 +221,31 @@ chat / No, Stop.
   two tries the user is asked.
 - **What is settled is looked up, not carried along** (asked for by the user on 23 Dec; `workspace/chatNotes.ts`): every agent and helper,
   in every mode and without asking, has `chat_notes`. It lists the decisions, the plan, the added files and the ticket of its chat, and
-  reads one of them as a whole. A part from before in another repo and the chat that leads it see each other's decisions and plan. With a search
-  word it finds decisions of other chats in the same repo, at most 20, marked as maybe outdated; never those of another repo or a deleted chat.
+  reads one of them as a whole. A part from before in another repo and the chat that leads it see each other's decisions and plan.
+  Decisions of other chats in the same repo, at most 20, marked as maybe outdated, are found with `memory`; never those of a deleted chat.
   **Decisions are kept by the agent** (asked for by the user on 28 Dec; `workspace/agreed.ts`): in every mode it notes what the user says in
   own words and what it chooses itself, with who decided and why. It can't change one of the user's: it has to ask. Noting one shows it those
   that share words with it, to check them too, and a message of the user comes with the ones of its chat about the same (at most 5).
   One line with how many decisions there are and how the plan stands is given to a helper when it starts, and to Claude when Claude Code
-  shortened a long chat, also in the middle of an answer. Without decisions and plan nothing is said. The start text never changes for it.
+  shortened a long chat, also in the middle of an answer. A shortened chat gets the decisions themselves at once, the user's first (`kept`,
+  at most 8,000 letters). Without decisions and plan nothing is said. The start text never changes for it.
+- **Memory** (asked for by the user on 29 Dec; `memory/memory.ts`, `memory/tool.ts`, table `memories`): short facts for later, one sentence
+  each, never whole messages. One tool, `memory`: find, save, change, forget.
+  - Three levels: every repo (only after the user's yes, card `remember_rule`), one repo, one chat. There is one fact for each topic: the
+    newer sentence takes the place of the older, which stays readable behind it.
+  - The priority says who gets it first. Always: told to every new chat, at most 15 for each place, only what the user said. Important: told
+    as long as there is room (4,000 letters). When needed: only the topic is told. All three are found by their words, and a message of the
+    user comes with up to four that share two words with it, each once. The text at the start of a chat stays the same while the chat is
+    open; what is saved, changed or removed later comes with the next message.
+  - Search is SQLite's own full text index (word stems, bm25), weighed by priority and by who said it. With few hits it adds decisions and
+    messages of other chats. No embeddings: exact names matter more here, and there is little to search.
+  - What the user said is not an agent's to change. In a chat an automation started nobody can have said something. No passwords or keys.
+  - A fact may name up to five files. When one is different now, whoever reads the fact is told to check it first.
+  - When a chat is shortened: whoever writes the summary is asked for what is not saved yet ("Learned"), and afterwards the chat gets its
+    decisions and its own facts back and compares both once. At the first commit of a chat that saved nothing it is reminded once.
+    Other programs than Claude get the start text, the tool and the facts beside a message, not the steps around shortening.
+  - The user sees, changes and forgets it: beside a chat in the tab Memory, under its decisions, and for repos and every repo on the page
+    Memory of Settings. "Keep" beside a decision saves it for later chats. Files `remembered.md` from before still count, as rules.
 - **More than one repo or folder in one chat** (asked for by the user on 23 Dec, made simple on 24 Dec; `workspace/folders.ts`): a chat has
   one plain list of folders, and its agents work in all of them with their normal tools.
   - Look: `connections` names every repo of the list, the working folder and GitHub, its folders, branches and the chats there.
@@ -326,7 +344,7 @@ Built with Monaco (the editor inside VS Code, MIT) in our own look; no whole VS 
 Thinking an idea through, like with a colleague at a whiteboard. Claude looks at the code first; then short messages (150 words at the most, no
 headings, tables or lists of files): what it understood, the one thing worth knowing, one question and why it asks. Asked for an opinion, it
 gives one first. Later two or three ways with its pick; at the end what was agreed. Choices come as a question card; Answer, You decide, or own
-words. Decisions on the right. The same when somebody in Auto or in a chat without a repo wants to brainstorm.
+words. Decisions on the right, in the tab Memory. The same when somebody in Auto or in a chat without a repo wants to brainstorm.
 No file can change in this mode (enforced, not asked for in the prompt).
 - A mode is over with the next message in another one: the chat and Claude's memory say so, and only the tools of the new one are there. The
   line of an answer says the mode it ran in.

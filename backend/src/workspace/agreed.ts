@@ -8,6 +8,7 @@ import type { RunManager } from "../runs/RunManager.ts";
 import { AGREE, LEAVE_OUT } from "../tools/chatTools.ts";
 import { OwnToolError, type OwnTool } from "../tools/ownServer.ts";
 import { YOU_DECIDE } from "../../../shared/modes.ts";
+import { MEMORY } from "../memory/tool.ts";
 import { CHAT_NOTES, decision } from "./chatNotes.ts";
 import type { Chats } from "./chats.ts";
 
@@ -15,7 +16,7 @@ import type { Chats } from "./chats.ts";
 export const DECISIONS_TEXT = `# Decisions
 You keep the list of decisions beside the chat. You, your helpers and other chats build on it later, so it has to be true.
 - Record with ${AGREE}, when it is decided, what shapes the work: what the user says in their own words, and what you or a helper chose where another way was possible (how it is built, a name, a format, what stays as it is). Answers to mcp__user__ask are recorded by themselves. Leave out steps, findings and small things.
-- Before you plan or change something, check what was decided about it with ${CHAT_NOTES}, and with \`find\` in other chats of this repo. A decision of the user holds until they change it; if it no longer fits, say so and ask.
+- Before you plan or change something, check what was decided about it with ${CHAT_NOTES}, and in other chats of this repo with ${MEMORY}. A decision of the user holds until they change it; if it no longer fits, say so and ask.
 - When something changes, record every decision that is different because of it again, under the same question.`;
 
 /** What the user and Claude settled in a chat. Read from its history, so it is there after a restart. */
@@ -85,6 +86,11 @@ export class Agreements {
       .sort((a, b) => b.n - a.n)
       .slice(0, MOST_RELATED)
       .map((x) => x.row);
+  }
+
+  /** The same as lines, for whoever looks something up. */
+  about(threadId: string, text: string): string {
+    return this.related(threadId, text).map(decided).join("\n");
   }
 
   /** Beside a message of the user: what was decided about the same thing. "" = nothing. */

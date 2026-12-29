@@ -87,7 +87,7 @@ export async function rawOf(store: ChatStore, told: Told, threadId: string): Pro
 }
 
 /** Each part of what the app says is a line of its own, by its heading. Rules have headings too: those stay inside. */
-const HEADINGS = /^# (Agent: .+|Mode: .+|How you work|Tools \(MCP\)|Skills|Agents you can start|Helpers \(sub-agents\) you can start|Your own helpers \(sub-agents\)|Finish the whole job|Rules(?: and pages)?|What the rules ask of you|Where you work.*|Connected repos|The repos of the team|What you owe the other repos|You work in the user's own folder|Folders of this chat|Decisions|Checklist|When the user asks about the team's repos or data|In Z7 Code|What is open to you)$/;
+const HEADINGS = /^# (Agent: .+|Mode: .+|How you work|Tools \(MCP\)|Skills|Agents you can start|Helpers \(sub-agents\) you can start|Your own helpers \(sub-agents\)|Finish the whole job|Rules(?: and pages)?|What the rules ask of you|Where you work.*|Connected repos|The repos of the team|What you owe the other repos|You work in the user's own folder|Folders of this chat|Decisions|Memory|What is remembered|Checklist|When the user asks about the team's repos or data|In Z7 Code|What is open to you)$/;
 export function toldParts(prompt: string): RawEntry[] {
   const parts: { what: string; lines: string[] }[] = [];
   let fence = false;

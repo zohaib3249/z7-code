@@ -4,6 +4,7 @@ import { LOOK } from "../../preview/look.ts";
 import { CONNECTIONS, MAP_TEXT } from "../../rules/mapTool.ts";
 import { ASK_USER, USER_SERVER } from "../../tools/askUser.ts";
 import { type OwnTool, OwnToolError, type Said } from "../../tools/ownServer.ts";
+import { MEMORY } from "../../memory/tool.ts";
 import { CHAT_NOTES } from "../../workspace/chatNotes.ts";
 import type { AcpCall } from "./steps.ts";
 
@@ -50,6 +51,7 @@ const LINES: Record<string, string> = {
   [CONNECTIONS]: `${CONNECTIONS}: which repos share something. ${MAP_TEXT}`,
   [LOOK]: `${LOOK}: a picture of a page of this repo as it is now. After you changed something that is seen, look at it, once wide and once with phone width. If you could not look, say so.`,
   [CHAT_NOTES]: `${CHAT_NOTES}: what was decided in this chat, its plan and its files. Check it before you ask something that may be decided already.`,
+  [MEMORY]: `${MEMORY}: short facts kept from earlier chats. Look something up before you ask or search for long; save what the user corrects and what the next chat would run into again.`,
   [LATER]: LATER_LINE,
 };
 

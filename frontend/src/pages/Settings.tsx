@@ -27,6 +27,7 @@ import { JIRA_STATE, JiraDialog } from "../ui/settings/JiraDialog.tsx";
 import { ProvidersSection } from "../ui/settings/Providers.tsx";
 import { SavedMessagesSection } from "../ui/settings/SavedMessages.tsx";
 import { SkillsRepoPicker, SkillsRepoSection } from "../ui/settings/SkillsRepo.tsx";
+import { MemorySection } from "../ui/settings/Memory.tsx";
 import { McpSection } from "../ui/settings/McpServers.tsx";
 import { PluginsSection } from "../ui/settings/Plugins.tsx";
 import { SLACK_STATE, SlackDialog } from "../ui/settings/SlackDialog.tsx";
@@ -35,7 +36,7 @@ import { choices } from "../logic/pick.ts";
 
 const EVERY: Record<RepoRefresh, string> = { "5min": "Every 5 minutes", hour: "Every hour", manual: "Only when I ask" };
 /** What the button at the top adds. */
-const ADD = { plugins: "Add plugin", skills: "Add skill", mcp: "Add MCP server" } as const;
+const ADD = { memory: "Remember something", plugins: "Add plugin", skills: "Add skill", mcp: "Add MCP server" } as const;
 const small = " text-sm";
 
 /** `rest`: which page of it, or which dialog is open over one, so it can be reloaded and shared too. */
@@ -118,6 +119,7 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
       )}
       {page === "plugins" && <PluginsSection key="plugin" client={client} kind="plugin" adding={adding} onAdding={setAdding} />}
       {page === "skills" && <PluginsSection key="skill" client={client} kind="skill" adding={adding} onAdding={setAdding} />}
+      {page === "memory" && <MemorySection client={client} repo={rest[1] ?? null} adding={adding} onAdding={setAdding} />}
       {page === "mcp" && <McpSection client={client} adding={adding} onAdding={setAdding} />}
       {page === "apps" && (
         <Section title="Apps" alone>

@@ -1,12 +1,18 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { memo, use, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { CodePlace, DiffLine, PullFile, PullRemark } from "../../../../shared/protocol.ts";
+import { coloured, gapText, type Piece } from "../../logic/diffColours.ts";
+import { inTreeOrder } from "../../logic/fileTree.ts";
 import { many } from "../../logic/pull.ts";
 import { codeAt, placeOf, placeWords, rowOf, rowsOf, type Spot, startsOpen, threads } from "../../logic/reviews.ts";
 import { Button, ErrorText, IconButton } from "../bits.tsx";
 import { PlusMinus } from "../chat/Changed.tsx";
+import { ChangedTree } from "../chat/ChangedTree.tsx";
 import { Line, NOT_SHOWN } from "../chat/Changes.tsx";
-import { useAnswer, useOnce } from "../hooks.ts";
+import { Row } from "../code/Commits.tsx";
+import { FileKind } from "../code/FileKind.tsx";
+import { useAnswer, useOnce, useWidth } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
+import { Whole, WholeScreen } from "../WholeScreen.tsx";
 import type { ReviewComment } from "./FileChanges.tsx";
 import { AREA, DraftCard, FoundCard, keysFor, RemarkCard } from "./LineCards.tsx";
 import type { PullLook } from "./pullLook.ts";
@@ -36,7 +42,24 @@ interface Shared {
   onOpen: ((path: string, line: number | null) => void) | null;
 }
 
+/** The list stands beside the changes from this width on, as in the classes below. */
+const BESIDE = 920;
 const KIND = { new: "New", deleted: "Deleted", moved: "Renamed", changed: null };
+
+/** Holds the changes of a pull request, and can show them on the whole screen. */
+export function PullPage({ title, about, children }: { title: string; about: string; children: ReactNode }) {
+  const [on, setOn] = useState(false);
+  return (
+    <WholeScreen on={on} open={() => setOn(true)} close={() => setOn(false)} title={title} about={<span className="truncate">{about}</span>} scrolls>
+      {children}
+    </WholeScreen>
+  );
+}
+
+/** On the whole screen the edges are the page's own. */
+export function InPage({ children }: { children: ReactNode }) {
+  return <div className={use(Whole)?.on ? "flex min-h-full flex-col gap-4 px-5 py-4" : "contents"}>{children}</div>;
+}
 
 /** All changes of a pull request, file by file, with everything that is written on their lines. `above` = what stands between the list and the first file. */
 export function PullFiles({ spot, above, ...shared }: Shared & { spot: Spot; above?: ReactNode }) {
@@ -49,6 +72,14 @@ export function PullFiles({ spot, above, ...shared }: Shared & { spot: Spot; abo
     if (spot.path !== null) setPicked((p) => ({ path: spot.path!, place: spot.place, n: (p?.n ?? 0) + 1 }));
   }, [spot.path, spot.place?.line, spot.place?.side]);
   const [unfolded, setUnfolded] = useState<boolean | null>(null);
+  const page = use(Whole);
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const beside = useWidth(el) >= BESIDE;
+  const see = (path: string) => {
+    // Under the list there is no room to read, so it opens where there is.
+    if (page && !page.on && !beside) page.open();
+    setPicked({ path, place: null, n: (picked?.n ?? 0) + 1 });
+  };
   if (!shown) {
     return error ? (
       <div className="flex flex-col items-start gap-2">
@@ -65,38 +96,51 @@ export function PullFiles({ spot, above, ...shared }: Shared & { spot: Spot; abo
   const listed = unfolded ?? files.length <= 8;
   const left = drafts.filter((d) => !known.has(d.path));
   return (
-    <div className="@container">
-      <div className="grid gap-x-5 gap-y-4 @min-[920px]:grid-cols-[230px_minmax(0,1fr)]">
+    <div ref={setEl} className="@container">
+      <div className="grid gap-x-5 gap-y-4 @min-[920px]:grid-cols-[280px_minmax(0,1fr)]">
         <nav aria-label="Changed files" className="@min-[920px]:sticky @min-[920px]:top-3 @min-[920px]:max-h-[calc(100dvh-140px)] @min-[920px]:self-start @min-[920px]:overflow-y-auto">
           <button type="button" aria-expanded={listed} onClick={() => setUnfolded(!listed)} className="flex min-h-8 items-center gap-2 text-sm font-medium @min-[920px]:hidden">
             <Icon name={listed ? "down" : "right"} size={12} className="text-quiet" />
             {many(files.length, "file")}
           </button>
-          <ul className={`max-h-60 overflow-y-auto @min-[920px]:block @min-[920px]:max-h-none ${listed ? "" : "hidden"}`}>
-            {files.map((f) => {
-              const slash = f.path.lastIndexOf("/") + 1;
-              const n = countOf(f.path);
-              return (
-                <li key={f.path}>
-                  <button type="button" title={f.path} onClick={() => setPicked({ path: f.path, place: null, n: (picked?.n ?? 0) + 1 })} className="flex min-h-7 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-hover pointer-coarse:min-h-10">
-                    <span className={`min-w-0 flex-1 truncate font-mono text-sm ${f.kind === "deleted" ? "line-through" : ""}`}>
-                      {f.path.slice(slash)}
-                      <span className="pl-2 text-xs text-quiet @min-[920px]:hidden">{f.path.slice(0, Math.max(0, slash - 1))}</span>
-                    </span>
-                    {n > 0 && (
-                      <span className="flex items-center gap-1 text-xs text-ask" aria-label={many(n, "comment")}>
-                        <Icon name="comment" size={11} />
-                        {n}
+          <div data-files className={`max-h-72 overflow-y-auto @min-[920px]:block @min-[920px]:max-h-none ${listed ? "" : "hidden"}`}>
+            <ChangedTree
+              files={files}
+              row={(f, depth) => {
+                const n = countOf(f.path);
+                return (
+                  <Row
+                    path={f.path}
+                    from={f.from}
+                    kind={f.kind}
+                    secret={false}
+                    depth={depth}
+                    on={picked?.path === f.path}
+                    open={() => see(f.path)}
+                    end={
+                      <span className="flex shrink-0 items-center gap-2">
+                        {n > 0 && (
+                          <span className="flex items-center gap-1 text-xs text-ask" aria-label={many(n, "comment")}>
+                            <Icon name="comment" size={11} />
+                            {n}
+                          </span>
+                        )}
+                        <PlusMinus plus={f.plus} minus={f.minus} />
                       </span>
-                    )}
-                    <PlusMinus plus={f.plus} minus={f.minus} />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+                    }
+                  />
+                );
+              }}
+            />
+          </div>
         </nav>
         <div className="flex min-w-0 flex-col gap-4">
+          {page && !page.on && files.length > 0 && (
+            <Button className="self-start px-2.5!" title="All changed files on one page, on the whole screen" onClick={page.open}>
+              <Icon name="full" size={14} />
+              See all changes
+            </Button>
+          )}
           {above}
           {look.remarksError && <ErrorText>What others wrote on the lines could not be loaded. {look.remarksError}</ErrorText>}
           {left.map((d) => (
@@ -108,8 +152,8 @@ export function PullFiles({ spot, above, ...shared }: Shared & { spot: Spot; abo
             </div>
           ))}
           {files.length === 0 && <p className="text-quiet">{look.of ? "No file is different here." : "This pull request changes no files."}</p>}
-          {files.map((f) => (
-            <OneFile key={f.path} file={f} usual={startsOpen(f, files.length)} talks={talks.filter((t) => t[0]!.path === f.path)} to={picked?.path === f.path ? picked : null} {...shared} />
+          {inTreeOrder(files).map((f) => (
+            <OneFile key={f.path} file={f} usual={startsOpen(f, files.length)} talks={talks.filter((t) => t[0]!.path === f.path)} to={picked?.path === f.path ? picked : null} {...shared} onAsk={(lines, question) => (page?.on && page.close(), shared.onAsk(lines, question))} />
           ))}
         </div>
       </div>
@@ -142,12 +186,13 @@ function OneFile({ file, usual, talks, to, ...shared }: Shared & { file: PullFil
   const slash = file.path.lastIndexOf("/") + 1;
   return (
     <section ref={setEl} aria-label={file.path} className="scroll-mt-0 rounded-lg border border-line">
-      <h3 className={`sticky top-0 z-[5] flex min-h-9 items-center gap-2.5 bg-page pr-1.5 pl-3 ${isOpen ? "rounded-t-lg border-b border-line" : "rounded-lg"}`}>
-        <button type="button" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)} title={file.from ? `${file.from} is now ${file.path}` : file.path} className="flex min-h-9 min-w-0 flex-1 items-center gap-2 text-left font-mono text-sm">
-          <Icon name={isOpen ? "down" : "right"} size={12} className="text-quiet" />
-          <span className="truncate">
+      <h3 className={`sticky top-0 z-[5] flex min-h-9 items-center gap-2.5 bg-raised pr-1.5 pl-3 ${isOpen ? "rounded-t-lg border-b border-line" : "rounded-lg"}`}>
+        <button type="button" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)} title={file.from ? `${file.from} is now ${file.path}` : file.path} className="flex min-h-9 min-w-0 flex-1 items-center gap-2 text-left text-sm">
+          <Icon name={isOpen ? "down" : "right"} size={12} className="shrink-0 text-quiet" />
+          <FileKind path={file.path} />
+          <span className="truncate font-medium">
             {file.path.slice(slash)}
-            {slash > 0 && <span className="pl-2 text-xs text-quiet">{file.path.slice(0, slash - 1)}</span>}
+            {slash > 0 && <span className="pl-2 text-xs font-normal text-quiet">{file.path.slice(0, slash - 1)}</span>}
           </span>
         </button>
         {n > 0 && !isOpen && <span className="shrink-0 text-xs text-ask">{many(n, "comment")}</span>}
@@ -175,6 +220,7 @@ function Lines({ file, talks, drafts, found, to, look, review, author, closed, o
   const { data, error, refresh } = useAnswer(look.client, look.of ? "pull.file" : "reviews.file", look.of ? { ...look.of, ...which } : { key: look.key, ...which }, []);
   const box = useRef<HTMLDivElement>(null);
   const lines = data?.state === "lines" ? data.lines : null;
+  const pieces = useMemo(() => (lines ? coloured(lines, file.path) : []), [lines, file.path]);
   /** The marked rows. While the mouse is still down nothing is written yet. */
   const [marked, setMarked] = useState<{ one: number; other: number; writing: boolean } | null>(null);
   const pressed = useRef(false);
@@ -269,7 +315,7 @@ function Lines({ file, talks, drafts, found, to, look, review, author, closed, o
       <div ref={box} onPointerDown={down} onPointerOver={over} className="@container overflow-x-auto py-2 font-mono text-sm leading-[1.75]">
         <div className="w-max min-w-full">
           {shown.map((l, i) => (
-            <Row key={i} i={i} line={l} marked={(rows !== null && i >= rows[0] && i <= rows[1]) || i === aim} onNumber={press}>
+            <LineRow key={i} i={i} line={l} pieces={pieces[i]!} gap={l.kind === "gap" ? gapText(shown, i) : undefined} marked={(rows !== null && i >= rows[0] && i <= rows[1]) || i === aim} onNumber={press}>
               {(at.has(i) || (marked?.writing && rows?.[1] === i)) && (
                 <div data-cards className="sticky left-0 flex w-[min(100cqw,40rem)] flex-col gap-2 px-3 py-2 font-sans text-base sm:px-4">
                   {at.get(i)}
@@ -297,7 +343,7 @@ function Lines({ file, talks, drafts, found, to, look, review, author, closed, o
                   )}
                 </div>
               )}
-            </Row>
+            </LineRow>
           ))}
         </div>
       </div>
@@ -306,10 +352,10 @@ function Lines({ file, talks, drafts, found, to, look, review, author, closed, o
   );
 }
 
-const Row = memo(
-  ({ i, line, marked, onNumber, children }: { i: number; line: DiffLine; marked: boolean; onNumber: (line: DiffLine, more: boolean) => void; children: ReactNode }) => (
+const LineRow = memo(
+  ({ i, line, pieces, gap, marked, onNumber, children }: { i: number; line: DiffLine; pieces: readonly Piece[]; gap: string | undefined; marked: boolean; onNumber: (line: DiffLine, more: boolean) => void; children: ReactNode }) => (
     <div data-row={i}>
-      <Line line={line} marked={marked} onNumber={onNumber} />
+      <Line line={line} pieces={pieces} gap={gap} marked={marked} onNumber={onNumber} />
       {children}
     </div>
   ),

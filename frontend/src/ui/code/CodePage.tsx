@@ -1,25 +1,28 @@
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { ThreadData } from "../../rpc/threadStore.ts";
 import type { WsClient } from "../../rpc/socket.ts";
-import { diffText, readDiff, type ChatView, type CodeList } from "../../logic/route.ts";
+import { diffText, type DiffOf, readDiff, toPart, type ChatView, type CodeList } from "../../logic/route.ts";
 import { Desk, type Channel } from "../../logic/desk.ts";
 import { browserDrafts, type Draft } from "../../logic/drafts.ts";
 import { editorLook, setEditorLook, USUAL } from "../../logic/editorLook.ts";
+import { plainError } from "../../logic/errors.ts";
+import { inTreeOrder } from "../../logic/fileTree.ts";
 import { mention } from "../../logic/mention.ts";
 import { hasGit, type Place, placeText } from "../../logic/parts.ts";
 import { FileTree } from "../../logic/tree.ts";
 import { useWho } from "../../logic/who.ts";
-import { Blank, Button, ErrorText, Exact, Menu } from "../bits.tsx";
+import { Blank, Button, ErrorText, Exact, IconButton, Menu } from "../bits.tsx";
 import { Divider, useSize } from "../Divider.tsx";
 import { useAnswer, useWidth } from "../hooks.ts";
 import { Icon, type IconName } from "../icons.tsx";
+import { ChangedTree } from "../chat/ChangedTree.tsx";
 import { NoFolder } from "../chat/Changes.tsx";
 import { later } from "../later.tsx";
 import { type Command, editorCommands, inTurn, lookCommands } from "./commands.ts";
 import { editorNow, loadEditor } from "./editor.ts";
 import { keyName, MAC, Pane, type PaneTools } from "./Panes.tsx";
 import { QuickOpen } from "./QuickOpen.tsx";
-import { Commits } from "./Commits.tsx";
+import { Commits, Row } from "./Commits.tsx";
 import { ChangeThis, savedFor, type Lines } from "./ChangeThis.tsx";
 import { Search } from "./Search.tsx";
 import { Tree } from "./Tree.tsx";
@@ -55,18 +58,21 @@ export interface FoldersHere {
   pick: (threadId: string) => void;
 }
 /** The names of all folders one below the other, and what is in the open one under its name. */
-export function InFolders({ folders, children }: { folders: FoldersHere | null; children: ReactNode }) {
+export function InFolders({ folders, under, children }: { folders: FoldersHere | null; /** What stands under the name of one that is not open. */ under?: ((place: Place) => ReactNode) | undefined; children: ReactNode }) {
   if (!folders) return children;
   const cut = folders.places.findIndex((p) => p.threadId === folders.at) + 1;
   const names = (some: readonly Place[]) =>
     some.map((p) => {
       const isOpen = p.threadId === folders.at;
       return (
-        <button key={p.threadId} type="button" aria-expanded={isOpen} onClick={() => isOpen || folders.pick(p.threadId)} title={placeText(p)} className="flex min-h-8 w-full shrink-0 items-center gap-1.5 border-b border-line px-2 text-left text-sm hover:bg-hover pointer-coarse:min-h-10">
+        <Fragment key={p.threadId}>
+        <button type="button" aria-expanded={isOpen} onClick={() => isOpen || folders.pick(p.threadId)} title={placeText(p)} className="flex min-h-8 w-full shrink-0 items-center gap-1.5 border-b border-line px-2 text-left text-sm hover:bg-hover pointer-coarse:min-h-10">
           <Icon name={isOpen ? "down" : "right"} size={12} className="shrink-0 text-quiet" />
           <span className="max-w-[70%] shrink-0 truncate font-medium">{p.repo}</span>
           <span className="min-w-0 truncate font-mono text-xs text-quiet">{hasGit(p) ? p.branch : "no git"}</span>
         </button>
+        {!isOpen && under?.(p)}
+        </Fragment>
       );
     });
   return (
@@ -79,7 +85,7 @@ export function InFolders({ folders, children }: { folders: FoldersHere | null; 
 }
 
 /** The whole page as an editor on the chat's copy. Stays in place while the chat is looked at. */
-export function CodePage({ client, data, place, visible, show, folders, addToChat }: { client: WsClient; data: ThreadData; place: ChatView; visible: boolean; show: (patch: Partial<ChatView>) => void; /** All the chat works in, each with its files. Null = only its own. */ folders: FoldersHere | null; addToChat: (words: string) => void }) {
+export function CodePage({ client, data, place, visible, show, folders, seeAll, addToChat }: { client: WsClient; data: ThreadData; place: ChatView; visible: boolean; show: (patch: Partial<ChatView>) => void; /** All the chat works in, each with its files. Null = only its own. */ folders: FoldersHere | null; /** All changes on one page. */ seeAll: () => void; addToChat: (words: string) => void }) {
   const who = useWho();
   const { thread } = data;
   const threadId = thread.id;
@@ -178,6 +184,32 @@ export function CodePage({ client, data, place, visible, show, folders, addToCha
     const f = work.get(path);
     show({ diff: diffText(f?.staged && !f.now ? { of: "staged", path, from: f.from } : { of: "now", path, from: null }) });
   };
+  const [deciding, setDeciding] = useState(false);
+  /** For the open comparison: into the next commit and on to the next file, or out of it again. */
+  const decideShown = () => {
+    const f = diff && (diff.of === "now" || diff.of === "staged") ? work.get(diff.path) : undefined;
+    if (!diff || !f || locked || f.clash || f.secret || (diff.of === "now" ? f.now : f.staged) === null) return null;
+    const on = diff.of === "now";
+    const run = async () => {
+      setDeciding(true);
+      try {
+        if (on && !(await savedFor(desk, f.path))) return setSaid({ words: "The file could not be saved, so it was not accepted. Save it first.", bad: true });
+        await client.request("code.stage", { threadId, paths: [f.path], on });
+        if (!on) return show({ diff: diffText({ of: "now", path: f.path, from: null }) });
+        const all = inTreeOrder([...work.values()].filter((x) => x.now !== null));
+        const at = all.findIndex((x) => x.path === f.path);
+        const next = all[at + 1] ?? all[at - 1];
+        show({ diff: next ? diffText({ of: "now", path: next.path, from: null }) : null });
+        if (!next) setSaid({ words: "All changes here are accepted. Write what they change, then commit.", bad: false });
+      } catch (err) {
+        setSaid({ words: plainError(err), bad: true });
+      } finally {
+        setDeciding(false);
+        git.refresh();
+      }
+    };
+    return { text: on ? "Accept" : "Take back", title: on ? "It goes into the next commit, and the next file opens" : "It does not go into the next commit", off: deciding, run: () => void run() };
+  };
   const askAbout = (path: string, lines: Lines | null) =>
     void savedFor(desk, path).then((ok) => {
       if (!ok) return setSaid({ words: `The file could not be saved, so ${who} would not see what you see. Save it, then ask.`, bad: true });
@@ -222,6 +254,7 @@ export function CodePage({ client, data, place, visible, show, folders, addToCha
       { id: "files", text: "Show the files", run: () => list("files") },
       starts[1]!,
       { id: "changes", text: "Show the changes", keys: LISTS.changes.keys, run: () => list("changes") },
+      { id: "changes.all", text: "See all changes on one page", run: seeAll },
       ...(wide ? [{ id: "list", text: isHidden ? "Show the list" : "Hide the list", keys: keyName("⌘B", "Ctrl+B"), run: () => hide(!isHidden) }] : []),
       ...(canSplit ? [{ id: "split", text: groups.length > 1 ? "Go to the other side" : "Two files side by side", keys: keyName("⌘\\", "Ctrl+\\"), run: () => desk.split() }] : []),
       ...lookCommands(!wide),
@@ -319,12 +352,13 @@ export function CodePage({ client, data, place, visible, show, folders, addToCha
                 </button>
               );
             })}
+            {isOpen && place.list === "changes" && count > 0 && <IconButton icon="full" label="See all changes on one page" onClick={seeAll} />}
             <span className="flex-1" />
             <Menu label="How the editor looks" icon="sliders" className="size-8! pointer-coarse:size-10!" items={[...lookCommands(!wide).map((c) => ({ text: c.text, onPick: c.run })), { text: "Everything the editor can do", onPick: () => setFinding(">") }]} />
           </nav>
         )}
         <div data-list style={wide ? { width: listWidth } : undefined} className={`${isOpen ? "flex" : "hidden"} min-h-0 flex-col ${wide ? "shrink-0" : "min-w-0 flex-1"}`}>
-          <InFolders folders={folders}>
+          <InFolders folders={folders} under={place.list === "changes" ? (p) => hasGit(p) && <AlsoChanged client={client} threadId={p.threadId} open={(d) => show({ ...toPart(p.part === null ? null : p.threadId), diff: diffText(d) })} /> : undefined}>
           <div className={`${place.list === "files" ? "flex" : "hidden"} min-h-0 flex-1 flex-col`}>
             <Tree
               client={client}
@@ -359,7 +393,7 @@ export function CodePage({ client, data, place, visible, show, folders, addToCha
         </div>
         {wide && isOpen && <Divider label="Width of the list" size={listWidth} onSize={setListWidth} grows="right" />}
         {diff !== null && (
-          <Compare key={diffText(diff)} client={client} threadId={threadId} desk={desk} diff={diff} staged={work.get(diff.path)?.staged != null} locked={locked} back={!wide} close={() => show({ diff: null })} open={open} openHistory={openHistory} />
+          <Compare key={diffText(diff)} client={client} threadId={threadId} desk={desk} diff={diff} staged={work.get(diff.path)?.staged != null} locked={locked} back={!wide} decide={decideShown()} close={() => show({ diff: null })} open={open} openHistory={openHistory} />
         )}
         {diff === null && (wide || file !== null) && (
           <div ref={setPanes} className="flex min-h-0 min-w-0 flex-1">
@@ -406,6 +440,17 @@ export function CodePage({ client, data, place, visible, show, folders, addToCha
       </footer>
       {changing && <ChangeThis client={client} data={data} desk={desk} path={changing.path} lines={changing.lines} done={(words) => (setChanging(null), setSaid({ words, bad: false }))} toChat={() => (setChanging(null), show({ page: "agent" }))} onClose={() => setChanging(null)} />}
       {finding !== null && <QuickOpen key={finding} client={client} threadId={threadId} recent={inTurn(recent, desk, focus)} commands={commands} start={finding} open={(path, line) => (open(path, line), focusSoon())} onClose={() => setFinding(null)} />}
+    </div>
+  );
+}
+
+/** What is not committed in another repo of the chat. */
+function AlsoChanged({ client, threadId, open }: { client: WsClient; threadId: string; open: (diff: DiffOf) => void }) {
+  const files = useAnswer(client, "code.state", { threadId }, ["files"]).data?.files ?? [];
+  if (files.length === 0) return null;
+  return (
+    <div className="max-h-52 shrink-0 overflow-y-auto border-b border-line px-1.5 py-1">
+      <ChangedTree files={files} row={(f, depth) => <Row path={f.path} from={f.from} kind={(f.now ?? f.staged)!} secret={f.secret} depth={depth} on={false} open={() => open(f.now === null ? { of: "staged", path: f.path, from: f.from } : { of: "now", path: f.path, from: null })} />} />
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { Fragment, useState, type ReactNode } from "react";
 import type { MethodResult } from "../../../../shared/protocol.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
 import { hasGit, type Place, placeText, tooEarly, wholePull } from "../../logic/parts.ts";
-import { chatViewHref, toPart, type ChatView, type SideTab } from "../../logic/route.ts";
+import { chatViewHref, diffText, toPart, type ChatView, type SideTab } from "../../logic/route.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
 import type { AutoView } from "../../../../shared/auto.ts";
@@ -54,9 +54,9 @@ export interface Side {
 }
 
 /** Beside the chat: what came out of it, and what it was given. */
-export function SidePanel({ client, data, connected, place, side: { tabs, more, tab, add, close }, full, setFull, terminal, auto, show, draft, draftOf, agents, places: all, pulls, connect, toChat }: { /** Null = there is none here. */ terminal: ((part: string | null, run: boolean) => Promise<void>) | null; client: WsClient; data: ThreadData; connected: boolean; place: ChatView; side: Side; /** It fills the window. */ full: boolean; setFull: (full: boolean) => void; draftOf: (about: string) => ChatDraft; agents: { data: MethodResult<"helpers.list"> | null; error: string | null }; /** All it works in, its own first. */ places: readonly Place[]; pulls: Pulls; /** Null = no repo can be added here. */ connect: (() => void) | null; /** Null = it does not work by itself. */ auto: AutoView | null; show: (patch: Partial<ChatView>) => void; /** The next message of this chat. */ draft: ChatDraft; /** The chat comes into view where only one of both fits. */ toChat: () => void }) {
+export function SidePanel({ client, data, connected, place, side: { tabs, more, tab, add, close }, full, setFull, all: allOpen, setAll, terminal, auto, show, draft, draftOf, agents, places: everywhere, pulls, connect, toChat }: { /** Null = there is none here. */ terminal: ((part: string | null, run: boolean) => Promise<void>) | null; client: WsClient; data: ThreadData; connected: boolean; place: ChatView; side: Side; /** It fills the window. */ full: boolean; setFull: (full: boolean) => void; /** All changes are on the whole screen. */ all: boolean; setAll: (on: boolean) => void; draftOf: (about: string) => ChatDraft; agents: { data: MethodResult<"helpers.list"> | null; error: string | null }; /** All it works in, its own first. */ places: readonly Place[]; pulls: Pulls; /** Null = no repo can be added here. */ connect: (() => void) | null; /** Null = it does not work by itself. */ auto: AutoView | null; show: (patch: Partial<ChatView>) => void; /** The next message of this chat. */ draft: ChatDraft; /** The chat comes into view where only one of both fits. */ toChat: () => void }) {
   const { thread } = data;
-  const places = all.filter(hasGit);
+  const places = everywhere.filter(hasGit);
   /** More than its own, so what belongs to a repo says which one. */
   const many = places.some((p) => p.part !== null);
   const at = places.find((p) => p.threadId === place.part) ?? places[0];
@@ -124,7 +124,7 @@ export function SidePanel({ client, data, connected, place, side: { tabs, more, 
           </div>
         </Blank>
       ) : tab === "steps" && auto ? <StepsPanel client={client} threadId={thread.id} view={auto} connected={connected} openPlan={() => show({ tab: "plan" })} openChecklist={() => show({ tab: "checklist" })} openAgent={(agent) => show({ tab: "agents", agent })} /> : tab === "checklist" ? <ChecklistPanel client={client} data={data} connected={connected} /> : tab === "agents" ? <AgentsPanel client={client} data={data} connected={connected} agent={place.agent} list={agents.data} error={agents.error} repo={places.find((p) => p.part === null)?.repo ?? null} draftOf={draftOf} show={show} toChat={toChat} /> : tab === "plan" ? <PlanPanel client={client} data={data} connected={connected} place={place} show={show} open={open} toChat={toChat} /> : tab === "decisions" ? <Decisions client={client} data={data} connected={connected} /> : tab === "changes" ? (
-        <Changes key={thread.id} client={client} thread={thread} places={places} at={place.part} open={(repo, path) => show({ ...toPart(repo === thread.id ? null : repo), page: "code", open: path, at: null, diff: null })} locked={thread.archivedAt !== null} toChat={toChat} toAgent={(agent) => show({ tab: "agents", agent })} connect={connect} />
+        <Changes key={thread.id} client={client} thread={thread} places={places} at={place.part} whole={allOpen} setWhole={setAll} open={(repo, diff) => (setAll(false), show({ ...toPart(repo === thread.id ? null : repo), page: "code", list: "changes", diff: diffText(diff) }))} locked={thread.archivedAt !== null} toChat={toChat} toAgent={(agent) => show({ tab: "agents", agent })} connect={connect} />
       ) : tab === "map" ? <MapPanel key={thread.id} client={client} threadId={thread.id} open={(repo, path, line) => show({ ...toPart(repo === thread.id ? null : repo), page: "code", open: path, at: line, diff: null })} /> : tab === "preview" ? <PreviewPanel terminal={terminal} client={client} data={data} connected={connected} place={place} show={show} toChat={toChat} leaveFull={() => setFull(false)} /> : tab === "pull" ? (
         !many ? <PullPanel client={client} data={data} connected={connected} toChat={toChat} pr={place.pr} show={show} draft={draft} /> : place.part === null || !at ? <PullList places={places} pulls={pulls} open={(id) => show(toPart(id))} /> : (
           <>
@@ -146,7 +146,7 @@ export function SidePanel({ client, data, connected, place, side: { tabs, more, 
         )
       ) : tab === "workflows" && at ? (
         <ChatFlows key={there} client={client} projectId={at.part?.projectId ?? thread.projectId} branch={at.branch} own={at.part === null && thread.workspaceKind === "existing"} places={many ? places : null} at={there} pick={(id) => show(toPart(id === thread.id ? null : id))} run={place.flow ?? null} hrefOf={(flow) => chatViewHref(thread.id, { ...place, tab: "workflows", flow })} connected={connected} draft={at.part?.agent ? draftOf(`chat:${there}`) : draft} toChat={at.part?.agent ? () => showIn(there, show)({ tab: "agents", agent: null }) : toChat} />
-      ) : tab === "artifacts" ? <ArtifactsPanel client={client} data={data} connected={connected} place={place} show={show} draft={draft} toChat={toChat} /> : <ResourcesPanel client={client} data={data} draft={draft} places={all} connect={connect} />}
+      ) : tab === "artifacts" ? <ArtifactsPanel client={client} data={data} connected={connected} place={place} show={show} draft={draft} toChat={toChat} /> : <ResourcesPanel client={client} data={data} draft={draft} places={everywhere} connect={connect} />}
     </>
   );
 }

@@ -11,6 +11,7 @@ import { Button, ErrorText, IconButton, Link, Pill } from "../bits.tsx";
 import { goTo, useAction, useAnswer, useOnce, useQuery } from "../hooks.ts";
 import { useKept } from "../inbox/kept.ts";
 import { Outside, Part, type Of } from "../inbox/parts.tsx";
+import { InPage, PullPage } from "../reviews/PullFiles.tsx";
 import { ChangesPane, useAsk } from "../reviews/ChangesPane.tsx";
 import { Place } from "../reviews/FileChanges.tsx";
 import { DraftCard } from "../reviews/LineCards.tsx";
@@ -128,7 +129,8 @@ function Card({ client, id, connected, close, next, view, d, draftOf }: Omit<Pro
       )}
       <PullTabs first={wanted ? "Review" : "What happened"} look={look} spot={spot} />
       {spot !== null ? (
-        <>
+        <PullPage title={`Pull request ${number ?? ""}`} about={visible(title)}>
+          <InPage>
           {a ? (
             <ChangesPane look={look} spot={spot} about={a} state={state === "ready" ? "waiting" : state} review={null} onRead={start} reading={read.busy || !connected} readError={read.error} onAsk={ask} toFix={drafts.map((x) => ({ id: x.id, mine: true, where: `${x.path}, ${placeWords(x.place ?? x.was)}`, text: x.text }))} onFixing={(threadId) => goTo(chatHref(threadId))} />
           ) : (
@@ -139,7 +141,8 @@ function Card({ client, id, connected, close, next, view, d, draftOf }: Omit<Pro
               <SendBar look={look} author={a.author} words={answer.sent ?? notSent(drafts.length)} good={answer.sent !== null} off={!connected || !look.shown} onOpen={answer.open} />
             </div>
           )}
-        </>
+          </InPage>
+        </PullPage>
       ) : (
         <>
           {d?.status === "answered" && <Done client={client} id={id} d={d} next={next} />}

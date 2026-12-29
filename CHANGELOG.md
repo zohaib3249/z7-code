@@ -2,6 +2,18 @@
 
 What is new in each version of Z7 Code, the newest first.
 
+## Not released yet
+
+### Better
+
+- **Changes are easier to read.** The changed files are a tree with folders you can fold, in each repo. Press a file and its before and after opens in Code, where Accept goes on to the next one.
+- **See all changes on one page.** It fills the window: the files on the left, all changes with coloured code on the right. Fold a file, a folder or a whole repo. Back, Close or Esc brings you back.
+- **Pull requests the same way.** Their files are a tree too, and “See all changes” shows all of them on the whole window, where you can comment on lines as before.
+
+### Fixed
+
+- **The page moved up when you opened “Accepted”** in a long chat.
+
 ## 0.5.1 (29 December 2026)
 
 ### Better

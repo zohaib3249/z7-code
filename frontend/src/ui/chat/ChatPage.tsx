@@ -154,6 +154,8 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   const [opened, setOpened] = useOpened(threadId);
   const [full, setFull] = useState(false);
   const leaveFull = useCallback(() => setFull(false), []);
+  /** All changes on the whole screen, and from where they were opened. */
+  const [allFrom, setAllFrom] = useState<"agent" | "code" | null>(null);
   /** The tab the page picked by itself. */
   const sideKey = JSON.stringify(["side", { threadId }]);
   const [keptTab] = useState(() => kept.answer(sideKey) as SideTab | undefined);
@@ -293,6 +295,16 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   const view = wide ? (place.view ?? (isAny ? "both" : "chat")) : place.view === "side" ? "side" : "chat";
   const isFull = full && !isCode && view !== "chat" && (tab === "preview" || tab === "map");
   if (full && !isFull) setFull(false);
+  const isAll = allFrom !== null && !isCode && view !== "chat" && tab === "changes";
+  if (allFrom !== null && !isAll) setAllFrom(null);
+  const showAll = (on: boolean) => {
+    if (!on && allFrom === "code") show({ page: "code" });
+    setAllFrom(on ? "agent" : null);
+  };
+  const allFromCode = () => {
+    setAllFrom("code");
+    show({ page: "agent", tab: "changes", view: wide ? "both" : "side" });
+  };
   const side = {
     tabs,
     more,
@@ -455,7 +467,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
         </section>
         {view !== "chat" && (
           <Beside both={view === "both"} full={isFull} leaveFull={leaveFull}>
-            <SidePanel client={client} data={data} connected={connected} place={place} side={side} full={isFull} setFull={setFull} terminal={hasTerminal ? inTerminal : null} auto={round && auto} show={show} draft={draft} draftOf={draftOf} agents={agentsHere} places={places} pulls={pulls} connect={mayConnect ? () => setConnecting("") : null} toChat={() => (leaveFull(), show({ page: "agent", view: wide ? "both" : "chat" }))} />
+            <SidePanel client={client} data={data} connected={connected} place={place} side={side} full={isFull} setFull={setFull} all={isAll} setAll={showAll} terminal={hasTerminal ? inTerminal : null} auto={round && auto} show={show} draft={draft} draftOf={draftOf} agents={agentsHere} places={places} pulls={pulls} connect={mayConnect ? () => setConnecting("") : null} toChat={() => (leaveFull(), show({ page: "agent", view: wide ? "both" : "chat" }))} />
           </Beside>
         )}
       </div>
@@ -463,10 +475,10 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
         <div className={`${isCode && !termAlone ? "flex" : "hidden"} min-h-0 flex-1 flex-col`}>
           {here?.part ? (
             <OfPart key={here.threadId} client={client} threadId={here.threadId}>
-              {(data) => <CodePage client={client} data={data} place={place} visible={isCode} show={show} folders={folders} addToChat={here.part!.agent ? addTo(here.threadId) : (words) => addToChat(`In ${placeText(here)}: ${words}`)} />}
+              {(data) => <CodePage client={client} data={data} place={place} visible={isCode} show={show} folders={folders} seeAll={allFromCode} addToChat={here.part!.agent ? addTo(here.threadId) : (words) => addToChat(`In ${placeText(here)}: ${words}`)} />}
             </OfPart>
           ) : (
-            <CodePage client={client} data={data} place={place} visible={isCode} show={show} folders={folders} addToChat={addToChat} />
+            <CodePage client={client} data={data} place={place} visible={isCode} show={show} folders={folders} seeAll={allFromCode} addToChat={addToChat} />
           )}
         </div>
       )}

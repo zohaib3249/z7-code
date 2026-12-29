@@ -169,7 +169,11 @@ chat / No, Stop.
   - In Preview a button at the end of the tabs makes it fill the whole window, Escape or the button ends it. A page in Preview is not loaded again.
 - Changes opens on **Not committed**; a switch leads to **Whole branch** (against where the branch started). Both are live. Edge: new,
   deleted, renamed, binary, huge and thousands of files; no changes; changes made by hand; two chats changing the same copy (warn, one runs at a time).
-  - Not committed is read one file at a time from a short list: "To review" and "Accepted" (folded, "Take back"). Accepted = in git's index,
+  - Beside the chat it is only the list, as a tree: repos, "To review" and "Accepted" (foldable, "Take back"), folders. A click on a file opens
+    its before and after in Code, with Accept there, which goes on to the next file.
+  - **See all changes** (29 Dec, asked for by the user; `ui/WholeScreen.tsx`, `ui/chat/Split.tsx`) fills the window: the list on the left, all files
+    with coloured code on the right, each file and repo foldable. It is no tab and has no address: Back, Close or Escape leaves it. Also from
+    the list of changes in Code. A phone shows only the files. Accepted = in git's index,
     so every git program and the page Code see the same (`git/review.ts`). A partly accepted file stands in both.
   - Accept and Reject for all, a file, a block or marked lines (click a line number, Shift for more; with a finger the first number, then the last); every line has its own sign for a comment. Keys:
     J/K file, ]/[ block, A/R, with Shift the whole file, C comment, U undo. Accept all leaves out files that may hold passwords and names how many.
@@ -470,7 +474,7 @@ Push the branch with the right account, open the pull request, checks, comments,
   the click. "Let Claude write it" writes title and text from the commits; what stood there can come back. What was seen is what is
   sent: new commits in between stop it. Own commits of the other branch that nobody sent are named first (`GoAlong`).
   Edge: has one already (open it); nothing to send; branch gone; others pushed to it; only right to read; no GitHub.
-- **In one:** Overview, Commits (each with its files and lines), Files (the same as Changes in 20) and Revisions. Each part is asked for
+- **In one:** Overview, Commits (each with its files and lines), Files (the same as Changes in 20, "See all changes" fills the window as in 5) and Revisions. Each part is asked for
   when it is opened; commits and revisions once for each newest commit. Of others only what GitHub allows: read, comment, and merge or
   run checks with the right to; the chat's agent does not work on them.
 - **Revisions** = what the author sent at one time, from what GitHub knows about pushes to the branch. Where it doesn't say (a copy of

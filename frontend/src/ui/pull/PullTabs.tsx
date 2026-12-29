@@ -15,7 +15,7 @@ import { Icon } from "../icons.tsx";
 import { Outside } from "../inbox/DecisionView.tsx";
 import { ChangesPane } from "../reviews/ChangesPane.tsx";
 import { Said } from "../reviews/parts.tsx";
-import { type MarkedLines, PullFiles } from "../reviews/PullFiles.tsx";
+import { type MarkedLines, InPage, PullFiles, PullPage } from "../reviews/PullFiles.tsx";
 import { type PullLook, usePull as useLook } from "../reviews/pullLook.ts";
 import { notSent, SendBar } from "../reviews/SendDialog.tsx";
 import { AskMenu, keyOf } from "./AskMenu.tsx";
@@ -83,7 +83,7 @@ function Files(one: InOne) {
   const about: PullAbout = { ...pull, own: mine, ref: { host: pull.host, owner: pull.owner, name: pull.name, number: pull.number } };
   const { drafts } = look;
   return (
-    <>
+    <PullPage title={`Pull request ${pull.number}`} about={visible(pull.title)}>
       <div className="flex flex-col gap-3 px-5 py-4">
         <ChangesPane look={look} spot={NOWHERE} about={about} state={review?.state === "ready" ? "waiting" : (review?.state ?? null)} review={null} onRead={() => read.run((commandId) => client.request("reviews.start", { pull: key, commandId }))} reading={read.busy || !connected} readError={read.error} onAsk={useLines(one)} toFix={drafts.map((x) => ({ id: x.id, mine: true, where: `${x.path}, ${placeWords(x.place ?? x.was)}`, text: x.text }))} onFixing={(threadId) => goTo(chatHref(threadId))} />
       </div>
@@ -93,7 +93,7 @@ function Files(one: InOne) {
         </div>
       )}
       {answer.dialog(pull.author, mine)}
-    </>
+    </PullPage>
   );
 }
 const NOWHERE = { path: null, place: null };
@@ -226,24 +226,28 @@ function PartFiles({ of, above = null, ...one }: InOne & { of: Exclude<PullPart,
   const look: PullLook = { client, key: keyOf(pull), shown: data, error, again: refresh, newer: null, showNewer: () => {}, drafts: [], found: {}, remarks: [], remarksError: null, readRemarks: () => {}, of: { threadId, repo, number, part: of } };
   const { brought } = data ?? {};
   return (
-    <PullFiles
-      look={look}
-      spot={NOWHERE}
-      review={null}
-      author={pull.author}
-      closed
-      onAsk={useLines(one)}
-      onChange={null}
-      onOpen={null}
-      above={
-        (above || brought) && (
-          <p className="text-sm text-quiet">
-            {above}
-            {brought && ` The newest ${brought.base} came in at the same time. ${brought.rough ? "It changed the same lines, so some of its changes may be among these." : "Its changes are left out here."}`}
-          </p>
-        )
-      }
-    />
+    <PullPage title={`Pull request ${number}`} about={visible(pull.title)}>
+      <InPage>
+        <PullFiles
+          look={look}
+          spot={NOWHERE}
+          review={null}
+          author={pull.author}
+          closed
+          onAsk={useLines(one)}
+          onChange={null}
+          onOpen={null}
+          above={
+            (above || brought) && (
+              <p className="text-sm text-quiet">
+                {above}
+                {brought && ` The newest ${brought.base} came in at the same time. ${brought.rough ? "It changed the same lines, so some of its changes may be among these." : "Its changes are left out here."}`}
+              </p>
+            )
+          }
+        />
+      </InPage>
+    </PullPage>
   );
 }
 

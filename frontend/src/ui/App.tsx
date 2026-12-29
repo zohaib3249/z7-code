@@ -231,7 +231,7 @@ export function App({ client, start }: { client: WsClient; /** How it was opened
         <div className={`${alone ? "hidden" : menu ? "flex" : "hidden md:flex"} w-full shrink-0 flex-col md:w-[272px]`}>
           <Sidebar onGo={() => setGoing(true)} client={client} shell={shell} route={route} places={places} onOpenRepo={openRepo} onClose={menu ? () => setMenu(false) : null} />
         </div>
-        <main className={`${menu ? "hidden md:flex" : "flex"} min-w-0 flex-1 flex-col bg-page ${alone ? "" : "md:overflow-hidden md:border-l md:border-line"}`}>
+        <main className={`${menu ? "hidden md:flex" : "flex"} min-w-0 flex-1 flex-col bg-page ${alone ? "" : "md:overflow-clip md:border-l md:border-line"}`}>
           {route.page !== "chat" && top}
           <Fence at={route}>{content()}</Fence>
         </main>

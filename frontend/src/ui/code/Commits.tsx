@@ -7,6 +7,7 @@ import { diffText, type DiffOf } from "../../logic/route.ts";
 import { byRepo, repoOf } from "../../logic/repos.ts";
 import { folderOf, nameOf } from "../../logic/tree.ts";
 import type { WsClient } from "../../rpc/socket.ts";
+import { ChangedTree, STEP } from "../chat/ChangedTree.tsx";
 import { RepoName } from "../chat/Changes.tsx";
 import { Select } from "../Select.tsx";
 import { Blank, Button, ErrorText, IconButton } from "../bits.tsx";
@@ -40,7 +41,7 @@ export interface CommitsProps {
 /** What is different, putting it into commits, and what was before. */
 export function Commits(props: CommitsProps) {
   const { historyOf, branch, shown, show, state } = props;
-  const [part, setPart] = useState<Part>("now");
+  const [part, setPart] = useState<Part>(shown?.of === "branch" ? "branch" : "now");
   const [picked, setPicked] = useState<string | null>(null);
   const inner = state.data?.inner ?? [];
   const changed = byRepo(state.data?.files ?? [], inner);
@@ -50,6 +51,11 @@ export function Commits(props: CommitsProps) {
   useEffect(() => {
     if (historyOf !== null) setPart("history");
   }, [historyOf]);
+  // Opened from somewhere else: the list is the one it stands in.
+  const kind = typeof shown?.of === "string" ? shown.of : null;
+  useEffect(() => {
+    if (kind !== null) setPart(kind === "branch" ? "branch" : "now");
+  }, [kind]);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div role="group" aria-label="Which changes" className="tabs h-9 px-3 *:min-h-0!">
@@ -94,9 +100,7 @@ export function Commits(props: CommitsProps) {
           {byRepo(branch.files, inner).map((r) => (
             <Fragment key={r.path}>
               {inner.length > 0 && <RepoName repo={r} className="px-1.5 pt-2 pb-1" />}
-              {r.files.map((f) => (
-                <Row key={f.path} path={f.path} from={f.from} kind={f.kind} secret={f.secret} on={shown?.of === "branch" && shown.path === f.path} open={() => show({ of: "branch", path: f.path, from: f.from })} />
-              ))}
+              <ChangedTree files={r.files} root={r.path} row={(f, depth) => <Row path={f.path} from={f.from} kind={f.kind} secret={f.secret} depth={depth} on={shown?.of === "branch" && shown.path === f.path} open={() => show({ of: "branch", path: f.path, from: f.from })} />} />
             </Fragment>
           ))}
           {branch.more > 0 && <p className="px-1.5 py-2 text-xs text-quiet">{branch.more.toLocaleString("en")} more files are not listed.</p>}
@@ -109,14 +113,14 @@ export function Commits(props: CommitsProps) {
 }
 
 /** A changed file in a list. `children` = what can be done with it, `end` = what is always seen of it. */
-export function Row({ path, from, kind, secret, on, open, end, children }: { path: string; from: string | null; kind: ChangedFile["kind"]; secret: boolean; on: boolean; open: () => void; end?: ReactNode; children?: ReactNode }) {
+export function Row({ path, from, kind, secret, on, open, end, depth, children }: { path: string; from: string | null; kind: ChangedFile["kind"]; secret: boolean; on: boolean; open: () => void; end?: ReactNode; /** In a tree, where the folders stand above it. */ depth?: number; children?: ReactNode }) {
   const word = KIND[kind];
   return (
-    <div className={`group flex h-6 items-center gap-1.5 rounded-sm pr-1 pl-1.5 text-sm [content-visibility:auto] pointer-coarse:h-10 ${on ? "bg-picked" : "hover:bg-hover"}`}>
+    <div style={depth === undefined ? undefined : { paddingLeft: 6 + depth * STEP }} className={`group flex h-6 items-center gap-1.5 rounded-sm pr-1 pl-1.5 text-sm [content-visibility:auto] pointer-coarse:h-10 ${on ? "bg-picked" : "hover:bg-hover"}`}>
       <button type="button" aria-current={on || undefined} onClick={open} title={`${from ? `${from} is now ${path}` : path} (${word.toLowerCase()})`} className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch text-left">
         {secret ? <Icon name="lock" size={14} className="mx-px shrink-0 text-quiet" /> : <FileKind path={path} />}
-        <span className={`max-w-[75%] shrink-0 truncate ${kind === "deleted" ? "line-through" : ""}`}>{nameOf(path)}</span>
-        <span className="min-w-0 truncate text-xs text-quiet">{folderOf(path)}</span>
+        <span className={`${depth === undefined ? "max-w-[75%] shrink-0" : "min-w-0"} truncate ${kind === "deleted" ? "line-through" : ""}`}>{nameOf(path)}</span>
+        {depth === undefined && <span className="min-w-0 truncate text-xs text-quiet">{folderOf(path)}</span>}
       </button>
       {children && <span className="hidden shrink-0 group-focus-within:flex group-hover:flex pointer-coarse:flex">{children}</span>}
       {end}
@@ -185,11 +189,15 @@ function NotCommitted({ client, threadId, desk, shown, locked, show, say, toPull
           </h3>
           {!locked && actions}
         </header>
-        {files.map((f) => (
-          <Row key={f.path} path={f.path} from={f.from} kind={(of === "staged" ? f.staged : f.now)!} secret={f.secret} on={shown?.of === of && shown.path === f.path} open={() => show({ of, path: f.path, from: of === "staged" ? f.from : null })}>
+        <ChangedTree
+          files={files}
+          root={repo}
+          row={(f, depth) => (
+          <Row depth={depth} path={f.path} from={f.from} kind={(of === "staged" ? f.staged : f.now)!} secret={f.secret} on={shown?.of === of && shown.path === f.path} open={() => show({ of, path: f.path, from: of === "staged" ? f.from : null })}>
             {!locked && rowActions(f)}
           </Row>
-        ))}
+          )}
+        />
       </section>
     );
   return (
@@ -237,23 +245,23 @@ function NotCommitted({ client, threadId, desk, shown, locked, show, say, toPull
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-4">
         {state.files.length === 0 && <p className="px-1.5 pt-3 text-sm text-quiet">Everything {repo && `in ${repo} `}is committed.</p>}
         {section("Changed on both sides", clash, null, "now", (f) => (
-          <Small icon="check" label="It is settled: put it into the commit" disabled={off} onClick={() => put([f], true)} />
+          <Small icon="check" label="It is settled: accept it" disabled={off} onClick={() => put([f], true)} />
         ))}
-        {section("Goes into the commit", staged, <Small icon="minus" label="Take all out" disabled={off} onClick={() => put(staged, false)} />, "staged", (f) => (
-          <Small icon="minus" label="Take out of the commit" disabled={off} onClick={() => put([f], false)} />
+        {section("Accepted", staged, <Small icon="minus" label="Take all back" disabled={off} onClick={() => put(staged, false)} />, "staged", (f) => (
+          <Small icon="minus" label="Take back" disabled={off} onClick={() => put([f], false)} />
         ))}
         {section(
-          staged.length > 0 ? "Not in the commit" : "Changed",
+          "To review",
           now,
           <>
             <Small icon="undo" label="Throw all of these away" disabled={off} onClick={() => setAsking({ kind: "discard", files: now })} />
-            <Small icon="plus" label="Put all into the commit" disabled={off} onClick={() => put(now.filter((f) => !f.secret), true)} />
+            <Small icon="check" label="Accept all" disabled={off} onClick={() => put(now.filter((f) => !f.secret), true)} />
           </>,
           "now",
           (f) => (
             <>
               <Small icon="undo" label="Throw this change away" disabled={off} onClick={() => setAsking({ kind: "discard", files: [f] })} />
-              <Small icon="plus" label="Put into the commit" disabled={off} onClick={() => put([f], true)} />
+              <Small icon="check" label="Accept this file" disabled={off} onClick={() => put([f], true)} />
             </>
           ),
         )}
@@ -265,7 +273,7 @@ function NotCommitted({ client, threadId, desk, shown, locked, show, say, toPull
         </Sure>
       )}
       {asking?.kind === "secret" && (
-        <Sure title="Commit a file with passwords?" go="Put it in" run={() => put(asking.files, true, true)} onClose={() => setAsking(null)}>
+        <Sure title="Accept a file with passwords?" go="Accept it" run={() => put(asking.files, true, true)} onClose={() => setAsking(null)}>
           {SECRET}
         </Sure>
       )}

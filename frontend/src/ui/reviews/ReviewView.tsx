@@ -13,6 +13,7 @@ import { useKept } from "../inbox/kept.ts";
 import { LINK, Part, useSay, type Of } from "../inbox/parts.tsx";
 import { ChangesPane, useAsk } from "./ChangesPane.tsx";
 import { FileRow, Files, Place, type ReviewComment } from "./FileChanges.tsx";
+import { PullPage } from "./PullFiles.tsx";
 import { FixDialog, type ToFix } from "./FixDialog.tsx";
 import { DraftCard, FoundCard } from "./LineCards.tsx";
 import { Frame, Head, PullTabs, Said } from "./parts.tsx";
@@ -124,6 +125,7 @@ export function ReviewView({ client, d, onDone, draftOf, above, below }: { clien
   );
   if (spot !== null && about !== null) {
     return (
+      <PullPage title={`Pull request ${ref.number}`} about={title}>
       <Frame
         wide
         bar={<SendBar look={look} author={author} words={notSent(toSend)} off={about.state !== "open" || !shown} onOpen={() => setAnswering(true)} />}
@@ -134,6 +136,7 @@ export function ReviewView({ client, d, onDone, draftOf, above, below }: { clien
         <ChangesPane look={look} spot={spot} about={about} state="ready" review={{ id: d.id, comments, without, setWithout, asked: fix?.commentIds ?? [] }} onRead={readAgain} reading={again.busy} readError={again.error} onAsk={ask} toFix={toFix} onFixing={begins} />
         {dialog}
       </Frame>
+      </PullPage>
     );
   }
 

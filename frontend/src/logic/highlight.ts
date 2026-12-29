@@ -187,6 +187,31 @@ function escaped(line: string, at: number): boolean {
   return n % 2 === 1;
 }
 
+/**
+ * A piece from the middle of a file may begin inside a comment or a text over several lines. Nobody says so, but what ends
+ * there without a beginning does. `lines` = the piece.
+ */
+export function openBefore(lines: readonly string[], language: string | null): Open {
+  const lang = language === null ? undefined : LANGUAGES[language];
+  if (!lang) return null;
+  if (lang.block) {
+    const [open, close] = lang.block;
+    const first = lines.find((l) => l.includes(open) || l.trimEnd().endsWith(close));
+    if (first !== undefined && first.trimEnd().endsWith(close) && !first.includes(open)) return { close, kind: "comment" };
+    // The rows of a long comment, whose end is further down.
+    if (open === "/*" && first === undefined && /^\s*\* /.test(lines.find((l) => l.trim() !== "") ?? "")) return { close, kind: "comment" };
+  }
+  for (const close of lang.long.filter((q) => q.length === 3)) {
+    const signs = lines.map((l) => l.split(close).length - 1);
+    const at = signs.findIndex((n) => n > 0);
+    if (at === -1 || signs[at] !== 1) continue;
+    const [before = "", after = ""] = lines[at]!.split(close).map((s) => s.trim());
+    const ends = before !== "" ? !/(?:[=(,[{:]|\breturn)\s*[rbfu]{0,2}$|^[rbfu]{1,2}$/i.test(before) : after !== "" ? /^[).,%;\]}]/.test(after) : signs.reduce((a, b) => a + b, 0) % 2 === 1;
+    if (ends) return { close, kind: "string" };
+  }
+  return null;
+}
+
 /** The colours of a whole file, worked out only as far as somebody looks. */
 export class Highlighted {
   readonly lines: string[];

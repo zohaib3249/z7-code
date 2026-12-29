@@ -132,7 +132,7 @@ export function Scroller({ asking, working, older, cut = false, live = true, spo
   }, [area, mark, canLoad]);
   return (
     <div className="relative min-h-0 flex-1">
-      <div ref={setArea} onScroll={onScroll} onClickCapture={onClick} tabIndex={0} role="region" aria-label="Messages" className="h-full overflow-y-auto focus-visible:outline-offset-[-2px]">
+      <div ref={setArea} onScroll={onScroll} onClickCapture={onClick} tabIndex={0} role="region" aria-label="Messages" className="relative h-full overflow-y-auto focus-visible:outline-offset-[-2px]">
         <div ref={setContent} className="mx-auto flex w-full max-w-(--chat-width) flex-col gap-4 px-5 py-5">
           {(older || cut) && (
             <div ref={setMark} className="flex min-h-8 flex-col items-center justify-center gap-2 text-sm text-quiet">

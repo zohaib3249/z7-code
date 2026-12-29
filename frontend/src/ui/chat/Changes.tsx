@@ -1,20 +1,28 @@
-import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { pageOf } from "../../../../shared/pageComment.ts";
 import { planOf } from "../../../../shared/plan.ts";
 import type { ChangedFile, ChangeList, DiffLine, LineComment, Thread } from "../../../../shared/protocol.ts";
+import { coloured, gapText, type Piece } from "../../logic/diffColours.ts";
+import { inTreeOrder } from "../../logic/fileTree.ts";
 import { placeComments, sideOf } from "../../logic/lineComments.ts";
 import type { Place } from "../../logic/parts.ts";
 import { byRepo } from "../../logic/repos.ts";
 import { filesText, inRepos } from "../../logic/review.ts";
-import { chatHref } from "../../logic/route.ts";
+import { chatHref, type DiffOf } from "../../logic/route.ts";
 import { useWho } from "../../logic/who.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Blank, Button, ErrorText, IconButton, Link } from "../bits.tsx";
+import { Row } from "../code/Commits.tsx";
+import { FileKind } from "../code/FileKind.tsx";
 import { useAction, useAnswer, useAnswers, useConnection } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
+import { WholeScreen } from "../WholeScreen.tsx";
 import { PlusMinus } from "./Changed.tsx";
-import { Review } from "./Review.tsx";
+import { ChangedTree } from "./ChangedTree.tsx";
+import { Coloured } from "./Coloured.tsx";
+import { Bar, Review, SeeAll } from "./Review.tsx";
 import { type RepoHere, RepoPart } from "./ReviewRepo.tsx";
+import { Split } from "./Split.tsx";
 
 const KIND = { new: "New", deleted: "Deleted", moved: "Moved", changed: null };
 export const NOT_SHOWN = {
@@ -23,9 +31,6 @@ export const NOT_SHOWN = {
   huge: "This file is too big to show its changes here.",
   same: "Its lines are the same as before.",
 };
-/** More than this starts folded, so the list stays readable. */
-const OPEN_FILES = 30;
-
 const VIEWS = { now: "Not committed", branch: "Whole branch" };
 /** Which of both a chat showed last. */
 const shownIn = new Map<string, keyof typeof VIEWS>();
@@ -39,7 +44,11 @@ interface Given {
   places: readonly Place[];
   /** The repo that the address names. */
   at: string | null;
-  open: (repo: string, path: string) => void;
+  /** One file, before and after. */
+  open: (repo: string, diff: DiffOf) => void;
+  /** All changes on the whole screen. */
+  whole: boolean;
+  setWhole: (on: boolean) => void;
   /** The chat is in the archive. */
   locked: boolean;
   toChat: () => void;
@@ -48,7 +57,7 @@ interface Given {
 }
 
 /** What is not committed yet, to accept and commit; or everything that is different from where the branch started. Of all repos of the chat together. */
-export function Changes({ client, thread, places, at, open, locked, toChat, toAgent, connect }: Given) {
+export function Changes({ client, thread, places, at, open, whole, setWhole, locked, toChat, toAgent, connect }: Given) {
   const [view, setView] = useState(() => shownIn.get(thread.id) ?? "now");
   const many = places.some((p) => p.part !== null);
   const ids = places.map((p) => p.threadId);
@@ -79,57 +88,149 @@ export function Changes({ client, thread, places, at, open, locked, toChat, toAg
     );
   };
   const repos = places.map((place) => ({ id: place.threadId, name: place.repo, place, own: thread, list: lists.of[place.threadId]?.data ?? null, comments: comments[place.threadId]?.data?.comments.filter((c) => planOf(c.path) === null && pageOf(c.path) === null) ?? [] }));
-  if (view === "now") return <Review key={`${thread.id} ${many}`} client={client} threadId={thread.id} repos={repos} many={many ? { at, toAgent, connect } : null} locked={locked} open={open} toBranch={() => show("branch")} toChat={toChat} tabs={tabs} notices={notices} />;
+  const page = (children: ReactNode) => (
+    <WholeScreen on={whole} open={() => setWhole(true)} close={() => setWhole(false)} title="All changes" about={<span className="truncate">{places.map((p) => (p.branch === null ? p.repo : `${p.repo} / ${p.branch}`)).join(", ")}</span>}>
+      {children}
+    </WholeScreen>
+  );
+  if (view === "now") return page(<Review key={`${thread.id} ${many}`} client={client} threadId={thread.id} repos={repos} many={many ? { at, toAgent, connect } : null} locked={locked} whole={whole} open={open} toBranch={() => show("branch")} toChat={toChat} tabs={tabs} notices={notices} />);
+  return page(<WholeBranch client={client} many={many} repos={repos.map((r) => ({ ...r, error: lists.of[r.id]?.error ?? null }))} whole={whole} open={open} tabs={tabs} notices={notices} toAgent={toAgent} connect={connect} again={lists.refresh} />);
+}
+
+type BranchRepo = Omit<RepoHere, "review"> & { comments: readonly LineComment[] };
+/** Everything that is different from where the branches started, committed or not. */
+function WholeBranch({ client, many, repos, whole, open, tabs, notices, toAgent, connect, again }: Pick<Given, "client" | "whole" | "open" | "toAgent" | "connect"> & { many: boolean; repos: readonly BranchRepo[]; tabs: ReactNode; notices: (repo: string) => ReactNode; again: (repo: string) => void }) {
+  const connected = useConnection(client) === "open";
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
+  const [shut, setShut] = useState<ReadonlySet<string>>(new Set());
+  const [goal, setGoal] = useState<{ id: string } | null>(null);
+  const pane = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (goal) pane.current?.querySelector(`[data-file="${CSS.escape(goal.id)}"]`)?.scrollIntoView({ block: "start" });
+  }, [goal]);
   const known = repos.flatMap((r) => (r.list ? [r.list] : []));
   const sum = (of: "additions" | "deletions") => known.reduce((n, l) => n + l[of], 0);
   const count = known.reduce((n, l) => n + l.files.length + l.more, 0);
-  return (
-    <>
-      <div className="flex min-h-11 shrink-0 items-center gap-3 border-b border-line px-4 py-1.5 text-sm text-quiet">
-        {tabs}
-        <span className="min-w-0 flex-1" />
-        <PlusMinus plus={sum("additions")} minus={sum("deletions")} />
+  const idOf = (repo: string, path: string) => `${repo} ${path}`;
+  const everyId = repos.flatMap((r) => (r.list?.files ?? []).map((f) => idOf(r.id, f.path)));
+  const allShut = everyId.length > 0 && everyId.every((id) => shut.has(id));
+  const toggle = (set: ReadonlySet<string>, id: string) => (set.has(id) ? new Set([...set].filter((x) => x !== id)) : new Set([...set, id]));
+  const see = (repo: string, f: ChangedFile) => {
+    if (!whole) return open(repo, { of: "branch", path: f.path, from: f.from });
+    const id = idOf(repo, f.path);
+    setFolded(new Set([...folded].filter((x) => x !== repo)));
+    setShut(new Set([...shut].filter((x) => x !== id)));
+    setGoal({ id });
+  };
+  const rows = (r: BranchRepo) =>
+    r.list && (
+      <div data-files>
+        {byRepo(r.list.files, r.list.inner).map((i) => (
+          <Fragment key={i.path}>
+            {r.list!.inner.length > 0 && <RepoName repo={i} className="px-1.5 pt-1.5 pb-0.5" />}
+            <ChangedTree
+              files={i.files}
+              root={i.path}
+              row={(f, depth) => {
+                const n = r.comments.filter((c) => c.path === f.path).length;
+                return (
+                  <Row
+                    path={f.path}
+                    from={f.from}
+                    kind={f.kind}
+                    secret={f.secret}
+                    depth={depth}
+                    on={goal?.id === idOf(r.id, f.path)}
+                    open={() => see(r.id, f)}
+                    end={
+                      <span className="flex shrink-0 items-center gap-2">
+                        {n > 0 && <span className="text-xs text-quiet">{n === 1 ? "1 comment" : `${n} comments`}</span>}
+                        <PlusMinus plus={f.additions} minus={f.deletions} />
+                      </span>
+                    }
+                  />
+                );
+              }}
+            />
+          </Fragment>
+        ))}
+        {r.list.files.length === 0 && <p className="px-1.5 pb-1 text-sm text-quiet">Nothing is different yet.</p>}
+        {r.list.more > 0 && <p className="px-1.5 py-2 text-xs text-quiet">{r.list.more === 1 ? "1 more file is" : `${r.list.more.toLocaleString("en")} more files are`} changed and not listed here.</p>}
       </div>
-      {!many ? (
-        own?.data ? (
-          <div className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="region" aria-label="Changes">
-            <Branch client={client} threadId={thread.id} list={own.data} error={own.error} comments={repos[0]!.comments} notices={notices(thread.id)} startOpen={count <= OPEN_FILES} open={(path) => open(thread.id, path)} />
-          </div>
+    );
+  const list = (
+    <>
+      <p role="status" className="px-1.5 py-2 text-xs text-quiet">
+        {many ? inRepos(count, known.filter((l) => l.files.length > 0).length) : filesText(count)}
+        {!many && known[0]?.base && ` since the branch started on ${known[0].base}`}, committed or not
+      </p>
+      {repos.map((r) =>
+        many ? (
+          <RepoPart key={r.id} client={client} repo={{ ...r, review: null }} connected={connected} isOpen={!folded.has(r.id)} onOpen={() => setFolded(toggle(folded, r.id))} toAgent={r.place.part?.agent ? () => toAgent(r.id) : null} about={r.list && r.list.files.length > 0 ? filesText(r.list.files.length + r.list.more) : null} items={r.place.part?.agent ? [{ text: "Write to its agent", onPick: () => toAgent(r.id) }] : []} again={() => again(r.id)}>
+            {!whole && notices(r.id)}
+            {rows(r)}
+          </RepoPart>
         ) : (
-          <Blank title="Loading…" />
-        )
-      ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto pb-2" tabIndex={0} role="region" aria-label="Changes">
-          <p role="status" className="border-b border-line px-4 py-2 text-sm text-quiet">
-            {inRepos(count, known.filter((l) => l.files.length > 0).length)}, committed or not
-          </p>
-          {repos.map((r) => (
-            <BranchOf key={r.id} client={client} repo={{ ...r, review: null, error: null }} toAgent={r.place.part?.agent ? () => toAgent(r.id) : null} again={() => lists.refresh(r.id)}>
-              {r.list && <Branch client={client} threadId={r.id} list={r.list} error={lists.of[r.id]?.error ?? null} comments={r.comments} notices={notices(r.id)} startOpen={count <= OPEN_FILES} open={(path) => open(r.id, path)} />}
-            </BranchOf>
-          ))}
-          {connect && (
-            <Button look="quiet" className="mx-2.5 mt-1 px-1.5!" onClick={connect}>
-              <Icon name="plus" size={13} />
-              Add another repo or folder
-            </Button>
-          )}
-        </div>
+          <Fragment key={r.id}>{rows(r)}</Fragment>
+        ),
+      )}
+      {connect && many && (
+        <Button look="quiet" className="mt-1 px-1.5!" onClick={connect}>
+          <Icon name="plus" size={13} />
+          Add another repo or folder
+        </Button>
       )}
     </>
   );
-}
-
-function BranchOf({ client, repo, toAgent, again, children }: { client: WsClient; repo: RepoHere; toAgent: (() => void) | null; again: () => void; children: ReactNode }) {
-  const [isOpen, setOpen] = useState(true);
-  const connected = useConnection(client) === "open";
-  const n = repo.list ? repo.list.files.length + repo.list.more : 0;
-  return (
-    <div className="border-b border-line *:pl-2.5">
-      <RepoPart client={client} repo={repo} connected={connected} isOpen={isOpen} onOpen={() => setOpen(!isOpen)} toAgent={toAgent} about={n > 0 ? filesText(n) : null} items={toAgent ? [{ text: "Write to its agent", onPick: toAgent }] : []} again={again}>
-        <div className="-ml-2.5">{children}</div>
-      </RepoPart>
+  const all = (
+    <div ref={pane} data-pane tabIndex={0} role="region" aria-label="All changes" className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-10 outline-none">
+      {repos.map((r) => {
+        const isOpen = !folded.has(r.id);
+        if (!r.list || (many && r.list.files.length === 0)) return null;
+        const branch = <Branch client={client} threadId={r.id} list={r.list} error={r.error} comments={r.comments} notices={notices(r.id)} idOf={(path) => idOf(r.id, path)} shut={shut} fold={(id) => setShut(toggle(shut, id))} top={many} open={(f) => open(r.id, { of: "branch", path: f.path, from: f.from })} />;
+        if (!many) return <Fragment key={r.id}>{branch}</Fragment>;
+        return (
+          <section key={r.id} aria-label={r.name}>
+            <h3 className="sticky top-0 z-20 border-b border-line bg-canvas">
+              <button type="button" aria-expanded={isOpen} onClick={() => setFolded(toggle(folded, r.id))} className="flex h-9 w-full min-w-0 items-center gap-2 px-3 text-left">
+                <Icon name={isOpen ? "down" : "right"} size={12} className="shrink-0 text-quiet" />
+                <span className="shrink-0 font-medium">{r.name}</span>
+                {r.place.branch !== null && <span className="min-w-0 truncate font-mono text-xs text-quiet">{r.place.branch}</span>}
+                <span className="ml-auto shrink-0 text-xs text-quiet">{filesText(r.list.files.length + r.list.more)}</span>
+              </button>
+            </h3>
+            {isOpen && branch}
+          </section>
+        );
+      })}
     </div>
+  );
+  const own = repos[0]!;
+  return (
+    <>
+      <Bar>
+        {tabs}
+        <span className="min-w-0 flex-1" />
+        <PlusMinus plus={sum("additions")} minus={sum("deletions")} />
+        {whole ? (
+          count > 0 && (
+            <Button look="quiet" className="px-2.5! max-sm:hidden" onClick={() => setShut(allShut ? new Set() : new Set(everyId))}>
+              {allShut ? "Open all files" : "Fold all files"}
+            </Button>
+          )
+        ) : (
+          <SeeAll />
+        )}
+      </Bar>
+      {!many && !own.list ? (
+        <Blank title="Loading…" />
+      ) : (
+        <>
+          {!many && !whole && notices(own.id)}
+          <Split list={list} pane={whole ? all : null} />
+        </>
+      )}
+    </>
   );
 }
 
@@ -153,7 +254,7 @@ function Others({ others, narrow = false }: { others: ChangeList["others"]; /** 
 }
 
 /** Everything that is different from where the branch started. */
-function Branch({ client, threadId, list, error, comments, notices, startOpen, open }: { client: WsClient; threadId: string; list: ChangeList; error: string | null; comments: readonly LineComment[]; notices: ReactNode; startOpen: boolean; open: (path: string) => void }) {
+function Branch({ client, threadId, list, error, comments, notices, idOf, shut, fold, top, open }: { client: WsClient; threadId: string; list: ChangeList; error: string | null; comments: readonly LineComment[]; notices: ReactNode; idOf: (path: string) => string; /** Folded files. */ shut: ReadonlySet<string>; fold: (id: string) => void; /** The name of the repo stays above. */ top: boolean; open: (file: ChangedFile) => void }) {
   const who = useWho();
   const shown = new Set(list.files.map((f) => f.path));
   const left = comments.filter((c) => !shown.has(c.path));
@@ -165,15 +266,10 @@ function Branch({ client, threadId, list, error, comments, notices, startOpen, o
           <ErrorText>{error}</ErrorText>
         </div>
       )}
-      {list.files.length === 0 ? (
+      {list.files.length === 0 && (
         <Blank title="Nothing is changed yet">
           <p className="text-quiet">{list.base ? `The files are the same as where this branch started on ${list.base}.` : `Changed files show up here while ${who} works.`}</p>
         </Blank>
-      ) : (
-        <p className="truncate border-b border-line px-4 py-2 text-sm text-quiet">
-          {list.files.length + list.more === 1 ? "1 file" : `${(list.files.length + list.more).toLocaleString("en")} files`}
-          {list.base && ` since the branch started on ${list.base}`}, committed or not
-        </p>
       )}
       {left.map((c) => (
         <div key={c.id} className="border-b border-line px-4 py-2">
@@ -184,8 +280,8 @@ function Branch({ client, threadId, list, error, comments, notices, startOpen, o
       {byRepo(list.files, list.inner).map((r) => (
         <Fragment key={r.path}>
           {list.inner.length > 0 && <RepoName repo={r} className="border-b border-line px-4 py-2" />}
-          {r.files.map((f) => (
-            <FileDiffs key={f.path} client={client} threadId={threadId} version={list.version} file={f} comments={comments.filter((c) => c.path === f.path)} startOpen={startOpen} open={open} />
+          {inTreeOrder(r.files).map((f) => (
+            <FileDiffs key={f.path} id={idOf(f.path)} client={client} threadId={threadId} version={list.version} file={f} comments={comments.filter((c) => c.path === f.path)} isOpen={!shut.has(idOf(f.path))} fold={() => fold(idOf(f.path))} top={top} open={() => open(f)} />
           ))}
         </Fragment>
       ))}
@@ -243,8 +339,7 @@ export function NoFolder({ state }: { state: "none" | "missing" | "plain" }) {
   );
 }
 
-function FileDiffs({ client, threadId, version, file, comments, startOpen, open }: { client: WsClient; threadId: string; version: string; file: ChangedFile; comments: readonly LineComment[]; startOpen: boolean; open: (path: string) => void }) {
-  const [isOpen, setOpen] = useState(startOpen);
+function FileDiffs({ id, client, threadId, version, file, comments, isOpen, fold, top, open }: { id: string; client: WsClient; threadId: string; version: string; file: ChangedFile; comments: readonly LineComment[]; isOpen: boolean; fold: () => void; top: boolean; open: () => void }) {
   const [el, setEl] = useState<HTMLElement | null>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
@@ -255,20 +350,21 @@ function FileDiffs({ client, threadId, version, file, comments, startOpen, open 
   }, [el, near]);
   const slash = file.path.lastIndexOf("/") + 1;
   return (
-    <section ref={setEl} aria-label={file.path}>
-      <h3 className="sticky top-0 z-10 flex min-h-8 items-center gap-2.5 border-b border-line bg-page pr-2 pl-3">
-        <button type="button" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)} title={file.from ? `${file.from} is now ${file.path}` : file.path} className="flex min-h-8 min-w-0 flex-1 items-center gap-2 text-left font-mono text-sm pointer-coarse:min-h-10">
+    <section ref={setEl} data-file={id} aria-label={file.path} className={top ? "scroll-mt-9" : ""}>
+      <h4 className={`sticky z-10 flex min-h-10 items-center gap-2.5 border-b border-line bg-raised pr-2 pl-3 ${top ? "top-9" : "top-0"}`}>
+        <button type="button" aria-expanded={isOpen} onClick={fold} title={file.from ? `${file.from} is now ${file.path}` : file.path} className="flex min-h-9 min-w-0 flex-1 items-center gap-2 text-left text-sm">
           <Icon name={isOpen ? "down" : "right"} size={12} className="text-quiet" />
-          <span className="truncate">
+          <FileKind path={file.path} />
+          <span className="truncate font-medium">
             {file.path.slice(slash)}
-            {slash > 0 && <span className="pl-2 text-xs text-quiet">{file.path.slice(0, slash - 1)}</span>}
+            {slash > 0 && <span className="pl-2 text-xs font-normal text-quiet">{file.path.slice(0, slash - 1)}</span>}
           </span>
         </button>
         {comments.length > 0 && !isOpen && <span className="shrink-0 text-xs text-quiet">{comments.length === 1 ? "1 comment" : `${comments.length} comments`}</span>}
         {KIND[file.kind] && <span className={`shrink-0 text-xs ${file.kind === "deleted" ? "text-bad" : "text-quiet"}`}>{KIND[file.kind]}</span>}
         <PlusMinus plus={file.additions} minus={file.deletions} />
-        {file.kind !== "deleted" && <IconButton icon="file" label={`Open ${file.path}`} onClick={() => open(file.path)} />}
-      </h3>
+        <IconButton icon="split" label={`Open ${file.path.slice(slash)} in Code, before and after`} onClick={open} />
+      </h4>
       {isOpen && (near ? <Diff client={client} threadId={threadId} version={version} file={file} comments={comments} /> : <div style={{ height: Math.min(600, (file.additions + file.deletions) * 22 + 40) }} />)}
     </section>
   );
@@ -278,6 +374,7 @@ function Diff({ client, threadId, version, file, comments }: { client: WsClient;
   const { data, error } = useAnswer(client, "changes.file", { threadId, version, path: file.path, from: file.from }, []);
   const [writing, setWriting] = useState<number | null>(null);
   const lines = data?.state === "lines" ? data.lines : null;
+  const pieces = useMemo(() => (lines ? coloured(lines, file.path) : []), [lines, file.path]);
   const placed = useMemo(() => (lines ? placeComments(lines, comments) : new Map<number, LineComment[]>()), [lines, comments]);
   // The line somebody writes on moves when the file changes.
   const [on, setOn] = useState<DiffLine | null>(null);
@@ -306,7 +403,7 @@ function Diff({ client, threadId, version, file, comments }: { client: WsClient;
         <div className="w-max min-w-full">
           {data.lines.map((l, i) => (
             <div key={i}>
-              <Line line={l} onNumber={setOn} />
+              <Line line={l} pieces={pieces[i]} gap={l.kind === "gap" ? gapText(lines!, i) : undefined} onNumber={setOn} />
               {(placed.has(i) || writing === i) && (
                 <div className="sticky left-0 flex w-[min(100%,34rem)] flex-col gap-1.5 px-4 py-2 font-sans text-base">
                   {placed.get(i)?.map((c) => (
@@ -324,14 +421,15 @@ function Diff({ client, threadId, version, file, comments }: { client: WsClient;
   );
 }
 
-const LOOK = { same: "text-quiet", add: "bg-added text-added-ink", del: "bg-removed text-removed-ink", gap: "text-quiet" };
+const LOOK = { same: "", add: "bg-added", del: "bg-removed", gap: "" };
 const SIGN = { same: "  ", add: "+ ", del: "- ", gap: "" };
-/** Without `onNumber` it is only to read. */
-export const Line = memo(function Line({ line, onNumber, marked = false }: { line: DiffLine; onNumber?: (line: DiffLine, more: boolean) => void; /** Beside a mark, also of several lines. */ marked?: boolean }) {
+const SIGN_TONE = { same: "", add: "text-good", del: "text-bad", gap: "" };
+/** Without `onNumber` it is only to read, without `pieces` in one colour. */
+export const Line = memo(function Line({ line, pieces, gap = "⋯", onNumber, marked = false }: { line: DiffLine; pieces?: readonly Piece[] | undefined; /** What is left out there. */ gap?: string | undefined; onNumber?: (line: DiffLine, more: boolean) => void; /** Beside a mark, also of several lines. */ marked?: boolean }) {
   const at = line.kind === "gap" ? null : sideOf(line);
-  if (at === null) return <div className="px-4 text-quiet">⋯</div>;
+  if (at === null) return <div className="border-y border-line bg-canvas font-sans text-xs leading-6 text-quiet select-none"><span className="sticky left-0 px-4">{gap}</span></div>;
   return (
-    <div className={`group flex gap-3.5 px-4 whitespace-pre ${LOOK[line.kind]} ${marked ? "shadow-[inset_3px_0_0_var(--color-accent)]" : ""}`}>
+    <div className={`group flex gap-3.5 px-4 whitespace-pre [tab-size:4] ${LOOK[line.kind]} ${marked ? "shadow-[inset_3px_0_0_var(--color-accent)]" : ""}`}>
       {onNumber ? (
         <button type="button" aria-label={`Comment on line ${at.line}`} title="Comment on this line" onClick={(e) => onNumber(line, e.shiftKey)} className="relative w-9 shrink-0 text-right text-quiet select-none hover:text-ink focus-visible:text-ink">
           <span className="absolute inset-y-0 left-0 hidden items-center group-hover:flex">
@@ -343,8 +441,8 @@ export const Line = memo(function Line({ line, onNumber, marked = false }: { lin
         <span className="w-9 shrink-0 text-right text-quiet select-none">{at.line}</span>
       )}
       <span>
-        {SIGN[line.kind]}
-        {line.text}
+        <span className={SIGN_TONE[line.kind]}>{SIGN[line.kind]}</span>
+        {pieces ? <Coloured pieces={pieces} side={line.kind === "add" || line.kind === "del" ? line.kind : undefined} /> : line.text}
       </span>
     </div>
   );

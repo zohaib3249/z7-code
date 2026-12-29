@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Highlighted, type TokenKind } from "../../logic/highlight.ts";
+import { Highlighted } from "../../logic/highlight.ts";
+import { Coloured } from "./Coloured.tsx";
 
 const ROW = 22;
 const SPARE = 20;
 const MAX_LETTERS = 5000;
-const COLOUR: Record<TokenKind, string> = { comment: "text-quiet italic", string: "text-added-ink", number: "text-ask", keyword: "text-violet", type: "text-accent", call: "text-accent", tag: "text-teal", attribute: "text-accent", heading: "font-medium", plain: "" };
 
 export interface Marked {
   from: number;
@@ -58,11 +58,7 @@ export function CodeView({ text, path, marked, onMark, goTo }: { text: string; p
               <span className="text-quiet"> … {(line.length - MAX_LETTERS).toLocaleString("en")} more letters</span>
             </>
           ) : (
-            code.tokens(i).map((t, k) => (
-              <span key={k} className={COLOUR[t.kind]}>
-                {t.text}
-              </span>
-            ))
+            <Coloured pieces={code.tokens(i)} />
           )}
         </span>
       </div>,

@@ -18,7 +18,7 @@ const SIDE = "z7:side-by-side";
 const compareLook = (look: EditorLook) => ({ ...pickedLook(look, innerWidth), minimap: { enabled: false } });
 
 /** One file in two versions. Where the right one is the file itself, it can be changed right here. */
-export function Compare({ client, threadId, desk, diff, staged, locked, back, close, open, openHistory }: { client: WsClient; threadId: string; desk: Desk; diff: DiffOf; /** Some of it is in the next commit: that is what "now" is compared with. */ staged: boolean; locked: boolean; back: boolean; close: () => void; open: (path: string, line: number | null) => void; openHistory: (path: string) => void }) {
+export function Compare({ client, threadId, desk, diff, staged, locked, back, decide, close, open, openHistory }: { client: WsClient; threadId: string; desk: Desk; diff: DiffOf; /** Some of it is in the next commit: that is what "now" is compared with. */ staged: boolean; locked: boolean; back: boolean; /** Accepts the file, or takes it back. Null = not here. */ decide: { text: string; title: string; run: () => void; off: boolean } | null; close: () => void; open: (path: string, line: number | null) => void; openHistory: (path: string) => void }) {
   const { of, path, from } = diff;
   const live = of === "now" || of === "branch";
   const before = of === "now" ? "staged" : of === "staged" ? "head" : of === "branch" ? "start" : `${of.commit}^`;
@@ -112,6 +112,11 @@ export function Compare({ client, threadId, desk, diff, staged, locked, back, cl
         {live && doc?.unsaved && (
           <Button className="min-h-7! px-2.5! text-xs!" disabled={doc.saving === "now" || doc.theirs !== null} title={`Save (${keyName("⌘S", "Ctrl+S")})`} onClick={() => void desk.save(path)}>
             {doc.saving === "waiting" ? "Saved when connected" : "Save"}
+          </Button>
+        )}
+        {decide && (
+          <Button className="min-h-7! px-2.5! text-xs!" disabled={decide.off} title={decide.title} onClick={decide.run}>
+            {decide.text}
           </Button>
         )}
         {!back && <IconButton icon="close" label="Close" className="size-7!" onClick={close} />}

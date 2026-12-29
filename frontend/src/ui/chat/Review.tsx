@@ -1,22 +1,26 @@
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import type { LineComment, ReviewFile } from "../../../../shared/protocol.ts";
+import { Fragment, use, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import type { LineComment, Review as ReviewState, ReviewFile } from "../../../../shared/protocol.ts";
 import { plainError } from "../../logic/errors.ts";
+import { inTreeOrder } from "../../logic/fileTree.ts";
 import { byRepo } from "../../logic/repos.ts";
 import { type At, commitsOf, doneText, filesText, forAll, listed, progress, shownOf, total } from "../../logic/review.ts";
+import type { DiffOf } from "../../logic/route.ts";
 import { nameOf } from "../../logic/tree.ts";
 import { useWho } from "../../logic/who.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Blank, Button, Dialog, ErrorText, IconButton, Menu, type MenuItem, TextField } from "../bits.tsx";
 import { SECRET, Sure } from "../code/CommitBox.tsx";
 import { Row, Small } from "../code/Commits.tsx";
-import { Divider, useSize } from "../Divider.tsx";
-import { useAnswers, useConnection, useWidth } from "../hooks.ts";
+import { useAnswers, useConnection } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
+import { NOT_FOR_US, Whole } from "../WholeScreen.tsx";
 import { PlusMinus } from "./Changed.tsx";
+import { ChangedTree } from "./ChangedTree.tsx";
 import { Comment, RepoName } from "./Changes.tsx";
 import { CommitPart, CommitWords, type Named, useCommits } from "./ReviewCommit.tsx";
 import { FileView, type What } from "./ReviewFile.tsx";
 import { doneOf, Progress, type RepoHere, RepoPart } from "./ReviewRepo.tsx";
+import { Split } from "./Split.tsx";
 
 const KEYS: [keys: string, what: string][] = [
   ["J, K", "Next and previous change"],
@@ -30,9 +34,7 @@ const KEYS: [keys: string, what: string][] = [
 ];
 /** With more files a name is typed quicker than found. */
 const FIND_FROM = 20;
-/** The list stands beside the file from this width on. */
-const BESIDE = 760;
-/** What was open in a chat's Changes, for when the user comes back to the tab. */
+/** What was opened last from a chat's Changes, to find it again when the user comes back. */
 const places = new Map<string, At & { repo: string }>();
 /** The repo the address named last. It counts once, so what the user picks after it stays. */
 const named = new Map<string, string | null>();
@@ -53,16 +55,19 @@ export interface Many {
 }
 
 /** What is in no commit yet, in every repo of the chat: read it, accept or reject it in any size, and commit what is accepted. */
-export function Review({ client, threadId, repos: given, many, locked, open, toBranch, toChat, tabs, notices }: { client: WsClient; threadId: string; repos: readonly RepoGiven[]; many: Many | null; /** In the archive: only to read. */ locked: boolean; open: (repo: string, path: string) => void; toBranch: () => void; toChat: () => void; /** The switch to the whole branch. */ tabs: ReactNode; /** About the files of one repo. */ notices: (repo: string) => ReactNode }) {
+export function Review({ client, threadId, repos: given, many, locked, whole, open, toBranch, toChat, tabs, notices }: { client: WsClient; threadId: string; repos: readonly RepoGiven[]; many: Many | null; /** In the archive: only to read. */ locked: boolean; /** All changes are shown beside the list. Else it is only the list. */ whole: boolean; /** One file, before and after. */ open: (repo: string, diff: DiffOf) => void; toBranch: () => void; toChat: () => void; /** The switch to the whole branch. */ tabs: ReactNode; /** About the files of one repo. */ notices: (repo: string) => ReactNode }) {
   const { of, refresh } = useAnswers(client, "code.review", given.filter((r) => many === null || r.list?.state === "ready").map((r) => r.id), ["files"]);
-  const repos = given.map((r): RepoHere & { comments: readonly LineComment[] } => ({ ...r, review: of[r.id]?.data ?? null, error: of[r.id]?.error ?? null }));
+  const repos = given.map((r): RepoHere & { comments: readonly LineComment[] } => ({ ...r, review: inOrderOfTree(of[r.id]?.data ?? null), error: of[r.id]?.error ?? null }));
   const reviewOf = (repo: string) => repos.find((r) => r.id === repo)?.review ?? null;
   const connected = useConnection(client) === "open";
   const [picked, setPicked] = useState<(At & { repo: string }) | null>(() => places.get(threadId) ?? null);
   const was = useRef(0);
-  /** Folded: the repo. Opened: what is accepted in it. */
+  /** Folded repos. */
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
-  const [showAccepted, setShowAccepted] = useState<ReadonlySet<string>>(new Set());
+  /** By list ("repo accepted"), what the user folded or opened. Else it goes by what is left to do. */
+  const [groups, setGroups] = useState<ReadonlyMap<string, boolean>>(new Map());
+  /** Files that are folded among all changes. */
+  const [shut, setShut] = useState<ReadonlySet<string>>(new Set());
   const [find, setFind] = useState("");
   const [asking, setAsking] = useState<{ kind: "all"; of: OfOne[] } | { kind: "secret"; run: () => void } | { kind: "keys" } | null>(null);
   const [said, setSaid] = useState<{ words: string; bad: boolean } | null>(null);
@@ -73,16 +78,18 @@ export function Review({ client, threadId, repos: given, many, locked, open, toB
   const [together, setTogether] = useState<{ repo: string; id: string }[]>([]);
   const [, hide] = useState(0);
   const [el, setEl] = useState<HTMLElement | null>(null);
-  const beside = useWidth(el) >= BESIDE;
-  const [listWidth, setListWidth] = useSize("changes-list-width", many ? 300 : 270, 180, () => (el?.clientWidth ?? 800) / 2);
-  const [listHeight, setListHeight] = useSize(many ? "changes-repos-height" : "changes-list-height", many ? 320 : 176, 72, () => (el?.clientHeight ?? 700) * 0.6);
+  /** A file that should come to the top. A new object goes there again. */
+  const [goal, setGoal] = useState<{ id: string } | null>(null);
+  const keysOf = useRef(new Map<string, (e: KeyboardEvent) => void>());
   const view = useRef<HTMLDivElement>(null);
 
-  const shown = shownOf(repos, picked, was.current);
+  const shown = whole ? shownOf(repos, picked, was.current) : null;
+  useLayoutEffect(() => {
+    if (goal) view.current?.querySelector(`[data-file="${CSS.escape(goal.id)}"]`)?.scrollIntoView({ block: "start" });
+  }, [goal]);
   useEffect(() => {
     if (!shown) return;
     was.current = shown.index;
-    places.set(threadId, { repo: shown.repo, accepted: shown.accepted, path: shown.path });
   });
   useEffect(() => {
     const all = Object.entries(of).flatMap(([id, a]) => (a?.data ? [...a.data.open.map(keyOf(id, false)), ...a.data.accepted.map(keyOf(id, true))] : []));
@@ -93,8 +100,6 @@ export function Review({ client, threadId, repos: given, many, locked, open, toB
     if (named.get(threadId) === at) return;
     named.set(threadId, at);
     if (at === null || !el) return;
-    was.current = 0;
-    setPicked({ repo: at, accepted: false, path: "" });
     requestAnimationFrame(() => el.querySelector(`[data-repo="${at}"]`)?.scrollIntoView({ block: "nearest" }));
   }, [threadId, at, el]);
 
@@ -184,10 +189,25 @@ export function Review({ client, threadId, repos: given, many, locked, open, toB
   const inOrder = (accepted: boolean) => repos.flatMap((r) => (r.review ? byRepo(accepted ? r.review.accepted : r.review.open, r.review.inner).flatMap((i) => i.files.map((file) => ({ repo: r.id, file }))) : []));
   const openFiles = inOrder(false);
   const acceptedFiles = inOrder(true);
+  const groupOpen = (repo: (typeof repos)[number], accepted: boolean) => groups.get(`${repo.id} ${accepted}`) ?? (!accepted || repo.review?.open.length === 0);
+  const setGroup = (repo: string, accepted: boolean, on: boolean) => setGroups((g) => new Map([...g, [`${repo} ${accepted}`, on]]));
   const pick = (repo: string, accepted: boolean, path: string) => {
     if (folded.has(repo)) fold(repo);
+    setGroup(repo, accepted, true);
     setPicked({ repo, accepted, path });
+    const id = idOf(repo, accepted, path);
+    setShut((s) => new Set([...s].filter((x) => x !== id)));
+    setGoal({ id });
   };
+  /** From the list: among all changes, or on its own, before and after. */
+  const see = (repo: string, accepted: boolean, f: ReviewFile) => {
+    if (whole) return pick(repo, accepted, f.path);
+    const at = { repo, accepted, path: f.path };
+    places.set(threadId, at);
+    setPicked(at);
+    openOne(repo, accepted, f);
+  };
+  const openOne = (repo: string, accepted: boolean, f: ReviewFile) => open(repo, { of: accepted ? "staged" : "now", path: f.path, from: f.from });
   const fold = (repo: string) => setFolded(toggled(folded, repo));
   const go = (step: 1 | -1): boolean => {
     const list = shown?.accepted ? acceptedFiles : openFiles;
@@ -200,7 +220,8 @@ export function Review({ client, threadId, repos: given, many, locked, open, toB
   const loading = many !== null && count === 0 && repos.some((r) => !r.review && !r.error && (r.list === null || r.list.state === "ready"));
   const typed = find.toLowerCase().split(/\s+/).filter(Boolean);
   const fits = (f: ReviewFile) => typed.every((w) => f.path.toLowerCase().includes(w));
-  const row = (repo: (typeof repos)[number], f: ReviewFile, accepted: boolean) => {
+  const now = whole ? shown : picked;
+  const row = (repo: (typeof repos)[number], f: ReviewFile, accepted: boolean, depth: number) => {
     const isOff = off || settled.has(keyOf(repo.id, accepted)(f));
     const n = repo.comments.filter((c) => c.path === f.path).length;
     const one = [{ repo: repo.id, files: [f] }];
@@ -211,8 +232,9 @@ export function Review({ client, threadId, repos: given, many, locked, open, toB
         from={f.from}
         kind={f.kind}
         secret={f.secret}
-        on={shown?.repo === repo.id && shown.accepted === accepted && shown.path === f.path}
-        open={() => pick(repo.id, accepted, f.path)}
+        depth={depth}
+        on={now?.repo === repo.id && now.accepted === accepted && now.path === f.path}
+        open={() => see(repo.id, accepted, f)}
         end={
           <span className="flex shrink-0 items-center gap-2 group-focus-within:hidden group-hover:hidden pointer-coarse:hidden">
             {n > 0 && (
@@ -226,7 +248,7 @@ export function Review({ client, threadId, repos: given, many, locked, open, toB
         }
       >
         {locked ? null : accepted ? (
-          <Small icon="minus" label="Take back" disabled={isOff} onClick={() => decide("takeBack", one)} />
+          <Small icon="minus" label="Take back" disabled={isOff} onClick={() => (setGroup(repo.id, true, true), decide("takeBack", one))} />
         ) : (
           <>
             {!f.clash && <Small icon="undo" label="Reject this file" disabled={isOff} onClick={() => decide("reject", one)} />}
@@ -240,65 +262,60 @@ export function Review({ client, threadId, repos: given, many, locked, open, toB
   const filesOf = (repo: (typeof repos)[number]) => {
     const { review } = repo;
     if (!review) return <p className="px-1.5 py-1 text-sm text-quiet">Loading…</p>;
-    const rows = (files: readonly ReviewFile[], accepted: boolean) =>
-      byRepo(files.filter(fits), review.inner).map((r) => (
-        <Fragment key={r.path}>
-          {review.inner.length > 0 && <RepoName repo={r} className="px-1.5 pt-1.5 pb-0.5" />}
-          {r.files.map((f) => row(repo, f, accepted))}
-        </Fragment>
-      ));
-    const isShown = shown?.repo === repo.id && shown.accepted;
-    const isOpen = showAccepted.has(repo.id) || isShown;
+    const list = (files: readonly ReviewFile[], accepted: boolean) => {
+      if (files.length === 0) return null;
+      const isOpen = find !== "" || groupOpen(repo, accepted);
+      return (
+        <section>
+          <h4>
+            <button type="button" aria-expanded={isOpen} onClick={() => setGroup(repo.id, accepted, !isOpen)} className="flex h-7 w-full items-center gap-1.5 rounded-sm px-1.5 text-left text-xs text-quiet hover:text-ink pointer-coarse:h-10">
+              <Icon name={isOpen ? "down" : "right"} size={12} />
+              {accepted ? "Accepted" : "To review"}
+              <span className="tabular-nums">{files.length}</span>
+            </button>
+          </h4>
+          {isOpen && (
+            <div data-files>
+              {byRepo(files.filter(fits), review.inner).map((r) => (
+                <Fragment key={r.path}>
+                  {review.inner.length > 0 && <RepoName repo={r} className="px-1.5 pt-1.5 pb-0.5" />}
+                  <ChangedTree files={r.files} root={r.path} all={find !== ""} row={(f, depth) => row(repo, f, accepted, depth)} />
+                </Fragment>
+              ))}
+            </div>
+          )}
+        </section>
+      );
+    };
     return (
       <>
-        <div data-files>{rows(review.open, false)}</div>
-        {review.accepted.length > 0 && (
-          <>
-            <button
-              type="button"
-              aria-expanded={isOpen}
-              onClick={(e) => {
-                const button = e.currentTarget;
-                if (isShown) setPicked(null);
-                if (isOpen === showAccepted.has(repo.id)) setShowAccepted(toggled(showAccepted, repo.id));
-                if (!isOpen) requestAnimationFrame(() => button.scrollIntoView({ block: many ? "nearest" : "start" }));
-              }}
-              className="mt-1 scroll-mt-9 flex h-7 w-full items-center gap-1.5 rounded-sm px-1.5 text-left text-xs text-quiet hover:text-ink pointer-coarse:h-10"
-            >
-              <Icon name={isOpen ? "down" : "right"} size={12} />
-              Accepted {review.accepted.length}
-            </button>
-            {isOpen && <div data-files>{rows(review.accepted, true)}</div>}
-          </>
-        )}
+        {list(review.open, false)}
+        {list(review.accepted, true)}
         {review.more > 0 && <p className="px-1.5 py-2 text-xs text-quiet">{filesText(review.more)} more {review.more === 1 ? "is" : "are"} not listed. They show up once these are decided.</p>}
       </>
     );
   };
-  const listKeys = (e: KeyboardEvent<HTMLElement>) => {
-    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || (e.target as HTMLElement).closest("textarea, input, [popover]")) return;
-    const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[data-files] > div > button:first-child")];
-    const next = buttons[buttons.indexOf(document.activeElement as HTMLButtonElement) + (e.key === "ArrowDown" ? 1 : -1)];
-    if (!next) return;
-    e.preventDefault();
-    next.focus();
-    next.click();
-  };
   const isSettled = shown !== null && settled.has(keyOf(shown.repo, shown.accepted)(shown.file));
   const keys = (e: KeyboardEvent) => {
-    if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input, textarea, select, dialog, [popover]")) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest(NOT_FOR_US)) return;
     const { key } = e;
     const one = shown && [{ repo: shown.repo, files: [shown.file] }];
-    if (key === "]" || key === "[") go(key === "]" ? 1 : -1);
+    if (whole && (key === "]" || key === "[")) go(key === "]" ? 1 : -1);
     else if (key === "u") undo();
     else if (one && !isSettled && key === "A") decide(shown.accepted ? "takeBack" : "accept", one);
     else if (one && !shown.accepted && !shown.file.clash && !isSettled && key === "R") decide("reject", one);
-    else return;
+    else {
+      const its = shown && keysOf.current.get(idOf(shown.repo, shown.accepted, shown.path));
+      if (its) return its(e);
+      // It is folded, or not read yet.
+      if (!shown || (key !== "j" && key !== "k")) return;
+      go(key === "j" ? 1 : -1);
+    }
     e.preventDefault();
   };
   const waiting = (r: (typeof repos)[number], to?: string) => {
     const has = (path: string, accepted: boolean) => (accepted ? r.review?.accepted : r.review?.open)?.some((f) => f.path === path) === true;
-    return r.comments.length > 0 && <Waiting client={client} threadId={r.id} comments={r.comments} elsewhere={r.comments.filter((c) => !has(c.path, false) && !has(c.path, true))} pick={(path) => pick(r.id, !has(path, false), path)} {...(to === undefined ? {} : { to })} />;
+    return r.comments.length > 0 && <Waiting client={client} threadId={r.id} comments={r.comments} elsewhere={r.comments.filter((c) => !has(c.path, false) && !has(c.path, true))} pick={(path) => see(r.id, !has(path, false), (has(path, false) ? r.review!.open : r.review!.accepted).find((f) => f.path === path)!)} {...(to === undefined ? {} : { to })} />;
   };
   const commits: Named[] = many ? repos.flatMap((r) => commitsOf(r).map((c) => ({ ...c, name: c.path === "" ? r.name : `${r.name}, ${c.path}` }))) : [];
   const ready = commits.filter((c) => (c.files > 0 || c.merge) && c.not === null);
@@ -321,17 +338,109 @@ export function Review({ client, threadId, repos: given, many, locked, open, toB
       ...(to ? [{ text: "Write to its agent", onPick: to }] : []),
     ];
   };
+  const everyId = [...openFiles.map((f) => idOf(f.repo, false, f.file.path)), ...acceptedFiles.map((f) => idOf(f.repo, true, f.file.path))];
+  const allShut = everyId.length > 0 && everyId.every((id) => shut.has(id));
+  const files = (r: (typeof repos)[number], accepted: boolean) => {
+    const review = r.review!;
+    const list = accepted ? review.accepted : review.open;
+    if (list.length === 0) return null;
+    const isOpen = groupOpen(r, accepted);
+    return (
+      <section aria-label={accepted ? "Accepted" : "To review"}>
+        {(accepted || review.accepted.length > 0) && (
+          <h4 className="border-b border-line">
+            <button type="button" aria-expanded={isOpen} onClick={() => setGroup(r.id, accepted, !isOpen)} className="flex min-h-9 w-full items-center gap-2 px-3 text-left text-sm text-quiet hover:text-ink">
+              <Icon name={isOpen ? "down" : "right"} size={12} />
+              {accepted ? "Accepted" : "To review"}
+              <span className="tabular-nums">{list.length}</span>
+            </button>
+          </h4>
+        )}
+        {isOpen &&
+          byRepo(list, review.inner).map((i) => (
+            <Fragment key={i.path}>
+              {review.inner.length > 0 && <RepoName repo={i} className="border-b border-line px-3 py-2" />}
+              {i.files.map((f) => {
+                const id = idOf(r.id, accepted, f.path);
+                return (
+                  <FileView
+                    key={id}
+                    id={id}
+                    client={client}
+                    threadId={r.id}
+                    accepted={accepted}
+                    file={f}
+                    comments={r.comments.filter((c) => c.path === f.path)}
+                    off={off}
+                    isSettled={settled.has(keyOf(r.id, accepted)(f))}
+                    locked={locked}
+                    isNow={shown !== null && idOf(shown.repo, shown.accepted, shown.path) === id}
+                    top={many !== null}
+                    folded={shut.has(id)}
+                    fold={() => setShut(toggled(shut, id))}
+                    use={() => (picked?.repo === r.id && picked.accepted === accepted && picked.path === f.path) || setPicked({ repo: r.id, accepted, path: f.path })}
+                    decide={(what, lines, version) => decide(what, [{ repo: r.id, files: [f] }], { lines, ...(version === undefined ? {} : { version }) })}
+                    go={go}
+                    open={() => openOne(r.id, accepted, f)}
+                    onKeys={(run) => (run ? keysOf.current.set(id, run) : keysOf.current.delete(id))}
+                  />
+                );
+              })}
+            </Fragment>
+          ))}
+      </section>
+    );
+  };
+  const pane = (
+    <div ref={view} data-pane tabIndex={0} role="region" aria-label="All changes" className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-10 outline-none">
+      {loading ? null : many && count === 0 ? (
+        <Blank title="Nothing to review">
+          <p className="text-quiet">Changes show up here as soon as a file is different from the last commit.</p>
+          <Button onClick={toBranch}>Show the whole branches</Button>
+        </Blank>
+      ) : (
+        repos.map((r) => {
+          if (!many) return <Fragment key={r.id}>{r.review && [files(r, false), files(r, true)].map((x, i) => <Fragment key={i}>{x}</Fragment>)}</Fragment>;
+          if (!r.review || r.review.open.length + r.review.accepted.length === 0) return null;
+          const isOpen = !folded.has(r.id);
+          return (
+            <section key={r.id} aria-label={r.name}>
+              <h3 className="sticky top-0 z-20 border-b border-line bg-canvas">
+                <button type="button" aria-expanded={isOpen} onClick={() => fold(r.id)} className="flex h-9 w-full min-w-0 items-center gap-2 px-3 text-left">
+                  <Icon name={isOpen ? "down" : "right"} size={12} className="shrink-0 text-quiet" />
+                  <span className="shrink-0 font-medium">{r.name}</span>
+                  {r.place.branch !== null && <span className="min-w-0 truncate font-mono text-xs text-quiet">{r.place.branch}</span>}
+                  <span className="ml-auto shrink-0 text-xs text-quiet">{progress(r.review).words}</span>
+                </button>
+              </h3>
+              {isOpen && files(r, false)}
+              {isOpen && files(r, true)}
+            </section>
+          );
+        })
+      )}
+    </div>
+  );
   return (
     <div ref={setEl} onKeyDown={keys} className="flex min-h-0 flex-1 flex-col">
       <Bar>
         {tabs}
         <span className="min-w-0 flex-1" />
+        {whole ? (
+          count > 0 && (
+            <Button look="quiet" className="px-2.5! max-sm:hidden" onClick={() => setShut(allShut ? new Set() : new Set(everyId))}>
+              {allShut ? "Open all files" : "Fold all files"}
+            </Button>
+          )
+        ) : (
+          <SeeAll />
+        )}
         {!locked && openFiles.length > 0 && (
           <Button className="px-2.5!" disabled={off} onClick={() => all("accept")}>
             Accept all
           </Button>
         )}
-        <Menu label="More" className="pointer-coarse:size-10!" items={[...(!locked && openFiles.length > 0 ? [{ text: "Reject all…", onPick: () => all("reject"), tone: "bad" as const }] : []), ...(!locked && acceptedFiles.length > 0 ? [{ text: "Take back all that is accepted", onPick: () => decide("takeBack", repos.map((r) => ({ repo: r.id, files: r.review?.accepted ?? [] }))) }] : []), ...(many?.connect ? [{ text: "Add another repo", onPick: many.connect }] : []), { text: "Keys", onPick: () => setAsking({ kind: "keys" }) }]} />
+        <Menu label="More" className="pointer-coarse:size-10!" items={[...(!locked && openFiles.length > 0 ? [{ text: "Reject all…", onPick: () => all("reject"), tone: "bad" as const }] : []), ...(!locked && acceptedFiles.length > 0 ? [{ text: "Take back all that is accepted", onPick: () => decide("takeBack", repos.map((r) => ({ repo: r.id, files: r.review?.accepted ?? [] }))) }] : []), ...(many?.connect ? [{ text: "Add another repo", onPick: many.connect }] : []), ...(whole ? [{ text: "Keys", onPick: () => setAsking({ kind: "keys" }) }] : [])]} />
       </Bar>
       {!many && (
         <>
@@ -346,8 +455,9 @@ export function Review({ client, threadId, repos: given, many, locked, open, toB
           <Button onClick={toBranch}>Show the whole branch</Button>
         </Blank>
       ) : (
-        <div className={`flex min-h-0 flex-1 ${beside ? "" : "flex-col"}`}>
-          <nav aria-label="Changed files" onKeyDown={listKeys} style={beside ? { width: listWidth } : { maxHeight: listHeight }} className="shrink-0 overflow-y-auto px-2.5 pb-1.5">
+        <Split
+          pane={whole ? pane : null}
+          list={<>
             <div className="sticky top-0 z-10 -mx-2.5 bg-page px-4 pt-1.5 pb-1">
               <p role="status" className="text-xs text-quiet">
                 {loading ? "Loading…" : many && count === 0 && !repos.some((r) => r.review) ? "Nothing to review yet" : words}
@@ -372,40 +482,8 @@ export function Review({ client, threadId, repos: given, many, locked, open, toB
                 Add another repo or folder
               </Button>
             )}
-          </nav>
-          {beside ? <Divider label="Width of the list of files" size={listWidth} onSize={setListWidth} grows="right" /> : <Divider label="Height of the list of files" size={listHeight} onSize={setListHeight} grows="down" />}
-          {shown ? (
-            <FileView
-              key={`${shown.repo} ${shown.accepted} ${shown.path}`}
-              client={client}
-              threadId={shown.repo}
-              of={many ? (repos.find((r) => r.id === shown.repo)?.name ?? null) : null}
-              accepted={shown.accepted}
-              file={shown.file}
-              comments={repos.find((r) => r.id === shown.repo)!.comments.filter((c) => c.path === shown.path)}
-              off={off}
-              isSettled={isSettled}
-              locked={locked}
-              region={view}
-              decide={(what, lines, version) => decide(what, [{ repo: shown.repo, files: [shown.file] }], { lines, ...(version === undefined ? {} : { version }) })}
-              go={go}
-              open={() => open(shown.repo, shown.path)}
-            />
-          ) : (
-            <div ref={view} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 overflow-y-auto outline-none">
-              {loading ? null : many && count === 0 ? (
-                <Blank title="Nothing to review">
-                  <p className="text-quiet">Changes show up here as soon as a file is different from the last commit.</p>
-                  <Button onClick={toBranch}>Show the whole branches</Button>
-                </Blank>
-              ) : (
-                <Blank title={many ? "All of it is accepted" : words}>
-                  <p className="text-quiet">{many ? "Write what changes in each repo, then commit." : "Write below what they change, then commit."}</p>
-                </Blank>
-              )}
-            </div>
-          )}
-        </div>
+          </>}
+        />
       )}
       {rejected.length > 0 && !locked && (
         <div className="flex min-h-9 items-center gap-2 border-t border-line pr-2 pl-4 text-sm">
@@ -467,6 +545,19 @@ export function Review({ client, threadId, repos: given, many, locked, open, toB
   );
 }
 
+const ordered = new WeakMap<ReviewState, ReviewState>();
+/** Its files as they stand in the list, so "next" is the one below. */
+function inOrderOfTree(review: ReviewState | null): ReviewState | null {
+  if (!review) return null;
+  const known = ordered.get(review);
+  if (known) return known;
+  const sort = (files: readonly ReviewFile[]) => byRepo(files, review.inner).flatMap((r) => inTreeOrder(r.files));
+  const made = { ...review, open: sort(review.open), accepted: sort(review.accepted) };
+  ordered.set(review, made);
+  return made;
+}
+/** One file in the page. */
+const idOf = (repo: string, accepted: boolean, path: string) => `${repo} ${accepted} ${path}`;
 const keyOf = (repo: string, accepted: boolean) => (f: ReviewFile) => `${repo} ${accepted} ${f.path} ${f.version}`;
 const toggled = (set: ReadonlySet<string>, id: string): ReadonlySet<string> => (set.has(id) ? new Set([...set].filter((x) => x !== id)) : new Set([...set, id]));
 /** What "all" leaves for the user to decide. */
@@ -476,13 +567,26 @@ const leftOut = (repos: readonly RepoHere[]): ReviewFile[] =>
     const files = forAll(open);
     return open.filter((f) => !files.includes(f));
   });
-const Bar = ({ children }: { children: ReactNode }) => <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-line py-1.5 pr-2.5 pl-4">{children}</div>;
+export const Bar = ({ children }: { children: ReactNode }) => <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-line py-1.5 pr-2.5 pl-4">{children}</div>;
 const ErrorNote = ({ children }: { children: string | null }) =>
   children ? (
     <div className="border-b border-line px-4 py-2">
       <ErrorText>{children}</ErrorText>
     </div>
   ) : null;
+
+/** Opens all changes on the whole screen. */
+export function SeeAll() {
+  const page = use(Whole);
+  return (
+    page && (
+      <Button className="px-2.5!" title="All changed files on one page, on the whole screen" onClick={page.open}>
+        <Icon name="full" size={14} />
+        See all changes
+      </Button>
+    )
+  );
+}
 
 /** Comments that go along with the next message, also those on files that are not in the list. */
 function Waiting({ client, threadId, comments, elsewhere, pick, to }: { client: WsClient; threadId: string; comments: readonly LineComment[]; elsewhere: readonly LineComment[]; pick: (path: string) => void; /** Who gets them. Left out = whoever answers in this chat. */ to?: string }) {

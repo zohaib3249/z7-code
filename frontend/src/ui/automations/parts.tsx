@@ -10,6 +10,7 @@ import { goTo, useAnswer, useNow, useOnce } from "../hooks.ts";
 import { ReplyText, replyKey } from "../inbox/DecisionView.tsx";
 import { useKept } from "../inbox/kept.ts";
 import { useSay } from "../inbox/parts.tsx";
+import { Said } from "../reviews/parts.tsx";
 
 const INK: Record<WatchedEvent["tone"], string> = { person: "text-ink", agent: "text-accent", bad: "text-bad", quiet: "text-quiet" };
 /** What the user finds behind the button. */
@@ -56,6 +57,8 @@ export function DraftReply({ client, id, view, connected }: { client: WsClient; 
 
 function Event({ e, now }: { e: WatchedEvent; now: Date }) {
   const [whole, setWhole] = useState(false);
+  // What a person wrote has lists and code in it. What the app says about it is one plain line.
+  const person = e.tone === "person";
   const text = visible(e.text);
   const long = text.length > 420 || text.split("\n").length > 6;
   return (
@@ -63,14 +66,20 @@ function Event({ e, now }: { e: WatchedEvent; now: Date }) {
       <span className={`w-[104px] shrink-0 truncate pt-px text-sm font-medium ${INK[e.tone]}`} title={e.who}>
         {e.who}
       </span>
-      <span className="min-w-0 flex-[1_1_240px]">
-        <span className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${long && !whole ? "line-clamp-5" : ""} ${e.tone === "quiet" ? "text-quiet" : ""}`}>{text}</span>
+      <div className="min-w-0 flex-[1_1_240px]">
+        {person ? (
+          <div className={long && !whole ? "max-h-32 overflow-hidden mask-b-from-60%" : ""}>
+            <Said exact={e.key.startsWith("jira:")}>{e.text}</Said>
+          </div>
+        ) : (
+          <span className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${long && !whole ? "line-clamp-5" : ""} ${e.tone === "quiet" ? "text-quiet" : ""}`}>{text}</span>
+        )}
         {long && (
           <button type="button" onClick={() => setWhole(!whole)} className="text-sm text-quiet underline underline-offset-2 hover:text-ink">
             {whole ? "Show less" : "Show all of it"}
           </button>
         )}
-      </span>
+      </div>
       <span className="pt-0.5 text-xs whitespace-nowrap text-quiet">
         {e.url && /^https?:/.test(e.url) ? (
           <a href={e.url} target="_blank" rel="noopener noreferrer" className="hover:text-ink hover:underline">

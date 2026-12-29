@@ -58,7 +58,7 @@ export class FakeJira {
     if (what === "token") this.tokenWorks = patch.works;
     else if (what === "boards") this.boards = patch.boards;
     else if (what === "say") this.say(key, PRIYA, words(text, mention ? ME : undefined));
-    else if (what === "add") this.add({ key, ...patch, description: words(text ?? "") });
+    else if (what === "add") this.add({ key, description: words(text ?? ""), ...patch });
     else Object.assign(this.tickets.find((t) => t.key === key)!, patch, { updated: new Date().toISOString() });
   }
   private readonly server = createServer((req, res) => {

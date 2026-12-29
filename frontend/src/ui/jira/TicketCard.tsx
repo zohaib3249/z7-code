@@ -11,7 +11,8 @@ import { BUTTON, CARD, DraftReply, Empty, PILL, Story, Waits } from "../automati
 import { Button, ErrorText, IconButton, Link, Pill } from "../bits.tsx";
 import { goTo, useAction, useAnswer, useNow, useOnce, useShell } from "../hooks.ts";
 import { useKept } from "../inbox/kept.ts";
-import { Outside, Part, Words } from "../inbox/parts.tsx";
+import { Outside, Part } from "../inbox/parts.tsx";
+import { Said } from "../reviews/parts.tsx";
 import { Select } from "../Select.tsx";
 import { AREA } from "../skills/frame.tsx";
 import { PHASE } from "./TicketPicker.tsx";
@@ -115,7 +116,7 @@ function Asked({ text }: { text: string }) {
   return (
     <div className="flex flex-col items-start gap-1">
       <div className={long && !whole ? "max-h-72 overflow-hidden mask-b-from-70%" : ""}>
-        <Words>{text}</Words>
+        <Said exact>{text}</Said>
       </div>
       {long && (
         <button type="button" aria-expanded={whole} onClick={() => setWhole(!whole)} className="text-sm text-quiet underline underline-offset-2 hover:text-ink">

@@ -10,10 +10,10 @@ import { PlusMinus } from "../chat/Changed.tsx";
 import { Outside } from "../inbox/parts.tsx";
 import type { PullLook } from "./pullLook.ts";
 
-/** What Claude or the author wrote, with its lists, names of code and links. */
-export const Said = ({ children, className = "text-base" }: { children: string; className?: string }) => (
+/** What Claude or the author wrote, with its lists, names of code and links. `exact` = not from GitHub, so signs like <p> are meant. */
+export const Said = ({ children, className = "text-base", exact = false }: { children: string; className?: string; exact?: boolean }) => (
   <div className={`prose-chat min-w-0 [&_p]:whitespace-pre-line ${className}`}>
-    <Markdown {...markdownOptions}>{visible(readable(children))}</Markdown>
+    <Markdown {...markdownOptions}>{visible(exact ? children : readable(children))}</Markdown>
   </div>
 );
 

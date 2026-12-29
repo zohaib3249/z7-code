@@ -20,8 +20,13 @@ function inline(n: AdfNode): string {
     case "text": {
       let t = n.text ?? "";
       const link = n.marks?.find((m) => m.type === "link")?.attrs?.href;
-      if (n.marks?.some((m) => m.type === "code")) t = `\`${t}\``;
-      else if (n.marks?.some((m) => m.type === "strong") && t.trim() !== "") t = `**${t.trim()}**${/\s$/.test(t) ? " " : ""}`;
+      const has = (type: string) => n.marks?.some((m) => m.type === type) === true;
+      if (has("code")) t = `\`${t}\``;
+      else if (t.trim() !== "") {
+        const signs = [has("strong") ? "**" : "", has("em") ? "*" : "", has("strike") ? "~~" : ""];
+        // Markdown wants the signs right at the words.
+        if (signs.some(Boolean)) t = `${/^\s*/.exec(t)![0]}${signs.join("")}${t.trim()}${signs.toReversed().join("")}${/\s*$/.exec(t)![0]}`;
+      }
       return typeof link === "string" && link !== t ? `[${t}](${link})` : t;
     }
     case "hardBreak":
@@ -51,13 +56,19 @@ function block(n: AdfNode): string {
     case "paragraph":
       return line(n);
     case "heading":
-      return `${"#".repeat(Math.min(6, Math.max(1, Number(n.attrs?.level) || 1)))} ${line(n)}`;
+      return `${"#".repeat(Math.min(6, Math.max(1, Number(n.attrs?.level) || 1)))} ${line(n).replaceAll("\n", " ")}`;
     case "bulletList":
       return kids(n).map((i) => `- ${indented(blocks(kids(i), "\n"), "  ")}`).join("\n");
     case "orderedList":
       return kids(n).map((i, at) => `${(Number(n.attrs?.order) || 1) + at}. ${indented(blocks(kids(i), "\n"), "   ")}`).join("\n");
     case "taskList":
-      return kids(n).map((i) => `- [${attr(i, "state") === "DONE" ? "x" : " "}] ${line(i)}`).join("\n");
+      // One inside of another stands beside its items, not in one of them.
+      return kids(n).map((i) => (i.type === "taskList" ? `  ${indented(block(i), "  ")}` : `- [${attr(i, "state") === "DONE" ? "x" : " "}] ${indented(line(i), "  ")}`)).join("\n");
+    case "decisionList":
+      return kids(n).map((i) => `- ${indented(line(i), "  ")}`).join("\n");
+    case "expand":
+    case "nestedExpand":
+      return [attr(n, "title") && `**${attr(n, "title")}**`, blocks(kids(n))].filter(Boolean).join("\n\n");
     case "codeBlock":
       return `\`\`\`${attr(n, "language")}\n${kids(n).map((c) => c.text ?? "").join("")}\n\`\`\``;
     case "blockquote":
@@ -66,7 +77,7 @@ function block(n: AdfNode): string {
     case "rule":
       return "---";
     case "table":
-      return kids(n).map((row) => `| ${kids(row).map((c) => blocks(kids(c), " ").replaceAll("\n", " ").replaceAll("|", "\\|")).join(" | ")} |`).join("\n");
+      return table(n);
     case "mediaSingle":
     case "mediaGroup":
       return attachment(n);
@@ -76,6 +87,16 @@ function block(n: AdfNode): string {
     default:
       return n.content === undefined ? inline(n) : blocks(kids(n));
   }
+}
+/** Without a line under the first row it is no table in markdown. One without a head gets an empty one. */
+function table(n: AdfNode): string {
+  const rows = kids(n).map((row) => kids(row).map((c) => blocks(kids(c), " ").replaceAll("\n", " ").replaceAll("|", "\\|")));
+  if (rows.length === 0) return "";
+  const wide = Math.max(1, ...rows.map((r) => r.length));
+  const row = (cells: string[]) => `| ${Array.from({ length: wide }, (_, i) => cells[i] ?? "").join(" | ")} |`;
+  const first = kids(n)[0]!;
+  const head = kids(first).length > 0 && kids(first).every((c) => c.type === "tableHeader");
+  return [row(head ? rows[0]! : []), `|${" --- |".repeat(wide)}`, ...(head ? rows.slice(1) : rows).map(row)].join("\n");
 }
 const blocks = (nodes: AdfNode[], between = "\n\n") => nodes.map(block).filter((t) => t !== "").join(between);
 

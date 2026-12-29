@@ -11,6 +11,9 @@ export const BWRAP = "/usr/bin/bwrap";
 const WSL = "/run/WSL";
 export const inWindows = (): boolean => process.platform === "linux" && existsSync(WSL);
 
+/** Whoever may talk to one of these can do on Linux all that an administrator can, also outside of the lock. */
+const AS_ROOT = ["/run/docker.sock", "/run/podman/podman.sock", "/var/snap/lxd/common/lxd/unix.socket", "/var/lib/incus/unix.socket"];
+
 const isThere = (path: string) => {
   try {
     lstatSync(path);
@@ -60,7 +63,7 @@ export function bwrapArgs({ dataDir, open, hidden, fixed, accounts, servers, fre
   empty(WSL);
   empty(`/tmp/tmux-${uid}`);
   empty(`/run/user/${uid}/systemd`);
-  if (isThere(`/run/user/${uid}/bus`)) args.push("--ro-bind", "/dev/null", `/run/user/${uid}/bus`);
+  for (const path of [`/run/user/${uid}/bus`, `/run/user/${uid}/podman/podman.sock`, ...AS_ROOT]) if (isThere(path)) args.push("--ro-bind", "/dev/null", realPath(path));
   if (!free) for (const path of new Set(fixed.filter(isThere).map(realPath))) fix(path);
   for (const path of startsWithWindows()) fix(path);
   // The folder is made anew with only what may be read: a file that comes later, like a log of the database, is not in there either.

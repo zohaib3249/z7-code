@@ -98,6 +98,7 @@ test("Linux: what is secret can't be read, other chats and start-up files can't 
   assert.equal(readFileSync(join(copy, "new"), "utf8"), "mine\n");
   assert.ok(!existsSync(join(other, "x")) && !existsSync(join(data, "x")) && existsSync(data));
   assert.equal(readFileSync(join(data, SIGN_IN_KEY), "utf8"), "THE-KEY");
+  if (existsSync("/run/docker.sock")) assert.match(inside("test -S /run/docker.sock && echo there || echo closed; test -S /var/run/docker.sock && echo there || echo closed"), /^closed\nclosed\n$/);
   assert.doesNotMatch(inside(`kill -0 ${process.pid} && echo reached`), /reached/, "nothing outside is even seen");
 });
 

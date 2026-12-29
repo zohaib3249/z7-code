@@ -22,13 +22,13 @@ export async function isOwnChild(remotePort: number | undefined, me = process.pi
   const all = [...tree.stdout.matchAll(/^\s*(\d+)\s+(\d+)\s+(.*)$/gm)];
   const parents = new Map(all.map((m) => [Number(m[1]), Number(m[2])]));
   const passing = new Set(all.filter((m) => PASSES_ON.test(m[3]!.split("/").at(-1)!)).map((m) => Number(m[1])));
-  const isChild = (pid: number) => {
-    if (passing.has(pid)) return true;
+  const isBelow = (pid: number) => {
     for (let at = parents.get(pid), n = 0; at !== undefined && at > 1 && n < 100; at = parents.get(at), n++) if (at === me) return true;
     return false;
   };
-  // Every program behind the lock stays below this app there, so those are all to look at.
-  if (process.platform === "linux" && childHolds(remotePort, isChild, [...parents.keys()])) return true;
+  const isChild = (pid: number) => passing.has(pid) || isBelow(pid);
+  // Every program behind the lock stays below this app there, so those are all to look at. Docker is closed to them.
+  if (process.platform === "linux" && childHolds(remotePort, isBelow, [...parents.keys()])) return true;
   const callers = holders(direct.stdout, remotePort);
   if (callers.some(isChild)) return true;
   const frontPids = new Set(rows(front.stdout).filter(({ name }) => name.endsWith(`:${VITE_DEV_PORT}`) && !name.includes("->")).map((r) => r.pid));

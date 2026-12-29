@@ -61,6 +61,6 @@ built on Linux and then installed, opened and closed on a Windows there (`window
 Closing the window quits, and asks first when an agent is at work. Repos are best kept in Linux too: those under `/mnt/c` are slow.
 
 **Not there yet**: other agent programs than Claude, scripts of plugins, workflows, phone access and tunnels, because they need the fence only
-macOS has; keeping the computer awake; ending other programs. The app says so where it matters. A guardrail is checked before each action, but not inside of a script.
+macOS has; keeping the computer awake; Docker for agents, which on Linux gives the rights of an administrator; ending other programs. The app says so where it matters. A guardrail is checked before each action, but not inside of a script.
 
 A window for Linux itself would need little more: the backend already runs there.

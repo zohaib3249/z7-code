@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { HelperLine, HelperNote, Item } from "../../../shared/protocol.ts";
-import { agentTitle, boxText, helperRows, inTree, mainAgent, noteText, usedText } from "./helpers.ts";
+import { boxText, helperRows, inTree, mainAgent, noteText, usedText } from "./helpers.ts";
 
 const line = (id: string, state: HelperLine["state"]): HelperLine => ({ id, parentId: null, askId: "m", name: "coder", title: "Coder", task: "", woken: false, asked: [], told: [], state, startedAt: "2026-12-23T10:00:00.000Z", endedAt: state === "done" ? "2026-12-23T10:02:00.000Z" : null, tokens: state === "done" ? 12_400 : null, dollars: null, files: [] });
 
@@ -43,8 +43,4 @@ test("the chat's own agent goes by who really answers", () => {
   const name = (model: string, agentType: string | null, title?: string) => mainAgent({ model, agentType, agentSnapshot: title === undefined ? null : { title } } as Parameters<typeof mainAgent>[0]);
   assert.deepEqual([name("opus", "lead"), name("opus", null), name("opus", "coder", "Coder")], ["Team", "Claude", "Coder"]);
   assert.deepEqual([name("opencode:opencode/big-pickle", "lead"), name("opencode:x", null), name("opencode:x", "coder", "Coder")], ["OpenCode", "OpenCode", "Coder"]);
-});
-
-test("an agent's name in the line that says who took over", () => {
-  assert.deepEqual(["lead", "planner", "ui-designer", "module-writer"].map(agentTitle), ["Team", "Planner", "UI designer", "Module writer"]);
 });

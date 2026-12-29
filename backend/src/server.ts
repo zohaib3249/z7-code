@@ -34,7 +34,8 @@ import type { HelperDesk } from "./runs/helpers.ts";
 import { registerContextMethods, registerGoogleRoute } from "./context/methods.ts";
 import type { Auto } from "./auto/auto.ts";
 import type { Doing } from "./doing/doing.ts";
-import { registerAutoMethods } from "./auto/methods.ts";
+import type { Switches } from "./auto/switches.ts";
+import { registerAutoMethods, registerSwitchMethods } from "./auto/methods.ts";
 import { deviceOf } from "./link/fromDevice.ts";
 import type { Devices } from "./link/devices.ts";
 import { registerDeviceMethods } from "./link/methods.ts";
@@ -72,6 +73,7 @@ export interface ServerDeps {
   /** Not there in tests that do without them. */
   automations?: Automations;
   auto?: Auto;
+  switches?: Switches;
   checklist?: Checklist;
   helpers?: HelperDesk;
   laters?: Laters;
@@ -150,6 +152,7 @@ export function startServer(deps: ServerDeps, opts: ServerOptions): Promise<Runn
   registerArtifactMethods(methods, { artifacts: deps.team.artifacts, chats: deps.store, runs: deps.runs, work: deps.work, framePort: () => deps.frame?.port ?? null });
   deps.automations?.register(methods);
   if (deps.auto) registerAutoMethods(methods, deps.auto);
+  if (deps.switches) registerSwitchMethods(methods, deps.switches);
   if (deps.checklist) registerChecklistMethods(methods, deps.checklist);
   registerThreadHas(methods, { store: deps.store, plans: deps.work.plans, agreed: deps.work.agreed, memory: deps.team.memory, artifacts: deps.team.artifacts, tickets: deps.team.tickets, checklist: deps.checklist });
   if (deps.helpers) registerHelperMethods(methods, deps.helpers);

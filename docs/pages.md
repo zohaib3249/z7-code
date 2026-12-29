@@ -594,8 +594,9 @@ Reviewer, UI designer, Investigator, Module writer, Specialist (whoever starts i
   the one above it, and the guardrails of both count (`asStarted`, `helperStarts`); it may run plain test commands without a question
   when the one above it may change files. Who started whom comes from Claude Code (`providers/claude/lineage.ts`); if that is not
   known, starting is refused. The money it shows and the time limit count all of them.
-- On Auto the main agent can hand the chat to another agent (`switch_agent`, `backend/src/auto/switches.ts`): when its answer ends, the chat gets that agent as if the user had picked it, and a message of the app starts it in the same
-  conversation. The agent the user picked last sets the limits: nobody who takes over may change files or run commands when that one may not, or lacks its own limits. At most 4 times for one message. Stop, or another pick of the user, calls it off. Not in chats of automations or parts for other repos.
+- The main agent can suggest another agent, another mode, or both (`suggest_switch`, `backend/src/auto/switches.ts`, `frontend/src/ui/chat/SwitchCard.tsx`). A card above the message box asks for 10 seconds, with a bar that runs out. Only a yes switches:
+  when the answer ends, as if the user had picked it, and a message of the app starts it in the same conversation. A no, no answer or Stop: it goes on as it is and doesn't ask again before the user's next message. Another pick of the user in the
+  meantime counts more. At most 4 switches for one message. Not in chats of automations or parts for other repos.
 - The main agent of every chat, whichever is picked and also without a repo, can start the Explorer (`helper`), several at once: it only looks
   things up, and may use no more than that agent (`withHelper`). It is left out when the agent's file says `helpers: none` or `[]`.
 - Edge: broken file (show which and why, the others still work); same name global and in the repo (the repo wins);

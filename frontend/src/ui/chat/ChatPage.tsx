@@ -15,6 +15,7 @@ import { Who } from "../../logic/who.ts";
 import { kept, type Spot } from "../../rpc/kept.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { isLive } from "../../logic/auto.ts";
+import { SwitchCard } from "./SwitchCard.tsx";
 import { AutoAsk, AutoBar, HaltButton, HaltError, PauseButton } from "../auto/InChat.tsx";
 import { OfChat, WritingCards } from "../artifacts/Card.tsx";
 import { Blank, Button, ErrorText, IconButton, Link, Menu, type MenuItem } from "../bits.tsx";
@@ -449,6 +450,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
             <RepoSettings client={client} project={clone ? undefined : project} />
           </Scroller>
           {view === "chat" && round && <AutoBar round={round} open={() => show({ tab: "steps", view: wide ? "both" : "side" })} />}
+          <SwitchCard client={client} threadId={threadId} connected={connected} />
           <Write client={client} data={data} repoId={repoId ?? thread.projectId} draft={draft} connected={connected} byItself={isLive(round)} needsClaude={thread.partOf !== null ? "This chat does a part for another chat. Only Claude can do that." : parts.length > 0 ? "This chat works in more than one folder. Only Claude can do that." : isLive(round) ? "Claude is working through steps. Stop it to use other programs." : null} halt={haltInHead ? null : halt} />
         </section>
         {view !== "chat" && (

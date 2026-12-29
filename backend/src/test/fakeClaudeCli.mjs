@@ -530,6 +530,14 @@ async function answer(msg) {
     const said = await own("user", tool, input);
     used(id, said.text, said.failed);
     await say([said.text]);
+  } else if (text.startsWith("own: ")) {
+    // "own: suggest_switch {…}": calls a tool of the app itself for real.
+    const [, tool, args] = /^(\S+) ([^]*)$/.exec(text.slice(5));
+    const id = `toolu_${randomUUID().slice(0, 12)}`;
+    use(id, `mcp__user__${tool}`, JSON.parse(args));
+    const said = await own("user", tool, JSON.parse(args));
+    used(id, said.text, said.failed);
+    await say([said.text]);
   } else if (text.startsWith("mcp: ")) {
     if ((await callsServer(text.slice(5).trim())) === false) {
       interrupted = false;

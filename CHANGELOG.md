@@ -7,7 +7,7 @@ What is new in each version of Z7 Code, the newest first.
 ### New
 
 - **More agents to hand work to:** an investigator that finds out why and proves it, a module writer that builds one new part beside others, and a specialist that becomes the expert the main agent describes, with a skill if one fits. The Helper is now the Explorer and finds its way through more code.
-- **The agent of a chat can change by itself.** On Auto, Team can hand the chat to the Planner, the Planner to the Coder, the Coder to the Reviewer. The new one really takes over, with its own way of working, tools and limits, and goes on right away. A line in the chat says who took over and why.
+- **The agent suggests a switch.** When another agent or mode fits better, for example the Planner or Detail, a card asks you above the message box. Press Switch and it goes on that way at once. Say no, or let the 10 seconds run out, and it carries on as it is.
 - **The parts are checked together.** When several agents built something, the one that started them reads all changes as a whole before it is done.
 
 ### Better

@@ -14,9 +14,9 @@ export { AGREE, LEAVE_OUT } from "./ways.ts";
 
 /** On Auto: how it goes on. */
 export const WAY = `mcp__${USER_SERVER}__way`;
-/** On Auto: another agent takes over the chat. */
-export const SWITCH = `mcp__${USER_SERVER}__switch_agent`;
-export const SWITCH_LINE = `- ${SWITCH}: another agent takes over this chat from you, for good. Use it when what comes next is that agent's whole job and the user should go on with it. For a part whose result you need, start a helper; small things do yourself.`;
+/** Another agent or another mode fits better now: the user says yes, or it goes on as it is. */
+export const SWITCH = `mcp__${USER_SERVER}__suggest_switch`;
+export const SWITCH_LINE = `- ${SWITCH}: suggest that another agent takes over this chat, or that it goes on in another mode, when what comes next is their whole job. The user has a few seconds to say yes; without it go on as you are. For a part whose result you need, start a helper; small things do yourself.`;
 /** For the chat itself; its helpers don't get them. */
 export const CHAT_TOOLS: readonly string[] = [AGREE, LEAVE_OUT, PLAN, WAY, SWITCH, REPORT, LATER, START_PROGRAM, PROGRAM, APP_DO, OFFER_REPO, `mcp__${USER_SERVER}__agents`];
 
@@ -99,7 +99,7 @@ const LINES: Record<Exclude<ChatMode, "auto">, string> = {
 export function modeText(mode: ChatMode | null, alone = false, /** See `chatTools`. */ looks = false): string {
   if (mode === null) return PLAIN;
   if (mode === "auto") return alone ? AUTO_ALONE : looks ? AUTO_LOOKS : AUTO;
-  const stay = alone ? "" : ` The user picked this. If another one fits better (${Object.values(MODE_NAMES).filter((n) => n !== MODE_NAMES[mode]).join(", ")}), say so in one line and leave it to them.`;
+  const stay = alone ? "" : ` The user picked this. If another one fits better (${Object.values(MODE_NAMES).filter((n) => n !== MODE_NAMES[mode]).join(", ")}), suggest it once with ${SWITCH}; without their yes go on in this one.`;
   return `# Mode: ${MODE_NAMES[mode]}
 ${LINES[mode]} The full steps came with the first message in this mode. Follow them until the user picks another mode; for the form of your answers they go before everything else here.${stay}`;
 }

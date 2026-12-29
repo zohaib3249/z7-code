@@ -1,3 +1,4 @@
+import type { ChatMode } from "./work.ts";
 // Work that goes on by itself from one message to a finished pull request. Types and names for both sides.
 
 import type { HelperLine } from "./helpers.ts";
@@ -47,7 +48,22 @@ export interface AutoView {
   round: AutoRound | null;
 }
 
+/** The agent suggests another agent, another mode, or both. Null = that one stays. `now` = the agent it is. */
+export interface SwitchAsk {
+  id: string;
+  agent: string | null;
+  mode: ChatMode | null;
+  now: string;
+  why: string;
+  /** Without a yes it goes on as it is after this. */
+  leftMs: number;
+}
+/** How the answer of the tool begins when they said yes. */
+export const AGREED = "The user agreed";
+
 export interface AutoMethods {
+  "switch.get": { params: { threadId: string }; result: { ask: SwitchAsk | null } };
+  "switch.answer": { params: { threadId: string; id: string; yes: boolean }; result: Record<string, never> };
   "auto.get": { params: { threadId: string }; result: AutoView };
   "auto.stopFor": { params: { threadId: string; stop: AutoStop }; result: Record<string, never> };
   "auto.pause": { params: { threadId: string }; result: Record<string, never> };

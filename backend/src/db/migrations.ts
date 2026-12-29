@@ -1027,6 +1027,16 @@ export const migrations: readonly string[] = [
     next_json TEXT
   );
   `,
+  // The user is asked first now. `no` = they did not want it, `next_json` = what they agreed to.
+  `
+  DROP TABLE agent_switches;
+  CREATE TABLE agent_switches (
+    thread_id TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
+    used INTEGER NOT NULL,
+    no INTEGER NOT NULL,
+    next_json TEXT
+  );
+  `,
 ];
 
 /** What this app writes. */

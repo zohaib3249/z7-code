@@ -2,7 +2,7 @@ import type { MethodName } from "../../../shared/protocol.ts";
 
 /** Never to be asked for in a chat: `list.test.ts` fails when one of them gets on the list. "x.*" = all that begin so. */
 export const NEVER: Record<string, readonly (MethodName | `${string}.*`)[]> = {
-  "says yes for the user": ["decision.answer", "plans.start", "plans.refuse", "auto.goOn", "auto.stopFor", "auto.pause"],
+  "says yes for the user": ["decision.answer", "plans.start", "plans.refuse", "auto.goOn", "auto.stopFor", "auto.pause", "switch.answer"],
   "makes the lock, guardrails or permissions looser": ["guardrails.save", "guardrails.remove", "guardrails.test", "allowances.remove", "thread.set", "project.useSettings"],
   "devices": ["devices.*"],
   "accounts, sign-ins and secrets": ["accounts.*", "signIn.*", "api.*", "jira.connect", "jira.disconnect", "slack.connect", "slack.disconnect", "google.start", "google.disconnect", "thread.account", "providers.*", "tools.save", "plugins.save", "limits.letGo", "limits.goOn", "limits.stopAll"],
@@ -17,7 +17,7 @@ export const NEVER: Record<string, readonly (MethodName | `${string}.*`)[]> = {
  */
 export const NOT_HERE: Record<string, readonly MethodName[]> = {
   "only for the page to draw itself, or it is part of another look": [
-    "agents.get", "agreed.get", "agreed.plan", "allowances.list", "artifacts.files", "artifacts.frame", "artifacts.get", "artifacts.keepPicture", "artifacts.kept", "artifacts.keep", "artifacts.page", "artifacts.writing", "auto.get",
+    "agents.get", "agreed.get", "agreed.plan", "allowances.list", "artifacts.files", "artifacts.frame", "artifacts.get", "artifacts.keepPicture", "artifacts.kept", "artifacts.keep", "artifacts.page", "artifacts.writing", "auto.get", "switch.get",
     "automations.began", "automations.connected", "automations.refresh", "automations.today", "automations.watched", "branches.list", "branches.refresh", "changes.file", "changes.get", "changes.touches", "chats.search",
     "checklist.counts", "checklist.get", "clone.get", "code.log", "code.open", "code.reviewFile", "code.search", "code.state", "code.textAt", "code.versions", "comments.list", "computer.get", "contexts.get", "contexts.list",
     "debug.echo", "decision.get", "docs.view", "files.find", "files.list", "files.read", "files.search", "folders.list", "given.get", "given.preview", "google.check", "google.get", "google.transcripts",

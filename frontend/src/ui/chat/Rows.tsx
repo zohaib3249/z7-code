@@ -8,7 +8,7 @@ import type { Attachment, CloneView, HelperPayload, Item, LineComment, TodoListP
 import { clock } from "../../../../shared/clock.ts";
 import { atText } from "../../../../shared/limits.ts";
 import { type LaterMark, whenText } from "../../../../shared/later.ts";
-import { agentTitle, taskText } from "../../logic/helpers.ts";
+import { taskText } from "../../logic/helpers.ts";
 import { countText } from "../../logic/later.ts";
 import { type Letter, MAIN } from "../../logic/letters.ts";
 import { isStill } from "../../logic/look.ts";
@@ -129,8 +129,8 @@ export function Rows({ client, rows, data, connected, clone, takeBack, onOpenCha
       case "switch":
         return (
           <p key={r.key} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm text-quiet">
-            <span className="font-medium text-ink">Handed over to {agentTitle(r.agent)}</span>
-            <span className="[overflow-wrap:anywhere]">{r.why}</span>
+            <span className="font-medium text-ink">{r.yes ? "Switched to" : "Suggested"} {r.to}</span>
+            <span className="[overflow-wrap:anywhere]">{r.why}{!r.yes && " It stayed as it was."}</span>
           </p>
         );
       case "offer":

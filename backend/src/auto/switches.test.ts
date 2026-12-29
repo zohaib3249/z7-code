@@ -1,4 +1,4 @@
-// On Auto an agent hands the chat to another one, which really takes over. Claude Code is real in the last test, the service behind it is not.
+// The agent suggests another agent or mode. Only with a yes in time the chat switches. Claude Code is real in the last test, the service behind it is not.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -15,14 +15,14 @@ import type { Provider } from "../providers/types.ts";
 import { Chats } from "../workspace/chats.ts";
 import { MOST_SWITCHES, Switches } from "./switches.ts";
 
-function home(t: TestContext, agent = "lead", make?: (s: () => Switches, h: ReturnType<typeof rulesHome>) => Provider) {
+function home(t: TestContext, agent = "lead", askMs = 5_000, make?: (s: () => Switches, h: ReturnType<typeof rulesHome>) => Provider) {
   const h = rulesHome(t);
   const folder = join(h.dir, "demo-rewards");
   const fake = new FakeProvider();
   let runs: RunManager;
   let switches: Switches;
   const chats = new Chats({ store: h.store, team: h.team, runs: () => runs } as never);
-  const open = () => (switches = new Switches({ db: h.db, store: h.store, bus: h.bus, agents: h.team.agents, chats: () => chats, runs: () => runs }));
+  const open = () => (switches = new Switches({ askMs, changes: h.team.changes, db: h.db, store: h.store, bus: h.bus, agents: h.team.agents, chats: () => chats, runs: () => runs }));
   open();
   runs = new RunManager({ db: h.db, store: h.store, stream: h.stream, skillsFor: (th) => h.team.skillsFor(th), folderFor: async () => ({ path: folder, notes: [] }), provider: make?.(() => switches, h) ?? fake });
   t.after(() => runs.shutdown());
@@ -32,7 +32,12 @@ function home(t: TestContext, agent = "lead", make?: (s: () => Switches, h: Retu
     ...h, id, fake, chats, runs, open,
     switches: () => switches,
     send: (text: string) => runs.dispatch({ commandId: `s${++n}`, threadId: id, text }),
-    to: (name: string, next = `NEXT ${name}`) => switches.tool(id).run({ agent: name, why: "It fits", next }) as Promise<string>,
+    to: (name: string | null, { next = `NEXT ${name}`, mode, say = true }: { next?: string; mode?: string; say?: boolean | null } = {}) => {
+      const said = switches.tool(id).run({ ...(name === null ? {} : { agent: name }), ...(mode === undefined ? {} : { mode }), why: "It fits", next }) as Promise<string>;
+      const ask = switches.view(id);
+      if (ask && say !== null) switches.answer(id, ask.id, say);
+      return said;
+    },
     agent: () => [h.store.getThread(id)!.agentType, (h.store.getThread(id)!.agentSnapshot as AgentSnapshot).title],
     texts: () => h.store.getSnapshot(id, { window: false })!.items.filter((i) => i.type === "user_message").map((i) => i.text!),
     done: () => until(() => h.store.getThread(id)!.runState === "finished" && !switches.waits(id), "all is said"),
@@ -40,33 +45,76 @@ function home(t: TestContext, agent = "lead", make?: (s: () => Switches, h: Retu
 }
 const answering = (h: ReturnType<typeof home>, text: RegExp) => until(() => h.fake.sessions.some((s) => !s.closed && text.test(s.current?.text ?? "")), String(text)).then(() => h.fake.sessions.find((s) => !s.closed && text.test(s.current?.text ?? ""))!);
 
-test("the other one takes over when the answer ends, goes on by itself, and a message that waits comes after it", async (t) => {
+test("with a yes the other one takes over when the answer ends, goes on by itself, and a message that waits comes after it", async (t) => {
   const h = home(t);
   h.switches().start();
   await h.send("Plan it");
   const a = await answering(h, /Plan it/);
-  assert.match(await h.to("planner"), /^Planner takes over as soon as your answer ends/);
-  assert.deepEqual([h.agent(), h.switches().waits(h.id)], [["lead", "Team"], true]);
+  assert.match(await h.to("planner"), /^The user agreed\. It switches as soon as your answer ends/);
+  assert.deepEqual([h.agent(), h.switches().waits(h.id), h.switches().view(h.id)], [["lead", "Team"], true, null]);
   await h.send("And tests");
   a.complete("Handing over.");
   const b = await answering(h, /NEXT planner/);
-  assert.match(b.current!.text, /Team handed this chat to you, Planner/);
+  assert.match(b.current!.text, /the user agreed that this chat goes on with Planner\. Go on with this/);
   assert.deepEqual(h.agent(), ["planner", "Planner"]);
+  assert.match(await h.to("coder"), /^The user agreed/, "with a yes also to one that may more");
   b.complete("Planned.");
+  (await answering(h, /NEXT coder/)).complete("Built.");
   (await answering(h, /And tests/)).complete("Yes.");
   await h.done();
-  assert.equal(h.texts().length, 3);
+  assert.equal(h.texts().length, 4);
   assert.equal(h.store.getThread(h.id)!.runtimeMode, "approval-required", "it still asks as before");
 });
 
-test("stopped, or another pick of the user in the meantime: nobody takes over", async (t) => {
+test("a no, or no answer in time: it goes on as it is, and doesn't ask again before the next message", async (t) => {
+  const h = home(t, "lead", 80);
+  h.switches().start();
+  await h.send("One");
+  const a = await answering(h, /One/);
+  const asked = h.to("planner", { say: null });
+  const ask = h.switches().view(h.id)!;
+  assert.deepEqual([ask.agent, ask.mode, ask.now, ask.why, ask.leftMs > 0 && ask.leftMs <= 80], ["Planner", null, "Team", "It fits", true]);
+  assert.match(await asked, /^The user didn't say yes in time, so it stays as it is\. Go on with the work now as Team/);
+  assert.throws(() => h.switches().answer(h.id, ask.id, true), /The time to switch was over/);
+  await assert.rejects(h.to("coder"), /don't suggest it again/);
+  a.complete("ok");
+  await h.done();
+  assert.deepEqual([h.agent(), h.texts()], [["lead", "Team"], ["One"]]);
+  await h.send("Two");
+  await answering(h, /Two/);
+  assert.match(await h.to("planner", { say: false }), /^The user said no/);
+});
+
+test("another mode, alone or with an agent", async (t) => {
+  const h = home(t);
+  h.switches().start();
+  await h.send("Go");
+  const a = await answering(h, /Go/);
+  await assert.rejects(h.to(null), /That is how it is already/);
+  await assert.rejects(h.to(null, { mode: "auto" }), /That is how it is already/);
+  await assert.rejects(h.to("nobody"), /Pick an agent from: /);
+  await assert.rejects(h.to("rule-writer"), /Pick an agent from: /);
+  await h.to(null, { mode: "plan", next: "WORK-IT-OUT" });
+  a.complete("ok");
+  const b = await answering(h, /WORK-IT-OUT/);
+  assert.match(b.current!.text, /goes on with Team in the mode Detail/);
+  assert.deepEqual([h.store.getThread(h.id)!.mode, h.store.getThread(h.id)!.interactionMode, h.agent()[0]], ["plan", "plan", "lead"]);
+  await h.to("coder", { mode: "auto", next: "BUILD-IT" });
+  b.complete("ok");
+  (await answering(h, /BUILD-IT/)).complete("ok");
+  await h.done();
+  assert.deepEqual([h.store.getThread(h.id)!.mode, h.store.getThread(h.id)!.interactionMode, h.agent()[0]], ["auto", "default", "coder"]);
+});
+
+test("stopped, or another pick of the user in the meantime: nothing switches", async (t) => {
   const h = home(t);
   h.switches().start();
   await h.send("One");
   await answering(h, /One/);
-  await h.to("planner");
+  const open = h.to("planner", { say: null });
   await h.runs.stop(h.id);
-  await until(() => !h.switches().waits(h.id), "it is dropped");
+  assert.match(await open, /^The user didn't say yes/);
+  assert.equal(h.switches().view(h.id), null);
   await h.send("Two");
   const b = await answering(h, /Two/);
   await h.to("planner");
@@ -76,36 +124,23 @@ test("stopped, or another pick of the user in the meantime: nobody takes over", 
   assert.deepEqual([h.agent(), h.texts()], [["reviewer", "Reviewer"], ["One", "Two"]]);
 });
 
-test("the pick of the user sets the limits: a planner doesn't become a coder, a team may be anybody and come back", async (t) => {
-  const h = home(t, "planner");
-  await assert.rejects(h.to("coder"), /The user picked Planner for this chat, and Coder changes files[^]*they can pick Coder under the message box/);
-  await assert.rejects(h.to("lead"), /changes files/);
-  assert.match(await h.to("reviewer"), /^Reviewer takes over/);
-  await assert.rejects(h.to("planner"), /Pick one of: /, "itself");
-  await assert.rejects(h.to("rule-writer"), /Pick one of: /);
-  h.chats.set(h.id, "auto", "lead");
-  assert.match(await h.to("coder"), /^Coder takes over/, "the user's newest pick counts");
-  h.chats.set(h.id, "plan", "lead");
-  await assert.rejects(h.to("coder"), /Only on Auto/);
-});
-
 test("not to and fro for ever; a new message of the user begins anew", async (t) => {
   const h = home(t);
   h.switches().start();
   await h.send("Go");
   let s = await answering(h, /Go/);
   for (let i = 0; i < MOST_SWITCHES; i++) {
-    await h.to(i % 2 === 0 ? "coder" : "planner", `ROUND-${i}`);
+    await h.to(i % 2 === 0 ? "coder" : "planner", { next: `ROUND-${i}` });
     s.complete("ok");
     s = await answering(h, new RegExp(`ROUND-${i}`));
     await until(() => !h.switches().waits(h.id), "it is given");
   }
-  await assert.rejects(h.to("coder"), /changed often enough/);
+  await assert.rejects(h.to("coder"), /switched often enough/);
   s.complete("ok");
   await h.done();
   await h.send("More");
   await answering(h, /More/);
-  assert.match(await h.to("coder"), /^Coder takes over/, "from the planner it became, as the user picked the team");
+  assert.match(await h.to("coder"), /^The user agreed/);
 });
 
 test("closed just before the other one began: it begins after the start", async (t) => {
@@ -121,21 +156,24 @@ test("closed just before the other one began: it begins after the start", async 
   assert.deepEqual(h.agent(), ["coder", "Coder"]);
 });
 
-test("the real Claude Code: Team, Planner and Coder one after the other in one conversation, each with its own words and tools", { timeout: 90_000 }, async (t) => {
+test("the real Claude Code: Team, then Planner in Detail, then Coder on Auto, one conversation, each with its own words and tools; nobody is asked twice", { timeout: 90_000 }, async (t) => {
   const claude = realClaude(t);
   const is = (r: ApiRequest, name: string) => wordsOf(r.system).includes(`You are "${name}"`);
-  const hand = (agent: string, next: string): ApiBlock => ({ tool: "mcp__user__switch_agent", input: { agent, why: "It fits", next } });
+  const hand = (agent: string, mode: string, next: string): ApiBlock => ({ tool: "mcp__user__suggest_switch", input: { agent, mode, why: "It fits", next } });
   const api = await claude.api(async (r) => {
     const last = wordsOf(r.messages.at(-1));
-    if (is(r, "Team")) return [/takes over as soon/.test(last) ? { text: "TEAM-ENDS" } : hand("planner", "PLAN-IT")];
-    if (is(r, "Planner")) return [/takes over as soon/.test(last) ? { text: "PLANNER-ENDS" } : hand("coder", "BUILD-IT")];
+    if (is(r, "Team")) return [/The user agreed\. It switches/.test(last) ? { text: "TEAM-ENDS" } : hand("planner", "plan", "PLAN-IT")];
+    if (is(r, "Planner")) return [/The user agreed\. It switches/.test(last) ? { text: "PLANNER-ENDS" } : hand("coder", "auto", "BUILD-IT")];
     return [{ text: is(r, "Coder") ? "BUILT" : "ok" }];
   });
-  const h = home(t, "lead", (switches, r) => {
+  const h = home(t, "lead", 20_000, (switches, r) => {
     const config = join(r.dir, "home");
     return new ClaudeProvider({ env: { PATH: process.env.PATH, HOME: config, CLAUDE_CONFIG_DIR: join(config, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }, check: (opts, call) => r.team.check(opts, call), tools: createToolbox(r.team.tools, r.team, undefined, undefined, (id) => [switches().tool(id)]) });
   });
   h.switches().start();
+  // The user presses Switch each time.
+  const presses = setInterval(() => { const ask = h.switches().view(h.id); if (ask) h.switches().answer(h.id, ask.id, true); }, 50);
+  t.after(() => clearInterval(presses));
   await h.send("Go");
   await until(() => h.store.getSnapshot(h.id, { window: false })!.items.some((i) => i.text === "BUILT"), "the coder answers", 60_000);
   await h.done();
@@ -144,5 +182,6 @@ test("the real Claude Code: Team, Planner and Coder one after the other in one c
   assert.ok(!tools(api.requests.find((r) => is(r, "Planner"))!).includes("Edit"), "a planner changes nothing");
   assert.ok(tools(coder).includes("Edit"));
   assert.match(wordsOf(coder.messages), /TEAM-ENDS[^]*PLAN-IT[^]*PLANNER-ENDS[^]*BUILD-IT/, "it knows all before it");
-  assert.deepEqual(h.agent(), ["coder", "Coder"]);
+  assert.equal(h.store.getSnapshot(h.id, { window: false })!.items.filter((i) => i.type === "approval_request").length, 0);
+  assert.deepEqual([h.agent(), h.store.getThread(h.id)!.mode], [["coder", "Coder"], "auto"]);
 });

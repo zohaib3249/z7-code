@@ -159,6 +159,18 @@ export class Jira {
     }
   }
 
+  /** Puts a file on the ticket as the user. Only after their click. As with a comment, we look before we say it failed. */
+  async attach(key: string, file: { name: string; bytes: Buffer }): Promise<void> {
+    const before = new Date(Date.now() - 60_000);
+    try {
+      await this.ask(`issue/${checkKey(key)}/attachments`, { method: "POST", file });
+    } catch (err) {
+      if (!(err instanceof JiraError) || !err.unsure) throw err;
+      const there = (await this.ticket(key).catch(() => null))?.files?.some((f) => f.name === file.name && f.size === file.bytes.length && new Date(f.at) >= before);
+      if (!there) throw err;
+    }
+  }
+
   /** The states the ticket can go to next, by name. */
   async nextStates(key: string): Promise<JiraStep[]> {
     const raw = (await this.ask(`issue/${checkKey(key)}/transitions`)) as Raw;

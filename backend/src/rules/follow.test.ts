@@ -40,7 +40,7 @@ test("a coder has the rule for a file before its change is made, and the reviewe
   const provider = new ClaudeProvider({
     env: { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
     check: (o, c) => s.team.check(o, c),
-    tools: createToolbox(s.team.tools, s.team.jira, s.team),
+    tools: createToolbox(s.team.tools, s.team, s.team),
   });
   const session = await claude.open(provider, { threadId: thread.id, nativeSessionId: randomUUID(), resume: false, cwd: repo, title: "T", model: { model: "claude-sonnet-4-5", effort: null }, mode: "full-access", interactionMode: "default", repoSettings: false, skills: s.team.skillsFor(thread) });
   const events = await ask(session, "go");

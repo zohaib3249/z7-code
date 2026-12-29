@@ -192,7 +192,7 @@ test("the real Claude Code: a helper looks it up in Detail without asking, and a
     () => used,
   );
   const home = join(s.dir, "home");
-  const provider = new ClaudeProvider({ env: { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", CLAUDE_CODE_AUTO_COMPACT_WINDOW: "100000" }, check: (opts, call) => s.team.check(opts, call), reminder: (threadId, why) => s.work.chatNotes.reminder(threadId, why), tools: createToolbox(s.team.tools, s.team.jira, undefined, undefined, (threadId) => [s.work.chatNotes.tool(threadId)]) });
+  const provider = new ClaudeProvider({ env: { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", CLAUDE_CODE_AUTO_COMPACT_WINDOW: "100000" }, check: (opts, call) => s.team.check(opts, call), reminder: (threadId, why) => s.work.chatNotes.reminder(threadId, why), tools: createToolbox(s.team.tools, s.team, undefined, undefined, (threadId) => [s.work.chatNotes.tool(threadId)]) });
   const session = await claude.open(provider, { threadId: id, nativeSessionId: crypto.randomUUID(), resume: false, cwd: s.folder, title: "Test", model: { model: "claude-sonnet-4-5", effort: null }, mode: "approval-required", interactionMode: "plan", repoSettings: false, skills: s.team.skillsFor(s.store.getThread(id)!) });
   const events: ProviderEvent[] = await ask(session, "Plan it");
   assert.equal(events.filter((e) => e.type === "approval.requested").length, 0);

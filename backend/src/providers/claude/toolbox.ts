@@ -4,6 +4,7 @@ import { artifactsServer, ARTIFACTS_SERVER, type ArtifactMaker, IS_ARTIFACT_TOOL
 import { notesServer, NOTES_SERVER, type NoteTaker } from "../../automations/tool.ts";
 import type { Jira } from "../../jira/jira.ts";
 import { jiraTools } from "../../jira/tools.ts";
+import type { Tickets } from "../../jira/tickets.ts";
 import { AppError } from "../../lib/errors.ts";
 import { type AskMain, userServer, USER_SERVER } from "../../tools/askUser.ts";
 import type { OwnTool } from "../../tools/ownServer.ts";
@@ -23,14 +24,14 @@ export interface Toolbox {
   heard?(threadId: string, event: ProviderEvent | "exit"): void;
 }
 
-export function createToolbox(tools: ToolServers, jira: Jira, notes?: NoteTaker, maker?: ArtifactMaker, /** What else the chat itself can do. */ moreFor: (threadId: string, skills: SessionSkills | undefined) => readonly OwnTool[] = () => [], /** The chat on Auto picked how it goes on. */ took?: (threadId: string, way: string, send?: string) => Promise<string>, /** A helper asks the main agent. */ askMain?: (threadId: string) => AskMain, /** Programs of plugins, as tools. */ scripts?: { of(opts: SessionOptions, plugin: SessionPlugin): McpServerConfig; stop(threadId: string): void }): Toolbox {
+export function createToolbox(tools: ToolServers, { jira, tickets }: { jira: Jira; tickets: Tickets }, notes?: NoteTaker, maker?: ArtifactMaker, /** What else the chat itself can do. */ moreFor: (threadId: string, skills: SessionSkills | undefined) => readonly OwnTool[] = () => [], /** The chat on Auto picked how it goes on. */ took?: (threadId: string, way: string, send?: string) => Promise<string>, /** A helper asks the main agent. */ askMain?: (threadId: string) => AskMain, /** Programs of plugins, as tools. */ scripts?: { of(opts: SessionOptions, plugin: SessionPlugin): McpServerConfig; stop(threadId: string): void }): Toolbox {
   return {
     async open(opts) {
       const { skills, threadId } = opts;
       const ask = (skills?.agent?.helpers.length ?? 0) > 0;
       const more = [...chatTools(skills?.mode ?? null, skills?.alone, took && ((way, send) => took(threadId, way, send)), skills?.noRepo === true && !skills.opens), ...moreFor(threadId, skills)];
       const servers: Record<string, McpServerConfig> = {
-        ...(skills?.jira ? { jira: jiraTools(jira) } : {}),
+        ...(skills?.jira ? { jira: jiraTools(jira, (key) => tickets.look(threadId, key)) } : {}),
         ...(notes && skills?.notes ? { [NOTES_SERVER]: notesServer(notes, threadId) } : {}),
         ...(maker ? { [ARTIFACTS_SERVER]: artifactsServer(maker, threadId) } : {}),
         [USER_SERVER]: userServer({ ask, more, askMain: askMain?.(threadId) }),

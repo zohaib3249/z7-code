@@ -218,7 +218,7 @@ async function real(t: TestContext, { lead, coder, tester, answerMs, tokens }: {
   const make = () =>
     (runs = new RunManager({ db: h.db, store: h.store, stream: h.stream, skillsFor: (th) => h.team.skillsFor(th), folderFor: async () => ({ path: folder, notes: [] }), provider: new ClaudeProvider({ env: { PATH: process.env.PATH, HOME: config, CLAUDE_CONFIG_DIR: join(config, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", CLAUDE_CODE_AUTO_COMPACT_WINDOW: "100000" },
       check: async (opts, call) => { const said = desk.check(opts.threadId, call); return said && "block" in said ? { decision: "block", reason: said.block } : h.team.check(opts, call); },
-      helperBack: (id, call) => desk.back(id, call), helperOf: (id, agent) => desk.of(id, agent), ending: (id, _, working) => desk.ending(id, working), tools: createToolbox(h.team.tools, h.team.jira, undefined, undefined, (id) => [desk.tool(id)], undefined, (id) => (callId, question, waits) => desk.ask(id, callId, question, waits)) }) }));
+      helperBack: (id, call) => desk.back(id, call), helperOf: (id, agent) => desk.of(id, agent), ending: (id, _, working) => desk.ending(id, working), tools: createToolbox(h.team.tools, h.team, undefined, undefined, (id) => [desk.tool(id)], undefined, (id) => (callId, question, waits) => desk.ask(id, callId, question, waits)) }) }));
   make();
   t.after(async () => (desk.close(), runs.shutdown()));
   const send = async (text: string) => runs.dispatch({ commandId: text, threadId: thread.id, text });

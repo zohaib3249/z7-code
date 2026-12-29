@@ -1,11 +1,12 @@
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { APP_DO } from "../doing/names.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import { KeyedLock } from "../lib/keyedLock.ts";
 import { JiraError, type JiraProblem } from "./api.ts";
 import { isTicketKey, type Jira, toAppError } from "./jira.ts";
-import { TicketFolder } from "./ticketFolder.ts";
+import { OTHERS, TicketFolder } from "./ticketFolder.ts";
 import { quoted } from "./tools.ts";
 import type { BoardPlace, BoardView, JiraBoard, JiraTicket, JiraTicketFull, TicketChat, TicketLink } from "./types.ts";
 
@@ -137,6 +138,20 @@ export class Tickets {
     });
   }
 
+  /** Any ticket, for an agent of a chat: with its comments, and its files as ones it can open. */
+  look(threadId: string, given: string): Promise<string> {
+    return this.lock.run(threadId, async () => {
+      const ticket = await this.jira.ticket(keyOf(given));
+      const own = (this.row(threadId) ?? this.ofParent(threadId))?.ticket === ticket.key;
+      const folder = own ? this.folder(threadId) : new TicketFolder(join(ticketFolderOf(this.dataDir, threadId), OTHERS, ticket.key));
+      const said = await folder.fill(this.jira, ticket, AbortSignal.timeout(FILES_WAIT_MS)).catch((err: unknown) => {
+        if (!(err instanceof JiraError)) console.error(`the files of ${ticket.key} could not be kept`, err);
+        return ["Its comments and files could not be read now. Try again in a minute."];
+      });
+      return [`Reported by ${quotedName(ticket.reporter)}, assigned to ${quotedName(ticket.assignee)}.`, folder.text(ticket), ...said].join("\n\n");
+    });
+  }
+
   private folder(threadId: string): TicketFolder {
     return new TicketFolder(ticketFolderOf(this.dataDir, threadId));
   }
@@ -179,7 +194,8 @@ export class Tickets {
     return `# The ticket of this chat
 This chat works on the Jira ticket ${row.ticket}. Below is what it says, with its comments and files. Before you work on it, open the files that matter with Read, pictures too.
 - Put ${row.ticket} in the name of a new branch, at the start of commit messages and in the title of a pull request, so Jira shows them on the ticket.
-- Never write in Jira. The user moves the ticket and comments there.
+- To comment on it, put a file on it or move it, ask with ${APP_DO} (comment_ticket, attach_to_ticket, move_ticket) when the user wants it: they see what you would send and press yes. Never write in Jira in any other way.
+- Another ticket it names: read it with mcp__jira__ticket, files and all.
 
 ${t === null ? quoted(`${row.ticket} ${row.title}`) : this.folder(threadId).text(t)}`;
   }
@@ -344,6 +360,8 @@ ${t === null ? quoted(`${row.ticket} ${row.title}`) : this.folder(threadId).text
 }
 
 /** What belongs to the ticket of a chat, for its agents to read. */
+const quotedName = (name: string | null) => (name === null ? "nobody" : JSON.stringify(name.slice(0, 100)));
+
 export const ticketFolderOf = (dataDir: string, threadId: string): string => join(dataDir, "ticket-files", threadId.replace(/[^\w-]/g, "_"));
 
 const keyOf = (text: string): string => {

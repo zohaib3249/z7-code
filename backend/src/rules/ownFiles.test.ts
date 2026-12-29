@@ -45,7 +45,7 @@ async function look(t: TestContext, use: Said, copy = false) {
   const answer: ApiAnswer = (r) => [steps[who(r)]?.shift() ?? { text: "DONE" }];
   const api = await claude.api(answer);
   const home = join(s.dir, "home");
-  const provider = new ClaudeProvider({ env: { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }, check: (o, c) => s.team.check(o, c), tools: createToolbox(s.team.tools, s.team.jira, s.team) });
+  const provider = new ClaudeProvider({ env: { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }, check: (o, c) => s.team.check(o, c), tools: createToolbox(s.team.tools, s.team, s.team) });
   const now = s.store.getThread(thread.id)!;
   const session = await claude.open(provider, { threadId: thread.id, nativeSessionId: randomUUID(), resume: false, cwd, title: "T", model: { model: "claude-sonnet-4-5", effort: null }, mode: "full-access", interactionMode: "default", repoSettings: use === "on", skills: s.team.skillsFor(now) });
   await ask(session, "go");

@@ -1,4 +1,4 @@
-import { existsSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { readNotHere } from "../../shared/notHere.ts";
@@ -387,6 +387,8 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       const list = store.partsOf(thread.id).flatMap((id) => store.getThread(id) ?? []).map((t) => `${store.getProject(t.projectId)?.title ?? t.title}${t.branch === null ? "" : ` (branch ${t.branch})`}: ${t.worktreePath ?? "its folder is not there yet"}${t.workspaceKind === "existing" && t.projectId !== WITHOUT_REPO ? ", the user's own folder" : ""}`);
       const fetches = noRepo || snapshot.uses.includes("read");
       const { workingFolder } = settings.get();
+      // Tickets it looks up during the answer land in there too.
+      if (jira.connected()) mkdirSync(ticketFolderOf(dataDir, thread.id), { recursive: true, mode: 0o700 });
       const added = [longTextsOf(dataDir, thread.id), ticketFolderOf(dataDir, thread.id)].filter((f) => existsSync(f));
       // Where a repo that is not here goes when Claude gets it during the answer.
       const comes = !fetches || workingFolder === null ? [] : neighbours.filter((n) => n.github !== null && otherRepos.folderOf(n.name) === null).map((n) => join(workingFolder, n.github!.split("/").at(-1)!)).filter((f) => !existsSync(f));

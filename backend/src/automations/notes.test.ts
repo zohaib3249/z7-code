@@ -100,7 +100,7 @@ test("the agent's own tool: a note belongs to the branch of its chat; only where
   assert.equal(skills.notes, true);
   assert.match(skills.instructions, new RegExp(NOTE));
   assert.equal(h.team.skillsFor(await start("plan")).notes, false);
-  const box = createToolbox(h.team.tools, h.team.jira, h.team);
+  const box = createToolbox(h.team.tools, h.team, h.team);
   const opts = { ...h.provider.sessions[0]!.opts, threadId: code.id, skills };
   assert.ok(NOTES_SERVER in (await box.open(opts)).servers);
   const call = async (note: string) => {

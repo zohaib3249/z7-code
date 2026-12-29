@@ -16,7 +16,7 @@ for (const [who, model, withAgent] of [["one of our agents", "opus", true], ["on
     let step = 0;
     const api = await claude.api(() => (step++ === 0 ? [{ tool: "TaskCreate", input: { subject: "Add the column", description: "Add the column" } }] : [{ text: "ok" }]));
     const home = join(dir, "home");
-    const provider = new ClaudeProvider({ env: { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }, tools: createToolbox(team.tools, team.jira) });
+    const provider = new ClaudeProvider({ env: { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }, tools: createToolbox(team.tools, team) });
     const thread = start(null);
     const s = await claude.open(provider, sessionOptions({ threadId: thread.id, model: { model, effort: null }, cwd: join(dir, "demo-rewards"), repoSettings: false, ...(withAgent ? { skills: team.skillsFor(thread) } : {}) }));
     const events = await ask(s, "hi");

@@ -199,7 +199,7 @@ test("with the real Claude Code: the chat and its helper make and change artifac
   const isHelper = (r: ApiRequest, name: string) => wordsOf(r.system).includes(`You are "${name}"`);
   const api = await claude.api((r) => (isHelper(r, "Coder") ? [helper.shift() ?? { text: "HELPER-DONE" }] : isHelper(r, "Team") ? [lead.shift() ?? { text: "All done." }] : [{ text: "ok" }]));
   const home = join(dir, "home");
-  const provider = new ClaudeProvider({ env: { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }, check: (opts, call) => team.check(opts, call), tools: createToolbox(team.tools, team.jira, undefined, { artifacts: team.artifacts, readFile: () => Buffer.from("") }) });
+  const provider = new ClaudeProvider({ env: { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }, check: (opts, call) => team.check(opts, call), tools: createToolbox(team.tools, team, undefined, { artifacts: team.artifacts, readFile: () => Buffer.from("") }) });
   const thread = start("lead");
   const writes: string[] = [];
   const write = team.artifacts.write.bind(team.artifacts);

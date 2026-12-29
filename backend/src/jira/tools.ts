@@ -4,8 +4,8 @@ import { ownServer, OwnToolError } from "../tools/ownServer.ts";
 import { JiraError } from "./api.ts";
 import type { Jira } from "./jira.ts";
 
-/** What an agent with "Jira" on its list can do: read. Writing in Jira is only ever a click of the user. */
-export function jiraTools(jira: Jira): McpSdkServerConfigWithInstance {
+/** What an agent with "Jira" on its list can do: read. Writing in Jira is only ever a click of the user. `read` = a ticket with its comments and files. */
+export function jiraTools(jira: Pick<Jira, "mine">, read: (key: string) => Promise<string>): McpSdkServerConfigWithInstance {
   const say = (work: () => Promise<string>) =>
     work().catch((err: unknown) => {
       throw err instanceof JiraError || err instanceof AppError ? new OwnToolError(err.message) : err;
@@ -23,14 +23,9 @@ export function jiraTools(jira: Jira): McpSdkServerConfigWithInstance {
     },
     {
       name: "ticket",
-      about: "Read one Jira ticket with its text, its newest 100 comments and the names of its files.",
+      about: "Read one Jira ticket: its text, its comments, and its files, which are fetched so that you can open them with Read, pictures too.",
       takes: { key: "The number of the ticket, like APP-133" },
-      run: ({ key }) =>
-        say(async () => {
-          const [t, comments] = await Promise.all([jira.ticket(key!.trim().toUpperCase()), jira.comments(key!.trim().toUpperCase())]);
-          const head = `${t.key} ${t.title}\nState: ${t.status}\nReported by: ${t.reporter ?? "nobody"}\nAssigned to: ${t.assignee ?? "nobody"}\nLabels: ${t.labels.join(", ") || "none"}\nFiles: ${t.files?.map((f) => f.name).join(", ") || "none"}`;
-          return quoted(`${head}\n\n${t.text || "(no text)"}${comments.map((c) => `\n\n--- Comment by ${c.author}, ${c.at} ---\n${c.text}`).join("")}`);
-        }),
+      run: ({ key }) => say(() => read(key!)),
     },
   ]);
 }

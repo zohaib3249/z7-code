@@ -56,7 +56,7 @@ const showPage: Do = {
 export const LIST: readonly (Look | Do)[] = [...LOOKS, ...CODE, ...REST, ...SERVER_STEPS, rememberRule, showPage];
 
 /** Asked while a card is made. They look and change nothing of the user's. */
-export const READS: ReadonlySet<MethodName> = new Set<MethodName>([...LOOKS.map((l) => l.method), "pull.from", "reviews.about", "ticket.of", "thread.leftover", "tools.read", "plugins.look", "rules.list", "rules.get", "servers.list", "cluster.list", "docker.agents"]);
+export const READS: ReadonlySet<MethodName> = new Set<MethodName>([...LOOKS.map((l) => l.method), "pull.from", "reviews.about", "ticket.of", "jira.attachable", "thread.leftover", "tools.read", "plugins.look", "rules.list", "rules.get", "servers.list", "cluster.list", "docker.agents"]);
 
 /** Told to Claude, so it can tell the user. */
 export const BY_HAND = `Only the user does these, by hand; say where:

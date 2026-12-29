@@ -499,3 +499,22 @@ test("remember: the card shows the sentence and where it goes; the yes adds it t
   await h.over();
   assert.match(h.team.rules.forAgents(null).text, /- Answer short\./);
 });
+
+test("a file of the chat goes on a ticket after a yes; one that changed meanwhile, holds keys or lies elsewhere does not", async (t) => {
+  const h = await home(t, { jira: true });
+  h.jira.add({ key: "APP-5", summary: "Slow page" });
+  h.write("report.md", "it is the query\n");
+  h.write(".env", "KEY=1\n");
+  await assert.rejects(h.ask([["attach_to_ticket", { ticket: "APP-5", file: ".env" }]]), /passwords or keys/);
+  await assert.rejects(h.ask([["attach_to_ticket", { ticket: "APP-5", file: "/etc/hosts" }]]), /this is not a file of this chat/i);
+  await h.ask([["attach_to_ticket", { ticket: "APP-5", file: "report.md" }]]);
+  assert.equal(h.jira.tickets[0]!.files.length, 0, "nothing before the yes");
+  await h.press("yes");
+  await h.over();
+  assert.deepEqual(h.jira.tickets[0]!.files.map((f) => [f.filename, String(f.bytes)]), [["report.md", "it is the query\n"]]);
+  await h.ask([["attach_to_ticket", { ticket: "APP-5", file: "report.md" }]]);
+  h.write("report.md", "something else\n");
+  await h.press("yes");
+  await h.over();
+  assert.equal(h.jira.tickets[0]!.files.length, 1, "not what the user did not see");
+});

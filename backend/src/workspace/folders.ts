@@ -1,3 +1,4 @@
+import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, sep } from "node:path";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
@@ -5,6 +6,7 @@ import type { ChatFrom } from "../../../shared/work.ts";
 import type { ChatStore } from "../chats/store.ts";
 import type { Thread } from "../chats/types.ts";
 import type { Branches } from "../git/branches.ts";
+import { git } from "../git/git.ts";
 import { mainBranch } from "../guardrails/guard.ts";
 import { AppError } from "../lib/errors.ts";
 import { isRepo, openFolder, openProject } from "../lib/folders.ts";
@@ -82,6 +84,34 @@ export class Folders {
     } catch (err) {
       throw err instanceof OwnToolError ? new AppError("conflict", err.message) : err;
     }
+  }
+
+  /**
+   * An agent ran `git worktree` itself: what it made goes on the list, so its changes and its pull request are seen, and
+   * what it took away goes off. `since` = when the command began; older ones are somebody else's.
+   */
+  async followWorktrees(threadId: string, since: string): Promise<void> {
+    const { store, chats, branches } = this.deps;
+    await this.lock.run(store.getThread(threadId)?.partOf ?? threadId, async () => {
+      const lead = store.getThread(store.getThread(threadId)?.partOf ?? threadId);
+      if (!lead || lead.archivedAt !== null) return;
+      for (const id of store.partsOf(lead.id)) {
+        const part = store.getThread(id);
+        if (part?.workspaceKind === "existing" && part.projectId !== WITHOUT_REPO && store.startedBy(id) === null && part.worktreePath !== null && !existsSync(part.worktreePath)) await chats.takeOff(id);
+      }
+      const all = [lead, ...store.partsOf(lead.id).flatMap((id) => store.getThread(id) ?? [])];
+      const known = new Set(all.flatMap((t) => (t.worktreePath === null ? [] : [realPath(t.worktreePath)])));
+      for (const { projectId, worktreePath } of all) {
+        if (worktreePath === null || projectId === WITHOUT_REPO || !isRepo(worktreePath)) continue;
+        const { stdout } = await git(worktreePath, ["worktree", "list", "--porcelain", "-z"]);
+        for (const line of stdout.split("\0").filter((l) => l.startsWith("worktree ")).slice(1)) {
+          const path = line.slice("worktree ".length);
+          if (known.has(realPath(path)) || !existsSync(path) || branches.copyAt(path) !== null || statSync(path).birthtimeMs < Date.parse(since) - 1000) continue;
+          known.add(realPath(path));
+          await chats.addPlace(lead, projectId, realPath(path));
+        }
+      }
+    });
   }
 
   /** What the user has to say yes to before a call. Null = nothing, or the tool itself says what is wrong. */

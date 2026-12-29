@@ -183,6 +183,26 @@ test("the agent gets all comments with who and when, and the files as ones it ca
   assert.equal(filesIn(home, part.id)!.length, 2, "the other chat keeps its own");
 });
 
+test("an agent looks at another ticket: its files are there to open, and the chat's own ticket keeps its own", async (t) => {
+  const { fake, store, tickets, home } = await setup(t);
+  fake.attach("APP-133", "own.txt", Buffer.from("own"));
+  fake.attach("APP-121", "design.png", PNG);
+  fake.say("APP-121", PRIYA, words("Use the blue one"));
+  const chat = seedThread(store);
+  tickets.keep(chat.id, await tickets.read("APP-133"));
+  await tickets.ready(chat.id);
+  const text = await tickets.look(chat.id, "app-121");
+  assert.match(text, /Use the blue one/);
+  const path = /design\.png \(picture, 1 KB\): (.+)/.exec(text)![1]!;
+  assert.deepEqual(readFileSync(path), PNG);
+  assert.ok(path.startsWith(join(home, "ticket-files", chat.id)), "in the folder its agents may read");
+  fake.say("APP-133", PRIYA, words("more"));
+  assert.match(await tickets.look(chat.id, "APP-133"), /own\.txt[^]*|more/);
+  assert.deepEqual(readFileSync(path), PNG, "reading its own again takes nothing away");
+  assert.equal(filesIn(home, chat.id)!.length, 1);
+  await assert.rejects(tickets.look(chat.id, "nonsense"), /not the number of a ticket/);
+});
+
 test("files: odd names stay in the folder, what is too big, secret, unknown or broken is said, and the chat goes on", async (t) => {
   const { fake, store, tickets, home, jira } = await setup(t);
   const names = ["../../etc/passwd", ".hidden", "a\\b\\..", "shot", "page.png", "x\ny (5): /etc.txt"];

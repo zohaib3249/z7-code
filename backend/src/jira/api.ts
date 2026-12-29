@@ -19,10 +19,18 @@ export class JiraError extends Error {
 }
 
 const TIMEOUT_MS = 20_000;
+/** A big file on a slow line. */
+const FILE_TIMEOUT_MS = 120_000;
 const MAX_WAIT_MS = 10_000;
 
+const formOf = ({ name, bytes }: { name: string; bytes: Buffer }) => {
+  const form = new FormData();
+  form.append("file", new Blob([new Uint8Array(bytes)]), name);
+  return form;
+};
+
 /** One request to Jira Cloud's own web service (version 3). */
-export async function jiraRequest(at: JiraSignIn, path: string, { method = "GET", body, query = {}, boards = false }: { method?: string; body?: unknown; query?: Record<string, string>; /** The part of Jira that knows the boards. */ boards?: boolean } = {}): Promise<unknown> {
+export async function jiraRequest(at: JiraSignIn, path: string, { method = "GET", body, file, query = {}, boards = false }: { method?: string; body?: unknown; /** Put on a ticket. */ file?: { name: string; bytes: Buffer }; query?: Record<string, string>; /** The part of Jira that knows the boards. */ boards?: boolean } = {}): Promise<unknown> {
   const url = new URL(`${boards ? "/rest/agile/1.0" : "/rest/api/3"}/${path}`, at.site);
   for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
   const ask = () =>
@@ -30,9 +38,9 @@ export async function jiraRequest(at: JiraSignIn, path: string, { method = "GET"
       method,
       // A site that sends us elsewhere would get the token too.
       redirect: "manual",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      headers: { authorization: `Basic ${Buffer.from(`${at.email}:${at.token}`).toString("base64")}`, accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(file ? FILE_TIMEOUT_MS : TIMEOUT_MS),
+      headers: { authorization: `Basic ${Buffer.from(`${at.email}:${at.token}`).toString("base64")}`, accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }), ...(file ? { "x-atlassian-token": "no-check" } : {}) },
+      ...(file ? { body: formOf(file) } : body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   let res: Response;
   try {

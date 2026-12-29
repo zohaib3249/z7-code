@@ -36,7 +36,7 @@ test("Brainstorm, Detail and Investigate change no file, whoever tries and howev
   const isHelper = (r: ApiRequest, name: string) => wordsOf(r.system).includes(`You are "${name}"`);
   const api = await claude.api((r) => (isHelper(r, "Coder") ? [helper.shift() ?? { text: "HELPER-DONE" }] : isHelper(r, "Team") ? [lead.shift() ?? { text: "All done." }] : [{ text: "ok" }]));
   const home = join(dir, "home");
-  const provider = new ClaudeProvider({ env: { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }, check: (opts, call) => team.check(opts, call), tools: createToolbox(team.tools, team.jira) });
+  const provider = new ClaudeProvider({ env: { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }, check: (opts, call) => team.check(opts, call), tools: createToolbox(team.tools, team) });
   const thread = start("lead");
   const head = () => readFileSync(join(repo, ".git/HEAD"), "utf8") + readdirSync(join(repo, ".git/refs/heads")).join();
   const before = [readdirSync(repo).sort(), head()];

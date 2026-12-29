@@ -65,7 +65,7 @@ test("with the real Claude Code: the secrets of connected tools stand on no comm
   await team.tools.save(null, { ...shared, name: "web", kind: "address", command: "", args: [], url: "http://127.0.0.1:1/mcp", values: [{ name: "Authorization", secret: true, value: `Bearer ${made}` }] });
   const api = await claude.api(() => [{ text: "ok" }]);
   const home = join(dir, "home");
-  const provider = new ClaudeProvider({ env: { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }, tools: createToolbox(team.tools, team.jira) });
+  const provider = new ClaudeProvider({ env: { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }, tools: createToolbox(team.tools, team) });
   const thread = start(null);
   const s = await claude.open(provider, sessionOptions({ threadId: thread.id, cwd: join(dir, "demo-rewards"), repoSettings: false, skills: team.skillsFor(thread) }));
   await ask(s, "hi");

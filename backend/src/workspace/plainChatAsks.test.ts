@@ -39,7 +39,7 @@ test("a chat without a repo reads the skills repo and the code of the repos with
   const helper = [...all];
   const api = await claude.api((r) => (wordsOf(r.system).includes('You are "Helper"') ? [helper.shift() ?? { text: "HELPER-DONE" }] : wordsOf(r.system).includes('You are "Team"') ? [lead.shift() ?? { text: "All done." }] : [{ text: "ok" }]));
   const home = join(dir, "home");
-  const provider = new ClaudeProvider({ env: { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }, check: (opts, call) => team.check(opts, call), tools: createToolbox(team.tools, team.jira) });
+  const provider = new ClaudeProvider({ env: { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }, check: (opts, call) => team.check(opts, call), tools: createToolbox(team.tools, team) });
   const skills = team.skillsFor(thread);
   const session = await claude.open(provider, { threadId: thread.id, nativeSessionId: crypto.randomUUID(), resume: false, cwd: chat, title: "Test", model: { model: "claude-sonnet-4-5", effort: null }, mode: "approval-required", interactionMode: "plan", repoSettings: false, skills });
   const asks = new Asks({ db, store, team });

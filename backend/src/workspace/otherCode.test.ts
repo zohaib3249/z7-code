@@ -177,7 +177,7 @@ test("in Claude Code itself: a helper finds get_repo and gets a repo, is told it
     reminder: (id, why, helper) => (why === "helper" ? s.code.told(id, helper) : null),
     // As the app does it: while a helper works, the main agent only pauses.
     ending: (id, text, working) => (working ? null : s.code.ending(id, text)),
-    tools: createToolbox(s.team.tools, s.team.jira, undefined, undefined, (threadId) => [connectionsTool(s.team.repoMap, s.team.folderOf, { elsewhere, threadId, named: (repos) => s.code.named(threadId, repos) }), getRepoTool((repo) => elsewhere.find(repo), (github) => s.code.bring(threadId, github), () => assert.fail())]),
+    tools: createToolbox(s.team.tools, s.team, undefined, undefined, (threadId) => [connectionsTool(s.team.repoMap, s.team.folderOf, { elsewhere, threadId, named: (repos) => s.code.named(threadId, repos) }), getRepoTool((repo) => elsewhere.find(repo), (github) => s.code.bring(threadId, github), () => assert.fail())]),
   });
   const session = await claude.open(provider, { threadId: s.thread.id, nativeSessionId: crypto.randomUUID(), resume: false, cwd: s.web.path, title: "Test", model: { model: "claude-sonnet-4-5", effort: null }, mode: "full-access", interactionMode: "default", repoSettings: false, skills: s.team.skillsFor(s.thread) });
   session.on("event", (e) => e.type === "approval.requested" && session.answer(e.requestId, true));

@@ -9,6 +9,7 @@ import { AppError } from "../lib/errors.ts";
 import type { RepoName } from "../../../shared/work.ts";
 import type { MethodRegistry } from "../ws/methods.ts";
 import { ChatPull } from "../pull/chatPull.ts";
+import { fileOfChat } from "../artifacts/repoFile.ts";
 import { registerTicketMethods } from "../jira/ticketMethods.ts";
 import { registerPullMethods } from "../pull/methods.ts";
 import { PullDrafts } from "./drafts.ts";
@@ -72,7 +73,7 @@ export function createAutomations({ db, chats, bus, team, work, runs, hands, hel
     reviews,
     register: (registry) => {
       registerPullMethods(registry, pull);
-      registerTicketMethods(registry, { jira, tickets: team.tickets, repoFor: (t) => engine.repoFor(t), hasChat: (id) => chats.getThread(id) !== null });
+      registerTicketMethods(registry, { jira, tickets: team.tickets, repoFor: (t) => engine.repoFor(t), fileOf: (id, path) => fileOfChat(work.files, [id, ...chats.partsOf(id)], path), hasChat: (id) => chats.getThread(id) !== null });
       registerAutomationMethods(registry, { store, engine, pages, reviews, watcher, notes, jobs, agents, repos: () => github.repos().map(({ host, owner, name }) => ({ host, owner, name })), placeOf: team.placeOf });
     },
     start: () => engine.start(),

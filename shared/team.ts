@@ -65,6 +65,9 @@ export interface TeamMethods extends DatabaseMethods {
   "jira.find": { params: { text: string }; result: { tickets: JiraTicket[] } };
   "jira.ticket": { params: { key: string }; result: TicketView };
   "jira.move": { params: { key: string; step: string }; result: Record<string, never> };
+  /** Before a file of a chat goes on a ticket: is it there and may it be used? */
+  "jira.attachable": { params: { threadId: string; path: string }; result: { name: string; size: number; hash: string } };
+  "jira.attach": { params: { key: string; threadId: string; path: string; /** As it was shown. */ hash: string }; result: Record<string, never> };
   "jira.comment": { params: { key: string; text: string }; result: Record<string, never> };
   /** The ticket this chat is about. */
   "ticket.of": { params: { threadId: string }; result: { ticket: TicketLink | null } };

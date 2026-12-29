@@ -17,10 +17,11 @@ wsl --version
 wsl --install -d Ubuntu-24.04 --no-launch
 if ($LASTEXITCODE -ne 0) { throw "Ubuntu could not be installed: $LASTEXITCODE" }
 # What Ubuntu asks for when it is opened for the first time.
-wsl -d Ubuntu-24.04 -u root --exec useradd -m -s /bin/bash sam
+wsl -d Ubuntu-24.04 -u root --exec /usr/sbin/useradd -m -s /bin/bash sam
 wsl -d Ubuntu-24.04 -u root --exec sh -c 'printf "[user]\ndefault=sam\n[boot]\nsystemd=true\n" > /etc/wsl.conf'
 wsl --terminate Ubuntu-24.04
 wsl -d Ubuntu-24.04 --exec id
+if ((wsl -d Ubuntu-24.04 --exec id -un) -ne "sam") { throw "The user for the try-out was not made" }
 
 $setup = Start-Process ./z7-code-windows.exe -ArgumentList "/S" -Wait -PassThru
 if ($setup.ExitCode -ne 0) { throw "The installer ended with $($setup.ExitCode)" }

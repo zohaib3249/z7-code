@@ -515,6 +515,24 @@ const tickets: readonly Do[] = [
     },
   },
   {
+    kind: "ask",
+    name: "attach_to_ticket",
+    group: T,
+    methods: ["jira.attach"],
+    about: "Put a file on a Jira ticket",
+    takes: { ...TICKET, file: "A file in a folder of this chat, by its path. At most 5 MB" },
+    prepare: async (given, ctx) => {
+      const path = str(given, "file", 4_000);
+      const { ticket } = await ticketOf(given, ctx);
+      const { name, size, hash } = await ctx.read("jira.attachable", { threadId: ctx.threadId, path });
+      return { words: `Put ${name} on ${ticket.key}`, yes: "Send", facts: [fact("File", `${path}, ${size >= 1024 * 1024 ? `${(size / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1024))} KB`}`), fact("Ticket", ticket.title)], with: { key: ticket.key, path, hash, name } };
+    },
+    run: async (step, ctx) => {
+      await ctx.call("jira.attach", { key: step.with.key as string, threadId: ctx.threadId, path: step.with.path as string, hash: step.with.hash as string });
+      return { said: `${step.with.name as string} is on ${step.with.key as string}.` };
+    },
+  },
+  {
     kind: "now",
     name: "link_ticket",
     group: T,

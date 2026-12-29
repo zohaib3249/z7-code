@@ -42,7 +42,7 @@ async function start(t: TestContext, plan: (dir: string) => { helper: string; le
     env: { PATH: process.env.PATH, HOME: join(dir, "home"), CLAUDE_CONFIG_DIR: join(dir, "home/.claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
     check: (opts, call) => team.check(opts, call),
     pluginHook: (o, plugin, at, event) => team.plugins.hook(plugin, at, event, { folder: o.cwd }, o.threadId),
-    tools: createToolbox(team.tools, team.jira, undefined, undefined, undefined, undefined, undefined, { of: (o, plugin) => scriptServer(team.plugins, plugin, { folder: o.cwd }, o.threadId), stop: (id) => team.plugins.stop(id) }),
+    tools: createToolbox(team.tools, team, undefined, undefined, undefined, undefined, undefined, { of: (o, plugin) => scriptServer(team.plugins, plugin, { folder: o.cwd }, o.threadId), stop: (id) => team.plugins.stop(id) }),
   });
   const thread = chat(by.agent);
   const opts = (): SessionOptions => ({ threadId: thread.id, nativeSessionId: thread.claudeSessionId ?? crypto.randomUUID(), resume: false, cwd: join(dir, "demo-rewards"), title: "Test", model: { model: "claude-sonnet-4-5", effort: null }, mode: "approval-required", interactionMode: by.mode ?? "default", repoSettings: false, skills: team.skillsFor(thread) });

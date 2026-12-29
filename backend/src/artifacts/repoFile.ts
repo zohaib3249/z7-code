@@ -1,3 +1,4 @@
+import { AppError } from "../lib/errors.ts";
 import type { ChatFiles } from "../workspace/files.ts";
 import { partsOf, readStart } from "../workspace/files.ts";
 import { isSecretPath } from "../tools/guards.ts";
@@ -16,4 +17,17 @@ export function repoFile(files: Pick<ChatFiles, "folderOf" | "locate">, threadId
   if (!at.stat.isFile()) throw new OwnToolError(`${given} is no file.`);
   if (at.stat.size > MAX) throw new OwnToolError(`${given} is too big: 5 MB is the most for one file.`);
   return readStart(at.real, MAX)!;
+}
+
+/** The same in any folder a chat works in, for the page's methods. The first is its own. */
+export function fileOfChat(files: Pick<ChatFiles, "folderOf" | "locate">, chats: readonly string[], given: string): Buffer {
+  let first: unknown = null;
+  for (const id of chats) {
+    try {
+      return repoFile(files, id, given);
+    } catch (err) {
+      first ??= err;
+    }
+  }
+  throw first instanceof OwnToolError ? new AppError("bad_request", first.message) : first;
 }

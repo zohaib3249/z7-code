@@ -145,7 +145,7 @@ async function chat(t: Parameters<typeof rulesHome>[0], mode: RuntimeMode, main:
     env: { PATH: process.env.PATH, HOME: claude, CLAUDE_CONFIG_DIR: join(claude, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
     // As on Auto, where each call also brings what the user wrote meanwhile.
     check: (opts, call) => withAuto(mode === "full-access" ? { note: "The user says hello." } : null, () => team.check(opts, call)),
-    tools: createToolbox(team.tools, team.jira),
+    tools: createToolbox(team.tools, team),
   });
   const work = createWork({ db, store, team, dataDir: join(dir, "data"), ghPath: "/nope/gh" });
   const runs = new RunManager({ db, store, stream, provider, asks: work.asks, skillsFor: (th) => team.skillsFor(th) });

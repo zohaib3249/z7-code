@@ -14,6 +14,8 @@ const MAX_TEXT = 8_000;
 const MAX_COMMENTS = 8_000;
 const FACTS = "ticket.json";
 const WHOLE = "whole-ticket.md";
+/** Other tickets an agent of the chat looked at, one folder each. */
+export const OTHERS = "others";
 /** Nothing an agent can open as it is, and nothing here unpacks or starts a file. */
 const CLOSED_KINDS = /^(video|audio)\/|zip|compressed|x-tar|x-rar|x-7z|officedocument|msword|ms-excel|ms-powerpoint|x-msdownload|diskimage/i;
 const CANT_OPEN = "agents can't open this kind of file";
@@ -72,7 +74,7 @@ export class TicketFolder {
       if (got.as !== null) left -= got.size;
       files.push(got);
     }
-    const there = new Set([FACTS, WHOLE, ...files.flatMap((f) => f.as ?? [])]);
+    const there = new Set([FACTS, WHOLE, OTHERS, ...files.flatMap((f) => f.as ?? [])]);
     for (const name of readdirSync(this.path)) if (!there.has(name)) rmSync(join(this.path, name), { recursive: true, force: true });
     const kept: Kept = { key: ticket.key, updatedAt: ticket.updatedAt, comments, total, files };
     this.write(WHOLE, `${quoted(`${headOf(ticket)}\n\n${ticket.text || "(no text)"}\n\nComments (${total}${total > comments.length ? `, only the newest ${comments.length} are here` : ""}), the oldest first:${comments.map(said).join("") || " none"}`)}\n`);

@@ -163,3 +163,21 @@ test("what the user asks for beside a folder of the list goes to the chat's own 
   const parts = new HelperDesk({ db: h.db, store: h.store, bus: h.bus, changes: h.team.changes, rulesOf: () => 0, runs: () => h.runs }).overview(h.threadId).parts;
   assert.deepEqual(parts.map((p) => [p.repo, p.agent, p.given, p.runState]), [["web-api", false, [], "idle"]]);
 });
+
+test("a worktree an agent made by hand comes on the list with its branch, and goes when it is taken away; older ones and another chat's stay out", async (t) => {
+  const h = await setup(t);
+  const cwd = h.main.opts.cwd;
+  const old = join(h.dir, "old-one");
+  runGit(cwd, "worktree", "add", "-b", "old", old);
+  await new Promise((r) => setTimeout(r, 1200));
+  const since = new Date(Date.now() + 1000).toISOString();
+  await new Promise((r) => setTimeout(r, 1100));
+  const [beside, inside] = [join(h.dir, "by-hand"), join(cwd, ".worktrees", "in")];
+  runGit(cwd, "worktree", "add", "-b", "by-hand", beside);
+  runGit(cwd, "worktree", "add", "-b", "in", inside);
+  await Promise.all([h.work.folders.followWorktrees(h.threadId, since), h.work.folders.followWorktrees(h.threadId, since)]);
+  assert.deepEqual(h.list().map((p) => [p.branch, p.projectId]).sort(), [["by-hand", h.project.id], ["in", h.project.id]]);
+  runGit(cwd, "worktree", "remove", "--force", beside);
+  await h.work.folders.followWorktrees(h.threadId, new Date().toISOString());
+  assert.deepEqual(h.list().map((p) => p.branch), ["in"]);
+});

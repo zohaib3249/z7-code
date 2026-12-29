@@ -62,12 +62,16 @@ export class FakeJira {
     else Object.assign(this.tickets.find((t) => t.key === key)!, patch, { updated: new Date().toISOString() });
   }
   private readonly server = createServer((req, res) => {
-    let text = "";
-    req.on("data", (d) => (text += d));
+    const got: Buffer[] = [];
+    req.on("data", (d) => got.push(d));
     req.on("end", () => {
       const url = new URL(req.url!, "http://x");
       const path = url.pathname.replace("/rest/api/3/", "").replace("/rest/agile/1.0/", "agile/");
-      const body = text === "" ? null : JSON.parse(text);
+      const all = Buffer.concat(got);
+      const text = all.toString("latin1");
+      const form = /^multipart\/form-data; boundary=(.+)$/.exec(req.headers["content-type"] ?? "")?.[1];
+      const [, filename = "", bytes = ""] = (form && /filename="([^"]*)"[^]*?\r\n\r\n([^]*?)\r\n--/.exec(text)) || [];
+      const body = form ? { filename, bytes: Buffer.from(bytes, "latin1"), token: req.headers["x-atlassian-token"] } : text === "" ? null : JSON.parse(all.toString("utf8"));
       if (this.byHand && path.startsWith("/test/")) {
         this.hand(path.slice("/test/".length), body);
         return void res.writeHead(204).end();
@@ -158,6 +162,8 @@ export class FakeJira {
     if (part === undefined) return [200, this.issue(t)];
     if (part === "comment" && method === "GET") return [200, { total: t.comments.length, comments: [...t.comments].reverse().slice(Number(query.get("startAt") ?? 0)).slice(0, Number(query.get("maxResults") ?? 50)) }];
     if (part === "comment") return [201, this.say(key!, ME, body.body)];
+    if (part === "attachments" && body.token !== "no-check") return [403];
+    if (part === "attachments") return [200, [{ id: this.attach(key!, body.filename, body.bytes).id }]];
     const states = ["To Do", "In Progress", "Done"] as const;
     if (part === "transitions" && method === "GET") return [200, { transitions: states.flatMap((s, i) => (s === t.status ? [] : [{ id: String(i), name: `Go to ${s}`, to: { id: STATUS_ID[s], name: s } }])) }];
     if (part === "transitions") {

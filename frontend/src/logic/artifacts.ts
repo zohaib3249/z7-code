@@ -159,6 +159,8 @@ export type FromInside =
   | { what: "shown" | "unmarked" }
   | { what: "error"; kind: WrongKind; text: string; line: number | null }
   | { what: "link"; url: string }
+  | { what: "say"; text: string }
+  | { what: "keep"; kept: Record<string, string> }
   | { what: "spot"; name: string; text: string; line: number | null }
   | { what: "picture"; id: number; data: string | null; why: string }
   | { what: "drawn"; id: number; data: string | null; width: number; height: number; why: string };
@@ -178,6 +180,12 @@ export function readInside(given: unknown): FromInside | null {
     case "link": {
       const url = text(m.url, 2000);
       return /^(https?:\/\/|mailto:)/i.test(url) && URL.canParse(url) ? { what: "link", url: new URL(url).href } : null;
+    }
+    case "say":
+      return text(m.text, 8001).trim() === "" ? null : { what: "say", text: text(m.text, 8001) };
+    case "keep": {
+      const all = typeof m.kept === "object" && m.kept !== null ? Object.entries(m.kept) : [];
+      return all.length <= 1_000 ? { what: "keep", kept: Object.fromEntries(all.filter((e): e is [string, string] => typeof e[1] === "string")) } : null;
     }
     case "spot":
       return { what: "spot", name: text(m.name, 150) || "this place", text: text(m.text, 3000), line: number(m.line, 1e7) || null };

@@ -213,3 +213,16 @@ test("with the real Claude Code: the chat and its helper make and change artifac
   assert.equal(team.artifacts.nowWriting(thread.id).length, 0);
   assert.ok(!events.some((e) => (e.type as string) === "tool.writing"));
 });
+
+test("what is done inside one is kept over versions, only for it, and not without end", () => {
+  const { artifacts, page, chat } = made();
+  const [a, b] = [page().id, page().id];
+  assert.equal(artifacts.kept(a), null);
+  artifacts.keep(a, { packed: "[1]" });
+  artifacts.update(chat.id, a, { text: "<p>y</p>", seen: 1 });
+  assert.deepEqual([artifacts.kept(a), artifacts.kept(b)], ['{"packed":"[1]"}', null]);
+  assert.throws(() => artifacts.keep(a, { much: "x".repeat(600_000) }), says(/remember too much/));
+  assert.throws(() => artifacts.keep("nobody", {}), says(/not there any more/));
+  artifacts.keep(a, {});
+  assert.equal(artifacts.kept(a), null);
+});

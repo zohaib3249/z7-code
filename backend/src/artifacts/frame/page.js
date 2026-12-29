@@ -40,10 +40,16 @@
     try { Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false }); } catch {}
   }
 
-  // A closed page has no storage. Without this, pages that only remember a setting would stop with an error.
+  // A closed page has no storage. What it puts into localStorage goes to the app, which gives it back the next time.
+  let late = 0;
+  const keep = (kept) => {
+    clearTimeout(late);
+    late = setTimeout(() => tell({ what: "keep", kept: Object.fromEntries(kept) }), 60);
+  };
   for (const name of ["localStorage", "sessionStorage"]) {
-    const kept = new Map();
-    const store = { getItem: (k) => (kept.has(String(k)) ? kept.get(String(k)) : null), setItem: (k, v) => void kept.set(String(k), String(v)), removeItem: (k) => void kept.delete(String(k)), clear: () => kept.clear(), key: (i) => [...kept.keys()][i] ?? null, get length() { return kept.size; } };
+    const kept = new Map(name === "localStorage" ? Object.entries(START.kept ?? {}) : []);
+    const changed = () => name === "localStorage" && keep(kept);
+    const store = { getItem: (k) => (kept.has(String(k)) ? kept.get(String(k)) : null), setItem: (k, v) => { kept.set(String(k), String(v)); changed(); }, removeItem: (k) => { kept.delete(String(k)); changed(); }, clear: () => { kept.clear(); changed(); }, key: (i) => [...kept.keys()][i] ?? null, get length() { return kept.size; } };
     try { Object.defineProperty(window, name, { value: store, configurable: true }); } catch {}
   }
 
@@ -75,7 +81,9 @@
     const bytes = bytesOf(f);
     return as === "json" ? JSON.parse(new TextDecoder().decode(bytes)) : as === "bytes" ? bytes : new TextDecoder().decode(bytes);
   };
-  window.artifact = Object.freeze({ file, files: [...files.keys()], get dark() { return dark; } });
+  // Puts words into the user's message. They read and send it themselves.
+  const say = (text) => tell({ what: "say", text: cut(text, 8000) });
+  window.artifact = Object.freeze({ file, say, files: [...files.keys()], get dark() { return dark; } });
 
   // ----- what goes wrong -----
   let told = 0;

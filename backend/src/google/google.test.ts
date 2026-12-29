@@ -6,7 +6,7 @@ import { Changes } from "../lib/changes.ts";
 import { MemorySecrets } from "../lib/keychain.ts";
 import { CLIENT, FakeGoogle, NOTES_AND_TRANSCRIPT } from "../test/fakeGoogle.ts";
 import { tempHome } from "../test/tempHome.ts";
-import { Google } from "./google.ts";
+import { Google, ownClient } from "./google.ts";
 
 async function setup(t: TestContext) {
   const home = tempHome();
@@ -25,7 +25,7 @@ async function setup(t: TestContext) {
   /** The browser: goes to Google and comes back. */
   const visit = async (g: Google, url: string) => new URL((await fetch(url, { redirect: "manual" })).headers.get("location")!).searchParams;
   const signIn = async (g = google) => g.signedIn(await visit(g, (await g.start(CLIENT, 4310)).url));
-  return { fake, db, secrets, google, make, visit, signIn };
+  return { fake, base, db, secrets, google, make, visit, signIn };
 }
 
 test("sign-in: with PKCE, back to our own address, only once, only what was started here; secrets only in the Keychain", async (t) => {
@@ -83,4 +83,19 @@ test("Google ended the sign-in: said in plain words, and one press signs in agai
   assert.equal(google.view().state, "ok");
   await google.disconnect();
   assert.deepEqual([google.view().state, secrets.values.size, fake.signedIn], ["none", 0, false]);
+});
+
+test("a client that comes with the app: one press is enough, also after disconnecting", async (t) => {
+  const { base, db, secrets, visit, google: without } = await setup(t);
+  assert.equal(without.view().ready, false);
+  await assert.rejects(without.start(null, 4310), /Choose the file from Google again/);
+  const google = new Google(db, secrets, new Changes(), base, CLIENT);
+  assert.equal(google.view().ready, true);
+  for (let i = 0; i < 2; i++) {
+    await google.signedIn(await visit(google, (await google.start(null, 4310)).url));
+    assert.equal(google.view().state, "ok");
+    assert.deepEqual([(await google.disconnect()).state, google.view().ready], ["none", true]);
+  }
+  assert.deepEqual(ownClient(JSON.stringify({ installed: { client_id: "a", client_secret: "b" } })), { clientId: "a", secret: "b" });
+  assert.equal(ownClient("{}"), null);
 });

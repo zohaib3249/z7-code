@@ -68,7 +68,7 @@ function wayTool(ways: readonly Way[], took?: (way: string, send?: string) => Pr
 const AUTO = `# Mode: Auto
 You choose how to work and go from step to step by yourself. When a message starts something new, first call ${WAY} with one of these; it returns how that way goes.
 - brainstorm: the user wants to think something through, asks what you think of an idea, or has an idea without saying what it should be.
-- investigate: find out, explain or draw something, including a design (HLD, LLD) of what is there. Nothing changes.
+- investigate: find out, explain or draw something, including a design or drawing of what is there. Nothing changes.
 - debug: something doesn't work as it should.
 - ask: the goal is clear, but one thing only the user knows is open, and a wrong guess would cost real work.
 - plan: the user should see it before it happens: a big change, deleting something, or touching live data, money, points, permissions or the shape of a table or stream.

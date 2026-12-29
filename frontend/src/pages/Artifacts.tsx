@@ -33,6 +33,7 @@ export function Artifacts({ client, rest }: { client: WsClient; rest: string[] }
         connected,
         toChat: (threadId) => goTo(`${chatHref(threadId)}?tab=artifacts&artifact=${encodeURIComponent(id)}`),
         toChanges: null,
+        say: null,
         full,
       }}
     />

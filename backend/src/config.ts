@@ -29,6 +29,8 @@ export interface Config {
   /** Other addresses than those of Slack and Google, for trying things out. */
   slackBase: string | undefined;
   googleBase: string | undefined;
+  /** The app's own registration at Google, as the file that Google gives. Without it every user makes one. */
+  googleClient: string | undefined;
   /** A file that says how this computer is (battery, network, disk, memory), for trying things out. Then nothing keeps the Mac awake either. */
   computerFile: string | undefined;
   /** A file that says what listens on this computer and which containers run, for trying things out. */
@@ -59,5 +61,5 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
       );
     }
   }
-  return { port, dataDir: env.Z7_HOME ?? usualDataDir(), claudePath: env.Z7_CLAUDE_PATH || undefined, ghPath: env.Z7_GH_PATH || "gh", gitBase: env.Z7_GIT_BASE || undefined, keychainPath: env.Z7_KEYCHAIN_PATH || undefined, trashPath: env.Z7_TRASH_PATH || undefined, kubectlPath: env.Z7_KUBECTL_PATH || undefined, awsPath: env.Z7_AWS_PATH || undefined, dockerBin: env.Z7_DOCKER_BIN || undefined, sshPath: env.Z7_SSH_PATH || undefined, lan: env.Z7_LAN || undefined, downloadsPath: env.Z7_DOWNLOADS_PATH || undefined, slackBase: env.Z7_SLACK_BASE || undefined, googleBase: env.Z7_GOOGLE_BASE || undefined, computerFile: env.Z7_COMPUTER_FILE || undefined, aroundFile: env.Z7_AROUND_FILE || undefined, devicesPort: Number(env.Z7_DEVICES_PORT) || DEVICES_PORT, helperPath: env.Z7_HELPER_PATH || undefined, pageDir: env.Z7_PAGE || undefined, releasesUrl: env.Z7_RELEASES_URL || (env.Z7_GIT_BASE ? null : RELEASES) };
+  return { port, dataDir: env.Z7_HOME ?? usualDataDir(), claudePath: env.Z7_CLAUDE_PATH || undefined, ghPath: env.Z7_GH_PATH || "gh", gitBase: env.Z7_GIT_BASE || undefined, keychainPath: env.Z7_KEYCHAIN_PATH || undefined, trashPath: env.Z7_TRASH_PATH || undefined, kubectlPath: env.Z7_KUBECTL_PATH || undefined, awsPath: env.Z7_AWS_PATH || undefined, dockerBin: env.Z7_DOCKER_BIN || undefined, sshPath: env.Z7_SSH_PATH || undefined, lan: env.Z7_LAN || undefined, downloadsPath: env.Z7_DOWNLOADS_PATH || undefined, slackBase: env.Z7_SLACK_BASE || undefined, googleBase: env.Z7_GOOGLE_BASE || undefined, googleClient: env.Z7_GOOGLE_CLIENT || undefined, computerFile: env.Z7_COMPUTER_FILE || undefined, aroundFile: env.Z7_AROUND_FILE || undefined, devicesPort: Number(env.Z7_DEVICES_PORT) || DEVICES_PORT, helperPath: env.Z7_HELPER_PATH || undefined, pageDir: env.Z7_PAGE || undefined, releasesUrl: env.Z7_RELEASES_URL || (env.Z7_GIT_BASE ? null : RELEASES) };
 }

@@ -25,7 +25,7 @@ const PING_MS = 2000;
 const STUCK_MS = 6000;
 
 /** A page that was made by Claude, closed off from everything: see backend/src/artifacts/frame.ts. What it says is shown as text and never believed. */
-export function ClosedFrame({ client, title, html, files, ownLines = false, marking = false, onSpot, onUnmark, onWrong, onShown, ref }: { client: WsClient; title: string; html: string; files: readonly Held[]; /** It says lines of its own text. */ ownLines?: boolean; marking?: boolean; onSpot?: (spot: ArtifactSpot, line: number | null) => void; onUnmark?: () => void; onWrong?: (wrong: Wrong) => void; onShown?: () => void; ref?: Ref<FrameHandle> }) {
+export function ClosedFrame({ client, title, html, files, ownLines = false, marking = false, onSpot, onUnmark, onWrong, onShown, keepsFor = null, onSay, ref }: { client: WsClient; title: string; html: string; /** The artifact it remembers things for. */ keepsFor?: string | null; /** It wants to put words into the user's message. */ onSay?: ((text: string) => void) | undefined; files: readonly Held[]; /** It says lines of its own text. */ ownLines?: boolean; marking?: boolean; onSpot?: (spot: ArtifactSpot, line: number | null) => void; onUnmark?: () => void; onWrong?: (wrong: Wrong) => void; onShown?: () => void; ref?: Ref<FrameHandle> }) {
   const [host, setHost] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Counts up for a new frame. */
@@ -34,8 +34,8 @@ export function ClosedFrame({ client, title, html, files, ownLines = false, mark
   const [link, setLink] = useState<string | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const dark = useDark();
-  const now = useRef({ html, marking, files, dark, onSpot, onUnmark, onWrong, onShown });
-  now.current = { html, marking, files, dark, onSpot, onUnmark, onWrong, onShown };
+  const now = useRef({ html, marking, files, dark, keepsFor, onSay, onSpot, onUnmark, onWrong, onShown });
+  now.current = { html, marking, files, dark, keepsFor, onSay, onSpot, onUnmark, onWrong, onShown };
   const pictures = useRef(new Map<number, { ok: (data: string) => void; no: (err: Error) => void }>());
   const send = (what: object) => frame.current?.contentWindow?.postMessage(what, "*");
 
@@ -56,6 +56,7 @@ export function ClosedFrame({ client, title, html, files, ownLines = false, mark
     if (host === null || state === "stopped") return;
     let heard = performance.now();
     let filled = false;
+    let mayKeep = false;
     let slow = performance.now();
     const onMessage = (e: MessageEvent) => {
       if (e.source === null || e.source !== frame.current?.contentWindow) return;
@@ -64,7 +65,11 @@ export function ClosedFrame({ client, title, html, files, ownLines = false, mark
         if (e.data.what === "ready") {
           filled = true;
           slow = heard;
-          send({ do: "show", html: withFiles(now.current.html, now.current.files), dark: now.current.dark, files: now.current.files });
+          const show = (kept: Record<string, string>) => send({ do: "show", html: withFiles(now.current.html, now.current.files), dark: now.current.dark, files: now.current.files, kept });
+          const id = now.current.keepsFor;
+          if (id === null) show({});
+          // Without it the page is still worth looking at. But then nothing is written, or what was there would be lost.
+          else client.request("artifacts.kept", { id }).then(({ kept }) => ((mayKeep = true), show(kept)), () => show({}));
         } else if (e.data.what === "left") setState("left");
         return;
       }
@@ -77,6 +82,12 @@ export function ClosedFrame({ client, title, html, files, ownLines = false, mark
         now.current.onShown?.();
       }
       else if (m.what === "link") setLink(m.url);
+      // Only after a click or a key in it, so a page can't write there by itself.
+      else if (m.what === "say") document.activeElement === frame.current && now.current.onSay?.(visible(m.text));
+      else if (m.what === "keep") {
+        const id = now.current.keepsFor;
+        if (id !== null && mayKeep) client.request("artifacts.keep", { id, kept: m.kept }).catch((err: unknown) => now.current.onWrong?.({ kind: "script", text: plainError(err), line: null }));
+      }
       else if (m.what === "spot") now.current.onSpot?.({ what: m.name, text: m.text }, m.line);
       else if (m.what === "unmarked") now.current.onUnmark?.();
       else if (m.what === "error") {

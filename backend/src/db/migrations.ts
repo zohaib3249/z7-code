@@ -972,6 +972,12 @@ export const migrations: readonly string[] = [
   );
   CREATE INDEX watch_events_at ON watch_events(at);
   `,
+  // What somebody ticked, typed or saved inside an artifact. Not a version: it belongs to whoever uses it.
+  `CREATE TABLE artifact_kept (
+    artifact_id TEXT PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE,
+    data TEXT NOT NULL,
+    at TEXT NOT NULL
+  );`,
 ];
 
 /** What this app writes. */

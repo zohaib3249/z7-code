@@ -303,6 +303,9 @@ export interface TeamMethods extends DatabaseMethods {
   /** How it looks, as a PNG in base64. */
   "artifacts.keepPicture": { params: { id: string; version: number; dark: boolean; data: string }; result: Record<string, never> };
   /** A new file in the chat's folder, with these bytes in base64. */
+  "artifacts.kept": { params: { id: string }; result: { kept: Record<string, string> } };
+  /** What somebody did inside it, as a whole. */
+  "artifacts.keep": { params: { id: string; kept: Record<string, string> }; result: Record<string, never> };
   "artifacts.toRepo": { params: { threadId: string; path: string; data: string }; result: Record<string, never> };
   /** Goes to Claude as a message. `spot` = the place that was marked. */
   "artifacts.comment": { params: { threadId: string; id: string; version: number; spot: ArtifactSpot | null; text: string; commandId: string }; result: Record<string, never> };

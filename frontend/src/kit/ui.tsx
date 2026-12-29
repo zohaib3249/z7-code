@@ -406,6 +406,27 @@ export function useFile(name: string, as: "text" | "json" = "text"): any {
   if (got && "error" in got) throw got.error;
   return got?.value ?? null;
 }
+/** Like useState, but it is still there the next time. The app keeps it, for this artifact only. */
+export function useSaved<T>(name: string, first: T): [T, (next: T | ((now: T) => T)) => void] {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const kept = localStorage.getItem(name);
+      return kept === null ? first : (JSON.parse(kept) as T);
+    } catch {
+      return first;
+    }
+  });
+  const begun = useRef(false);
+  useEffect(() => {
+    // Nothing was done yet: what it begins with may still change in a new version.
+    if (begun.current) localStorage.setItem(name, JSON.stringify(value));
+    begun.current = true;
+  }, [name, value]);
+  return [value, setValue];
+}
+/** Puts words into the user's message to the agent. The user reads and sends it. Only after a click. */
+export const say = (text: string): void => (window as unknown as { artifact?: { say?(text: string): void } }).artifact?.say?.(text);
+
 /** The rows of a CSV file, with its numbers as numbers. Null until they are there. */
 export function useRows(name: string): Row[] | null {
   const text = useFile(name) as string | null;

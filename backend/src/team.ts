@@ -9,7 +9,7 @@ import { DECISIONS_TEXT } from "./workspace/agreed.ts";
 import type { ChatStore } from "./chats/store.ts";
 import type { Thread } from "./chats/types.ts";
 import type { RepoName } from "../../shared/work.ts";
-import { Google } from "./google/google.ts";
+import { Google, type GoogleClient } from "./google/google.ts";
 import { Guard } from "./guardrails/guard.ts";
 import { registerGuardMethods } from "./guardrails/methods.ts";
 import { Decisions } from "./inbox/decisions.ts";
@@ -90,6 +90,7 @@ export interface TeamDeps {
   /** Other addresses than those of Slack and Google. */
   slackBase?: string | undefined;
   googleBase?: string | undefined;
+  googleClient?: GoogleClient | null;
 }
 
 /** Settings, agents, rules, guardrails and the inbox: everything the chats use but don't own. */
@@ -199,7 +200,7 @@ There is no separate copy: what you change is what the user has open in their ed
 - What is not committed is the user's: don't commit, stash, undo or format it, and ask before you change the same lines. Commit only files you changed, by name.
 - No worktree and no second clone.`;
 
-export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), ask = NO_CLAUDE, slackBase, googleBase }: TeamDeps): Team {
+export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), ask = NO_CLAUDE, slackBase, googleBase, googleClient = null }: TeamDeps): Team {
   const changes = new Changes();
   const settings = new SettingsStore(db, changes, dataDir);
   const decisions = new Decisions(db, changes);
@@ -211,7 +212,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
   const jira = new Jira(db, secrets, changes);
   const tickets = new Tickets(db, jira, changes, dataDir);
   const slack = new Slack(db, secrets, changes, slackBase);
-  const google = new Google(db, secrets, changes, googleBase);
+  const google = new Google(db, secrets, changes, googleBase, googleClient);
   const tools = new ToolServers(db, secrets, settings, changes);
   const repoMap = new RepoMap(places);
   const plugins = new Plugins({ db, tools, secrets, changes, dataDir });

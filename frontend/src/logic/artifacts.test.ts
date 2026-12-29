@@ -50,6 +50,8 @@ test("the line of a mistake counts from the start of the page, when there is one
 
 test("what comes out of the frame is only taken when it is what we know", () => {
   assert.equal(readInside("hello"), null);
+  assert.equal(readInside({ what: "say", text: "  " }), null);
+  assert.deepEqual(readInside({ what: "keep", kept: { a: "1", b: 2 } }), { what: "keep", kept: { a: "1" } });
   assert.equal(readInside({ what: "link", url: "javascript:alert(1)" }), null);
   assert.deepEqual(readInside({ what: "link", url: "https://example.com/a b" }), { what: "link", url: "https://example.com/a%20b" });
   assert.deepEqual(readInside({ what: "error", kind: "odd", text: { a: 1 }, line: "7" }), { what: "error", kind: "script", text: "", line: null });

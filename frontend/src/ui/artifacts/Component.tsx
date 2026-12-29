@@ -13,7 +13,7 @@ const BACK = 20;
  * A page made of a component. When this version can't be shown, its mistakes are told and the last version that works
  * stands there instead, so there is something to look at while it is put right.
  */
-export function Component({ client, artifact, version, text, files, marking, onSpot, onUnmark, onWrong, onShown, frame }: Omit<Shown, "artifact"> & { artifact: Pick<ArtifactRow, "id" | "title"> }) {
+export function Component({ client, artifact, version, text, files, marking, onSpot, onUnmark, onWrong, onShown, onSay, frame }: Omit<Shown, "artifact"> & { artifact: Pick<ArtifactRow, "id" | "title"> }) {
   const [at, setAt] = useState(version);
   const [page, setPage] = useState<{ n: number; html: string } | null>(null);
   const [none, setNone] = useState(false);
@@ -71,6 +71,8 @@ export function Component({ client, artifact, version, text, files, marking, onS
       <ClosedFrame
         key={page.n}
         client={client}
+        keepsFor={artifact.id}
+        onSay={onSay}
         title={artifact.title}
         html={page.html}
         files={files}

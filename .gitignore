@@ -5,5 +5,8 @@ dist
 *.db
 data/
 
+# The app's registration at Google, put there when it is built
+backend/src/google/client.json
+
 # Own port and folder for run.sh
 run.local

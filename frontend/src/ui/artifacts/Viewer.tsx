@@ -33,6 +33,8 @@ export interface Place {
   /** After something was sent to Claude. */
   toChat: (threadId: string) => void;
   toChanges: ((threadId: string) => void) | null;
+  /** Puts words into the next message of the chat. Null = it is not looked at from a chat. */
+  say: ((words: string) => void) | null;
   /** Fills the whole window. */
   full?: boolean;
 }
@@ -268,7 +270,7 @@ function Loaded({ client, view, place }: { client: WsClient; view: ArtifactView;
         ) : files === null ? (
           LOADING
         ) : (
-          <Show key={`${a.id} ${view.version}`} client={client} artifact={a} version={view.version} text={text} files={files} marking={marking} frame={frame} onSpot={(s) => { if (!newest) return; setSpot(s); setMarking(false); setTalking(true); }} onUnmark={() => setMarking(false)} onWrong={(w) => setWrong((all) => (all.length < 20 && !all.some((x) => x.text === w.text && x.line === w.line) ? [...all, w] : all))} />
+          <Show key={`${a.id} ${view.version}`} client={client} artifact={a} version={view.version} text={text} files={files} marking={marking} frame={frame} onSay={(words) => (place.say ? place.say(words) : setFailed("This button writes a message to the agent. Open the artifact in its chat to use it."))} onSpot={(s) => { if (!newest) return; setSpot(s); setMarking(false); setTalking(true); }} onUnmark={() => setMarking(false)} onWrong={(w) => setWrong((all) => (all.length < 20 && !all.some((x) => x.text === w.text && x.line === w.line) ? [...all, w] : all))} />
         )}
         {said !== null && (
           <p role="status" className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md border border-edge bg-float px-4 py-2 text-sm shadow-float">

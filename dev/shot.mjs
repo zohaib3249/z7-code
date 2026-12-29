@@ -13,7 +13,9 @@ for (const j of jobs) {
   await send("Emulation.setDeviceMetricsOverride", { width: +width, height: +height, deviceScaleFactor: 1, mobile: false }, id);
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, id);
   await send("Page.navigate", { url: base + path }, id); await new Promise((r) => setTimeout(r, 3000));
-  if (js) { const r = await send("Runtime.evaluate", { expression: js, awaitPromise: true, returnByValue: true }, id); if (r.exceptionDetails) console.log(name, r.exceptionDetails.exception?.description); else if (r.result?.value !== undefined) console.log(name, r.result.value); await new Promise((r) => setTimeout(r, 900)); }
+  // "click:20,40;60,90" presses there like a mouse, also inside of a closed frame.
+  if (js?.startsWith("click:")) for (const at of js.slice(6).split(";")) { const [x, y] = at.split(",").map(Number); for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, id); await new Promise((r) => setTimeout(r, 900)); }
+  else if (js) { const r = await send("Runtime.evaluate", { expression: js, awaitPromise: true, returnByValue: true }, id); if (r.exceptionDetails) console.log(name, r.exceptionDetails.exception?.description); else if (r.result?.value !== undefined) console.log(name, r.result.value); await new Promise((r) => setTimeout(r, 900)); }
   const o = await send("Runtime.evaluate", { expression: "document.documentElement.scrollWidth-innerWidth", returnByValue: true }, id); if (o.result.value > 0) console.log(name, "too wide by", o.result.value);
   const { data } = await send("Page.captureScreenshot", {}, id); writeFileSync(`${name}.png`, Buffer.from(data, "base64")); await send("Target.closeTarget", { targetId });
 }

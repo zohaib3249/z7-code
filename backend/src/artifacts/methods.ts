@@ -60,6 +60,12 @@ export function registerArtifactMethods(registry: MethodRegistry, { artifacts, c
     const { version, dark, data } = fields(p);
     return nothing(artifacts.keepPicture(id(fields(p).id), { version: number(version), dark: dark === true, bytes: base64(data, 600_000) }));
   });
+  registry.register("artifacts.kept", (p) => ({ kept: JSON.parse(artifacts.kept(id(fields(p).id)) ?? "{}") as Record<string, string> }));
+  registry.register("artifacts.keep", (p) => {
+    const kept = Object.entries(fields(fields(p).kept));
+    if (kept.some(([, v]) => typeof v !== "string")) throw reload();
+    return nothing(artifacts.keep(id(fields(p).id), Object.fromEntries(kept) as Record<string, string>));
+  });
   registry.register("artifacts.toRepo", (p) => {
     const { threadId, path, data } = fields(p);
     work.editing.add(id(threadId), textOf(path, 1_000), base64(data, 30_000_000));
@@ -82,7 +88,7 @@ export function registerArtifactMethods(registry: MethodRegistry, { artifacts, c
     return {};
   });
   // An agent in a chat can run commands; what the user changes must come from the page.
-  registry.onlyPage("artifacts.save", "artifacts.goBack", "artifacts.remove", "artifacts.toRepo", "artifacts.comment");
+  registry.onlyPage("artifacts.save", "artifacts.keep", "artifacts.goBack", "artifacts.remove", "artifacts.toRepo", "artifacts.comment");
 }
 
 export function registerArtifactRoutes(app: Hono, artifacts: Artifacts): void {

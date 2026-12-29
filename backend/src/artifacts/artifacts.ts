@@ -13,6 +13,7 @@ export const MAX_TEXT = 5_000_000;
 const MAX_FILE = 5 * 1024 * 1024;
 const MAX_FILES = 15 * 1024 * 1024;
 const MAX_PICTURE = 400_000;
+const MAX_KEPT = 500_000;
 const START = 700;
 /** Deleted ones can be brought back for so long. */
 const KEEP_MS = 30 * 24 * 3600_000;
@@ -244,6 +245,19 @@ export class Artifacts {
   picture(id: string, dark: boolean): { bytes: Uint8Array; tag: string } | null {
     const row = this.db.prepare("SELECT bytes FROM artifact_pictures WHERE artifact_id = ? ORDER BY dark = ? DESC LIMIT 1").get(id, dark ? 1 : 0) as { bytes: Uint8Array } | undefined;
     return row ? { bytes: row.bytes, tag: createHash("sha256").update(row.bytes).digest("hex").slice(0, 16) } : null;
+  }
+
+  /** What was done inside it: its localStorage, as JSON. */
+  kept(id: string): string | null {
+    return (this.db.prepare("SELECT data FROM artifact_kept WHERE artifact_id = ?").get(id) as { data: string } | undefined)?.data ?? null;
+  }
+  /** Nobody is told: the page that sent it knows it already. */
+  keep(id: string, data: Record<string, string>): void {
+    if (!this.row(id)) throw GONE();
+    const text = JSON.stringify(data);
+    if (text.length > MAX_KEPT) throw new AppError("bad_request", "This artifact wants to remember too much, so the last change in it was not saved. Ask the agent to keep less in it.");
+    if (text === "{}") this.db.prepare("DELETE FROM artifact_kept WHERE artifact_id = ?").run(id);
+    else this.db.prepare("INSERT INTO artifact_kept (artifact_id, data, at) VALUES (?, ?, ?) ON CONFLICT (artifact_id) DO UPDATE SET data = excluded.data, at = excluded.at").run(id, text, new Date().toISOString());
   }
 
   // ----------

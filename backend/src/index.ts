@@ -11,6 +11,7 @@ import { ChatContexts } from "./chats/context.ts";
 import { ChatStore } from "./chats/store.ts";
 import { StreamBuffer } from "./chats/streamBuffer.ts";
 import { createAutomations } from "./automations/automations.ts";
+import { ownClient } from "./google/google.ts";
 import { Auto, both, withAuto } from "./auto/auto.ts";
 import { Checklist } from "./checklist/checklist.ts";
 import { Doing } from "./doing/doing.ts";
@@ -109,7 +110,7 @@ try {
   const store = new ChatStore(db, bus);
   const stream = new StreamBuffer(store, bus);
   const secrets = new Keychain(config.keychainPath, join(config.dataDir, SIGN_IN_KEY), process.platform === "darwin" || config.keychainPath !== undefined ? null : join(config.dataDir, SAVED_SIGN_INS));
-  const team = createTeam({ db, store, dataDir: config.dataDir, secrets, slackBase: config.slackBase, googleBase: config.googleBase, ask: (question) => computer.during(() => askClaude({ ...question, env: usual(), usage: (info) => stops.heard(info), reached, ...(config.claudePath === undefined ? {} : { executable: config.claudePath }) })) });
+  const team = createTeam({ db, store, dataDir: config.dataDir, secrets, slackBase: config.slackBase, googleBase: config.googleBase, googleClient: ownClient(config.googleClient), ask: (question) => computer.during(() => askClaude({ ...question, env: usual(), usage: (info) => stops.heard(info), reached, ...(config.claudePath === undefined ? {} : { executable: config.claudePath }) })) });
   // Without them agents work without the team's skills and rules, and nobody would notice.
   team.settings.lookForTeamRepo(({ workingFolder }) => findRules({ workingFolder, repos: store.listProjects().map((p) => p.rootPath) }));
   const accounts: Accounts = new Accounts({

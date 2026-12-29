@@ -35,6 +35,10 @@ jobs:
           cache: pnpm
       - run: sudo apt-get update -q && sudo apt-get install -yq bubblewrap lsof nsis
       - run: pnpm install --frozen-lockfile
+      - name: The app's registration at Google, for "Sign in with Google"
+        env:
+          GOOGLE_CLIENT: ${{ secrets.GOOGLE_CLIENT }}
+        run: if [ -n "$GOOGLE_CLIENT" ]; then printf '%s' "$GOOGLE_CLIENT" > backend/src/google/client.json; fi
       - name: The lock around agents on Linux
         working-directory: backend
         run: node --test src/lib/lockLinux.test.ts src/lib/keychain.test.ts "src/ws/*.test.ts"

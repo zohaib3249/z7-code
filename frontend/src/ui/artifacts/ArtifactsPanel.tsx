@@ -18,12 +18,12 @@ import { Viewer } from "./Viewer.tsx";
 
 /** What can be asked for with a click: its first words go into the message, and the user says the rest. */
 const STARTS = [
-  { text: "High-level design (HLD)", words: "Make a high-level design (HLD) of " },
-  { text: "Low-level design (LLD)", words: "Make a low-level design (LLD) of " },
-  { text: "Step by step: who calls whom", words: "Draw step by step what happens when " },
-  { text: "Map of the database", words: "Draw the database tables and how they belong together, for " },
-  { text: "Flow with its decisions", words: "Draw as a flow how it is decided " },
-  { text: "Report with charts", words: "Make a page with charts about " },
+  { text: "A tool I can use", words: "Build a small tool as an artifact that " },
+  { text: "A prototype to click through", words: "Build a prototype as an artifact that I can click through, of " },
+  { text: "A dashboard", words: "Build a dashboard as an artifact about " },
+  { text: "Slides", words: "Make slides as an artifact about " },
+  { text: "An explanation I can play with", words: "Explain as an artifact I can try things in, how " },
+  { text: "A drawing or design", words: "Draw as an artifact how " },
 ];
 
 /** What was made in a chat, beside it. */
@@ -70,7 +70,7 @@ export function ArtifactsPanel({ client, data, connected, place, show, draft, to
         key={place.artifact}
         client={client}
         id={place.artifact}
-        place={{ threadId, hasFolder: worktreePath !== null, version: place.version, setVersion: (version) => show({ version }), back: () => show({ artifact: null, version: null }), connected, toChat, toChanges: () => show({ tab: "changes" }) }}
+        place={{ threadId, hasFolder: worktreePath !== null, version: place.version, setVersion: (version) => show({ version }), back: () => show({ artifact: null, version: null }), connected, toChat, say: begin, toChanges: () => show({ tab: "changes" }) }}
       />
     );
   }
@@ -78,7 +78,7 @@ export function ArtifactsPanel({ client, data, connected, place, show, draft, to
   if (all.length === 0 && !writing?.length) {
     return (
       <Blank title="Nothing made yet">
-        <p className="text-quiet">Pages, diagrams, designs and tables that are made in this chat show here. Pick one and say what it is about, or ask for anything else in the chat.</p>
+        <p className="text-quiet">Anything you want to see, try or use can be made here: a tool, a prototype, a game, a report, a drawing. Say in the chat what it should do, or begin with one of these.</p>
         <div className="flex max-w-md flex-wrap justify-center gap-2">
           {STARTS.map((b) => (
             <Button key={b.text} onClick={() => begin(b.words)}>

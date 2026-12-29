@@ -6,6 +6,8 @@ export interface GoogleView {
   email: string | null;
   /** The user's own OAuth client; no secret. */
   clientId: string | null;
+  /** One press is enough: the app has a registration at Google already, its own or one from before. */
+  ready: boolean;
   /** The sign-in page is open and nobody came back yet. */
   waiting: boolean;
   /** Why the last sign-in did not work, for the user. */

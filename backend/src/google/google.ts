@@ -1,4 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { ofName, readMeeting, type Meeting } from "../context/meeting.ts";
 import type { Changes } from "../lib/changes.ts";
@@ -16,6 +18,11 @@ const SIGN_IN_MS = 10 * 60_000;
 const STALE_MS = 10 * 60_000;
 const MAX_TEXT = 10 * 1024 * 1024;
 const DOC = "application/vnd.google-apps.document";
+
+export interface GoogleClient {
+  clientId: string;
+  secret: string;
+}
 
 interface Row {
   client_id: string;
@@ -44,29 +51,34 @@ export class Google {
   private access: { token: string; until: number } | null = null;
   private checking = false;
 
-  constructor(db: DatabaseSync, secrets: Secrets, changes: Changes, base?: string) {
+  /** Comes with the app. */
+  private readonly own: GoogleClient | null;
+
+  constructor(db: DatabaseSync, secrets: Secrets, changes: Changes, base?: string, own: GoogleClient | null = null) {
     this.db = db;
     this.secrets = secrets;
     this.changes = changes;
     this.at = places(base);
+    this.own = own;
   }
 
   view(): GoogleView {
     const row = this.row();
     const more = { waiting: this.pending !== null && this.pending.until > Date.now(), problem: this.problem };
-    if (!row) return { state: "none", email: null, clientId: null, ...more, checkedAt: null };
+    if (!row) return { state: "none", email: null, clientId: null, ready: this.own !== null, ...more, checkedAt: null };
     if (Date.now() - Date.parse(row.checked_at) > STALE_MS) void this.check();
-    return { state: row.state, email: row.email, clientId: row.client_id, ...more, checkedAt: row.checked_at };
+    return { state: row.state, email: row.email, clientId: row.client_id, ready: true, ...more, checkedAt: row.checked_at };
   }
 
-  /** The address of Google's sign-in page. `client` null = the one that was used before. `port` = ours, where Google sends the user back to. */
-  async start(client: { clientId: string; secret: string } | null, port: number): Promise<{ url: string }> {
+  /** The address of Google's sign-in page. `client` null = the one that was used before, else the one of the app. `port` = ours, where Google sends the user back to. */
+  async start(client: GoogleClient | null, port: number): Promise<{ url: string }> {
     let clientId = client?.clientId.trim() ?? "";
     let secret = client?.secret.trim() ?? "";
     if (client === null) {
       const [row, kept] = [this.row(), await this.kept()];
-      if (!row || !kept) throw new AppError("conflict", "The client secret is not in the Keychain any more. Fill in both fields again.");
-      [clientId, secret] = [row.client_id, kept.secret];
+      if (row && kept) [clientId, secret] = [row.client_id, kept.secret];
+      else if (this.own) ({ clientId, secret } = this.own);
+      else throw new AppError("conflict", "What the app needs to sign in at Google is not on this computer any more. Choose the file from Google again.");
     }
     if (!/^[\w.-]+\.apps\.googleusercontent\.com$/.test(clientId)) throw new AppError("bad_request", "Paste the whole client ID. It ends with .apps.googleusercontent.com.");
     if (!/^[\w-]{10,200}$/.test(secret)) throw new AppError("bad_request", "Paste the whole client secret, without spaces.");
@@ -87,7 +99,7 @@ export class Google {
     if (!p || query.get("state") !== p.state || p.until < Date.now()) throw new AppError("bad_request", "This sign-in is too old or was not started here. Go back to Z7 Code and start it again.");
     this.pending = null;
     try {
-      if (query.get("error") !== null) throw new AppError("bad_request", query.get("error") === "access_denied" ? "You did not allow it, so nothing was connected. If Google said the app is blocked, add your address as a test user or make the app “Internal”." : "Google stopped the sign-in. Check the client ID and try again.");
+      if (query.get("error") !== null) throw new AppError("bad_request", query.get("error") === "access_denied" ? "You did not allow it, so nothing was connected. If Google said the app is blocked, ask the person who runs your Google Workspace to allow Z7 Code." : "Google stopped the sign-in. Check the client ID and try again.");
       const answer = await this.token({ grant_type: "authorization_code", code: query.get("code") ?? "", code_verifier: p.verifier, redirect_uri: p.back, client_id: p.clientId, client_secret: p.secret });
       if (!String(answer.scope ?? "").split(" ").includes(MEET_FILES)) throw new AppError("bad_request", "The box for files of Google Meet was not ticked, so there is nothing to read. Sign in again and tick it.");
       if (typeof answer.refresh_token !== "string") throw new AppError("bad_request", "Google did not let the app stay signed in. Sign in again.");
@@ -237,6 +249,25 @@ export class Google {
 
   private row(): Row | undefined {
     return this.db.prepare("SELECT * FROM google WHERE id = 1").get() as unknown as Row | undefined;
+  }
+}
+
+/** From the file "client_secret_….json" that Google lets one download. Null = it is something else. */
+export function readClient(text: string): GoogleClient | null {
+  try {
+    const { installed } = JSON.parse(text) as { installed?: { client_id?: unknown; client_secret?: unknown } };
+    return typeof installed?.client_id === "string" && typeof installed.client_secret === "string" ? { clientId: installed.client_id, secret: installed.client_secret } : null;
+  } catch {
+    return null;
+  }
+}
+/** The one that was put into the app when it was built. For a program on a computer Google does not count it as a secret. */
+export function ownClient(given: string | undefined): GoogleClient | null {
+  if (given) return readClient(given);
+  try {
+    return readClient(readFileSync(join(import.meta.dirname, "client.json"), "utf8"));
+  } catch {
+    return null;
   }
 }
 

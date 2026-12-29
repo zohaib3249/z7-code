@@ -23,6 +23,7 @@ export interface Shown {
   onUnmark: () => void;
   onWrong: (wrong: Wrong) => void;
   onShown?: () => void;
+  onSay?: ((text: string) => void) | undefined;
   frame?: Ref<FrameHandle>;
 }
 
@@ -51,7 +52,7 @@ export function Show(props: Shown) {
   }
 }
 
-const Closed = ({ client, artifact, files, marking, onSpot, onUnmark, onWrong, onShown, frame, html }: Shown & { html: string }) => <ClosedFrame client={client} title={artifact.title} html={html} files={files} marking={marking} onSpot={onSpot} onUnmark={onUnmark} onWrong={onWrong} {...(onShown && { onShown })} {...(frame && { ref: frame })} />;
+const Closed = ({ client, artifact, files, marking, onSpot, onUnmark, onWrong, onShown, onSay, frame, html }: Shown & { html: string }) => <ClosedFrame client={client} keepsFor={artifact.kind === "page" ? artifact.id : null} onSay={onSay} title={artifact.title} html={html} files={files} marking={marking} onSpot={onSpot} onUnmark={onUnmark} onWrong={onWrong} {...(onShown && { onShown })} {...(frame && { ref: frame })} />;
 
 /** A drawing where its parts can be pointed at. */
 const svgPage = (svg: string) => `<style>body{margin:0;display:flex;min-height:100vh}svg{margin:auto;max-width:none}</style>${svg}`;

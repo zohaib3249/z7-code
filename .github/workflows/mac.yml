@@ -38,6 +38,10 @@ jobs:
           go-version-file: remote/go.mod
           cache-dependency-path: remote/go.sum
       - run: pnpm install --frozen-lockfile
+      - name: The app's registration at Google, for "Sign in with Google"
+        env:
+          GOOGLE_CLIENT: ${{ secrets.GOOGLE_CLIENT }}
+        run: if [ -n "$GOOGLE_CLIENT" ]; then printf '%s' "$GOOGLE_CLIENT" > backend/src/google/client.json; fi
       - name: Tests of the backend
         if: github.event_name == 'workflow_dispatch' && inputs.tests
         run: pnpm --filter @z7/backend test

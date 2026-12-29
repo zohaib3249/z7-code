@@ -22,7 +22,7 @@ import { kitScript } from "./component.ts";
 const require = createRequire(import.meta.url);
 
 /** Fills /page with what the app sends. Only the first words count: after that the page is no longer ours. */
-const boot = (top: string) => `"use strict";const TOP=${JSON.stringify(top).replaceAll("<", "\\u003c")};addEventListener("message",(e)=>{const m=e.source===parent?e.data:null;if(m?.do==="ping")return parent.postMessage({what:"pong",n:m.n},"*");if(m?.do!=="show")return;const start=JSON.stringify({dark:m.dark===true,files:m.files}).replaceAll("<","\\\\u003c");const shut=document.close.bind(document);document.open();document.write(TOP.replace("__START__",()=>start)+String(m.html).replace(/shadowrootmode|dns-prefetch/gi,"data-off"));shut();});`;
+const boot = (top: string) => `"use strict";const TOP=${JSON.stringify(top).replaceAll("<", "\\u003c")};addEventListener("message",(e)=>{const m=e.source===parent?e.data:null;if(m?.do==="ping")return parent.postMessage({what:"pong",n:m.n},"*");if(m?.do!=="show")return;const start=JSON.stringify({dark:m.dark===true,files:m.files,kept:m.kept}).replaceAll("<","\\\\u003c");const shut=document.close.bind(document);document.open();document.write(TOP.replace("__START__",()=>start)+String(m.html).replace(/shadowrootmode|dns-prefetch/gi,"data-off"));shut();});`;
 
 const hash = (script: string) => `'sha256-${createHash("sha256").update(script).digest("base64")}'`;
 /** Everything a browser lets a page ask for or use. */

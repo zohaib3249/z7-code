@@ -141,7 +141,7 @@ export class OtherPrograms implements Provider {
     const missing = { ...none, state: "missing" as const, says: null, command: installCommand(id) };
     if (!this.isHere(program)) return missing;
     if (!isLocked()) return { ...none, state: "broken", says: WITHOUT_LOCK, command: null };
-    const problem = lockProblem(name);
+    const problem = lockProblem(name, true);
     if (problem !== null) return { ...none, state: "broken", says: problem, command: null };
     if (id === "api") {
       const models = this.deps.api?.models() ?? [];

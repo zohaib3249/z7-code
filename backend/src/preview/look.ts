@@ -13,6 +13,7 @@ import type { Previews } from "./previews.ts";
 export const LOOK = `mcp__${USER_SERVER}__look`;
 /** Claude clicks and types there. */
 export const USE_PAGE = `mcp__${USER_SERVER}__use_page`;
+export const USE_PAGE_LINE = `${USE_PAGE}: click, type and press on a page of this repo and see how it looks after. Use it to try what you built or to see a mistake happen.`;
 export const WIDTHS = { phone: [390, 844], wide: [1280, 900] } as const;
 
 const ON_A_MAC = ["Google Chrome.app/Contents/MacOS/Google Chrome", "Chromium.app/Contents/MacOS/Chromium", "Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "Brave Browser.app/Contents/MacOS/Brave Browser"];

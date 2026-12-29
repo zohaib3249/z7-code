@@ -80,7 +80,7 @@ export function goesOnText(hold: Hold, now: number): string {
 
 /** What "Let them go on" risks. Null = nothing, so nobody has to be asked. */
 export function letGoText(stops: readonly Hold[]): string | null {
-  return stops.some((s) => s.why === "battery") ? "Everything that was stopped goes on where it was. The battery is low, so this Mac may switch off while they work. What they do until then is kept." : null;
+  return stops.some((s) => s.why === "battery") ? "Everything that was stopped goes on where it was. The battery is low, so this computer may switch off while they work. What they do until then is kept." : null;
 }
 
 /** What a chat is doing while everything is stopped. */

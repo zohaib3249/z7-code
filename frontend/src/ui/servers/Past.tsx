@@ -61,7 +61,7 @@ export function Past({ client, servers, clusters, wide, say }: { client: WsClien
       {keeping && <KeepDialog client={client} first={keeping} servers={servers} say={say} onClose={() => setKeeping(null)} />}
       {clearing && (
         <Confirm title="Clear the history?" yes="Clear" work={() => client.request("servers.clearPast", {})} then={refresh} onClose={() => setClearing(false)}>
-          The list of what you and agents ran is deleted from this Mac, for all servers and clusters.
+          The list of what you and agents ran is deleted from this computer, for all servers and clusters.
         </Confirm>
       )}
     </div>

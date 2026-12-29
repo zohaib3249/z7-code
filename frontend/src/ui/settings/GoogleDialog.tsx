@@ -111,7 +111,7 @@ function Connect({ client, google, onUrl }: { client: WsClient; google: GoogleVi
         Client secret
         <TextField type="password" autoFocus={clientId !== ""} value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" />
       </label>
-      <p className="text-sm text-quiet">The app can only read files that Google Meet made, nothing else in your Drive. Secret and sign-in are kept in the Keychain of this Mac. Agents never get them.</p>
+      <p className="text-sm text-quiet">The app can only read files that Google Meet made, nothing else in your Drive. Secret and sign-in are kept encrypted on this computer. Agents never get them.</p>
       <ErrorText>{error}</ErrorText>
       <Button type="submit" look="main" className="self-end" disabled={busy || clientId.trim() === "" || secret.trim() === ""}>
         {busy ? "One moment…" : "Next"}
@@ -164,7 +164,7 @@ function Connected({ client, google, onOther, onUrl, onClose }: { client: WsClie
       </div>
       {leaving && (
         <Confirm title="Disconnect Google?" yes="Disconnect" work={() => client.request("google.disconnect", {})} then={onClose} onClose={() => setLeaving(false)}>
-          The sign-in ends, also at Google, and the secret is removed from this Mac. What you added to messages stays.
+          The sign-in ends, also at Google, and the secret is removed from this computer. What you added to messages stays.
         </Confirm>
       )}
     </div>

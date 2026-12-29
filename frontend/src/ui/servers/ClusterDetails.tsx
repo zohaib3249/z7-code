@@ -53,7 +53,7 @@ export function ClusterDetails({ client, cluster, thing, over, say, onClose, onO
       {error && !data ? <div className="flex flex-col items-start gap-3 p-4"><ErrorText>{error}</ErrorText><Button onClick={refresh}>Try again</Button></div> : !data ? <p className="p-4 text-sm text-quiet">Loading…</p> : tab === "about" ? (
         <About of={data} onOpen={onOpen} onLog={(c) => (setLog({ container: c, previous: false }), setTab("logs"))} onPort={(port) => void doing(say, async () => {
           const t = await client.request("cluster.openPort", { ...at, port });
-          say(`Open on this Mac at 127.0.0.1:${t.here}.`);
+          say(`Open on this computer at 127.0.0.1:${t.here}.`);
         })} />
       ) : tab === "logs" ? (
         <LogView client={client} about={JSON.stringify([at, log])} start={() => client.request("cluster.logs", { ...at, ...log })} name={[thing.name, log.container].filter(Boolean).join("-")} shown={podLine}>
@@ -92,7 +92,7 @@ function About({ of, onOpen, onLog, onPort }: { of: ClusterDetail; onOpen: (r: C
       {of.ports.length > 0 && (
         <Part title="Ports">
           <div className="flex flex-wrap gap-2">
-            {of.ports.map((p) => <Button key={p} className={SMALL} title="Only you can use it, on this Mac" onClick={() => onPort(p)}>Open {p} here</Button>)}
+            {of.ports.map((p) => <Button key={p} className={SMALL} title="Only you can use it, on this computer" onClick={() => onPort(p)}>Open {p} here</Button>)}
           </div>
         </Part>
       )}

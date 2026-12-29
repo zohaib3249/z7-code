@@ -22,7 +22,7 @@ export function Ports({ client, id, of, onApp, onAct, say }: { client: WsClient;
   }, [of, find, outside, sort]);
   const here = (p: ServerPort) => void doing(say, async () => {
     const t = await client.request("servers.openPort", { id, host: p.address, port: p.port, name: appOf(p)?.name ?? p.program });
-    say(`Open on this Mac at 127.0.0.1:${t.here}.`);
+    say(`Open on this computer at 127.0.0.1:${t.here}.`);
   });
   const columns: Column<ServerPort>[] = [
     { id: "port", head: "Port", width: "84px", sort: true, cell: (p) => <><span className="font-medium tabular-nums">{p.port}</span>{p.proto === "udp" && <span className="ml-1.5 text-xs text-quiet">udp</span>}</> },
@@ -32,12 +32,12 @@ export function Ports({ client, id, of, onApp, onAct, say }: { client: WsClient;
     } },
     { id: "from", head: "Who can reach it", width: "minmax(108px,1fr)", sort: true, cell: (p) => (p.outside ? <span title={`Listens on ${p.address}. A firewall may still be in the way.`}>Others too</span> : <span className="text-quiet">Only the server itself</span>) },
     { id: "address", head: "Address", width: "minmax(0,150px)", from: 640, cell: (p) => <span className="font-mono text-xs text-quiet">{p.address}</span> },
-    { id: "do", head: "", width: "88px", from: 420, right: true, cell: (p) => p.proto === "tcp" && <Button look="quiet" className="min-h-7! px-2! text-accent!" title="Only you can use it, on this Mac" onClick={() => here(p)}>Open here</Button> },
+    { id: "do", head: "", width: "88px", from: 420, right: true, cell: (p) => p.proto === "tcp" && <Button look="quiet" className="min-h-7! px-2! text-accent!" title="Only you can use it, on this computer" onClick={() => here(p)}>Open here</Button> },
   ];
   const items = (p: ServerPort): MenuItem[] => {
     const app = appOf(p);
     return [
-      ...(p.proto === "tcp" ? [{ text: "Open here, on this Mac", onPick: () => here(p) }] : []),
+      ...(p.proto === "tcp" ? [{ text: "Open here, on this computer", onPick: () => here(p) }] : []),
       ...(app ? [{ text: `Go to ${app.name}`, onPick: () => onApp(`${app.kind}/${app.id}`) }, { text: `Stop ${app.name}`, tone: "bad" as const, onPick: () => onAct({ thing: { kind: app.kind, id: app.id }, what: "stop", name: app.name, warn: app.warn }) }] : []),
     ];
   };

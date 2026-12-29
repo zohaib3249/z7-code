@@ -35,7 +35,7 @@ export function McpSection({ client, adding, onAdding }: { client: WsClient; add
         {servers.length === 0 && <Row title={data ? "None yet" : "Loading…"} about={data && "Paste what the instructions of the server say, or fill it in by hand."}>{data && <Button onClick={() => onAdding(true)}>Add</Button>}</Row>}
       </Section>
       {data && data.notSetUp.length > 0 && (
-        <Section title="In your team’s list" about="Not set up on this Mac yet.">
+        <Section title="In your team’s list" about="Not set up on this computer yet.">
           {data.notSetUp.map((t) => (
             <Row key={t.name} title={t.name} about={t.about}>
               <Button aria-label={`Set up ${t.name}`} onClick={() => setOpen(t)}>

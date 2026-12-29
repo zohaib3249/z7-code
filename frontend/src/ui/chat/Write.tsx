@@ -233,7 +233,7 @@ const WHY = {
   limit: "Waits until you can use Claude again",
   stopped: "Waits until the agents go on",
   others: "Starts by itself when another chat is done or waits for you",
-  memory: "Starts by itself when this Mac has more memory free",
+  memory: "Starts by itself when this computer has more memory free",
   elsewhere: "Goes by itself when the session is closed there",
 };
 

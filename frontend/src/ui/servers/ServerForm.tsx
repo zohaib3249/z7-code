@@ -94,7 +94,7 @@ export function ServerForm({ client, server, first, groups, onSaved, onClose }: 
           <Line label="User" hint={form.signIn === "computer" ? "Empty = the one your ssh uses for this address." : undefined}>
             <TextField aria-label="User" value={form.user} onChange={(e) => set({ user: e.target.value.trim() })} placeholder={form.signIn === "computer" ? "" : "ubuntu, ec2-user, root"} spellCheck={false} autoComplete="off" className="font-mono text-sm!" />
           </Line>
-          <Line label="Sign in with" hint={form.signIn === "computer" ? "Uses the settings, keys and agent that ssh has on this Mac." : undefined}>
+          <Line label="Sign in with" hint={form.signIn === "computer" ? "Uses the settings, keys and agent that ssh has on this computer." : undefined}>
             <Segments label="Sign in with" value={form.signIn} all={WAYS} onPick={(signIn) => set({ signIn })} />
           </Line>
           {form.signIn === "key" && (
@@ -106,7 +106,7 @@ export function ServerForm({ client, server, first, groups, onSaved, onClose }: 
             </Line>
           )}
           {form.signIn !== "computer" && (
-            <Line label={form.signIn === "key" ? "Passphrase" : "Password"} hint={form.signIn === "key" ? "Only if the key has one. Kept in the Keychain of this Mac." : "Kept in the Keychain of this Mac."}>
+            <Line label={form.signIn === "key" ? "Passphrase" : "Password"} hint={form.signIn === "key" ? "Only if the key has one. Kept encrypted on this computer." : "Kept encrypted on this computer."}>
               <TextField aria-label={form.signIn === "key" ? "Passphrase of the key" : "Password"} type="password" value={secret ?? ""} onChange={(e) => (setSecret(e.target.value || null), setTried(null))} placeholder={kept ? "Unchanged" : ""} autoComplete="new-password" />
             </Line>
           )}

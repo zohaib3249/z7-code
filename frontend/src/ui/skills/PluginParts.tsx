@@ -72,11 +72,11 @@ function Setting({ setting: s, first, value, onChange }: { setting: FilledSettin
         <Select aria-label={s.title} className="w-full" value={value ?? s.value ?? ""} onPick={onChange} options={[...(s.optional ? [{ value: "", label: "Nothing" }] : []), ...s.options.map((o) => ({ value: o, label: o }))]} />
       ) : (
         <div className="flex items-center gap-2">
-          <TextField aria-label={s.title} autoFocus={first} type={s.type === "secret" ? "password" : "text"} value={value ?? s.value ?? ""} placeholder={s.kept && value === undefined ? "Kept in the Keychain" : ""} onChange={(e) => onChange(e.target.value)} spellCheck={false} autoComplete="off" className="min-w-0 flex-1" />
+          <TextField aria-label={s.title} autoFocus={first} type={s.type === "secret" ? "password" : "text"} value={value ?? s.value ?? ""} placeholder={s.kept && value === undefined ? "Kept encrypted" : ""} onChange={(e) => onChange(e.target.value)} spellCheck={false} autoComplete="off" className="min-w-0 flex-1" />
           {s.kept && value !== "" && <Button onClick={() => onChange("")}>Take out</Button>}
         </div>
       )}
-      {s.kept && value === "" && <span className="text-sm text-ask">It is taken out of the Keychain when you save.</span>}
+      {s.kept && value === "" && <span className="text-sm text-ask">It is deleted when you save.</span>}
       {about && <span className="text-sm text-quiet">{about}</span>}
     </div>
   );

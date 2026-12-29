@@ -66,7 +66,7 @@ function Connect({ client, jira, onDone }: { client: WsClient; jira: JiraView; o
         <a href={TOKENS} target="_blank" rel="noopener noreferrer" className="text-accent underline">
           your Atlassian account page
         </a>{" "}
-        and paste it here. It is kept in the Keychain of this Mac. Nothing is written in Jira without your click.
+        and paste it here. It is kept encrypted on this computer. Nothing is written in Jira without your click.
       </p>
       <ErrorText>{error}</ErrorText>
       <Button type="submit" look="main" className="self-end" disabled={busy || site.trim() === "" || email.trim() === "" || token.trim() === ""}>
@@ -121,7 +121,7 @@ function Connected({ client, jira, onOther, onClose }: { client: WsClient; jira:
       </div>
       {leaving && (
         <Confirm title="Disconnect Jira?" yes="Disconnect" work={() => client.request("jira.disconnect", {})} then={onClose} onClose={() => setLeaving(false)}>
-          The token is removed from this Mac, and your tickets no longer show under Automations. Chats and Jira itself stay as they are.
+          The token is removed from this computer, and your tickets no longer show under Automations. Chats and Jira itself stay as they are.
         </Confirm>
       )}
     </div>

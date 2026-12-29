@@ -1,4 +1,6 @@
-# The Mac app
+# The apps for the Mac and for Windows
+
+What both are made of is in `parts.ts`. First the Mac; [Windows](#windows) is below.
 
 ```
 pnpm app:build             makes desktop/dist/Z7 Code.app; quit the app first
@@ -28,7 +30,7 @@ maybe the one about the network, come back after each build.
 | In `Contents/Resources` | |
 |---|---|
 | `app.asar` | `src/main.ts`: starts the backend, shows its page in a window, asks before it quits |
-| `node` | the Node of `build.ts`, from nodejs.org |
+| `node` | the Node of `parts.ts`, from nodejs.org |
 | `z7/` | the repo's own layout: `backend/src`, `shared`, `frontend/dist`, and of `node_modules` what is needed to run |
 
 **Another program for the app** (like the helper of `remote/`): add its path to `PROGRAMS` in `build.ts`. The build copies it to the same place
@@ -43,8 +45,22 @@ It has a build script of 4500 lines around electron-builder, for three systems. 
 certificate signs it, Apple checks it, GitHub builds it and the app updates itself. Here: one script around `@electron/packager`, one kind of Mac, the
 backend's source as it is, no certificate, no updates, nothing is uploaded. Taken over: asking the user's shell for its PATH (`src/shellEnv.ts`).
 
-## Windows and Linux
+## Windows
 
-The window would work there. In the way stands the lock around agents (docs/design.md): it is made of `sandbox-exec`, which only macOS has. Linux
-would need the same rules written for bubblewrap or Landlock, Windows for AppContainer, each with its own tests; without it agents
-could press the user's buttons. Smaller things: the Keychain, `lsof` and `ps` in `ws/peer.ts`, `caffeinate`.
+`z7-code-windows.exe` comes from GitHub (`.github/workflows/windows.yml`): on a tag into the release, on a branch `build/…` for a week with the run. It is
+built on Linux and then installed, opened and closed on a Windows there (`windows/try.ps1`).
+
+| | |
+|---|---|
+| The window | a program of Windows, installed for one user without an administrator. Nobody signs it: SmartScreen says so at the first time, then More info › Run anyway |
+| The backend, agents, repos | in Linux inside of Windows (WSL 2), because the lock around agents can be made there (docs/design.md). `src/wsl.ts` looks for it, offers to install Ubuntu, gets `bubblewrap`, `lsof`, `git` and `gh`, and unpacks `resources/linux.tar.gz` to `~/.z7-code-app/<version>` |
+| How the two talk | in lines over the input and output of `wsl.exe` (`shared/desktop.ts`). When the window is gone the backend closes too |
+| Chats | in Linux, `~/.z7-code`. They stay when the app is removed |
+| What it says while it runs | `%APPDATA%\Z7 Code\app.log`, and `linux.log` for getting Linux ready |
+
+Closing the window quits, and asks first when an agent is at work. Repos are best kept in Linux too: those under `/mnt/c` are slow.
+
+**Not there yet**: other agent programs than Claude, scripts of plugins, workflows, phone access and tunnels, because they need the fence only
+macOS has; keeping the computer awake; ending other programs. The app says so where it matters. A guardrail is checked before each action, but not inside of a script.
+
+A window for Linux itself would need little more: the backend already runs there.

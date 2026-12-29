@@ -110,7 +110,7 @@ function End({ client, row, force, onClose, onSaid }: { client: WsClient; row: P
   const word = force ? "Force quit" : row.service ? "Stop" : "Quit";
   return (
     <Confirm title={`${word} ${row.name}?`} yes={word} look={force ? "bad" : "main"} work={async () => onSaid((await client.request("mac.end", { id: row.id, force })).said)} onClose={onClose}>
-      {force ? "It ends at once. What is not saved in it is lost." : row.service ? "What uses it stops working. It starts again when you next sign in to this Mac." : row.kind === "app" ? "If something is not saved, it asks about that on the computer’s screen." : "What uses it stops working until it is started again."}
+      {force ? "It ends at once. What is not saved in it is lost." : row.service ? "What uses it stops working. It starts again when you next sign in to this computer." : row.kind === "app" ? "If something is not saved, it asks about that on the computer’s screen." : "What uses it stops working until it is started again."}
     </Confirm>
   );
 }

@@ -2,7 +2,7 @@ import type { SkillList, SkillRow } from "../../../../shared/protocol.ts";
 import { Icon } from "../icons.tsx";
 import { Row } from "../settings/bits.tsx";
 
-const FROM: Record<SkillRow["place"], string> = { builtin: "Comes with Z7 Code", plugin: "From a plugin", computer: "In the app’s own folder on this Mac", team: "Shared by all repos", teamRepo: "Only for this repo, from the skills repo", repo: "From the repo itself" };
+const FROM: Record<SkillRow["place"], string> = { builtin: "Comes with Z7 Code", plugin: "From a plugin", computer: "In the app’s own folder on this computer", team: "Shared by all repos", teamRepo: "Only for this repo, from the skills repo", repo: "From the repo itself" };
 const fromOf = (s: SkillRow) => (!s.used ? "Not used here: replaced by one with the same name" : s.listed ? "Shared, listed in repo.yml" : FROM[s.place]);
 
 /** The skills agents have here without the user adding them, and which shared ones this repo leaves out. */

@@ -174,7 +174,7 @@ export function ConnectionDialog({ client, connection, onSaved, onClose }: { cli
                 </div>
               </Line>
               {(["user", "password", "database"] as const).map((name) => (
-                <Line key={name} label={VALUES[name]} bad={bad(name)} hint={name !== "password" ? undefined : form.found !== null && form.values.password.value === "" ? "The app has the password where it was found. When you save, it is kept in the Keychain of this Mac." : "Kept in the Keychain of this Mac."}>
+                <Line key={name} label={VALUES[name]} bad={bad(name)} hint={name !== "password" ? undefined : form.found !== null && form.values.password.value === "" ? "The app has the password where it was found. When you save, it is kept encrypted on this computer." : "Kept encrypted on this computer."}>
                   <Typed name={name} form={form} set={set} placeholder={name === "database" && form.kind === "postgres" ? "The one named like the user" : ""} />
                 </Line>
               ))}
@@ -186,9 +186,9 @@ export function ConnectionDialog({ client, connection, onSaved, onClose }: { cli
             </Line>
           )}
           {kube && (
-            <Line label="Other programs" hint={form.openPort ? "While it is connected, every program you start on this Mac can knock there, and still needs the password. “What it may do” does not hold for them. Agents can’t get there." : "For DBeaver, psql and the like: a port on this Mac that leads to this database while it is connected."}>
+            <Line label="Other programs" hint={form.openPort ? "While it is connected, every program you start on this computer can knock there, and still needs the password. “What it may do” does not hold for them. Agents can’t get there." : "For DBeaver, psql and the like: a port on this computer that leads to this database while it is connected."}>
               <div className="flex min-h-8 items-center gap-2 text-sm">
-                <Switch on={form.openPort} label="Let other programs on this Mac in" onChange={(openPort) => set({ openPort })} />
+                <Switch on={form.openPort} label="Let other programs on this computer in" onChange={(openPort) => set({ openPort })} />
                 Let them in
               </div>
             </Line>
@@ -339,7 +339,7 @@ function Kube({ client, saved, form, set, setForm, bad }: { client: WsClient; /*
             const first = (k: KubeVariable) => Number(k.like === name || k.like === "url");
             const look = doubt(form.values, name, known);
             return (
-              <Line key={name} label={VALUES[name]} bad={bad(name)} hint={name === "password" && !inPod ? "Kept in the Keychain of this Mac." : name === "host" && (inPod ? v.name : v.value) === "" ? "Leave it empty when the database runs in this pod itself." : undefined}>
+              <Line key={name} label={VALUES[name]} bad={bad(name)} hint={name === "password" && !inPod ? "Kept encrypted on this computer." : name === "host" && (inPod ? v.name : v.value) === "" ? "Leave it empty when the database runs in this pod itself." : undefined}>
                 <div className="flex min-w-0 flex-wrap gap-2">
                   <div className="segments">
                     <button type="button" aria-pressed={inPod} onClick={() => !inPod && set({ values: { ...form.values, [name]: { from: "pod", value: "", name: "" } } })}>

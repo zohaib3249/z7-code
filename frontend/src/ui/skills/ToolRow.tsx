@@ -36,7 +36,7 @@ export function ToolRow({ client, tool, needs, repoNames, from, onEdit }: { clie
           <ErrorText>{error}</ErrorText>
           {removing && (
             <Confirm title={`Remove ${tool.name}?`} yes="Remove" work={() => client.request("tools.remove", { id: tool.id })} onClose={() => setRemoving(false)}>
-              Agents can no longer use it, and its keys are removed from this Mac.
+              Agents can no longer use it, and its keys are removed from this computer.
             </Confirm>
           )}
         </>

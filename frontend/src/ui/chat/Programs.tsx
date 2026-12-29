@@ -67,7 +67,7 @@ function Row({ client, p, connected }: { client: WsClient; p: ChatProgram; conne
             {p.folder !== "" && ` in ${p.folder}`}
           </p>
           {p.wakes.length > 0 && <p className="text-quiet">{who} goes on when {p.wakes.join(", or when ")}.</p>}
-          {p.held.length > 0 && <p className="text-ask">It wanted to open {p.held.join(" and ")} on this Mac. A program of a chat may not do that.</p>}
+          {p.held.length > 0 && <p className="text-ask">It wanted to open {p.held.join(" and ")} on this computer. A program of a chat may not do that.</p>}
           {/* The end is what counts, so it is in view from the start. */}
           <div tabIndex={0} role="log" aria-label={`What ${p.name} wrote`} className="flex max-h-60 flex-col-reverse overflow-auto rounded-md bg-raised p-2">
             <pre className="font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{p.lines.length === 0 ? "It wrote nothing so far." : p.lines.join("\n")}</pre>
@@ -119,7 +119,7 @@ export function StartProgram({ client, threadId, onClose }: { client: WsClient; 
           <span>Runs for at most</span>
           <Select aria-label="How long at most" value={f.long} options={LONG} onPick={(long) => set({ long })} />
         </div>
-        <p className="text-sm text-quiet">It runs only while this Mac is awake and Z7 Code is open. When you close Z7 Code, it is stopped.</p>
+        <p className="text-sm text-quiet">It runs only while this computer is awake and Z7 Code is open. When you close Z7 Code, it is stopped.</p>
         <ErrorText>{start.error}</ErrorText>
         <div className="flex justify-end gap-2">
           <Button type="button" look="quiet" onClick={onClose}>

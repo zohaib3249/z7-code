@@ -56,7 +56,7 @@ export function AddDialog({ client, kind, start, onAdded, onClose }: { client: W
     <Dialog title={`Add a ${kind}`} onClose={onClose} className="max-h-[90vh] w-[min(42rem,94vw)]!">
       <form onSubmit={submit} className="flex flex-col gap-3 p-4">
         <label className="flex flex-col gap-1.5 text-sm text-quiet">
-          Where it is: a repo on GitHub, a web address, or a folder on this Mac
+          Where it is: a repo on GitHub, a web address, or a folder on this computer
           <span className="flex items-end gap-2">
             <textarea
               autoFocus

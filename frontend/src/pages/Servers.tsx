@@ -103,11 +103,11 @@ export function Servers({ client, rest, draftOf }: { client: WsClient; rest: str
               : place.at === "commands" ? <Commands client={client} servers={servers} only={null} say={say} />
               : place.at === "history" ? <Past client={client} servers={servers} clusters={clusters} wide={beside} say={say} />
               : place.at === "server" ? <Blank title="This server is not in your list any more"><p className="text-quiet">Choose another one, or add it again.</p></Blank>
-              : place.at === "cluster" ? (kube.data ? <Blank title="This cluster is not known here"><p className="text-quiet">kubectl on this Mac has no settings for it any more. Choose another one, or add it again.</p></Blank> : <Blank title={kube.error ? "The clusters can’t be shown" : "Loading…"}><ErrorText>{kube.error}</ErrorText>{kube.error && <Button onClick={kube.refresh}>Try again</Button>}</Blank>)
+              : place.at === "cluster" ? (kube.data ? <Blank title="This cluster is not known here"><p className="text-quiet">kubectl on this computer has no settings for it any more. Choose another one, or add it again.</p></Blank> : <Blank title={kube.error ? "The clusters can’t be shown" : "Loading…"}><ErrorText>{kube.error}</ErrorText>{kube.error && <Button onClick={kube.refresh}>Try again</Button>}</Blank>)
               : place.at === "docker" ? <DockerView client={client} wide={beside} say={say} />
               : none ? (
                 <Blank title="No servers yet">
-                  <p className="text-quiet">Connect to a server over SSH to see what runs on it, its files and a terminal. Kubernetes clusters that kubectl knows on this Mac come by themselves, and so does Docker.</p>
+                  <p className="text-quiet">Connect to a server over SSH to see what runs on it, its files and a terminal. Kubernetes clusters that kubectl knows on this computer come by themselves, and so does Docker.</p>
                   <Button look="main" onClick={add}>Add a server</Button>
                   <Button look="quiet" onClick={() => setAdding(true)}>Add a cluster of AWS</Button>
                 </Blank>
@@ -133,7 +133,7 @@ export function Servers({ client, rest, draftOf }: { client: WsClient; rest: str
       {adding && <AddCluster client={client} onClose={() => setAdding(false)} onAdded={(context) => (setAdding(false), kube.refresh(), goTo(clusterHref(context, { kind: "namespaces" })))} />}
       {removing && (
         <Confirm title={`Remove ${removing.fields.name}?`} yes="Remove" work={() => client.request("servers.remove", { id: removing.id })} then={() => goTo("/servers")} onClose={() => setRemoving(null)}>
-          It leaves this list, and its password leaves the Keychain. Its terminals here close. The server itself stays as it is.
+          It leaves this list, and its password is deleted here. Its terminals here close. The server itself stays as it is.
         </Confirm>
       )}
       {forgetting && (

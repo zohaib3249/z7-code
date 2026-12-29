@@ -77,7 +77,7 @@ function Connect({ client, onDone }: { client: WsClient; onDone: () => void }) {
           ))}
         </ul>
       </details>
-      <p className="text-sm text-quiet">It can only read. The token is kept in the Keychain of this Mac. Agents never get it; they see only what you add to a message.</p>
+      <p className="text-sm text-quiet">It can only read. The token is kept encrypted on this computer. Agents never get it; they see only what you add to a message.</p>
       <ErrorText>{error}</ErrorText>
       <Button type="submit" look="main" className="self-end" disabled={busy || token.trim() === ""}>
         {busy ? "Trying it…" : "Connect"}
@@ -148,7 +148,7 @@ function Connected({ client, slack, onOther, onClose }: { client: WsClient; slac
       </div>
       {leaving && (
         <Confirm title="Disconnect Slack?" yes="Disconnect" work={() => client.request("slack.disconnect", {})} then={onClose} onClose={() => setLeaving(false)}>
-          The token is removed from this Mac. What you added to messages stays.
+          The token is removed from this computer. What you added to messages stays.
         </Confirm>
       )}
     </div>

@@ -91,7 +91,7 @@ export function Commands({ client, servers, only, say }: { client: WsClient; ser
             <Button look="quiet" disabled={command.trim() === ""} onClick={() => setKeeping({ command, servers: null })}>
               Save this command
             </Button>
-            <span className="text-xs text-quiet max-sm:hidden">⌘ Enter runs it. It gets no keyboard: use the terminal for what asks something.</span>
+            <span className="text-xs text-quiet max-sm:hidden">{/mac/i.test(navigator.platform) ? "⌘Return" : "Ctrl+Enter"} runs it. It gets no keyboard: use the terminal for what asks something.</span>
           </div>
         </form>
         <ErrorText>{failed}</ErrorText>

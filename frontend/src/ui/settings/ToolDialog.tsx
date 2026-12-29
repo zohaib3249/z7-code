@@ -79,7 +79,7 @@ export function ToolDialog({ client, tool, needs = [], start, projects, onClose 
           </label>
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1.5 text-sm text-quiet">What it is</legend>
-            <Choice name="kind" on={program} onPick={() => set({ kind: "program" })} text="A program on this Mac" />
+            <Choice name="kind" on={program} onPick={() => set({ kind: "program" })} text="A program on this computer" />
             <Choice name="kind" on={!program} onPick={() => set({ kind: "address" })} text="A web address" />
           </fieldset>
           {program ? (
@@ -106,7 +106,7 @@ export function ToolDialog({ client, tool, needs = [], start, projects, onClose 
                     type={v.secret ? "password" : "text"}
                     value={v.value}
                     onChange={(e) => change({ value: e.target.value })}
-                    placeholder={v.kept ? "Kept in the Keychain" : ""}
+                    placeholder={v.kept ? "Kept encrypted" : ""}
                     spellCheck={false}
                     autoComplete="off"
                     className="flex-[2_1_150px] font-mono text-sm"

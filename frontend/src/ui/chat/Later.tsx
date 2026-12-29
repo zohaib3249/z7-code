@@ -174,7 +174,7 @@ function WhenDialog({ title, start, text: before, label, onClose, onSave }: { ti
         )}
         <div className="flex flex-col gap-1 text-sm">
           <p>{when ? saysWhen(when, new Date()) : "Fill in the empty fields."}</p>
-          <p className="text-quiet">Works only while this Mac is awake and Z7 Code runs.{f.again && " It also stops after three failures in a row, or when this chat reaches its limit of time."}</p>
+          <p className="text-quiet">Works only while this computer is awake and Z7 Code runs.{f.again && " It also stops after three failures in a row, or when this chat reaches its limit of time."}</p>
         </div>
         <ErrorText>{save.error}</ErrorText>
         <div className="flex justify-end gap-2">

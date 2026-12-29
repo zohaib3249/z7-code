@@ -148,7 +148,7 @@ function Value({ name, connection: c, read }: { name: ValueName; connection: DbC
     <Row name={VALUES[name]}>
       {shown !== null && <Name>{shown}</Name>}
       {v?.from === "pod" && <span className={shown === null ? "" : "text-quiet"}>{shown === null ? "From " : ", from "}<Name>{v.name}</Name></span>}
-      {name === "password" && v?.from !== "pod" && (c.hasPassword ? "In the Keychain of this Mac" : <span className="text-quiet">None</span>)}
+      {name === "password" && v?.from !== "pod" && (c.hasPassword ? "Encrypted on this computer" : <span className="text-quiet">None</span>)}
       {name !== "password" && v === null && shown === null && <span className="text-quiet">Not given</span>}
       {look && <span className="block text-xs text-ask">{look}</span>}
     </Row>

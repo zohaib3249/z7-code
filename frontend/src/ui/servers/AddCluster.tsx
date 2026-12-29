@@ -15,7 +15,7 @@ export function AddCluster({ client, onAdded, onClose }: { client: WsClient; onA
   return (
     <Dialog title="Add a cluster of AWS" onClose={onClose}>
       <form className="flex flex-col gap-3.5 p-4" onSubmit={(e) => (e.preventDefault(), once.run(async () => onAdded((await client.request("cluster.add", { profile: profile || null, region: region.trim(), name: name.trim() })).context)))}>
-        <p className="text-sm text-quiet">Clusters that kubectl on this Mac knows are in the list already. Another one is looked up at AWS and kept in the app’s own settings; those of kubectl stay as they are.</p>
+        <p className="text-sm text-quiet">Clusters that kubectl on this computer knows are in the list already. Another one is looked up at AWS and kept in the app’s own settings; those of kubectl stay as they are.</p>
         <Line label="AWS profile" hint={profiles.error}>
           <Select aria-label="AWS profile" className="max-w-64" value={profile} options={[{ value: "", label: "The usual one" }, ...(profiles.data?.profiles ?? []).map((p) => ({ value: p, label: p }))]} onPick={setProfile} />
         </Line>

@@ -79,7 +79,7 @@ function ConnectionRow({ client, connection: c, onEdit }: { client: WsClient; co
           <ErrorText>{error}</ErrorText>
           {removing && (
             <Confirm title={`Remove ${c.name}?`} yes="Remove" work={() => client.request("api.remove", { id: c.id })} onClose={() => setRemoving(false)}>
-              {`Chats that use its models need another model to go on.${c.hasKey ? " The key is removed from this Mac; it stays valid at the service." : ""}`}
+              {`Chats that use its models need another model to go on.${c.hasKey ? " The key is removed from this computer; it stays valid at the service." : ""}`}
             </Confirm>
           )}
         </>
@@ -192,7 +192,7 @@ function ApiDialog({ client, connection, onClose }: { client: WsClient; connecti
             </label>
             {moved && !form.key && <p className="text-sm text-ask">The address is another one now. Type the key again, so it is only sent where you want it.</p>}
             <p className="text-sm text-quiet">
-              The key is kept in the Keychain of this Mac and only sent to this address.{" "}
+              The key is kept encrypted on this computer and only sent to this address.{" "}
               {service.keys && (
                 <a href={service.keys} target="_blank" rel="noopener noreferrer" className="text-accent underline">
                   Get a key

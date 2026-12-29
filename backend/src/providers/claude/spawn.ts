@@ -55,7 +55,7 @@ export function spawnClaude(o: SpawnOptions, closed?: Closed, open: readonly str
 
 /** The same for another agent program. It is held to `fence` on top. */
 export function spawnFenced(name: string, o: { command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv }, fence: Fence, closed?: Closed): AgentProcess {
-  const problem = lockProblem(name);
+  const problem = lockProblem(name, true);
   if (problem !== null) throw new AppError("conflict", problem);
   return start(locked(o.command, o.args, { env: o.env, cwd: o.cwd, closed, fence }), o);
 }

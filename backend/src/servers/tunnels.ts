@@ -4,7 +4,7 @@ import type { ServerTunnel } from "../../../shared/servers.ts";
 import { LocalPort } from "../database/kube/localPort.ts";
 import { SERVER_PORTS } from "../lib/databasePorts.ts";
 import { AppError } from "../lib/errors.ts";
-import { isLocked } from "../lib/lock.ts";
+import { hasFence, isLocked } from "../lib/lock.ts";
 import type { Master } from "./ssh.ts";
 
 /**
@@ -23,6 +23,7 @@ export class Tunnels {
   }
   /** `ready` = the way there works; it is only made when this port is not open yet. */
   async open(place: string, to: string, name: string | null, ready: () => Promise<{ lead: (theirs: Socket) => Promise<void>; close?: () => void }>): Promise<ServerTunnel> {
+    if (!hasFence()) throw new AppError("conflict", "Ports can only be opened here on a Mac so far.");
     if (!isLocked()) throw new AppError("conflict", "Ports can only be opened here while agents are closed off from the app. Start Z7 Code without Z7_WITHOUT_LOCK.");
     const there = this.list().find((t) => t.place === place && t.to === to);
     if (there) return there;

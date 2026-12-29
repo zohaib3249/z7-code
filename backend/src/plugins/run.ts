@@ -35,7 +35,7 @@ const MOST_BYTES = 4_000_000;
 
 /** A program of a plugin, behind the fence: it reads the chat's folder, and writes there only when it said that it changes things. */
 export async function runProgram({ command, args, plugin, cwd, changes, internet, values, input, seconds, closed, signal }: RunOf): Promise<Ran> {
-  const problem = lockProblem("The program of this plugin");
+  const problem = lockProblem("The program of this plugin", true);
   if (problem !== null) throw new AppError("conflict", problem);
   if (!command.includes("/") && find(command) === null) throw new AppError("conflict", `The program “${command}” is not on this computer, and this plugin needs it. Install it, then try again.`);
   const tmp = mkdtempSync(join(realpathSync(tmpdir()), "z7-plugin-"));

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { existsSync, linkSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { AppError } from "./errors.ts";
 import { exec } from "./exec.ts";
 import { KeyedLock } from "./keyedLock.ts";
@@ -34,11 +34,14 @@ const LOCKED = "The Keychain of this Mac did not answer. Unlock it (open the app
 export class Keychain implements Secrets {
   private readonly program: string;
   private readonly keyFile: string | null;
+  /** Where there is no Keychain. */
+  private readonly file: string | null;
   private readonly turns = new KeyedLock();
   private readonly tidied = new Set<string>();
 
-  constructor(program = "/usr/bin/security", keyFile: string | null = null) {
+  constructor(program = "/usr/bin/security", keyFile: string | null = null, /** Keep them in this file in place of the Keychain. Only with a `keyFile`. */ file: string | null = null) {
     this.program = program;
+    this.file = file;
     this.keyFile = keyFile;
   }
 
@@ -106,7 +109,16 @@ export class Keychain implements Secrets {
     return key;
   }
 
+  private kept(): Record<string, string> {
+    return existsSync(this.file!) ? (JSON.parse(readFileSync(this.file!, "utf8")) as Record<string, string>) : {};
+  }
+  private keep(all: Record<string, string>): void {
+    writeFileSync(`${this.file}.new`, JSON.stringify(all), { mode: 0o600 });
+    renameSync(`${this.file}.new`, this.file!);
+  }
+
   private async read(service: string, name: string): Promise<string | null> {
+    if (this.file !== null) return this.kept()[`${service} ${name}`] ?? null;
     const { code, stdout, missing } = await exec(this.program, ["find-generic-password", "-s", service, "-a", name, "-w"], { timeoutMs: 60_000 });
     if (missing) throw new AppError("internal", "Tokens are kept in the Keychain of macOS, and this computer has none.");
     if (code === NOT_FOUND) return null;
@@ -115,6 +127,7 @@ export class Keychain implements Secrets {
   }
 
   private async write(service: string, name: string, word: string): Promise<void> {
+    if (this.file !== null) return this.keep({ ...this.kept(), [`${service} ${name}`]: word });
     // Through its input, so it never stands in the list of running programs.
     // `-T`: only `security` reads it without asking the user.
     await this.feed(`add-generic-password -U -s ${service} -a ${name} -T ${this.program} -w ${word}\n`);
@@ -123,6 +136,10 @@ export class Keychain implements Secrets {
   }
 
   private async drop(service: string, name: string): Promise<void> {
+    if (this.file !== null) {
+      const { [`${service} ${name}`]: old, ...rest } = this.kept();
+      return old === undefined ? undefined : this.keep(rest);
+    }
     const { code } = await exec(this.program, ["delete-generic-password", "-s", service, "-a", name], { timeoutMs: 60_000 });
     if (code !== 0 && code !== NOT_FOUND) throw new AppError("internal", LOCKED);
   }

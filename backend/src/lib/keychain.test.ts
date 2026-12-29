@@ -116,3 +116,19 @@ test("sign-ins from before the app got its name move over, and are taken away wi
   assert.deepEqual(Object.keys(kept()).filter((n) => n.startsWith(OLD_NAME)), []);
   assert.deepEqual([await k.get("jira"), await k.get("google"), await k.get("slack")], ["sealed", "open", null]);
 });
+
+test("where there is no Keychain a file holds them, sealed the same way", async (t) => {
+  const home = tempHome();
+  t.after(() => home.cleanup());
+  const [keyFile, file] = [join(home.dir, "sign-ins.key"), join(home.dir, "saved.json")];
+  const k = new Keychain("/nope/security", keyFile, file);
+  assert.equal(await k.get("jira"), null);
+  await k.set("jira", "a-token");
+  await k.set("slack", "other");
+  assert.equal(await new Keychain("/nope/security", keyFile, file).get("jira"), "a-token");
+  const text = readFileSync(file, "utf8");
+  assert.ok(!text.includes("a-token") && !text.includes(Buffer.from("a-token").toString("base64")));
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  await k.remove("jira");
+  assert.deepEqual([await k.get("jira"), await k.get("slack")], [null, "other"]);
+});

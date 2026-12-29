@@ -9,6 +9,7 @@ import { OLD_DB, OLD_NAME } from "./oldName.ts";
 import type { Closes } from "../guardrails/rules.ts";
 import { VITE_DEV_PORT } from "../ws/origin.ts";
 import { DATABASE_PORTS, SERVER_PORTS } from "./databasePorts.ts";
+import { BWRAP, bwrapArgs } from "./lockLinux.ts";
 import { realPath } from "./realPath.ts";
 
 // What an agent starts runs closed off from the app: Claude, the commands it runs, the page of a repo, and git (a
@@ -43,8 +44,10 @@ export const BACKUPS_FOLDER = "backups";
 const OPENS_WAYS = String.raw`/([Tt]ailscaled?|z7-remote)$`;
 /** What opens the saved sign-ins (`keychain.ts`). */
 export const SIGN_IN_KEY = "sign-ins.key";
+/** Where there is no Keychain: the saved sign-ins, sealed. */
+export const SAVED_SIGN_INS = "saved-sign-ins.json";
 /** In the app's folder, not even to be read: the key, and the chats of all repos. */
-const PRIVATE = [SIGN_IN_KEY, `${SIGN_IN_KEY}.new`, ...["", "-wal", "-shm", "-journal"].flatMap((end) => [`z7.db${end}`, `${OLD_DB}${end}`])];
+const PRIVATE = [SIGN_IN_KEY, SAVED_SIGN_INS, `${SIGN_IN_KEY}.new`, ...["", "-wal", "-shm", "-journal"].flatMap((end) => [`z7.db${end}`, `${OLD_DB}${end}`])];
 /** Claude Code can't do without these, so "never run" them stays with the check of the command line. */
 const NEEDED = new Set(["sh", "bash", "zsh", "env", "git", "ps", "node", "claude", "security", "sandbox-exec"]);
 /** Installs write here whatever they like. */
@@ -100,11 +103,14 @@ export function lockAround(dataDir: string, port: number, devicesPort: number = 
 const isOff = () => process.env.Z7_WITHOUT_LOCK === "1";
 
 /** Why nothing of an agent can be started, for the user; null = it can. `what` = what was not started. */
-export function lockProblem(what: string): string | null {
-  if (works || isOff()) return null;
+export function lockProblem(what: string, /** It needs the fence too. */ fenced = false): string | null {
+  if (isOff()) return null;
+  if (fenced && !hasFence()) return `${what} was not started. Z7 Code can only close it off from your files on a Mac so far.`;
+  if (works) return null;
   const why = `${what} was not started. Z7 Code closes off what agents run, so that it can't press your buttons in this app`;
   const without = "To go on without this protection, start Z7 Code with Z7_WITHOUT_LOCK=1.";
-  if (process.platform !== "darwin") return `${why}. That only works on a Mac for now. ${without}`;
+  if (process.platform === "linux") return linuxProblem(why, without);
+  if (process.platform !== "darwin") return `${why}. That does not work on this kind of computer. ${without}`;
   const refused = `${why}, and this Mac did not allow that. Start Z7 Code from a normal terminal window; if that doesn't help, restart the Mac. ${without}`;
   if (Date.now() - failed < 10_000) return refused;
   try {
@@ -118,6 +124,25 @@ export function lockProblem(what: string): string | null {
   }
 }
 
+/** Only macOS holds a program to single files and ports. */
+export const hasFence = (): boolean => process.platform === "darwin";
+
+function linuxProblem(why: string, without: string): string | null {
+  if (!isProgram(BWRAP)) return `${why}. For that it needs the program bubblewrap. Install it in a terminal with: sudo apt install bubblewrap. Then try again. ${without}`;
+  try {
+    execFileSync(BWRAP, [...linuxArgs([]), "/bin/true"], { stdio: ["ignore", "ignore", "pipe"], timeout: 20_000 });
+    works = true;
+    return null;
+  } catch (err) {
+    console.error("the lock around agents does not work", err);
+    return `${why}, and this computer did not allow that. Ask whoever runs it to allow “unprivileged user namespaces”. ${without}`;
+  }
+}
+const linuxArgs = (open: readonly string[], closed?: Closed): string[] => {
+  const { dataDir } = place();
+  return bwrapArgs({ dataDir, open, hidden: [...PRIVATE, WINDOW, NETWORK_FOLDER, BACKUPS_FOLDER], fixed: [...APP_CODE, ...SHELL_FILES.map((f) => join(homedir(), f))], accounts: accountsOf(dataDir), servers: sshFolderOf(dataDir), ...(closed?.free ? { free: true } : {}) });
+};
+
 /** False = the user chose to do without. */
 export const isLocked = (): boolean => !isOff();
 
@@ -130,7 +155,12 @@ export function locked(command: string, args: readonly string[], { env = process
   const program = find(command, env.PATH ?? "", cwd);
   // An account of the app: Claude Code writes in the folder of its own one.
   if (env.CLAUDE_CONFIG_DIR && isIn(realPath(env.CLAUDE_CONFIG_DIR), realPath(accountsOf(place().dataDir)))) open = [...open, env.CLAUDE_CONFIG_DIR];
-  return isOff() || program === null ? [command, [...args]] : [LOCK, ["-p", profileFor(fence?.writes ?? open, closed, fence), program, ...args]];
+  if (isOff() || program === null) return [command, [...args]];
+  if (process.platform === "linux") {
+    if (fence !== undefined) throw new Error("there is no fence on Linux: ask lockProblem first");
+    return [BWRAP, [...linuxArgs(open, closed), program, ...args]];
+  }
+  return [LOCK, ["-p", profileFor(fence?.writes ?? open, closed, fence), program, ...args]];
 }
 
 /** For git that the app runs. Without a working lock no agent runs either, and looking at a repo must still be possible. */

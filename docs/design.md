@@ -82,6 +82,10 @@ helper, because all share one process. A change makes another `sessionKey`, so t
 - Left to the check alone: secret files (AWS, kubectl and tests need them), programs Claude Code or a connected tool needs
   (`sh`, `node`, `git`, …), `run terraform apply` (only `run terraform` is a program).
 
+- **On Linux, and so inside of Windows** (`lib/lockLinux.ts`), bubblewrap does it. The app's folder is made anew for an agent with only what it may
+  read, all but the chat's own copy can't be written there, and it sees none of the programs outside. Single ports can't be closed, so what it
+  started is refused at the door instead (`childHolds`): it can't cut itself loose from the app, and ends with what started it. There is
+  no fence and no guardrail inside of a script there: other agent programs, scripts of plugins, workflows and phone access don't start and say so.
 - **No lock, no agent.** If macOS refuses it, Claude and previews don't start and the chat says why.
   `Z7_WITHOUT_LOCK=1` starts the app without it; every new chat says so.
 - **No lock inside a lock.** Claude Code's own `sandbox` setting is turned off in the app, and the chat says so. Chrome in a

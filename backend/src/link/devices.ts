@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { DevicesView, WayState } from "../../../shared/link.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
-import { isLocked, lockProblem } from "../lib/lock.ts";
+import { hasFence, isLocked, lockProblem } from "../lib/lock.ts";
 import { cleanName, Door, type DoorDeps } from "./door.ts";
 import { Helper, type Said } from "./helper.ts";
 import { hashOf, Pairing } from "./pairing.ts";
@@ -89,7 +89,7 @@ export class Devices {
   }
 
   turn(on: boolean): Promise<void> {
-    if (on && (!isLocked() || lockProblem("The connection for your devices") !== null)) throw new AppError("conflict", NO_LOCK);
+    if (on && (!hasFence() || !isLocked() || lockProblem("The connection for your devices") !== null)) throw new AppError("conflict", NO_LOCK);
     this.setOn(on);
     this.tell();
     return this.inTurn(() => (on ? this.open() : this.shut())).finally(() => this.tell());
@@ -135,7 +135,7 @@ export class Devices {
   private async open(): Promise<void> {
     if (this.door !== null || !this.isOn()) return;
     this.problem = this.said = null;
-    if (!isLocked() || lockProblem("The connection for your devices") !== null) {
+    if (!hasFence() || !isLocked() || lockProblem("The connection for your devices") !== null) {
       this.problem = NO_LOCK;
       return;
     }

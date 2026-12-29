@@ -5,7 +5,7 @@ import type { DbConnection, DbFields, DbAbout, DbShown, DbKind, DbValue } from "
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import type { Secrets } from "../lib/keychain.ts";
-import { isLocked } from "../lib/lock.ts";
+import { hasFence, isLocked } from "../lib/lock.ts";
 import { dial, isRemote } from "./dial.ts";
 import { type Address, DbError, type Driver, type Session } from "./driver.ts";
 import { hostAndPort } from "./kube/address.ts";
@@ -289,7 +289,7 @@ export class Connections {
 
   /** The database is reached all the same when this does not work. */
   private async openPort(id: string, live: Live, tunnel: Tunnel, before: number | null): Promise<void> {
-    if (!isLocked()) return void live.notes.push("The port for other programs stays closed, because agents are not closed off from this app right now.");
+    if (!hasFence() || !isLocked()) return void live.notes.push("The port for other programs stays closed, because agents are not closed off from this app right now.");
     const port = new LocalPort((theirs) => tunnel.lead(theirs));
     live.port = port;
     const others = (this.db.prepare("SELECT local_port FROM db_connections WHERE id <> ? AND local_port IS NOT NULL").all(id) as { local_port: number }[]).map((r) => r.local_port);

@@ -37,7 +37,7 @@ import { clockIs } from "../../shared/clock.ts";
 import { looksOnly } from "../../shared/modes.ts";
 import { twelveHours } from "./lib/clockSetting.ts";
 import { Keychain } from "./lib/keychain.ts";
-import { lockAround, SIGN_IN_KEY } from "./lib/lock.ts";
+import { lockAround, SAVED_SIGN_INS, SIGN_IN_KEY } from "./lib/lock.ts";
 import { onlyOne } from "./lib/onlyOne.ts";
 import { quitOnSignals } from "./lib/quit.ts";
 import { Backups, openWithBackups } from "./db/backups.ts";
@@ -104,7 +104,7 @@ try {
   const bus = createChatBus();
   const store = new ChatStore(db, bus);
   const stream = new StreamBuffer(store, bus);
-  const secrets = new Keychain(config.keychainPath, join(config.dataDir, SIGN_IN_KEY));
+  const secrets = new Keychain(config.keychainPath, join(config.dataDir, SIGN_IN_KEY), process.platform === "darwin" || config.keychainPath !== undefined ? null : join(config.dataDir, SAVED_SIGN_INS));
   const team = createTeam({ db, store, dataDir: config.dataDir, secrets, slackBase: config.slackBase, googleBase: config.googleBase, ask: (question) => computer.during(() => askClaude({ ...question, env: usual(), usage: (info) => stops.heard(info), reached, ...(config.claudePath === undefined ? {} : { executable: config.claudePath }) })) });
   // Without them agents work without the team's skills and rules, and nobody would notice.
   team.settings.lookForTeamRepo(({ workingFolder }) => findRules({ workingFolder, repos: store.listProjects().map((p) => p.rootPath) }));

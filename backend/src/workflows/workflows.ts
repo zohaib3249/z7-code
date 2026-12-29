@@ -236,7 +236,7 @@ export class Workflows {
   /** `commandId`: pressed twice, it runs once. */
   async begin({ projectId, files, branch, event, inputs }: FlowStart, by: FlowRunRow["by"], commandId: string = randomUUID()): Promise<string[]> {
     const { db } = this.deps;
-    const problem = lockProblem("The workflow");
+    const problem = lockProblem("The workflow", true);
     if (problem) throw new AppError("conflict", problem);
     const top = this.top(projectId);
     if (top === null) throw new AppError("conflict", "This folder is not a Git repo, so there are no workflows in it.");

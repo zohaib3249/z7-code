@@ -1,4 +1,5 @@
 import { exec } from "../lib/exec.ts";
+import { childHolds } from "../lib/lockLinux.ts";
 import { VITE_DEV_PORT } from "./origin.ts";
 
 /** They pass on what is inside a container, and an agent may start one. */
@@ -26,6 +27,8 @@ export async function isOwnChild(remotePort: number | undefined, me = process.pi
     for (let at = parents.get(pid), n = 0; at !== undefined && at > 1 && n < 100; at = parents.get(at), n++) if (at === me) return true;
     return false;
   };
+  // Every program behind the lock stays below this app there, so those are all to look at.
+  if (process.platform === "linux" && childHolds(remotePort, isChild, [...parents.keys()])) return true;
   const callers = holders(direct.stdout, remotePort);
   if (callers.some(isChild)) return true;
   const frontPids = new Set(rows(front.stdout).filter(({ name }) => name.endsWith(`:${VITE_DEV_PORT}`) && !name.includes("->")).map((r) => r.pid));

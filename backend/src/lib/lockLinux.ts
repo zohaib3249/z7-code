@@ -118,7 +118,8 @@ function startsWithWindows(): string[] {
   if (!inWindows()) return [];
   return ["/mnt/c/Users"].flatMap((users) => {
     try {
-      return readdirSync(users).map((u) => join(users, u, "AppData")).filter((p) => existsSync(p) && canWrite(p));
+      // "Default User" only leads to "Default": nothing can be laid over a path that leads through it.
+      return [...new Set(readdirSync(users).map((u) => realPath(join(users, u, "AppData"))))].filter((p) => existsSync(p) && canWrite(p));
     } catch {
       return [];
     }

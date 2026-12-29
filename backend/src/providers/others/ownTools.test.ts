@@ -149,14 +149,14 @@ test("which calls are of the app's tools: by the names of each program, and neve
 
 test("every text names the tools as the program does, but what is in an artifact stays as it is", async () => {
   const shows = (tool: string) => `z7_${tool}`;
-  const maker = { artifacts: { get: () => ({ artifact: { title: "T", kind: "document", version: 1 }, version: 1, versions: [{ by: "claude" }], files: [], text: "about mcp__user__ask" }) } as never, readFile: () => Buffer.alloc(0) };
+  const maker = { artifacts: { get: () => ({ artifact: { title: "T", kind: "document", version: 1 }, version: 1, versions: [{ by: "claude" }], files: [], text: "about mcp__user__ask" }), kept: () => null } as never, readFile: () => Buffer.alloc(0) };
   const given = [...givenFrom("user", [ASK]), ...givenFrom("Artifacts", artifactTools(maker, "t"))];
   const tools = toolsFor(given, shows, (g, input) => g.tool.run(input as Record<string, string>));
   assert.deepEqual(tools.map((x) => x.name), ["ask", "artifact_create", "artifact_update", "artifact_read", "artifact_list"]);
   assert.doesNotMatch(JSON.stringify(tools), /mcp__/);
   assert.match(tools[1]!.about, /To change one use z7_artifact_update,/);
   assert.match(String(await tools[3]!.run({ id: "1" })), /about mcp__user__ask$/);
-  assert.match(toolsText(given, shows), /- z7_artifact_create: a page beside the chat/);
+  assert.match(toolsText(given, shows), /- z7_artifact_create: anything the user would rather see/);
   assert.doesNotMatch(toolsText(given, shows), /mcp__|Claude/);
   assert.equal(inItsWords("Use mcp__user__chat_notes.", shows), "Use z7_chat_notes.");
 });

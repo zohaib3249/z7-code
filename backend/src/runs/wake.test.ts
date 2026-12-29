@@ -1,7 +1,7 @@
 // The main agent wakes one it started, and that one can ask it something. Claude Code is real in the last test, the service behind it is not.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ClaudeProvider } from "../providers/claude/provider.ts";
 import { createToolbox } from "../providers/claude/toolbox.ts";
@@ -181,20 +181,31 @@ test("what needs the result of another waits for it: a plan, the code, then test
   assert.deepEqual([may("tester"), may("reviewer")], [null, null]);
 });
 
-test("the main agent doesn't change a file that one is changing, and looks how far they are only now and then", async (t) => {
+test("the main agent reads a file again that one is changing, before it adds its part, and that one hears of it; it looks how far they are only now and then", async (t) => {
   const h = await working(t);
   const look = () => h.desk.tool(h.threadId).run({});
   h.start("one", "ag1");
   const file = join(h.a.opts.cwd, "limits.ts");
   assert.equal(h.call("Edit", { file_path: file }, "e1", { agentId: "ag1", startedBy: "one" }), null);
   h.emit({ type: "tool.started", toolUseId: "e1", name: "Edit", input: { file_path: file }, parent: "one" });
-  assert.match(h.call("Write", { file_path: file }, "e2")!, /another agent is changing this file/);
+  const coder = { agentId: "ag1", startedBy: "one" };
+  assert.match(h.call("Edit", { file_path: file }, "e2")!, /^Blocked, only until you read it again: another agent \(coder, “Task one”\) just changed this file/);
+  assert.match(h.call("Edit", { file_path: file }, "e2b")!, /^Blocked/, "not read yet");
+  assert.equal(h.call("Read", { file_path: file }, "r1"), null);
+  assert.equal(h.call("Edit", { file_path: file }, "e2c"), null);
+  assert.equal(h.call("Edit", { file_path: file }, "e2d"), null, "its own is no news");
+  assert.match(h.call("Bash", { command: "ls" }, "b1", coder)!, /the main agent also changes \S*limits\.ts, which you changed before/);
+  assert.equal(h.call("Bash", { command: "ls" }, "b2", coder), null, "once");
+  assert.match(h.call("Edit", { file_path: file }, "e4", coder)!, /the main agent just changed this file/);
+  assert.equal(h.call("Read", { file_path: file }, "r2", coder), null);
+  assert.equal(h.call("Edit", { file_path: file }, "e5", coder), null);
   assert.match(String(await look()), /^- coder \(ag1\), “Task one”: less than a minute, 1 steps\. [^]*Changed so far: limits\.ts\.$/);
   await assert.rejects(look(), /You looked a moment ago/);
   assert.equal(AGENTS_TOOL, "mcp__user__agents");
   assert.match(h.desk.shortened(h.threadId)!, /Still at work for you[^]*coder \(ag1\), “Task one”/);
   h.end("one");
-  assert.equal(h.call("Write", { file_path: file }, "e3"), null);
+  assert.match(h.call("Write", { file_path: file }, "e3")!, /another agent \(coder, “Task one”\) also changes \S*limits\.ts, which you changed before/);
+  assert.equal(h.call("Write", { file_path: file }, "e3b"), null, "told once, and that one is done");
   assert.equal(h.desk.shortened(h.threadId), null);
 });
 
@@ -218,7 +229,7 @@ async function real(t: TestContext, { lead, coder, tester, answerMs, tokens }: {
   desk.start();
   const make = () =>
     (runs = new RunManager({ db: h.db, store: h.store, stream: h.stream, skillsFor: (th) => h.team.skillsFor(th), folderFor: async () => ({ path: folder, notes: [] }), provider: new ClaudeProvider({ env: { PATH: process.env.PATH, HOME: config, CLAUDE_CONFIG_DIR: join(config, ".claude"), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "sk-test", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", CLAUDE_CODE_AUTO_COMPACT_WINDOW: "100000" },
-      check: async (opts, call) => { const said = desk.check(opts.threadId, call); return said && "block" in said ? { decision: "block", reason: said.block } : h.team.check(opts, call); },
+      check: async (opts, call) => { const said = desk.check(opts.threadId, call); if (said && "block" in said) return { decision: "block", reason: said.block }; const verdict = await h.team.check(opts, call); return said ? { ...verdict, note: [said.note, "note" in verdict ? verdict.note : undefined].filter(Boolean).join("\n\n") } : verdict; },
       helperBack: (id, call) => desk.back(id, call), helperOf: (id, agent) => desk.of(id, agent), ending: (id, _, working) => desk.ending(id, working), tools: createToolbox(h.team.tools, h.team, undefined, undefined, (id) => [desk.tool(id)], undefined, (id) => (callId, question, waits) => desk.ask(id, callId, question, waits)) }) }));
   make();
   t.after(async () => (desk.close(), runs.shutdown()));
@@ -288,10 +299,16 @@ test("the real Claude Code: no answer in time, so it goes on and says so; the qu
   assert.deepEqual(h.list().map((x) => [x.woken, x.state, x.asked]), [[false, "done", [{ question: "Comma?", answer: "LATE-ANSWER", waits: false }]], [true, "done", []]]);
 });
 
-test("the real Claude Code: a coder starts two coders, they build at the same time, and one file is changed by one of them", { timeout: 90_000 }, async (t) => {
-  const file = (name: string) => (): ApiBlock => ({ tool: "Write", input: { file_path: join(h.folder, name), content: "x" } });
+test("the real Claude Code: a coder starts two coders, they build at the same time, each with its own part of one file", { timeout: 90_000 }, async (t) => {
+  const at = (name: string) => join(h.folder, name);
+  const file = (name: string, content = "x") => (): ApiBlock => ({ tool: "Write", input: { file_path: at(name), content } });
+  const read = (): ApiBlock => ({ tool: "Read", input: { file_path: at("same.txt") } });
+  const edit = (from: string, to: string) => (): ApiBlock => ({ tool: "Edit", input: { file_path: at("same.txt"), old_string: from, new_string: to } });
   const part = (n: number): ApiBlock => ({ tool: "Agent", input: { subagent_type: "coder", description: `Part ${n}`, prompt: `PART-${n}` } });
-  const steps: Record<string, (() => ApiBlock)[]> = { "1": [file("same.txt"), () => slow(4), file("one.txt")], "2": [() => slow(1), () => ({ tool: "Read", input: { file_path: join(h.folder, "same.txt") } }), file("same.txt"), file("two.txt")] };
+  const steps: Record<string, (() => ApiBlock)[]> = {
+    "1": [file("same.txt", "alpha\nbeta\n"), () => slow(4), edit("alpha", "ALPHA"), read, edit("alpha", "ALPHA"), file("one.txt")],
+    "2": [() => slow(1), edit("beta", "BETA"), read, edit("beta", "BETA"), () => slow(7), file("two.txt")],
+  };
   const h = await real(t, {
     lead: (last) => (/^Go$/m.test(last) ? start() : null),
     coder: (last, r) => {
@@ -305,11 +322,14 @@ test("the real Claude Code: a coder starts two coders, they build at the same ti
   const [first, one, two] = h.list();
   assert.deepEqual([one, two].map((x) => [x!.name, x!.parentId, x!.state]), [["coder", first!.id, "done"], ["coder", first!.id, "done"]]);
   assert.ok(one!.startedAt < two!.endedAt! && two!.startedAt < one!.endedAt!, "at the same time");
-  assert.deepEqual(["same.txt", "one.txt", "two.txt"].map((f) => existsSync(join(h.folder, f))), [true, true, true]);
+  assert.equal(readFileSync(at("same.txt"), "utf8"), "ALPHA\nBETA\n", "both parts are there");
+  assert.deepEqual(["one.txt", "two.txt"].map((f) => existsSync(at(f))), [true, true]);
   const refused = h.items().filter((i) => i.type === "file_change" && i.status === "failed").map((i) => [i.parentItemId, (i.payload as { output: string }).output]);
-  assert.equal(refused.length, 1, JSON.stringify(refused));
-  assert.equal(refused[0]![0], two!.id);
-  assert.match(refused[0]![1]!, /^Blocked: another agent is changing this file/);
+  assert.deepEqual(refused.map(([by]) => by), [two!.id, one!.id], JSON.stringify(refused));
+  assert.match(refused[0]![1]!, /File has not been read yet/, "Claude Code's own check comes first");
+  assert.match(refused[1]![1]!, /^Blocked, only until you read it again: another agent \(coder, “Part 2”\) just changed this file/);
+  const heard = (n: number) => h.of("Coder").filter((r) => wordsOf(r.messages[0]).includes(`PART-${n}`)).map((r) => wordsOf(r.messages)).at(-1)!;
+  assert.match(heard(2), /another agent \(coder, “Part 1”\) also changes \S*same\.txt, which you changed before/);
 });
 
 test("the real Claude Code: a message that comes too late wakes it, and that is shown as such", { timeout: 90_000 }, async (t) => {

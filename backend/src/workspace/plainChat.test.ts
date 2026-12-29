@@ -106,8 +106,8 @@ test("without a repo the team answers with those of it that look things up; it c
   assert.deepEqual([skills.plugin, skills.agent!.uses, skills.map, skills.fetches, skills.worksIn], [null, ["read", "web", "jira"], true, true, false]);
   assert.match(skills.instructions, /^# Agent: Team\nYou are "Team"[^]*\n# Mode: Auto\n[^]*# Tools \(MCP\)[^]*# Helpers \(sub-agents\) you can start[^]*# Rules[^]*# Where you work: no repo/, "who, the mode, what it can call on, then the rest");
   assert.doesNotMatch(skills.instructions, /\n- (code|ui): /, "ways that change something need a repo");
-  assert.deepEqual(skills.agent!.helpers.map((h) => [h.name, h.uses]), [["planner", ["read", "jira"]], ["debugger", ["read", "web"]], ["reviewer", ["read"]], ["helper", ["read", "web", "jira"]]]);
-  assert.deepEqual(s.team.given(threadId).items.filter((i) => i.kind !== "rule").map((i) => i.title), ["Planner", "Debugger", "Reviewer", "Helper"]);
+  assert.deepEqual(skills.agent!.helpers.map((h) => [h.name, h.uses]), [["planner", ["read", "jira"]], ["debugger", ["read", "web"]], ["reviewer", ["read"]], ["investigator", ["read", "web", "jira"]], ["specialist", ["read", "web", "jira"]], ["helper", ["read", "web", "jira"]]]);
+  assert.deepEqual(s.team.given(threadId).items.filter((i) => i.kind !== "rule").map((i) => i.title), ["Planner", "Debugger", "Reviewer", "Investigator", "Specialist", "Explorer"]);
   assert.equal(s.team.pageTitle(WITHOUT_REPO, "/x/y.md"), null);
   for (const helper of [null, "helper"]) {
     const call = { cwd: opts.cwd, helper, callId: "1" };
@@ -152,7 +152,7 @@ test("with a skills repo it knows the skills for every repo, the start page, the
   assert.doesNotMatch(skills.instructions, /Round down|Shop only|z7:sell|Sells things|there is no code/);
   assert.ok(skills.plugin !== null);
   assert.deepEqual([skills.map, skills.fetches, skills.worksIn, skills.notes], [true, true, false, false]);
-  assert.deepEqual(skills.agent!.helpers.map((h) => h.name), ["planner", "debugger", "reviewer", "helper"], "one helper for all repos, not one for each");
+  assert.deepEqual(skills.agent!.helpers.map((h) => h.name), ["planner", "debugger", "reviewer", "investigator", "specialist", "helper"], "one helper for all repos, not one for each");
   assert.doesNotMatch(skills.agent!.helpers.at(-1)!.prompt, /START-PAGE/);
   for (const f of [team, join(s.dir, "work/shop"), join(s.dir, "work/till")]) assert.ok(skills.readFolders.includes(f), f);
   assert.ok(!skills.readFolders.includes(join(s.dir, "work")));
@@ -161,7 +161,7 @@ test("with a skills repo it knows the skills for every repo, the start page, the
   assert.match(String(said), /shop \(code: .*work\/shop; pages: .*repos\/shop, from 2026-11-17\)[\s\S]*till \(code: not on this computer[^)]*\(ToolSearch finds it\); pages: .*repos\/till\)/);
 
   const items = s.team.given(threadId).items.map((i) => `${i.kind}: ${i.title}`);
-  assert.deepEqual(items, ["rule: Words", "skill: Release", "agent: Planner", "agent: Debugger", "agent: Reviewer", "agent: Helper", "repo: shop", "repo: till", "page: Start page of the skills repo"]);
+  assert.deepEqual(items, ["rule: Words", "skill: Release", "agent: Planner", "agent: Debugger", "agent: Reviewer", "agent: Investigator", "agent: Specialist", "agent: Explorer", "repo: shop", "repo: till", "page: Start page of the skills repo"]);
   const call = { cwd: opts.cwd, helper: "helper", callId: "1", tool: "Read" };
   assert.equal((await s.team.check(opts, { ...call, input: { file_path: join(s.dir, "work/shop/a.ts") } })).decision, "allow");
   assert.equal((await s.team.check(opts, { ...call, input: { file_path: join(s.dir, "work/shop/private/a.ts") } })).decision, "block", "the guardrails of the repo it looks in");
@@ -172,7 +172,7 @@ test("without a repo the mode and the agent that were picked count, and nobody c
   const { threadId } = await s.work.chats.start(s.chat("Think", { mode: "brainstorm", agent: "coder" }));
   const first = await s.provider.answering("Think");
   const { agent, instructions } = first.opts.skills!;
-  assert.deepEqual([agent!.name, agent!.uses, agent!.helpers.map((h) => h.name)], ["coder", ["read"], ["planner", "debugger", "reviewer", "helper"]]);
+  assert.deepEqual([agent!.name, agent!.uses, agent!.helpers.map((h) => h.name)], ["coder", ["read"], ["planner", "debugger", "reviewer", "investigator", "specialist", "helper"]]);
   assert.match(instructions, /^# Agent: Coder\n[\s\S]*You change code, from a plan or a task[\s\S]*# Mode: Brainstorm\n[\s\S]*# Where you work: no repo/);
   assert.equal((await s.team.check(first.opts, { cwd: first.opts.cwd, helper: null, callId: "1", tool: "Write", input: { file_path: join(first.opts.cwd, "a.txt"), content: "x" } })).decision, "block");
   first.complete("ok");

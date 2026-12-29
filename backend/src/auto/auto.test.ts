@@ -393,14 +393,14 @@ function helpers(h: Awaited<ReturnType<typeof home>>, a: FakeSession) {
   return { start, end, call, begin };
 }
 
-test("two agents on one file: the second leaves it alone until the first is done; a failed one is shown", async (t) => {
+test("two agents on one file: the second reads it again first; a failed one is shown", async (t) => {
   const h = await home(t);
   const a = await h.agent();
   await h.rounds().took(h.threadId, "code");
   const { start, end, call, begin } = helpers(h, a);
   for (const id of ["one", "two"]) [start(id), begin(id)];
   assert.equal(call("one", "csv.ts"), null);
-  assert.match((call("two", "csv.ts") as { block: string }).block, /another agent is changing this file/);
+  assert.match((call("two", "csv.ts") as { block: string }).block, /another agent \(coder, “Turn rows into CSV”\) just changed this file\. Read it/);
   assert.equal(call("two", "button.ts"), null);
   end("one", true);
   assert.equal(call("two", "csv.ts"), null);

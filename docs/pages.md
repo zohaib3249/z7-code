@@ -484,7 +484,7 @@ Push the branch with the right account, open the pull request, checks, comments,
 Claude says first which way it goes: brainstorm, ask, plan, investigate, debug, code or the page. A change goes on: Plan, Code, Test and fix, Review, Pull request, Watch checks, with real agents and the timeline on the right; each
 helper can be opened and told something; Pause; money used; "Stop for me" choice.
 - Edge: a question in the middle; tests never pass (3 tries, then asks); repo without tests; time limit hit;
-  pause in the middle of a step; restart in the middle; two coders on the same file (don't split then); a helper fails;
+  pause in the middle of a step; restart in the middle; two coders on the same file (each its own part); a helper fails;
   checks never finish; user writes in the middle; usage limit of Claude reached (say until when, go on after).
 - As built: no page of its own, "Steps" is the first tab beside the chat (on a phone a line above the message box leads
   there). A round begins when the lead says that files have to change; a question only gets an answer. The lead reports each
@@ -579,7 +579,7 @@ Claude Code settings, pull requests only, Jira. Where all agents stop, minutes p
 
 ### 12. Agents (`Agents`)
 List, open, edit, save, make one from a sentence, try in a chat. Built in: Team, Planner, Coder, Debugger, Tester,
-Reviewer, UI designer, Rule writer. Planner, Coder, Debugger and UI designer have pages about their work
+Reviewer, UI designer, Investigator, Module writer, Specialist (whoever starts it says who it is; nobody picks it for a chat), Rule writer. Planner, Coder, Debugger and UI designer have pages about their work
 (`backend/src/skills/know/<agent>`), which they open when they get there; an agent with the same name in the skills repo gets them too. Global ones from the team rules repo, repo ones from `<repo>/.code/agents`.
 - Read the layout that exists in the team rules repo (`docs/format.md` there: `global/skills/agents`,
   `repos/<repo>/agents`, `repos/<repo>/skills`) next to the design's layout. The agents of the open repo show in the picker.
@@ -589,12 +589,12 @@ Reviewer, UI designer, Rule writer. Planner, Coder, Debugger and UI designer hav
   in what a chat was given; with an unreadable one the repo gets all shared skills until it is fixed.
 - What an agent may use is enforced by the app, not only written in its text.
 - A helper can start helpers of this chat for a part of its own work, and those start nobody. Whom: `helpers` in its file; when it says
-  nothing, a coder gets tester, reviewer and the repo's own, a planner and a debugger the repo's own, and all of them the general Helper. A helper of
-  another repo starts nobody. Each can also start more of its own kind, for parts of a big job (a coder three coders). At most 4 for each and 12 in one answer. One that a helper started may change files when the one above may; a file is changed by one agent at a time, the others are told to leave it. It may no more than
+  nothing, a coder gets tester, reviewer and the repo's own, a planner and a debugger the repo's own, and all of them the Explorer (`helper`). A helper of
+  another repo starts nobody. Each can also start more of its own kind, for parts of a big job (a coder three coders). At most 4 for each and 12 in one answer. One that a helper started may change files when the one above may; two may change one file, each its own part: whoever comes second has to read it again first, and the one before is told at its next step. It may no more than
   the one above it, and the guardrails of both count (`asStarted`, `helperStarts`); it may run plain test commands without a question
   when the one above it may change files. Who started whom comes from Claude Code (`providers/claude/lineage.ts`); if that is not
   known, starting is refused. The money it shows and the time limit count all of them.
-- The main agent of every chat, whichever is picked and also without a repo, can start the general Helper, several at once: it only looks
+- The main agent of every chat, whichever is picked and also without a repo, can start the Explorer (`helper`), several at once: it only looks
   things up, and may use no more than that agent (`withHelper`). It is left out when the agent's file says `helpers: none` or `[]`.
 - Edge: broken file (show which and why, the others still work); same name global and in the repo (the repo wins);
   changed on disk or by git while open; saving in a repo that is behind; an agent deleted while a chat uses it (the

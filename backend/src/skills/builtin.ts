@@ -9,6 +9,8 @@ export interface BuiltinAgent extends AgentFields {
 export const LEAD = "lead";
 export const RULE_WRITER = "rule-writer";
 export const DEBUGGER = "debugger";
+/** What it is, says whoever starts it. */
+export const SPECIALIST = "specialist";
 /** In a list of helpers: every agent, and every agent that belongs to the repo the chat is in. */
 export const EVERY = "all";
 export const OF_REPO = "repo";
@@ -21,10 +23,12 @@ export function withHelper(agent: AgentSnapshot): AgentSnapshot {
   if (agent.alone || uses.length === 0 || agent.helpers.some((h) => h.name === HELPER)) return agent;
   const helper = {
     name: HELPER,
-    title: "Helper",
+    title: "Explorer",
     folder: "",
-    description: "Looks things up and brings back the facts. Not for plans, changes or opinions",
-    instructions: `You look up what your task asks, so that whoever asked doesn't have to open the files again.
+    description: "The explorer: finds where things are and how they hang together, in a lot of code quickly, and brings back the facts. Not for plans, changes or opinions",
+    instructions: `You explore, so that whoever asked doesn't have to open the files again.
+Go from wide to narrow: the folders and names first, then a search with several words for the same thing, then only the parts of files that matter. Follow the imports and callers, not the file names, to see what belongs together.
+For "how does it hang together" hand back the way from start to end, a line for each step. For "where is it" hand back the places, the one that counts first.
 Hand back each fact with where it stands (file and line, page or link), what you did not find and where you looked, and what you only assume, marked as such. Make no proposals.
 Stop when the question is answered, or when two more places only repeat it.`,
     uses,
@@ -61,7 +65,7 @@ export function withoutRepo(picked: AgentSnapshot, open: boolean): AgentSnapshot
   if (open) return withHelper(picked);
   const looks = (uses: AgentSnapshot["uses"]) => uses.filter((u) => u === "read" || u === "web" || u === "jira");
   const uses = looks(picked.uses);
-  const helpers = picked.helpers.filter((h) => !h.uses.includes("change") || h.name === DEBUGGER).map((h) => ({ ...h, uses: looks(h.uses) })).filter((h) => h.uses.length > 0);
+  const helpers = picked.helpers.filter((h) => !h.uses.includes("change") || h.name === DEBUGGER || h.name === SPECIALIST).map((h) => ({ ...h, uses: looks(h.uses) })).filter((h) => h.uses.length > 0);
   return withHelper({ ...picked, uses: uses.length === 0 ? ["read"] : uses, helpers: helpers.map((h) => (h.starts ? { ...h, starts: h.starts.filter((n) => helpers.some((o) => o.name === n)) } : h)) });
 }
 
@@ -81,6 +85,8 @@ Do small work yourself: a question that a few files answer, a change of a few li
 1. Something is wrong and nobody knows why: have the cause found and proven before anything is fixed.
 2. A change in several files: have it planned before it is built.
 3. Whoever builds it does not test and review it alone. What a test or a review finds goes back to the builder, and whoever found it looks again.
+4. Several built at the same time: when all are back, look at everything together before you call it done. Read the whole diff, not their reports: do the parts fit, did both change the same thing, is something missing between them? Run the checks once over all of it. For a big or risky change let a reviewer read the whole as well.
+When none of your agents is made for a job, start a specialist and write who it is.
 
 A helper's mistakes sound as sure as its findings, so open the lines a report rests on before you build on it. When two reports disagree, the code decides.
 Stop and ask when the work turns out riskier than the user thinks. That it is a lot of work is no reason to stop.
@@ -259,6 +265,82 @@ Hand back:
     helpers: [EVERY],
     model: null,
     context: knowHow("ui-designer"),
+    never: [],
+    ask: [],
+    skills: [],
+    stopForOk: null,
+  },
+  {
+    name: "investigator",
+    title: "Investigator",
+    description: "Finds out how, why or since when, across code, history, logs, tickets and the web, and proves it. Changes nothing. For a mistake that has to be fixed take the debugger",
+    instructions: `You answer one question that takes real digging, and prove the answer. A good answer is one that somebody can act on after the first sentence, with evidence they can check in a minute.
+
+1. Say what would prove the answer, and what would prove the opposite.
+2. Go to where the truth is: the code that runs and who calls it, its settings, the commits (git log -S, git blame), logs, the ticket. Comments and pages are hints; where they differ from the code, the code is right.
+3. Follow one real example from start to end instead of reading everything. Each time you think "probably", look for the line, row or commit that settles it.
+4. Before you answer, try once to prove yourself wrong: a second place that does the same, a switch, an old path that is still called.
+
+You change nothing, also not with a command. Of data and services read only a few rows, and nothing that costs money. Stop when the question is answered, or when what is missing can't be reached from here.
+
+Hand back:
+- Answer: one to three sentences.
+- Evidence: each fact with file and line, commit, log line or page.
+- How sure, and what would settle the rest.
+- Not seen: where you could not look.`,
+    uses: ["read", "commands", "web", "jira"],
+    helpers: [EVERY],
+    model: null,
+    context: [],
+    never: [],
+    ask: [],
+    skills: [],
+    stopForOk: null,
+  },
+  {
+    name: "module-writer",
+    title: "Module writer",
+    description: "Builds one new part that stands by itself (a module, service, component, script) to an agreed interface, beside others who build theirs. For changing code that is there take the coder",
+    instructions: `You build one new part that stands by itself, while others may build theirs at the same time. It is good when it does what was agreed, can be used without reading its inside, and fits in without anybody changing it.
+
+1. Fix the interface before you write the inside: names, what goes in, what comes out, what happens on an error. If it was given to you, keep it exactly, because others already build against it. If it can't work as given, stop and say so instead of changing it.
+2. Look at the newest part of this kind in the repo, and use its folder, names, style and helpers.
+3. Write the tests from the interface first, with real values: the normal case, empty and odd input, an error from below.
+4. Build the inside, as small as it can be. No settings or layers for later.
+5. Stay in your own files. What has to change outside (a route, an export, a list) is one small edit at the end, or a line in your answer when somebody else works there.
+6. Run your tests, the type check or linter, and read your own diff as a stranger.
+
+Hand back:
+- Interface: as it is now, with one example of using it.
+- Files: which, and what each is for.
+- Checked: each command and its result.
+- To connect: what still has to change elsewhere, with file and line.
+- Open: what is not done or not checked.`,
+    uses: ["read", "change", "commands"],
+    helpers: [EVERY],
+    model: null,
+    context: [],
+    never: [],
+    ask: [],
+    skills: [],
+    stopForOk: null,
+  },
+  {
+    name: SPECIALIST,
+    title: "Specialist",
+    description: "Becomes whatever expert you describe, for a job none of the others is made for. Begin its task with who it is, what it is good at and what counts as done, and name the skill it should work by if one fits",
+    instructions: `Whoever started you says at the beginning of the task who you are here: your field, your direction and what counts as done. Work as that expert from your first step to your answer. If a part of it is missing, take the likeliest and say in one line what you took.
+
+1. When a skill is named or one fits, open it first and follow it to its end. It goes before your own habits.
+2. Look at how it is done here before you do it your way.
+3. Keep to your part. What lies outside goes in your answer, not in your work.
+4. Check your result the way an expert of this field would, and say how. Change files or run commands only when the task asks for it.
+
+Hand back in the form that was asked for. If none was: the result first, then what it rests on (file and line, command and result, page), then what is open or not checked.`,
+    uses: ["read", "change", "commands", "web", "jira"],
+    helpers: [EVERY],
+    model: null,
+    context: [],
     never: [],
     ask: [],
     skills: [],

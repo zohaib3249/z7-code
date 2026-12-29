@@ -145,7 +145,7 @@ test("a helper starts its own, one level deep: who started whom is known, and th
   const done = (await ask(session, "Build it")).at(-1)!;
   assert.ok(done.type === "turn.done" && done.status === "completed");
   const coder = wordsOf(by("Coder").at(-1)!.messages);
-  assert.equal(coder.match(/Blocked: Coder may only start planner, debugger, tester, reviewer, ui-designer, points-investigator, helper, coder\./g)?.length, 3);
+  assert.equal(coder.match(/Blocked: Coder may only start planner, debugger, tester, reviewer, ui-designer, investigator, module-writer, specialist, points-investigator, helper, coder\./g)?.length, 3);
   assert.equal(coder.match(/HELPER-DONE/g)?.length, 4);
   assert.match(coder, /Blocked: Coder already started 4 helpers/);
   const refused = events.flatMap((e) => (e.type === "tool.done" && e.isError && /Coder (may only|already)/.test(e.output) ? [e.output] : []));
@@ -153,7 +153,7 @@ test("a helper starts its own, one level deep: who started whom is known, and th
   const tester = wordsOf(by("Tester").find((r) => r.messages.length > 8)!.messages);
   assert.doesNotMatch(tester, /HELPER-DONE/);
   assert.ok(by("Tester").every((r) => !toolsOf(r).includes("Agent")), "Claude Code doesn't even offer it");
-  assert.equal(by("Helper").length + by("Planner").length, 0);
+  assert.equal(by("Explorer").length + by("Planner").length, 0);
   assert.equal(existsSync(join(dir, "demo-rewards/a.txt")), true);
   const calls = events.filter((e) => e.type === "tool.started" && e.name === "Agent") as unknown as { toolUseId: string; input: { subagent_type: string }; parent?: string }[];
   assert.equal(calls[0]!.parent ?? null, null);

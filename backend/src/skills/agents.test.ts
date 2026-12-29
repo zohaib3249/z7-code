@@ -21,9 +21,9 @@ const refused = (code: string, words: RegExp) => (e: unknown) => e instanceof Ap
 test("without a team repo or files only the built-in agents are there", (t) => {
   const { agents, project } = setup(t);
   const { agents: list, broken, note } = agents.list(project.id);
-  assert.deepEqual(list.map((a) => a.title), ["Team", "Planner", "Coder", "Debugger", "Tester", "Reviewer", "UI designer", "Rule writer"]);
+  assert.deepEqual(list.map((a) => a.title), ["Team", "Planner", "Coder", "Debugger", "Tester", "Reviewer", "UI designer", "Investigator", "Module writer", "Specialist", "Rule writer"]);
   assert.ok(list.every((a) => a.used));
-  assert.deepEqual(list.filter((a) => !a.pick).map((a) => a.name), ["rule-writer"]);
+  assert.deepEqual(list.filter((a) => !a.pick).map((a) => a.name), ["specialist", "rule-writer"]);
   assert.deepEqual([broken, note], [[], null]);
 });
 
@@ -196,7 +196,7 @@ test("a chat keeps the agent and helpers it started with; helpers have no helper
   assert.equal(snap.context[0]!.text, "Totals round down.\n");
   assert.deepEqual(snap.helpers.map((h) => [h.name, h.helpers]), [["coder", []], ["tester", []]]);
   assert.throws(() => agents.snapshot(project.id, "reports"), refused("not_found", /not there any more/));
-  assert.deepEqual(agents.snapshot(project.id, "lead")!.helpers.map((h) => h.name), ["planner", "coder", "debugger", "tester", "reviewer", "ui-designer"]);
+  assert.deepEqual(agents.snapshot(project.id, "lead")!.helpers.map((h) => h.name), ["planner", "coder", "debugger", "tester", "reviewer", "ui-designer", "investigator", "module-writer", "specialist"]);
 });
 
 test("remove takes only the agent's own files, and not a changed one", (t) => {
@@ -216,7 +216,7 @@ test("the team repo is set but gone: said, and the rest works", (t) => {
   useTeam();
   rmSync(join(dir, "team"), { recursive: true });
   const { agents: list, note } = agents.list(project.id);
-  assert.equal(list.length, 8);
+  assert.equal(list.length, 11);
   assert.match(note!, /not at .* any more/);
 });
 
@@ -257,7 +257,7 @@ test("whom a helper may start: everybody in the chat but itself, unless its file
   put("team/repos/shop/agents/guide/agent.md", file());
   const of = (name: string) => Object.fromEntries(withHelper(agents.snapshot(project.id, name)).helpers.map((h) => [h.name, h.starts ?? []]));
   const lead = of("lead");
-  const all = ["planner", "coder", "debugger", "tester", "reviewer", "ui-designer", "guide", "helper"];
+  const all = ["planner", "coder", "debugger", "tester", "reviewer", "ui-designer", "investigator", "module-writer", "specialist", "guide", "helper"];
   const but = (...names: string[]) => all.filter((n) => !names.includes(n));
   for (const name of all) assert.deepEqual(lead[name], name === "helper" ? [] : but(name), name);
   assert.deepEqual(of("coder").tester, but("coder", "tester"), "whoever leads");

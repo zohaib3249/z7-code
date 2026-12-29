@@ -768,7 +768,7 @@ export class Auto {
     if (item.parentItemId === null && round.state === "running" && !data.watch) {
       const coded = Object.values(data.helpers).includes("code");
       if (name === "planner" && at === "code" && !coded && !data.planned) this.enter(round, "plan");
-      else if ((name === "coder" || name === "ui-designer") && at === "plan" && this.openPlan(item.threadId) === null && (this.stopOf(item.threadId) !== "plan" || data.planned)) this.enter(round, "code");
+      else if ((name === "coder" || name === "ui-designer" || name === "module-writer") && at === "plan" && this.openPlan(item.threadId) === null && (this.stopOf(item.threadId) !== "plan" || data.planned)) this.enter(round, "code");
       else if (name === "tester" && at === "code") this.enter(round, "test");
     }
     // A check that a helper wants for itself is not the review of the whole.

@@ -4,9 +4,14 @@ What is new in each version of Z7 Code, the newest first.
 
 ## Not released yet
 
+### New
+
+- **More agents to hand work to:** an investigator that finds out why and proves it, a module writer that builds one new part beside others, and a specialist that becomes the expert the main agent describes, with a skill if one fits. The Helper is now the Explorer and finds its way through more code.
+- **The parts are checked together.** When several agents built something, the one that started them reads all changes as a whole before it is done.
+
 ### Better
 
-- **Big jobs are split better.** Every agent can hand parts of its job to more of its own kind, coders too, and they build at the same time. Each gets a direction of its own, and one file is only changed by one agent at a time.
+- **Big jobs are split better.** Every agent can hand parts of its job to more of its own kind, coders too, and they build at the same time. Each gets a direction of its own, and two can work in one file: the second is told what just changed, reads it again and adds its own part.
 
 ### Fixed
 

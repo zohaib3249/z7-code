@@ -21,6 +21,10 @@ const CHANGES_FILES = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 /** How an agent gives its answer. */
 const HAND_BACK = "SubagentHandback";
 const MAX_NOTE = 20_000;
+/** The chat's own agent, where helpers stand with Claude Code's name for them. */
+const MAIN = "";
+/** `name` null = the main agent. `seen` = who read the file since. */
+interface Changed { id: string; name: string | null; run: string | null; seen: Set<string> }
 /** So that nothing goes round for ever: how often one is woken in an answer, and how often it asks. */
 export const MOST_WAKES = 3;
 export const MOST_QUESTIONS = 3;
@@ -34,7 +38,7 @@ export const AGENTS_TOOL = `mcp__${USER_SERVER}__agents`;
 const NO_ANSWER = `The main agent has not answered in ${ANSWER_MS / 60_000} minutes. Go on without it: do what doesn't depend on it, or take what you would take. Say in your answer which of the two. If its answer still comes while you work, you get it beside a step.`;
 const ANSWERED = "The main agent answered. Its message stands beside this result; go on with it.";
 /** What needs the result of what: a start waits while one of another kind works. All others go beside any. */
-const PART: Readonly<Record<string, number>> = { planner: 1, debugger: 1, coder: 2, "ui-designer": 2, tester: 3, reviewer: 3 };
+const PART: Readonly<Record<string, number>> = { planner: 1, debugger: 1, coder: 2, "ui-designer": 2, "module-writer": 2, tester: 3, reviewer: 3 };
 const DECIDE = "Decide it yourself, and say in your answer what you took and why.";
 /** What a chat's own agent goes on with after a message, without a new one of the user. */
 const GOES_ON: ReadonlySet<RunSource> = new Set(["restart_continue", "limit_resume", "idle_compact", "delegated_result", "auto"]);
@@ -78,7 +82,9 @@ export class HelperDesk {
   /** Claude Code's name for a helper → its first call, for as long as it is not known whose it is. */
   private readonly firstCalls = new Map<string, string>();
   /** Who changed a file last, by chat and path. */
-  private readonly holders = new Map<string, { helperId: string; name: string }>();
+  private readonly changedLast = new Map<string, Changed>();
+  /** What one is told at its next step about files it changed, by chat and agent, then by path. */
+  private readonly news = new Map<string, Map<string, string>>();
   /** How a helper was when the pages were told last. */
   private readonly told = new Map<string, string>();
   private off: (() => void) | undefined;
@@ -140,13 +146,49 @@ export class HelperDesk {
         return { note: `${USER_WRITES} ${said}` };
       }
     }
-    const path = [call.input.file_path, call.input.notebook_path].find((p): p is string => typeof p === "string" && p !== "");
-    if (!CHANGES_FILES.has(call.tool) || path === undefined) return null;
-    const key = `${threadId}\n${pathOf(path, call.cwd)}`;
-    const holder = this.holders.get(key);
-    if (holder && holder.helperId !== call.helperId && this.works(threadId, holder)) return { block: "Blocked: another agent is changing this file right now, and one of you would overwrite the other. Leave this file alone. Do the rest, and say in your answer what still has to change in it." };
-    if (call.helperId !== undefined) this.holders.set(key, { helperId: call.helperId, name: call.helper! });
-    return null;
+    return this.sameFile(threadId, call);
+  }
+
+  /**
+   * Two may change one file, each its own part. Whoever comes after another one's change reads the file again first, so
+   * that nothing is written over; and the one before hears of it at its next step. In between, Claude Code itself
+   * refuses a change to a file that is not any more as it was read.
+   */
+  private sameFile(threadId: string, call: ToolCall): { block: string } | { note: string } | null {
+    if (call.helper !== null && call.helperId === undefined) return null;
+    const me = call.helperId ?? MAIN;
+    const mine = `${threadId}\n${me}`;
+    /** Only when the step goes ahead: a refused one keeps what is to be told. */
+    const told = () => {
+      const news = this.news.get(mine);
+      this.news.delete(mine);
+      return news === undefined || news.size === 0 ? null : { note: [...news.values()].join("\n") };
+    };
+    const given = [call.input.file_path, call.input.notebook_path].find((p): p is string => typeof p === "string" && p !== "");
+    if (given === undefined) return told();
+    const path = pathOf(given, call.cwd);
+    const key = `${threadId}\n${path}`;
+    const last = this.changedLast.get(key);
+    if (call.tool === "Read") {
+      last?.seen.add(me);
+      this.news.get(mine)?.delete(path);
+    }
+    if (!CHANGES_FILES.has(call.tool)) return told();
+    const other = last !== undefined && last.id !== me && this.works(threadId, last) ? last : null;
+    if (other && !other.seen.has(me)) return { block: `Blocked, only until you read it again: ${this.whoIs(other)} just changed this file. Read it with Read, then make your change beside theirs: change only your own part with Edit, and leave what they wrote. If both of you need the same lines, leave theirs and say so in your answer.` };
+    const run = this.runNow(threadId);
+    const now = { id: me, name: call.helper, run, seen: new Set([me]) };
+    this.changedLast.set(key, now);
+    if (other) {
+      const theirs = `${threadId}\n${other.id}`;
+      this.news.set(theirs, (this.news.get(theirs) ?? new Map<string, string>()).set(path, `${APP_SAYS} ${this.whoIs(now)} also changes ${path}, which you changed before. Read it again before you change it or build on it, and leave their part.`));
+    }
+    return told();
+  }
+  private whoIs({ id, name }: Pick<Changed, "id" | "name">): string {
+    const item = this.known.get(id);
+    const task = item === undefined ? "" : ((this.deps.store.getItem(item)?.payload as HelperPayload | undefined)?.task ?? "");
+    return name === null ? "the main agent" : `another agent (${name}${task === "" ? "" : `, “${task}”`})`;
   }
 
   // ---------- between the main agent and one it started ----------
@@ -327,7 +369,8 @@ export class HelperDesk {
     return all.length === 0 ? null : `Still at work for you, you are told when they are done: ${all.map((h) => `${h.payload.title} (${h.payload.agentId}), “${h.payload.task}”`).join("; ")}.`;
   }
 
-  private works(threadId: string, { helperId, name }: { helperId: string; name: string }): boolean {
+  private works(threadId: string, { id: helperId, name, run }: Changed): boolean {
+    if (name === null) return run !== null && run === this.runNow(threadId);
     const id = this.known.get(helperId);
     if (id !== undefined) return this.deps.store.getItem(id)?.status === "running";
     return this.running(threadId).some((h) => h.payload.name === name);

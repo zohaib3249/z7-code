@@ -6,7 +6,7 @@ import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import { readRule, RuleError } from "../guardrails/rules.ts";
 import { CLAUDE_MODELS } from "../providers/claude/models.ts";
-import { BUILTIN_AGENTS, EVERY, LEAD, OF_REPO, RULE_WRITER } from "./builtin.ts";
+import { BUILTIN_AGENTS, EVERY, LEAD, OF_REPO, RULE_WRITER, SPECIALIST } from "./builtin.ts";
 import { namesIn, isFolder, pagesBelow, pathInside, readText, secretNote, UnreadableFile, versionOf, writeText } from "./files.ts";
 import { FrontMatterError, readFrontMatter, writeFrontMatter } from "./frontMatter.ts";
 import { tilde, type Place, type Places } from "./places.ts";
@@ -73,7 +73,7 @@ export class Agents {
   /** All agents a repo sees (null = only the ones for every repo), the winning one of each name marked. */
   list(projectId: string | null): AgentList {
     const broken: AgentList["broken"] = [];
-    const rows: AgentRow[] = BUILTIN_AGENTS.map((a) => ({ place: "builtin", name: a.name, title: a.title, description: a.description, used: true, pick: a.name !== RULE_WRITER, model: a.model }));
+    const rows: AgentRow[] = BUILTIN_AGENTS.map((a) => ({ place: "builtin", name: a.name, title: a.title, description: a.description, used: true, pick: a.name !== RULE_WRITER && a.name !== SPECIALIST, model: a.model }));
     for (const found of this.find(projectId)) {
       try {
         const agent = this.load(found);

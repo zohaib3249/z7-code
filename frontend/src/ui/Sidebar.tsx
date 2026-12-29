@@ -11,6 +11,7 @@ import { plainError } from "../logic/errors.ts";
 import { firstChats, wholeMark } from "../logic/parts.ts";
 import { chatHref, HREF, newChatHref, type Route } from "../logic/route.ts";
 import { findSettings, settingsHref, settingsPageOf } from "../logic/settingsPages.ts";
+import { keyText } from "../logic/palette.ts";
 import type { Choice } from "../logic/pick.ts";
 import { age, cards, isSettled, listProblem, OPEN_FOLDER, search, pastText, shortAge, tree, type Card, type Hits, type PartChat, type RemoteRow, type RepoRow, type Tone } from "../logic/sidebar.ts";
 import type { ShellState } from "../rpc/shellStore.ts";
@@ -46,7 +47,7 @@ const isBusy = (t: Thread) => t.runState === "running" || t.runState === "waitin
 /** What a dialog over the bar is about. */
 type Doing = { what: "rename" | "fork" | "archive" | "settle" | "delete"; chat: Thread; repo?: undefined; settled?: boolean } | { what: "remove" | "find"; repo: RepoRow };
 
-export function Sidebar({ client, shell, route, places, onOpenRepo, onClose }: { client: WsClient; shell: ShellState; route: Route; /** Where a chat can start. */ places: readonly Choice[]; onOpenRepo: () => void; /** Set when it covers the page. */ onClose: (() => void) | null }) {
+export function Sidebar({ onGo, client, shell, route, places, onOpenRepo, onClose }: { /** Opens "Go to anything". */ onGo: () => void; client: WsClient; shell: ShellState; route: Route; /** Where a chat can start. */ places: readonly Choice[]; onOpenRepo: () => void; /** Set when it covers the page. */ onClose: (() => void) | null }) {
   const { data } = shell;
   const [query, setQuery] = useState("");
   const [account, setAccount] = useState(() => localStorage.getItem(ACCOUNT_KEY));
@@ -106,6 +107,9 @@ export function Sidebar({ client, shell, route, places, onOpenRepo, onClose }: {
           <Link href={HREF.home} className="flex-1">
             <Brand />
           </Link>
+          <button type="button" onClick={onGo} title="Go to any chat, page or setting" aria-label="Go to any chat, page or setting" className="flex h-7 items-center rounded-md px-2 text-xs text-quiet hover:bg-hover hover:text-ink pointer-coarse:hidden">
+            {keyText("K", navigator.platform)}
+          </button>
           {onClose && <IconButton icon="close" label="Close the list" onClick={onClose} />}
         </div>
         <SearchField label="Search, or paste a GitHub address" value={query} onChange={setQuery} />
@@ -506,7 +510,7 @@ const ListOf = createContext<ChecklistCounts | undefined>(undefined);
 /** The agents of chats in other repos. */
 const PartsOf = createContext<ReadonlyMap<string, PartChat[]> | undefined>(undefined);
 
-/** Three lines: where it is and how it goes; what it is about; its branch and which program answers. */
+/** Three lines: where it is and how it goes; what it is about; its branch and which program answers. Without a repo there is only what it is about. */
 function Chat({ card: { chat, repo }, route, onDo }: { card: Card; route: Route; onDo: (d: Doing) => void }) {
   const now = useContext(Now);
   const past = useContext(Past);
@@ -522,18 +526,40 @@ function Chat({ card: { chat, repo }, route, onDo }: { card: Card; route: Route;
   const provider = providerOf(chat.model);
   // What is only over gives way to the time.
   const says = mark && mark.tone !== "done" ? mark : null;
+  const program = (
+    <span title={PROVIDERS[provider]}>
+      <ProviderIcon provider={provider} size={13} />
+      <span className="sr-only">{PROVIDERS[provider]}</span>
+    </span>
+  );
+  const title = (
+    <ChatLink chat={chat} open={open} title={[chat.title, plain && repo, mark && !says && mark.text, by && `Started by: ${by}`, repos.length > 0 && `Also works in ${repos.join(", ")}`].filter(Boolean).join("\n")} className={`truncate text-sm text-ink ${plain ? "min-w-0 flex-1" : ""}`}>
+      {by && (
+        <span className="mr-1.5 inline-flex align-[-2px] text-quiet">
+          <Icon name="flows" size={13} />
+          <span className="sr-only">Started by: {by}. </span>
+        </span>
+      )}
+      {ticket && !chat.title.startsWith(ticket) && <span className="mr-1.5 font-mono text-xs text-quiet">{ticket}</span>}
+      {chat.title}
+      {mark && !says && <span className="sr-only">, {mark.text}</span>}
+    </ChatLink>
+  );
   return (
     <li data-id={chat.id}>
       <div className={`group relative flex flex-col gap-1 rounded-lg px-2.5 py-2 text-xs text-quiet transition-[background-color,box-shadow] duration-150 ${open ? OPEN : "hover:bg-hover has-focus-visible:bg-hover"}`}>
         <div className="flex h-5 items-center gap-1.5">
           {plain ? (
-            <span aria-hidden className="flex size-4 shrink-0 items-center justify-center">
-              <Icon name="comment" size={13} />
-            </span>
+            <>
+              <span className="flex size-4 shrink-0 items-center justify-center">{program}</span>
+              {title}
+            </>
           ) : (
-            <Tile name={repo} small />
+            <>
+              <Tile name={repo} small />
+              <span className="min-w-0 flex-1 truncate">{repo}</span>
+            </>
           )}
-          <span className="min-w-0 flex-1 truncate">{repo}</span>
           <span className="flex shrink-0 items-center gap-1.5 tabular-nums group-focus-within:invisible group-hover:invisible pointer-coarse:pr-16 pointer-coarse:visible!">
             {says ? (
               <span className={`flex items-center gap-1.5 font-medium ${SAID[says.tone]}`}>
@@ -545,42 +571,31 @@ function Chat({ card: { chat, repo }, route, onDo }: { card: Card; route: Route;
             )}
           </span>
         </div>
-        <ChatLink chat={chat} open={open} title={[chat.title, mark && !says && mark.text, by && `Started by: ${by}`, repos.length > 0 && `Also works in ${repos.join(", ")}`].filter(Boolean).join("\n")} className="truncate text-sm text-ink">
-          {by && (
-            <span className="mr-1.5 inline-flex align-[-2px] text-quiet">
-              <Icon name="flows" size={13} />
-              <span className="sr-only">Started by: {by}. </span>
-            </span>
-          )}
-          {ticket && !chat.title.startsWith(ticket) && <span className="mr-1.5 font-mono text-xs text-quiet">{ticket}</span>}
-          {chat.title}
-          {mark && !says && <span className="sr-only">, {mark.text}</span>}
-        </ChatLink>
-        <div className="flex h-4 items-center gap-1.5">
-          {place !== null && (
-            <span className="flex min-w-0 items-center gap-1">
-              <Icon name={chat.branch === null ? "folder" : "branch"} size={12} />
-              <span className="truncate">{place}</span>
-            </span>
-          )}
-          {repos.length > 0 && (
-            <span className="max-w-24 shrink-0 truncate">
-              +<span className="sr-only"> other repos: </span>
-              {repos.length === 1 ? repos[0] : `${repos.length} repos`}
-            </span>
-          )}
-          <span className="ml-auto flex shrink-0 items-center gap-2">
-            {list && (
-              <Link href={checklistHref(chat.id, innerWidth)} title="Open the checklist" aria-label={`Checklist of ${chat.title}: ${list.done} of ${list.total} done`} className="z-1 whitespace-nowrap tabular-nums hover:text-ink hover:underline">
-                {list.done} of {list.total}
-              </Link>
+        {!plain && title}
+        {(!plain || repos.length > 0 || list) && (
+          <div className="flex h-4 items-center gap-1.5">
+            {place !== null && (
+              <span className="flex min-w-0 items-center gap-1">
+                <Icon name={chat.branch === null ? "folder" : "branch"} size={12} />
+                <span className="truncate">{place}</span>
+              </span>
             )}
-            <span title={PROVIDERS[provider]}>
-              <ProviderIcon provider={provider} size={13} />
-              <span className="sr-only">{PROVIDERS[provider]}</span>
+            {repos.length > 0 && (
+              <span className="max-w-24 shrink-0 truncate">
+                +<span className="sr-only"> other repos: </span>
+                {repos.length === 1 ? repos[0] : `${repos.length} repos`}
+              </span>
+            )}
+            <span className="ml-auto flex shrink-0 items-center gap-2">
+              {list && (
+                <Link href={checklistHref(chat.id, innerWidth)} title="Open the checklist" aria-label={`Checklist of ${chat.title}: ${list.done} of ${list.total} done`} className="z-1 whitespace-nowrap tabular-nums hover:text-ink hover:underline">
+                  {list.done} of {list.total}
+                </Link>
+              )}
+              {!plain && program}
             </span>
-          </span>
-        </div>
+          </div>
+        )}
         <span className={`absolute top-1 right-1 flex pointer-coarse:*:size-9 ${ON_ROW}`}>
           {chat.archivedAt ? (
             <IconButton icon="undo" label={`Bring back ${chat.title}`} title="Bring back" className="size-7!" onClick={() => onDo({ what: "archive", chat })} />
@@ -742,8 +757,9 @@ function Rename({ client, chat, onClose }: { client: WsClient; chat: Thread; onC
 function PageLink({ href, icon, here, name, note = null, mark = null }: { href: string; icon: IconName; here: boolean; name: string; note?: string | null; mark?: number | "!" | null }) {
   const says = note ? `${name}: ${note}` : name;
   return (
-    <Link href={href} title={says} aria-label={says} aria-current={here ? "page" : undefined} className={`relative flex h-8 min-w-0 flex-1 items-center justify-center rounded-md hover:bg-hover hover:text-ink pointer-coarse:h-11 ${here ? HERE : "text-quiet"}`}>
+    <Link href={href} title={says} aria-label={says} aria-current={here ? "page" : undefined} className={`relative flex h-11 min-w-0 flex-auto flex-col items-center justify-center gap-0.5 rounded-md px-0.5 hover:bg-hover hover:text-ink pointer-coarse:h-12 ${here ? HERE : "text-quiet"}`}>
       <Icon name={icon} size={17} />
+      <span className="text-[10px] leading-none whitespace-nowrap">{name}</span>
       {mark !== null && mark !== 0 && (
         <span aria-hidden className="absolute top-0 left-1/2 ml-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-ask px-1 text-[10px] leading-none font-medium text-canvas tabular-nums">
           {typeof mark === "number" && mark > 9 ? "9+" : mark}

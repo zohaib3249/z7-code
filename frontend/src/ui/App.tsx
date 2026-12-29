@@ -30,6 +30,7 @@ import { DeviceAsks } from "./settings/Devices.tsx";
 import { goTo, Past, useAnswer, useAway, useConnection, useQuery, useRoute, useShell } from "./hooks.ts";
 import { later } from "./later.tsx";
 import { Notices } from "./Notices.tsx";
+import { Palette } from "./Palette.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { Tooltip } from "./Tooltip.tsx";
 
@@ -61,6 +62,21 @@ export function App({ client, start }: { client: WsClient; /** How it was opened
   const bare = new URLSearchParams(query).has("full") && route.page === "artifacts";
   const alone = bare || route.page === "setup";
   const [picking, setPicking] = useState(false);
+  /** "Go to anything" is open. */
+  const [going, setGoing] = useState(false);
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "k") return;
+      const at = e.target instanceof Element ? e.target : null;
+      // Ctrl K clears the line in a terminal, and begins a command in the editor.
+      if (at?.closest(".monaco-editor") || (!e.metaKey && at?.closest(".xterm"))) return;
+      if (!going && document.querySelector("dialog[open]")) return;
+      e.preventDefault();
+      setGoing(!going);
+    };
+    window.addEventListener("keydown", on, true);
+    return () => window.removeEventListener("keydown", on, true);
+  }, [going]);
   /** Only on a small screen: the left bar covers the page. */
   const [menu, setMenu] = useState(false);
   useEffect(() => setMenu(false), [route]);
@@ -215,13 +231,14 @@ export function App({ client, start }: { client: WsClient; /** How it was opened
       <Notices client={client} data={data} setting={settings?.setupDone ? settings.notices : undefined} />
       <div className="flex min-h-0 flex-1">
         <div className={`${alone ? "hidden" : menu ? "flex" : "hidden md:flex"} w-full shrink-0 flex-col md:w-[272px]`}>
-          <Sidebar client={client} shell={shell} route={route} places={places} onOpenRepo={openRepo} onClose={menu ? () => setMenu(false) : null} />
+          <Sidebar onGo={() => setGoing(true)} client={client} shell={shell} route={route} places={places} onOpenRepo={openRepo} onClose={menu ? () => setMenu(false) : null} />
         </div>
         <main className={`${menu ? "hidden md:flex" : "flex"} min-w-0 flex-1 flex-col bg-page ${alone ? "" : "md:overflow-hidden md:border-l md:border-line"}`}>
           {route.page !== "chat" && top}
           <Fence at={route}>{content()}</Fence>
         </main>
       </div>
+      {going && data && !alone && <Palette client={client} data={data} places={places} here={route.page === "chat" ? route.threadId : null} onOpenRepo={openRepo} onClose={() => setGoing(false)} />}
       {picking && (
         <FolderPicker
           client={client}

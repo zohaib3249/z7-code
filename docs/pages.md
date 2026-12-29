@@ -38,13 +38,14 @@ more, with the percent where all agents stop to set right there (`ui/Mark.tsx`, 
 Three tabs (asked for by the user on 24 Dec): Threads, GitHub (the repos on this computer, "On GitHub only", account filter) and Archive; search over all;
 a refresh button that says how old the list is; Inbox count, automations on, Skills, Settings.
 - The look since 24 Dec (asked for by the user): a chat is a card of three lines: repo and state (or
-  age), title, then branch, other repos, checklist and the sign of the program that answers. "All repos" picks the chats of one repo;
+  age), title, then branch, other repos, checklist and the sign of the program that answers. One without a repo is a single line: its title. "All repos" picks the chats of one repo;
   the button beside it groups them by repo, settles all that is done or archives all settled ones.
 - **Settled** (24 Dec): merged, quiet for 12 hours, or settled by the user. One line each, below the cards, foldable. A new
   message brings a chat back up. One that works, waits or needs the user never settles by itself (`isSettled` in `logic/sidebar.ts`).
 - Archive has the same cards, with "Bring back" and "Delete".
-- A press on a repo starts a chat there. Five icons stand at the bottom (Settings, Inbox, Automations, Databases, Servers), with a number where something needs
+- A press on a repo starts a chat there. Five icons with their names stand at the bottom (Settings, Inbox, Automations, Databases, Servers), with a number where something needs
   the user. Limits, Agents and rules, Artifacts and Skills repo are in the list of Settings. There the bar becomes the list of its pages (`frontend/src/logic/settingsPages.ts`), with search and "Back".
+- **⌘K** (Ctrl K) opens "Go to anything" (`ui/Palette.tsx`, `logic/palette.ts`): chats, archived ones too, what was said in them, places to start, pages and settings. Not in a terminal with Ctrl nor in the editor, where these keys mean something else.
 - A page that can't be drawn says so in its place; the bar and the rest stay (`frontend/src/ui/Fence.tsx`).
 - **In messages** (28 Dec): from two letters the search also looks in what the user and agents wrote, all chats, one hit per chat (`backend/src/chats/search.ts`).
   A press opens the chat at that message (`?msg=`, `frontend/src/ui/chat/jump.ts`), also when it is older than what is loaded or in a folded part.

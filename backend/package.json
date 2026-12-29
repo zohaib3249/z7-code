@@ -22,7 +22,8 @@
     "node-pty": "1.1.0",
     "pg": "^8.23.1",
     "rolldown": "1.5.1",
-    "tailwindcss": "4.3.5"
+    "tailwindcss": "4.3.5",
+    "web-tree-sitter": "0.25.10"
   },
   "devDependencies": {
     "@types/mssql": "^12.3.2",

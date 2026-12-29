@@ -46,6 +46,9 @@ importers:
       tailwindcss:
         specifier: 4.3.5
         version: 4.3.5
+      web-tree-sitter:
+        specifier: 0.25.10
+        version: 0.25.10
     devDependencies:
       '@types/mssql':
         specifier: ^12.3.2
@@ -1984,6 +1987,14 @@ packages:
       tsx:
         optional: true
       yaml:
+        optional: true
+
+  web-tree-sitter@0.25.10:
+    resolution: {integrity: sha512-Y09sF44/13XvgVKgO2cNDw5rGk6s26MgoZPXLESvMXeefBf7i6/73eFurre0IsTW6E14Y0ArIzhUMmjoc7xyzA==}
+    peerDependencies:
+      '@types/emscripten': ^1.40.0
+    peerDependenciesMeta:
+      '@types/emscripten':
         optional: true
 
   which@2.0.2:
@@ -4111,6 +4122,8 @@ snapshots:
       fsevents: 2.3.3
       jiti: 2.7.0
       napi-windows-process-start-time: 0.1.0
+
+  web-tree-sitter@0.25.10: {}
 
   which@2.0.2:
     dependencies:

@@ -246,6 +246,23 @@ chat / No, Stop.
     Other programs than Claude get the start text, the tool and the facts beside a message, not the steps around shortening.
   - The user sees, changes and forgets it: beside a chat in the tab Memory, under its decisions, and all of it on the page
     Memory of Settings, by place: every repo, each repo, each chat. "Keep" beside a decision saves it for later chats. Files `remembered.md` from before still count, as rules.
+- **Code map** (asked for by the user on 29 Dec; `codemap/`, own file `codemap.db`): what stands where in the code, so an agent doesn't have
+  to open many files to find its way. On from the start; the switch, the list of repos and "Read again" are on the page Code map of Settings.
+  - Read with tree-sitter in a thread of its own (`read.ts`, `worker.ts`): classes, functions, methods, components, hooks, widgets, types,
+    constants and routes with their heads, comments and docstrings; imports; and each place that calls, shows or extends something. Python,
+    JavaScript, TypeScript, React, Dart, Flutter and Go. Half a file, or one with a mistake in it, is read as far as it goes.
+  - Which files: what git knows or would add, so nothing that is ignored; also never installed packages, build output, made files and files
+    with keys. Nothing is written into a repo.
+  - Always as the disk is: before each answer the list of files, their size and time are compared, only what differs is read, and what is
+    gone goes from the map too. So there is nothing to watch and nothing to start, whoever changed the files. A tenth of a second in a repo
+    of 1,300 files; the first time 4 seconds.
+  - A chat's own copy of a repo: the contents are kept once by what is in them, so a new copy only costs the list of its files. It is read
+    when the chat gets its folder. A folder that is gone is forgotten.
+  - One tool, `code_map`: overview, find, show, uses, reach. It says where to look next (`file:line`). A use that can't be told for certain
+    from the text (a method called on something unknown) says "maybe". The start of a chat has a short overview, the same for the whole chat.
+    Helpers and other programs than Claude have the tool too. Code that a guardrail closes is not shown.
+  - Edge: a very big repo that is not read yet (it says how far it is, and to search as usual until then); two answers at once; a file that
+    changes while it is read; the same file in two repos.
 - **More than one repo or folder in one chat** (asked for by the user on 23 Dec, made simple on 24 Dec; `workspace/folders.ts`): a chat has
   one plain list of folders, and its agents work in all of them with their normal tools.
   - Look: `connections` names every repo of the list, the working folder and GitHub, its folders, branches and the chats there.

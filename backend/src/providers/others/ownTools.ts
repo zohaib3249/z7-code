@@ -1,4 +1,5 @@
 import { ARTIFACTS_LINE, ARTIFACTS_SERVER } from "../../artifacts/tool.ts";
+import { CODE_MAP, CODE_MAP_LINE } from "../../codemap/tool.ts";
 import { LATER, LATER_LINE } from "../../later/tool.ts";
 import { LOOK } from "../../preview/look.ts";
 import { CONNECTIONS, MAP_TEXT } from "../../rules/mapTool.ts";
@@ -52,6 +53,7 @@ const LINES: Record<string, string> = {
   [LOOK]: `${LOOK}: a picture of a page of this repo as it is now. After you changed something that is seen, look at it, once wide and once with phone width. If you could not look, say so.`,
   [CHAT_NOTES]: `${CHAT_NOTES}: what was decided in this chat, its plan and its files. Check it before you ask something that may be decided already.`,
   [MEMORY]: `${MEMORY}: short facts kept from earlier chats. Look something up before you ask or search for long; save what the user corrects and what the next chat would run into again.`,
+  [CODE_MAP]: CODE_MAP_LINE,
   [LATER]: LATER_LINE,
 };
 

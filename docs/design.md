@@ -318,6 +318,13 @@ words with the message, what the agent looks up. The facts stand in the instruct
 (`Memory.startText`), because other instructions would start its program anew. What is different since goes with the next message
 (`Memory.note`), and after a chat was shortened with the summary (`Memory.shortened`). Facts are information: they permit nothing.
 
+## Code map: who is meant by a name
+
+`codemap/view.ts` follows a name the way the language does: first what stands around it, then the file, then its imports, also through files
+that only hand something on and under another name. This counts as used "for certain", and so does a method name that only one
+class here has, unless it is a common one such as `save`.
+It is not a compiler: types are not worked out, so what is called on a value of an unknown kind is shown as "maybe".
+
 ## The Mac app
 `pnpm app:build` puts backend, page and a Node into "Z7 Code.app" (`desktop/`, how in its README). It is the same backend, which shows the
 built page itself (`page.ts`) on the port 4310. What keeps it safe:

@@ -27,6 +27,7 @@ import { JIRA_STATE, JiraDialog } from "../ui/settings/JiraDialog.tsx";
 import { ProvidersSection } from "../ui/settings/Providers.tsx";
 import { SavedMessagesSection } from "../ui/settings/SavedMessages.tsx";
 import { SkillsRepoPicker, SkillsRepoSection } from "../ui/settings/SkillsRepo.tsx";
+import { CodeMapSection } from "../ui/settings/CodeMap.tsx";
 import { MemorySection } from "../ui/settings/Memory.tsx";
 import { McpSection } from "../ui/settings/McpServers.tsx";
 import { PluginsSection } from "../ui/settings/Plugins.tsx";
@@ -119,6 +120,7 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
       )}
       {page === "plugins" && <PluginsSection key="plugin" client={client} kind="plugin" adding={adding} onAdding={setAdding} />}
       {page === "skills" && <PluginsSection key="skill" client={client} kind="skill" adding={adding} onAdding={setAdding} />}
+      {page === "code-map" && <CodeMapSection client={client} settings={settings} />}
       {page === "memory" && <MemorySection client={client} at={rest[1] ?? null} adding={adding} onAdding={setAdding} />}
       {page === "mcp" && <McpSection client={client} adding={adding} onAdding={setAdding} />}
       {page === "apps" && (

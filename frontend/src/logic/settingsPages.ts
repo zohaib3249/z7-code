@@ -12,6 +12,7 @@ export const SETTINGS_PAGES = [
   { id: "skills", title: "Skills", icon: "brainstorm", about: "A skill tells agents how to do one kind of work. They open it when a task needs it, or you pick it in a chat with “/”.", find: "install claude code slash commands" },
   { id: "agents", title: "Agents and rules", icon: "book", about: "Who works for you, what they are told in every chat, and what they may never do.", find: "agent subagent helpers guardrails coder reviewer planner forbidden" },
   { id: "memory", title: "Memory", icon: "archive", about: "What agents remember for every repo, for one repo and in single chats, the most important first.", find: "remember remembered facts decisions forget learn notes priority knowledge" },
+  { id: "code-map", title: "Code map", icon: "code", about: "What agents know about your code before they open a file.", find: "index graph ast symbols functions classes methods docstrings search understand project context reindex cortex" },
   { id: "mcp", title: "MCP servers", icon: "plug", about: "Programs and web services Claude can use as tools.", find: "install tools connect api key claude code" },
   { id: "apps", title: "Apps", icon: "flows", about: "Read and used for you, each with its own sign-in.", find: "connected connect jira slack google meet tickets" },
   { id: "databases", title: "Databases", icon: "database", about: "The connections of the page Databases.", find: "postgres mysql sqlite sql server kubernetes" },

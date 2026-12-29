@@ -1,0 +1,216 @@
+import { DatabaseSync } from "node:sqlite";
+import type { Lang, ReadFile, SymbolKind, UseKind } from "./types.ts";
+
+// A database of its own: all of it can be made again from the code, so it is in no backup and is thrown away when its
+// shape changes. What a file says is kept once by its content; a folder only says which contents it has. So the copy of a
+// repo costs next to nothing, and a file that is gone is gone with its one row.
+
+/** Another number = all is read again. */
+const SHAPE = 1;
+
+export interface Sym {
+  id: number;
+  blob: number;
+  path: string;
+  name: string;
+  kind: SymbolKind;
+  parent: number | null;
+  line: number;
+  end: number;
+  sign: string;
+  doc: string;
+  open: number;
+  note: string;
+}
+export interface Use {
+  path: string;
+  /** The symbol it stands in. */
+  by: number | null;
+  name: string;
+  how: UseKind;
+  line: number;
+  on: string;
+}
+export interface Bring {
+  path: string;
+  from: string;
+  name: string;
+  as: string;
+  line: number;
+  out: number;
+}
+export interface FileRow {
+  path: string;
+  blob: number;
+  size: number;
+  mtime: number;
+}
+
+const SYM = "s.id, s.blob, f.path, s.name, s.kind, s.parent, s.line, s.end, s.sign, s.doc, s.open, s.note";
+
+export class MapStore {
+  readonly db: DatabaseSync;
+
+  constructor(file: string) {
+    this.db = new DatabaseSync(file);
+    this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = OFF; PRAGMA busy_timeout = 5000;");
+    const { user_version: shape } = this.db.prepare("PRAGMA user_version").get() as { user_version: number };
+    if (shape !== SHAPE) this.fresh();
+  }
+
+  private fresh(): void {
+    this.db.exec(`
+      DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS imports; DROP TABLE IF EXISTS uses; DROP TABLE IF EXISTS symbols; DROP TABLE IF EXISTS files; DROP TABLE IF EXISTS blobs; DROP TABLE IF EXISTS folders;
+      CREATE TABLE folders (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, at TEXT, about TEXT NOT NULL DEFAULT '');
+      CREATE TABLE blobs (id INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE, lang TEXT NOT NULL, lines INTEGER NOT NULL, doc TEXT NOT NULL);
+      CREATE TABLE files (folder INTEGER NOT NULL, path TEXT NOT NULL, blob INTEGER NOT NULL, size INTEGER NOT NULL, mtime REAL NOT NULL, PRIMARY KEY (folder, path)) WITHOUT ROWID;
+      CREATE INDEX files_blob ON files(blob, folder);
+      CREATE TABLE symbols (id INTEGER PRIMARY KEY, blob INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, parent INTEGER, line INTEGER NOT NULL, end INTEGER NOT NULL, sign TEXT NOT NULL, doc TEXT NOT NULL, open INTEGER NOT NULL, note TEXT NOT NULL);
+      CREATE INDEX symbols_blob ON symbols(blob);
+      CREATE INDEX symbols_name ON symbols(name COLLATE NOCASE);
+      CREATE TABLE uses (blob INTEGER NOT NULL, by INTEGER, name TEXT NOT NULL, how TEXT NOT NULL, line INTEGER NOT NULL, dot TEXT NOT NULL);
+      CREATE INDEX uses_name ON uses(name, blob);
+      CREATE INDEX uses_blob ON uses(blob, by);
+      CREATE TABLE imports (blob INTEGER NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL, alias TEXT NOT NULL, line INTEGER NOT NULL, handed INTEGER NOT NULL);
+      CREATE INDEX imports_blob ON imports(blob);
+      CREATE INDEX imports_name ON imports(name);
+      CREATE VIRTUAL TABLE words USING fts5(name, about, content='', contentless_delete=1, tokenize="porter unicode61");
+      PRAGMA user_version = ${SHAPE};
+    `);
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  all<T>(sql: string, ...values: (string | number | null)[]): T[] {
+    return this.db.prepare(sql).all(...values) as unknown as T[];
+  }
+
+  atOnce<T>(work: () => T): T {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const out = work();
+      this.db.exec("COMMIT");
+      return out;
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  // ---------- folders ----------
+
+  folders(): { id: number; path: string; at: string | null }[] {
+    return this.all("SELECT id, path, at FROM folders");
+  }
+
+  folder(path: string): number {
+    this.db.prepare("INSERT OR IGNORE INTO folders (path) VALUES (?)").run(path);
+    return this.all<{ id: number }>("SELECT id FROM folders WHERE path = ?", path)[0]!.id;
+  }
+
+  isRead(path: string): number | null {
+    return this.all<{ id: number }>("SELECT id FROM folders WHERE path = ? AND at IS NOT NULL", path)[0]?.id ?? null;
+  }
+
+  done(folder: number): void {
+    this.db.prepare("UPDATE folders SET at = ? WHERE id = ?").run(new Date().toISOString(), folder);
+  }
+
+  about(path: string): string {
+    return this.all<{ about: string }>("SELECT about FROM folders WHERE path = ? AND at IS NOT NULL", path)[0]?.about ?? "";
+  }
+
+  setAbout(folder: number, about: string): void {
+    this.db.prepare("UPDATE folders SET about = ? WHERE id = ?").run(about, folder);
+  }
+
+  forget(folder: number): void {
+    this.db.prepare("DELETE FROM files WHERE folder = ?").run(folder);
+    this.db.prepare("DELETE FROM folders WHERE id = ?").run(folder);
+  }
+
+  files(folder: number): FileRow[] {
+    return this.all("SELECT path, blob, size, mtime FROM files WHERE folder = ?", folder);
+  }
+
+  put(folder: number, { path, blob, size, mtime }: FileRow): void {
+    this.db.prepare("INSERT INTO files (folder, path, blob, size, mtime) VALUES (?, ?, ?, ?, ?) ON CONFLICT (folder, path) DO UPDATE SET blob = excluded.blob, size = excluded.size, mtime = excluded.mtime").run(folder, path, blob, size, mtime);
+  }
+
+  drop(folder: number, path: string): void {
+    this.db.prepare("DELETE FROM files WHERE folder = ? AND path = ?").run(folder, path);
+  }
+
+  // ---------- contents ----------
+
+  blob(hash: string): number | null {
+    return this.all<{ id: number }>("SELECT id FROM blobs WHERE hash = ?", hash)[0]?.id ?? null;
+  }
+
+  keep(hash: string, lang: Lang, file: ReadFile): number {
+    const known = this.blob(hash);
+    if (known !== null) return known;
+    const blob = Number(this.db.prepare("INSERT INTO blobs (hash, lang, lines, doc) VALUES (?, ?, ?, ?)").run(hash, lang, file.lines, file.doc).lastInsertRowid);
+    const symbol = this.db.prepare("INSERT INTO symbols (blob, name, kind, parent, line, end, sign, doc, open, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    const words = this.db.prepare("INSERT INTO words (rowid, name, about) VALUES (?, ?, ?)");
+    const ids: number[] = [];
+    for (const s of file.symbols) {
+      const id = Number(symbol.run(blob, s.name, s.kind, s.parent === null ? null : ids[s.parent]!, s.line, s.end, s.sign, s.doc, s.open ? 1 : 0, s.note).lastInsertRowid);
+      ids.push(id);
+      words.run(id, `${s.name} ${inWords(s.name)}`, `${s.doc} ${s.note}`);
+    }
+    const use = this.db.prepare("INSERT INTO uses (blob, by, name, how, line, dot) VALUES (?, ?, ?, ?, ?, ?)");
+    for (const u of file.uses) use.run(blob, u.by === null ? null : ids[u.by]!, u.name, u.how, u.line, u.on);
+    const bring = this.db.prepare("INSERT INTO imports (blob, source, name, alias, line, handed) VALUES (?, ?, ?, ?, ?, ?)");
+    for (const i of file.imports) bring.run(blob, i.from, i.name, i.as, i.line, i.out ? 1 : 0);
+    return blob;
+  }
+
+  /** What no folder has any more. */
+  sweep(): void {
+    this.atOnce(() => {
+      const old = this.all<{ id: number }>("SELECT id FROM blobs WHERE id NOT IN (SELECT blob FROM files)");
+      for (const { id } of old) {
+        this.db.prepare("DELETE FROM words WHERE rowid IN (SELECT id FROM symbols WHERE blob = ?)").run(id);
+        for (const table of ["symbols", "uses", "imports"]) this.db.prepare(`DELETE FROM ${table} WHERE blob = ?`).run(id);
+        this.db.prepare("DELETE FROM blobs WHERE id = ?").run(id);
+      }
+    });
+  }
+
+  // ---------- looking ----------
+
+  symbols(folder: number, where = "1", ...values: (string | number)[]): Sym[] {
+    return this.all(`SELECT ${SYM} FROM files f JOIN symbols s ON s.blob = f.blob WHERE f.folder = ? AND ${where}`, folder, ...values);
+  }
+
+  named(folder: number, name: string): Sym[] {
+    return this.all(`SELECT ${SYM} FROM symbols s JOIN files f ON f.blob = s.blob AND f.folder = ? WHERE s.name = ? COLLATE NOCASE`, folder, name);
+  }
+
+  search(folder: number, words: string, most: number): Sym[] {
+    return this.all(`SELECT ${SYM} FROM words w JOIN symbols s ON s.id = w.rowid JOIN files f ON f.blob = s.blob AND f.folder = ? WHERE words MATCH ? ORDER BY bm25(words, 4.0, 1.0) LIMIT ?`, folder, words, most);
+  }
+
+  usesOf(folder: number, name: string): Use[] {
+    return this.all(`SELECT f.path, u.by, u.name, u.how, u.line, u.dot AS "on" FROM uses u JOIN files f ON f.blob = u.blob AND f.folder = ? WHERE u.name = ? ORDER BY f.path, u.line`, folder, name);
+  }
+
+  usesIn(folder: number, path: string): Use[] {
+    return this.all(`SELECT f.path, u.by, u.name, u.how, u.line, u.dot AS "on" FROM files f JOIN uses u ON u.blob = f.blob WHERE f.folder = ? AND f.path = ? ORDER BY u.line`, folder, path);
+  }
+
+  imports(folder: number): Bring[] {
+    return this.all(`SELECT f.path, i.source AS "from", i.name, i.alias AS "as", i.line, i.handed AS "out" FROM files f JOIN imports i ON i.blob = f.blob WHERE f.folder = ?`, folder);
+  }
+}
+
+/** "getUserByID" and "get_user_by_id" are found by "user". */
+export const inWords = (name: string): string =>
+  name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();

@@ -7,6 +7,9 @@ import { longTextsOf } from "./chats/attachments.ts";
 import { CHECKLIST_TEXT, OWN_LIST_TEXT } from "./checklist/checklist.ts";
 import { registerMemoryMethods } from "./memory/methods.ts";
 import { Memory } from "./memory/memory.ts";
+import { CodeMap } from "./codemap/codeMap.ts";
+import { registerCodeMapMethods } from "./codemap/methods.ts";
+import { CODE_MAP_LINE, codeMapText } from "./codemap/tool.ts";
 import { MEMORY_AT_COMMIT, MEMORY_TEXT } from "./memory/tool.ts";
 import { DECISIONS_TEXT } from "./workspace/agreed.ts";
 import type { ChatStore } from "./chats/store.ts";
@@ -136,6 +139,8 @@ export interface Team {
   automationsOn(): number;
   /** Once, when GitHub is there. */
   connect(github: OnGitHub): void;
+  /** What stands where in the code, for agents. */
+  codeMap: CodeMap;
   /** What agents made to look at. */
   artifacts: Artifacts;
   /** Facts kept for later chats. */
@@ -245,6 +250,8 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
   };
   const artifacts = new Artifacts({ db, chats: store, changes });
   const memory = new Memory({ db, store, changes });
+  const codeMap = new CodeMap({ file: join(dataDir, "codemap.db"), isOn: () => settings.get().codeMap, repos: () => store.listProjects().filter((p) => p.id !== WITHOUT_REPO).map((p) => ({ title: p.title, path: p.rootPath })), tell: () => changes.tell("codemap") });
+  changes.listen((what) => what === "settings" && codeMap.switched());
   const skillCopies = join(dataDir, "skill-copies");
   agents.skillsIn = (projectId) => skillFiles.used(projectId).map((s) => s.name);
   guard.agentsOf = (projectId) =>
@@ -321,6 +328,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
     },
     artifacts,
     memory,
+    codeMap,
     skillFiles,
     repoMap,
     mapView: () => mapView({ map: repoMap, teamRepo: settings.get().teamRepo, agents, skillFiles, folderOf: (repo) => otherRepos.folderOf(repo), projects: store.listProjects() }),
@@ -404,11 +412,12 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       const own = thread.workspaceKind === "new" ? (store.getProject(thread.projectId)?.rootPath ?? null) : null;
       const theirs = own === null ? [] : closedFor(own);
       const program = providerOf(thread.model);
+      const mapText = noRepo || !snapshot.uses.includes("read") ? "" : codeMapText(codeMap.startText(thread.id, folder, project?.rootPath ?? null));
       if (program !== "claude") {
         // It has no tool that lists skills, and does not load `.claude` for us: it reads the copies.
         const copies = byItself ? pluginFor(projectId, false) : plugin;
         const pages = copyPages(snapshot, join(dataDir, "agent-copies"));
-        const solo = soloAgent(snapshot, soloMode(thread.mode), [OWN_LIST_TEXT, told.text, noRepo ? soloNoRepoText(opens) : "", known ? soloReposText(team.root) : "", soloSkills(copies, usable), folder === null ? "" : innerText(folder), theirs.length > 0 ? PACKAGES_LINE : "", !noRepo && thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "", memory.startText(thread), tickets.textFor(thread.id)], pages);
+        const solo = soloAgent(snapshot, soloMode(thread.mode), [OWN_LIST_TEXT, told.text, noRepo ? soloNoRepoText(opens) : "", known ? soloReposText(team.root) : "", soloSkills(copies, usable), folder === null ? "" : innerText(folder), theirs.length > 0 ? PACKAGES_LINE : "", !noRepo && thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "", mapText, memory.startText(thread), tickets.textFor(thread.id)], pages);
         const held = guard.closed(thread, solo.agent, [], OTHER_PROGRAMS.find((p) => p.id === program)?.asks === true);
         const folders = [...(copies === null ? [] : [copies]), ...(pages === null ? [] : [pages]), ...pluginFolders, ...told.readFolders, ...(team ? [team.root, ...team.code] : []), ...theirs.flatMap((c) => (c.how === "run" ? [] : [c.path])), ...added];
         return { ...solo, plugin: null, readFolders: [...new Set(folders.flatMap((f) => (existsSync(f) ? [f, realpathSync(f)] : [f])))], ownSettings: false, tools: [], jira: false, ...(known || neighbours.length > 0 ? { map: true } : {}), openSkill: copies === null ? {} : Object.fromEntries(usable.map((s) => [s.name, `read ${join(copies, "skills", s.name, "SKILL.md")}`])), closed: { ...held, rules: [...held.rules, ...theirs] }, ...freeOf(guard.free), ...(noRepo ? { noRepo } : {}), ...(opens ? { opens } : {}) };
@@ -423,9 +432,9 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         place: noRepo ? null : thread.workspaceKind === "existing" ? "own" : "copy",
         changing: !noRepo && thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "",
         ...(gives ? { gives: { text: foldersText(list), helpers: watched } } : {}),
-        lead: [DECISIONS_TEXT, MEMORY_TEXT, memory.startText(thread), noRepo && !opens ? "" : CHECKLIST_TEXT, known ? lookItUpText(team.root, team.start, fetches) : ""].filter(Boolean).join("\n\n"),
+        lead: [mapText, DECISIONS_TEXT, MEMORY_TEXT, memory.startText(thread), noRepo && !opens ? "" : CHECKLIST_TEXT, known ? lookItUpText(team.root, team.start, fetches) : ""].filter(Boolean).join("\n\n"),
         // In a repo it stands with the folders already.
-        readTools: fetches && noRepo ? [GET_REPO_LINE] : [],
+        readTools: [...(codeMap.isOn() ? [CODE_MAP_LINE] : []), ...(fetches && noRepo ? [GET_REPO_LINE] : [])],
         leadTools: [...((store.startedBy(thread.id) ?? "user") === "user" ? [APP_LINE, LATER_LINE, ...(!noRepo && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [PROGRAMS_LINE] : [])] : [APP_LOOK_LINE]), ...(!noRepo && (thread.mode === "debug" || thread.mode === "auto") && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [USE_PAGE_LINE] : []), ...(noRepo ? [OFFER_REPO_LINE] : snapshot.uses.includes("commands") && has.workflows(thread.projectId) ? [WORKFLOWS_LINE] : []), ...((noRepo || snapshot.uses.includes("commands")) && has.servers() ? [SERVERS_LINE] : [])],
         helperTools: (uses) => (noRepo ? [] : [...(uses.includes("read") ? [APP_LOOK_LINE] : []), ...(uses.includes("commands") && thread.interactionMode !== "plan" && has.workflows(thread.projectId) ? [WORKFLOWS_LINE] : []), ...(uses.includes("commands") && has.servers() ? [SERVERS_LINE] : [])]),
         notes: takesNotes,
@@ -498,6 +507,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
 
 export function registerTeamMethods(registry: MethodRegistry, team: Team): void {
   registerMemoryMethods(registry, team.memory);
+  registerCodeMapMethods(registry, team.codeMap);
   registerSettingsMethods(registry, team.settings);
   registerDecisionMethods(registry, team.decisions, team.automationsOn);
   registerAgentMethods(registry, team.agents, team.agentDrafts);

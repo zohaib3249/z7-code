@@ -31,6 +31,8 @@ export interface Settings {
   ownClaudeSettings: boolean;
   /** A message that Claude's safety check flagged is taken out of the chat, see `chats/flagged.ts`. */
   dropFlagged: boolean;
+  /** Agents get a map of the code, see `codemap/codeMap.ts`. */
+  codeMap: boolean;
   /** Below each chat stands a link to all the model has in view, word for word. */
   rawContext: boolean;
   /** Agents may open files with passwords and keys. Off = they can't, and values the app knows are taken out of what they get. */

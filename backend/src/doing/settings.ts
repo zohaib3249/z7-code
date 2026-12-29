@@ -28,6 +28,7 @@ export const SETTINGS: Record<string, One> = {
   keep_awake: { key: "stayAwake", title: "Keep this Mac awake", page: "/settings", picks: [["work", "While agents work"], ["always", "Always while the app runs"], ["never", "Never"]] },
   keep_display_on: { key: "displayToo", title: "Keep the display on too", page: "/settings", picks: YES_NO },
   shorten_chats_at: { key: "shortenAt", title: "Shorten chats by itself at", page: "/settings", picks: [[null, "Nearly full"], [100_000, "100k tokens"], [200_000, "200k tokens"], [400_000, "400k tokens"], [700_000, "700k tokens"]] },
+  code_map: { key: "codeMap", title: "Agents use the code map", page: "/settings/code-map", picks: YES_NO },
   minutes_per_chat: { key: "minutesPerChat", title: "Minutes of work per chat", page: "/limits", range: [1, 1440], stricter: less },
   chats_at_once: { key: "agentsAtOnce", title: "Chats at the same time", page: "/limits", range: [1, 20], stricter: less },
   stop_at_five_hours: { key: "stopAtFiveHours", title: "5-hour limit: stop all agents at", page: "/limits", range: [1, 100], stricter: less, unit: "%" },

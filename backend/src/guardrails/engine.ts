@@ -3,6 +3,7 @@ import { basename, isAbsolute, relative, sep } from "node:path";
 import type { SessionAgent, ToolCall } from "../providers/types.ts";
 import { agentRefusal, ALWAYS_FINE } from "../skills/forClaude.ts";
 import { secretLine } from "../skills/files.ts";
+import { CODE_MAP } from "../codemap/tool.ts";
 import { MEMORY } from "../memory/tool.ts";
 import { CHAT_NOTES } from "../workspace/chatNotes.ts";
 import { ASK_USER, questionIn } from "../tools/askUser.ts";
@@ -53,7 +54,7 @@ const OWN_FILES = "Blocked: only the user changes the guardrails, permissions an
 const GUARD_FILES = /\/\.code\/guardrails\.json$|\/\.claude\/settings[^/]*\.json$|\/\.mcp\.json$/i;
 const AGENT_FILES = /\/\.code\/agents(\/|$)|\/\.claude\/agents(\/|$)/i;
 
-const LOOKING_TOOLS = new Set(["Read", "Grep", "Glob", "LSP", "NotebookRead", CHAT_NOTES, MEMORY]);
+const LOOKING_TOOLS = new Set(["Read", "Grep", "Glob", "LSP", "NotebookRead", CHAT_NOTES, MEMORY, CODE_MAP]);
 
 /** The one place that decides, for real actions and for "Test an action". */
 export function decide(call: ToolCall, ctx: GuardContext): GuardVerdict {

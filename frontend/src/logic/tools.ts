@@ -68,6 +68,8 @@ export function toolTitle(tool: string, input: Record<string, unknown>, folder: 
         return about("Look in other chats of this repo for", "find") ?? about("Look again at", "read") ?? "Look up what was decided, planned and added in this chat";
       case "mcp__user__memory":
         return input.do === "save" ? about("Remember:", "topic") : input.do === "change" ? (about("Change what is remembered about", "topic") ?? "Change what is remembered") : input.do === "forget" ? "Forget something that is no longer true" : (about("Look in memory for", "words") ?? "Look at what is remembered");
+      case "mcp__user__code_map":
+        return input.do === "find" ? about("Look in the code map for", "words") : input.do === "uses" ? about("Look up who uses", "name") : input.do === "reach" ? about("Look up what a change reaches:", "name") : input.do === "show" ? about("Look at", "name") : (about("Look over", "path") ?? "Look over the code of the repo");
       case "mcp__user__get_repo":
         return about("Get the code of", "repo");
       case "mcp__user__add_folder":

@@ -43,6 +43,15 @@ export class Wakes {
     return [...this.working.values()].some((w) => w.background);
   }
 
+  /** A message came too late for one that is done: Claude Code wakes that one with it in a moment, and until then nobody seems to work. */
+  get owes(): boolean {
+    return [...this.sent].some(([agentId, list]) => !this.working.has(agentId) && list.some((s) => s.taken));
+  }
+  /** Stopped: nobody is woken any more. */
+  letGo(): void {
+    this.sent.clear();
+  }
+
   /** `why` = refused. */
   read<T extends { tool: string; input: Input; helper: string | null; callId?: string }>(call: T): T | { why: string } {
     if (call.tool !== SEND) {

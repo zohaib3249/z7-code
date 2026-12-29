@@ -23,6 +23,8 @@ const KILL_AFTER_MS = 5_000;
 const TOOLS_TIMEOUT_MS = 60_000;
 /** What was put in just now can be answered after Claude said that it is done. */
 const SETTLE_MS = 1_500;
+/** So long an answer stays open for a helper that is about to be woken by a message that came too late. */
+const WAKE_MS = 5_000;
 const CONTEXT_TIMEOUT_MS = 5_000;
 
 export interface ClaudeSessionDeps {
@@ -292,6 +294,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
     if (this.ended || this.closing) return;
     this.approvals.closeAll();
     this.mapper.stop();
+    this.wakes.letGo();
     await this.query.interrupt();
   }
 
@@ -319,6 +322,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
         const { msg, events } = this.wakes.told(said);
         for (const event of events) this.tell(event);
         if (msg.type === "system" && msg.subtype === "task_started" && msg.tool_use_id !== undefined) {
+          clearTimeout(this.settling); // it goes on
           this.lineage.started(msg.task_id, msg.tool_use_id);
           if (msg.subagent_type !== undefined && this.mapper.activeTurn !== null) this.tell({ type: "helper.named", toolUseId: msg.tool_use_id, agentId: msg.task_id });
         }
@@ -327,7 +331,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
         if (reached !== null) this.reached?.(reached);
         if (msg.type === "system" && msg.subtype === "session_state_changed") {
           clearTimeout(this.settling);
-          const wait = this.addedAt + SETTLE_MS - Date.now();
+          const wait = Math.max(this.addedAt + SETTLE_MS - Date.now(), this.wakes.owes ? WAKE_MS : 0);
           if (msg.state === "idle" && wait > 0) {
             this.settling = setTimeout(() => this.mapper.map(msg).forEach((e) => this.tell(e)), wait);
             continue;

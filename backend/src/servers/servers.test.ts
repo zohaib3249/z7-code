@@ -193,7 +193,9 @@ describe("servers", () => {
     assert.deepEqual(await servers.operate(id, nginx, "stop", null), { asks: "password" });
     assert.match(await servers.about(id, nginx), /Active: active/);
     const { logId } = await servers.watchLog({ id, thing: nginx });
-    const log = await servers.logs.read(logId, 0);
+    let log = await servers.logs.read(logId, 0);
+    // A busy computer takes longer than one look; the page asks again too.
+    for (let i = 0; i < 10 && log.lines.length === 0 && log.over === null; i++) log = await servers.logs.read(logId, 0);
     assert.ok(log.lines.length > 0 && log.first === 0, JSON.stringify(log));
     servers.logs.end(logId);
     await assert.rejects(servers.logs.read(logId, 0), /closed/);

@@ -46,7 +46,7 @@ export const NOT_HERE: Record<string, readonly MethodName[]> = {
   "needs a look or a pick on the page": [
     "workflows.auto", "plugins.run", "plugins.stop",
     "inbox.mark", "mac.volume", "mac.rest", "computer.lid",
-    "preview.command", "preview.python", "preview.start", "preview.step", "preview.stop", "project.open", "project.moved", "sessions.bring", "sessions.copy", "sessions.open", "sessions.stop", "thread.fork", "thread.model",
+    "preview.command", "preview.add", "preview.part", "preview.python", "preview.start", "preview.step", "preview.stop", "project.open", "project.moved", "sessions.bring", "sessions.copy", "sessions.open", "sessions.stop", "thread.fork", "thread.model",
     "artifacts.pin", "artifacts.goBack", "artifacts.bringBack", "code.rejectBack", "tools.test", "jobs.stop", "jobs.forget", "automations.written", "pull.written",
   ],
   "ends a card that runs: only the user": ["doing.stop"],

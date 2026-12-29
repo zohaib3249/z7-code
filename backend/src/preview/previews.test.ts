@@ -7,6 +7,7 @@ import { createServer, type IncomingMessage, request } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { idsOf, setOf } from "../../../shared/previewSet.ts";
 import type { PreviewView } from "../../../shared/work.ts";
 import { PROTOCOL_VERSION } from "../../../shared/protocol.ts";
 import { registerWorkMethods } from "../workspace/methods.ts";
@@ -270,6 +271,64 @@ test("a command that shows a finished build says so when there is none", async (
   await s.say("npm run start");
   await s.previews.start(s.id, "now");
   await assert.rejects(s.sideIs("ready"), /“npm run start” shows a finished build[\s\S]*the one with “dev”/);
+});
+
+test("several picked by the user run together; one more is added, stopped and started by itself while the others go on", async (t) => {
+  const app = { "package.json": JSON.stringify({ scripts: { dev: "node server.mjs" }, dependencies: { react: "1" } }), "server.mjs": SERVER };
+  const files = Object.fromEntries(["shop", "admin", "docs-site"].flatMap((f) => [...Object.entries(app).map(([name, text]) => [`${f}/${name}`, text]), [`${f}/text`, `page of ${f}`]]));
+  const s = await setup(t, { ...files, ".gitignore": "node_modules\npids\nmode\n" });
+  for (const f of ["shop", "admin", "docs-site"]) s.put(`${f}/node_modules/react/index.js`, "x", s.own);
+  const id = (folder: string) => `app:${folder}:npm run dev`;
+  const offers = (await s.previews.get(s.id)).offers;
+  assert.ok(["shop", "admin", "docs-site"].every((f) => offers.some((o) => o.id === id(f))), offers.map((o) => o.id).join());
+  const parts = async () => Object.fromEntries((await s.previews.get(s.id)).now.parts.map((p) => [p.name, p]));
+  const comes = async (name: string, state: string) => {
+    for (let i = 0; i < 400; i++) {
+      const p = (await parts())[name];
+      if (p?.state === state) return p;
+      if (p?.state === "failed") throw new Error(`${name}: ${p.problem}\n${p.lines.join("\n")}`);
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    throw new Error(`${name} never ${state}: ${JSON.stringify(await parts())}`);
+  };
+  await assert.rejects(s.previews.say(s.id, { command: "", folder: "", port: null, withFiles: true, entry: setOf(["launch:#gone"]) }), /not in the launch file/);
+  await s.previews.say(s.id, { command: "", folder: "", port: null, withFiles: true, entry: setOf([id("shop"), id("admin")]) });
+  await s.previews.start(s.id, "now");
+  const [shop, admin] = [await comes("shop", "ready"), await comes("admin", "ready")];
+  assert.match((await fetchRaw(shop.port!)).body, /page of shop/);
+  assert.match((await fetchRaw(admin.port!)).body, /page of admin/);
+  await s.previews.add(s.id, id("docs-site"));
+  const docs = await comes("docs-site", "ready");
+  assert.match((await fetchRaw(docs.port!)).body, /page of docs-site/);
+  assert.match((await fetchRaw(shop.port!)).body, /page of shop/, "the others go on");
+  assert.deepEqual(idsOf((await s.previews.get(s.id)).command!.entry), [id("shop"), id("admin"), id("docs-site")], "next time all three start");
+  await s.previews.add(s.id, id("docs-site"));
+  assert.equal(Object.keys(await parts()).length, 3, "added twice is once");
+
+  await s.previews.part(s.id, shop.id, "stop");
+  assert.equal((await parts()).shop!.state, "ended");
+  await assert.rejects(fetchRaw(shop.port!));
+  assert.match((await fetchRaw(admin.port!)).body, /page of admin/);
+  const v = await s.previews.get(s.id);
+  assert.deepEqual([v.now.state, v.now.port, v.beforeIs], ["ready", admin.port, null], "another page is the one that is shown");
+  await s.previews.part(s.id, shop.id, "start");
+  assert.match((await fetchRaw((await comes("shop", "ready")).port!)).body, /page of shop/);
+  for (const p of Object.values(await parts())) await s.previews.part(s.id, p.id, "stop");
+  assert.equal((await s.previews.get(s.id)).now.state, "off", "the last one ends the preview");
+});
+
+test("one that runs alone gets another beside it", async (t) => {
+  const s = await setup(t, { "api/package.json": JSON.stringify({ scripts: { dev: "node server.mjs" }, dependencies: { react: "1" } }), "api/server.mjs": SERVER, "api/text": "page of api" });
+  s.put("api/node_modules/react/index.js", "x", s.own);
+  await assert.rejects(s.previews.add(s.id, "app:api:npm run dev"), /Start the preview first/);
+  await s.say();
+  await s.previews.start(s.id, "now");
+  const first = await s.sideIs("ready");
+  await s.previews.add(s.id, "app:api:npm run dev");
+  for (let i = 0; i < 400 && (await s.previews.get(s.id)).now.parts[1]?.state === "starting"; i++) await new Promise((r) => setTimeout(r, 25));
+  const { parts, problem } = (await s.previews.get(s.id)).now;
+  assert.deepEqual([problem, parts.map((p) => p.state), parts[0]!.port], [null, ["ready", "ready"], first.now.port], parts.map((p) => p.problem).join());
+  assert.match((await fetchRaw(parts[1]!.port!)).body, /page of api/);
 });
 
 test("ends with the chat, with the app, when nobody looks, and after a crash of the app", async (t) => {

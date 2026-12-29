@@ -150,8 +150,8 @@ export function withoutText(without: readonly Without[]): string[] {
   const bare = without.filter((w) => w.bare);
   const beside = without.filter((w) => !w.bare);
   return [
-    ...(bare.length > 0 ? [`Not started with it: ${names(bare)}. The packages are not installed yet. Pick ${bare.length === 1 ? "it" : "one"} in the list above to install and start it.`] : []),
-    ...(beside.length > 0 ? [`Not started with it: ${names(beside)}. Pick ${beside.length === 1 ? "it" : "one"} in the list above to start it alone.`] : []),
+    ...(bare.length > 0 ? [`Not started with it: ${names(bare)}. The packages are not installed yet. Tick ${bare.length === 1 ? "it" : "one"} below to install and start it too.`] : []),
+    ...(beside.length > 0 ? [`Not started with it: ${names(beside)}. Tick ${beside.length === 1 ? "it" : "one"} below to start it too.`] : []),
   ];
 }
 export const listed = (names: readonly string[]) => (names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);

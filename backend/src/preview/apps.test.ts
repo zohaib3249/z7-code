@@ -78,10 +78,10 @@ test("a project of several repos: its launch entries, apps in the repos inside i
   assert.deepEqual(plans[1]!.parts.map((p) => [p.folder, p.port, basename(p.envFile!)]), [["shop-be", 8000, ".env"], ["shop-be", null, ".env"]]);
   // Nothing is left out in silence: what stands beside, a program of the launch file, and an app that was never installed.
   const without = () => findApps({ root, own: null, listed }).plans.find((p) => p.kind === "all")!;
-  assert.deepEqual(withoutText(without().without), ["Not started with it: dash and Beat. Pick one in the list above to start it alone."]);
+  assert.deepEqual(withoutText(without().without), ["Not started with it: dash and Beat. Tick one below to start it too."]);
   renameSync(join(root, "shop-fe/node_modules"), join(top, "aside"));
   assert.deepEqual(without().parts.map((p) => p.name), ["Django", "Worker"]);
-  assert.deepEqual(withoutText(without().without), ["Not started with it: shop-fe. The packages are not installed yet. Pick it in the list above to install and start it.", "Not started with it: dash and Beat. Pick one in the list above to start it alone."]);
+  assert.deepEqual(withoutText(without().without), ["Not started with it: shop-fe. The packages are not installed yet. Tick it below to install and start it too.", "Not started with it: dash and Beat. Tick one below to start it too."]);
   renameSync(join(top, "aside"), join(root, "shop-fe/node_modules"));
   // Without a launch file: the apps, and all of them together.
   rmSync(join(root, ".vscode"), { recursive: true });

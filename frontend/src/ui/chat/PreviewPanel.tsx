@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Picked, pagePath, pickedText } from "../../../../shared/pageComment.ts";
+import { idOf, idsOf, setOf } from "../../../../shared/previewSet.ts";
 import type { PreviewCommand, PreviewOffer, PreviewPart, PreviewSide, PreviewView, PythonChoice } from "../../../../shared/work.ts";
-import { type FromPage, pageAddress, portOf, readFromPage } from "../../logic/preview.ts";
+import { beside, type FromPage, pageAddress, portOf, readFromPage } from "../../logic/preview.ts";
 import { onDevice } from "../../logic/devices.ts";
 import type { ChatView } from "../../logic/route.ts";
 import { useWho } from "../../logic/who.ts";
@@ -90,13 +91,19 @@ const isElsewhere = (c: PreviewCommand | null) => c !== null && c.command === ""
 function HowToStart({ client, threadId, view, connected, onDone, onCancel }: { client: WsClient; threadId: string; view: PreviewView; connected: boolean; onDone: (install: boolean) => void; onCancel: (() => void) | undefined }) {
   const who = useWho();
   const first = view.command ?? (view.hasPage ? view.offers[0]?.command : undefined) ?? { command: "", folder: "", port: null, withFiles: true };
-  const [now, setNow] = useState<PreviewCommand>(first);
+  const before = idsOf(first.entry) ?? [];
+  const main = view.offers.find((o) => o.id === before[0]);
+  const [now, setNow] = useState<PreviewCommand>(before.length === 0 ? first : (main ? { ...main.command, withFiles: first.withFiles } : (view.offers[0]?.command ?? { command: "", folder: "", port: null, withFiles: true })));
+  const [also, setAlso] = useState<readonly string[]>(before.slice(1));
   const known = view.offers.find((o) => keyOf(o.command) === keyOf(now));
   const [own, setOwn] = useState(known === undefined);
   const save = useAction({ again: true });
   const [port, setPort] = useState(first.port === null ? "" : String(first.port));
   const wanted = portOf(own ? port : "");
-  const needs = own ? [] : (known?.programs.flatMap((p) => p.needs ?? []) ?? []).filter((n, i, all) => all.findIndex((o) => o.text === n.text) === i);
+  // What is typed by hand with a port of its own stands alone.
+  const more = own ? (now.command.trim() !== "" && port.trim() === "" ? beside(view.offers, [{ name: "", folder: now.folder }]) : []) : known && known.programs.length > 0 ? beside(view.offers, known.programs) : [];
+  const ticked = more.filter((o) => also.includes(o.id));
+  const needs = [...(own ? [] : (known?.programs ?? [])), ...ticked.flatMap((o) => o.programs)].flatMap((p) => p.needs ?? []).filter((n, i, all) => all.findIndex((o) => o.text === n.text) === i);
   const isEmpty = own && now.command.trim() === "" && port.trim() === "";
   return (
     <form
@@ -105,7 +112,8 @@ function HowToStart({ client, threadId, view, connected, onDone, onCancel }: { c
         e.preventDefault();
         if (isEmpty || !connected || "problem" in wanted) return;
         void save.run(async () => {
-          await client.request("preview.command", { threadId, command: { ...now, command: now.command.trim(), port: own ? wanted.port : now.port } });
+          const one = { ...now, command: now.command.trim(), port: own ? wanted.port : now.port };
+          await client.request("preview.command", { threadId, command: ticked.length === 0 ? one : { command: "", folder: "", port: null, withFiles: now.withFiles, entry: setOf([idOf(one), ...ticked.map((o) => o.id)]) } });
           onDone(needs.length > 0);
         });
       }}
@@ -138,6 +146,22 @@ function HowToStart({ client, threadId, view, connected, onDone, onCancel }: { c
       {!own && known && known.programs.length > 0 && <Programs offer={known} />}
       {!own && known?.without.map((w) => <p key={w} className="text-sm text-quiet [overflow-wrap:anywhere]">{w}</p>)}
       {!own && known?.step && <p className="text-sm text-quiet">“{known.step}” is wanted before this start. It is left out, as it can reach out of this computer. You can run it by hand once this runs.</p>}
+      {more.length > 0 && (
+        <fieldset className="flex flex-col gap-1.5 text-sm">
+          <legend className="pb-1.5">Start together with it</legend>
+          <div className="flex max-h-60 flex-col overflow-y-auto rounded-lg border border-line bg-card px-3 py-1">
+            {more.map((o) => (
+              <label key={o.id} className="flex items-start gap-2.5 py-1.5">
+                <input type="checkbox" checked={also.includes(o.id)} onChange={(e) => setAlso(e.target.checked ? [...also, o.id] : also.filter((x) => x !== o.id))} className="mt-1" />
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {o.name}
+                  <span className="block font-mono text-xs text-quiet">{noteOf(o)}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
       {needs.map((n) => (
         <p key={n.text} className="text-sm [overflow-wrap:anywhere]">
           {n.text}
@@ -277,6 +301,7 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, view, s
   const [strange, setStrange] = useState(false);
   const stop = useAction({ again: true });
   const step = useAction({ again: true });
+  const one = useAction({ again: true });
   const fix = useOnce();
   const frames = useRef<Record<"now" | "before", FrameHandle | null>>({ now: null, before: null });
   const tell = (m: object) => frames.current[side]?.tell(m);
@@ -332,6 +357,9 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, view, s
       setError(null);
       toChat();
     });
+  /** The rest of the repo that can run beside it. */
+  const more = side === "now" && view.command !== null && (view.command.command !== "" || view.command.entry !== undefined) && (view.now.state === "starting" || view.now.state === "ready") ? beside(view.offers, [...parts, ...(view.command.entry === undefined ? [{ name: "", folder: view.command.folder }] : [])]) : [];
+  const turn = (id: string, what: "stop" | "start", install = false) => void one.run(async () => void (await client.request("preview.part", { threadId, part: id, what, install })));
   const noBefore = view.beforeIs === null && view.before.state === "off";
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -399,9 +427,9 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, view, s
           />
         </form>
       </div>
-      {several && (
+      {(several || more.length > 0) && (
         <div className="flex flex-wrap items-center gap-1 px-4 pb-2.5" role="group" aria-label="Programs">
-          {parts.map((p) => (
+          {(several ? parts : []).map((p) => (
             <button
               key={p.id}
               type="button"
@@ -420,9 +448,31 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, view, s
               <span className="sr-only">{PART[p.state]}</span>
             </button>
           ))}
-          <Button className="ml-auto" disabled={!connected || stop.phase !== "ready"} onClick={() => void stop.run(async () => (await client.request("preview.stop", { threadId }), clear()))}>
-            Stop all
-          </Button>
+          {more.length > 0 && (
+            <Select
+              aria-label="Start another beside it"
+              className="min-h-8! border-transparent! bg-transparent! text-sm text-quiet"
+              value=""
+              disabled={!connected || one.phase !== "ready"}
+              options={more.map((o) => ({ value: o.id, label: o.name, note: noteOf(o) }))}
+              onPick={(id) => void one.run(async () => void (await client.request("preview.add", { threadId, offer: id })))}
+            >
+              <Icon name="plus" size={14} />
+              {one.phase === "ready" ? "Start another" : "Starting…"}
+            </Select>
+          )}
+          {several && (
+            <span className="ml-auto flex items-center gap-1">
+              {part !== null && !part.step && part.state !== "failed" && (
+                <Button look="quiet" disabled={!connected || one.phase !== "ready"} onClick={() => turn(part.id, part.state === "ended" ? "start" : "stop")}>
+                  {part.state === "ended" ? `Start ${part.name}` : `Stop ${part.name}`}
+                </Button>
+              )}
+              <Button disabled={!connected || stop.phase !== "ready"} onClick={() => void stop.run(async () => (await client.request("preview.stop", { threadId }), clear()))}>
+                Stop all
+              </Button>
+            </span>
+          )}
         </div>
       )}
       {side === "now" && view.step !== null && !read.includes(view.step) && (
@@ -477,9 +527,9 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, view, s
           )}
         </Line>
       )}
-      {(fix.error || stop.error || step.error || startError) && (
+      {(fix.error || stop.error || step.error || one.error || startError) && (
         <div className="px-4 pb-2">
-          <ErrorText>{fix.error ?? stop.error ?? step.error ?? startError}</ErrorText>
+          <ErrorText>{fix.error ?? stop.error ?? step.error ?? one.error ?? startError}</ErrorText>
         </div>
       )}
       {said && now.lines.length > 0 && now.state === "ready" && (
@@ -515,25 +565,25 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, view, s
           ) : null;
         })}
         {now.state === "ready" && now.port === null && part === null && <Output part={{ name: "The program", state: "running", lines: now.lines }} />}
-        {part !== null && !part.page && part.state !== "failed" && <Output part={part} />}
-        {now.state !== "ready" && <NotThere now={now} side={side} elsewhere={isElsewhere(view.command)} noBefore={noBefore} busy={fix.busy} connected={connected} start={start} change={change} askFix={askFix} />}
+        {part !== null && (!part.page || part.state === "ended") && part.state !== "failed" && <Output part={part} />}
+        {now.state !== "ready" && <NotThere now={now} side={side} elsewhere={isElsewhere(view.command)} noBefore={noBefore} busy={fix.busy} connected={connected} start={part !== null && view[side].state !== "failed" ? (install) => turn(part.id, "start", install) : start} change={change} askFix={askFix} />}
       </div>
     </div>
   );
 }
 
-const PART: Record<PreviewPart["state"], string> = { starting: "is starting", ready: "runs", running: "runs", ended: "is done", failed: "has stopped with a problem" };
+const PART: Record<PreviewPart["state"], string> = { starting: "is starting", ready: "runs", running: "runs", ended: "has ended", failed: "has stopped with a problem" };
 /** One of several programs, as if it ran by itself. */
 const ofPart = (s: PreviewSide, p: PreviewPart): PreviewSide => ({ ...s, state: p.state === "running" || p.state === "ended" ? "ready" : p.state, port: p.port, address: p.address, lines: p.lines, problem: p.problem, needs: p.state === "failed" && /package/.test(p.problem ?? "") ? s.needs : null });
 
 /** A program without a page: what it says is what there is to see. */
-function Output({ part }: { part: Pick<PreviewPart, "name" | "state" | "lines"> }) {
+function Output({ part }: { part: Pick<PreviewPart, "name" | "state" | "lines"> & { page?: boolean } }) {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => void end.current?.scrollTo(0, end.current.scrollHeight), [part.lines.length]);
   return (
     <div className="flex min-h-0 w-full flex-col gap-2.5 pt-1">
       <p className="text-sm text-quiet">
-        {part.name} {PART[part.state]}. It has no page; this is what it writes.
+        {part.name} {part.page ? "does not run. This is what it wrote last." : `${PART[part.state]}. It has no page; this is what it writes.`}
       </p>
       <div ref={end} className="min-h-0 overflow-y-auto">
         <Exact className="w-full text-xs!">{part.lines.join("\n")}</Exact>

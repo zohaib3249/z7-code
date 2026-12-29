@@ -430,6 +430,8 @@ No mode of its own any more, a tab in every chat of a repo with a page. Live pre
 - Several programs: one start, one stop, a state and an output for each; a click shows the page of another one. One in the page that
   asks another at its own port is led there. A port that is taken moves and the page says who still looks for the old one.
   They start by themselves only after the user started them once in this repo.
+- Several at once, picked by the user: ticks under "Start together with it" (any app or start of the list, remembered per repo), and
+  "Start another" beside what runs. Each can be stopped and started by itself while the others go on; the last one stopped ends the preview.
 - Each program gets the packages of its own folder. Missing ones: said, with what would run; "Install and start" is the user's click.
 - Which Python (`backend/src/workspace/pythons.ts`), the same for the preview, agents' commands and the user's terminal: the one the
   launch file names, the nearest up from the folder, the only one there is. Several and none belongs: asked once per folder.

@@ -12,6 +12,7 @@ What is new in each version of Z7 Code, the newest first.
 - **The map beside each chat,** in the tab Code map: the folder this chat works in, and every other worktree of its repos to pick from. Folders and files as a picture, all APIs, each function with its code and who uses it, a search, and a list of what just changed.
 - **Search by meaning.** Agents and you find code without its exact name: other words for the same thing, small typing mistakes, and always the closest when nothing fits.
 - **What each API takes and gives back,** which pages ask for it, what a page asks for, which data nobody reads and which APIs nobody calls. A frontend and a backend in one folder are linked by themselves; two repos or worktrees are put together with one pick.
+- **Several previews at once.** Tick everything that should start together, start another beside what runs, and stop or start each by itself.
 - **MCP servers show what is in them:** their tools, whether they work, the error when they don't, and the last uses in chats with success or failure.
 
 ### Better

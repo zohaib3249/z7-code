@@ -7,6 +7,7 @@ import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { parseEnv } from "node:util";
 import type { PreviewCommand, PreviewPart, PreviewProgram, PreviewSide, PreviewView, PythonChoice } from "../../../shared/work.ts";
+import { idOf, idsOf, setOf } from "../../../shared/previewSet.ts";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import { type ChatStore, threadNotFound } from "../chats/store.ts";
 import type { Thread } from "../chats/types.ts";
@@ -59,6 +60,8 @@ interface Running {
   address: string | null;
   problem: string | null;
   held: Held;
+  /** The user stopped this one. */
+  over: AbortController;
 }
 interface Side {
   key: string;
@@ -73,6 +76,8 @@ interface Side {
   command: PreviewCommand;
   plan: Plan | null;
   parts: Running[];
+  /** Ports that programs of it have or wait for. */
+  taken: Set<number>;
   /** What is installed right now, and what was before. */
   installing: Program | null;
   lines: string[];
@@ -177,7 +182,7 @@ export class Previews {
     const saved = off.command;
     const picked = saved === null || isElsewhere(saved) ? null : planOf(path, saved, found);
     // Said once for the repo, but not in the files of this chat: another way is offered in its place.
-    const gone = saved === null || isElsewhere(saved) ? null : picked === null ? `“${saved.entry === "all" ? "All apps" : saved.entry?.split("#").slice(1).join("#")}”, which was started here before, is not in the launch file any more.` : (missing(path, picked, saved, inner) ?? null);
+    const gone = saved === null || isElsewhere(saved) ? null : picked === null ? `“${saved.entry === "all" ? "All apps" : idsOf(saved.entry) ? "What was picked together" : saved.entry?.split("#").slice(1).join("#")}”, which was started here before, is not in the launch file any more.` : (missing(path, picked, saved, inner) ?? null);
     const command = gone === null ? saved : null;
     if (gone !== null && !now) aside.push(`${gone} Pick how to start it below.`);
     for (const f of inner) if (gone === null || !gone.includes(` ${f} `)) aside.push(`The code of ${f} is not in this chat's copy: it is a repo of its own that could not be brought along.`);
@@ -234,10 +239,14 @@ export class Previews {
     if (port !== null && isAppPort(port)) throw new AppError("bad_request", `Port ${port} belongs to Z7 Code itself. Write the port of the repo's page, or leave it empty.`);
     const at = folderOf(thread);
     if (at.state === "ready" && !isFolder(join(at.path, folder))) throw new AppError("bad_request", `There is no folder ${folder} in this repo.`);
-    if (entry !== undefined && at.state === "ready" && !(await this.find(at.path, this.ownFolder(thread, at.path))).plans.some((p) => p.id === entry)) throw new AppError("bad_request", "This is not in the launch file any more. Pick another way to start.");
-    this.deps.db.prepare("INSERT INTO previews (project_id, command, folder, port, with_files, entry) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project_id) DO UPDATE SET command = excluded.command, folder = excluded.folder, port = excluded.port, with_files = excluded.with_files, entry = excluded.entry").run(thread.projectId, command, folder, port, given.withFiles ? 1 : 0, entry ?? null);
+    if (entry !== undefined && at.state === "ready" && planOf(at.path, given, await this.find(at.path, this.ownFolder(thread, at.path))) === null) throw new AppError("bad_request", "This is not in the launch file any more. Pick another way to start.");
+    this.keep(thread.projectId, { ...given, command, folder });
     if (at.state === "ready") await this.closeIn(at.path);
     this.deps.changes.tell("preview");
+  }
+
+  private keep(projectId: string, { command, folder, port, withFiles, entry }: PreviewCommand): void {
+    this.deps.db.prepare("INSERT INTO previews (project_id, command, folder, port, with_files, entry) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project_id) DO UPDATE SET command = excluded.command, folder = excluded.folder, port = excluded.port, with_files = excluded.with_files, entry = excluded.entry").run(projectId, command, folder, port, withFiles ? 1 : 0, entry ?? null);
   }
 
   /** Which Python a folder of the repo uses, for everything the app runs there. */
@@ -289,7 +298,7 @@ export class Previews {
     if (this.all.get(key)) return;
     const root = which === "now" ? path : join(this.beforeFolder, createHash("sha256").update(path).digest("hex").slice(0, 24));
     const from = which === "now" ? own : path;
-    const side: Side = { key, which, root, from, own, watch: undefined, told: 0, state: "copying", command, plan: plan && (root === path ? plan : moved(plan, path, root)), parts: [], installing: null, lines: [], notes: [], needs: null, mayInstall: install, problem: null, address: null, startedAt: new Date().toISOString(), seen: Date.now(), sha: was?.sha ?? null, proxy: null, over: new AbortController(), done: Promise.resolve(), closes: [] };
+    const side: Side = { key, which, root, from, own, watch: undefined, told: 0, state: "copying", command, plan: plan && (root === path ? plan : moved(plan, path, root)), parts: [], taken: new Set(), installing: null, lines: [], notes: [], needs: null, mayInstall: install, problem: null, address: null, startedAt: new Date().toISOString(), seen: Date.now(), sha: was?.sha ?? null, proxy: null, over: new AbortController(), done: Promise.resolve(), closes: [] };
     this.all.set(key, side);
     this.deps.changes.tell("preview");
     side.done = this.run(side, path).catch((err: unknown) => {
@@ -328,6 +337,111 @@ export class Previews {
       r.state = "ended";
       this.deps.changes.tell("preview");
     })();
+  }
+
+  /** One more beside what runs. From now on they start together. */
+  async add(threadId: string, id: string): Promise<void> {
+    const thread = this.thread(threadId);
+    const folder = folderOf(thread);
+    const saved = this.commandOf(thread.projectId);
+    if (folder.state !== "ready" || saved === null) throw new AppError("conflict", "Start the preview first, then add another one.");
+    if (saved.command === "" && saved.entry === undefined) throw new AppError("conflict", "Nothing can run beside this page: it is only shown. Pick what to start under “Change how it starts”.");
+    const { path } = folder;
+    const own = this.ownFolder(thread, path);
+    const found = await this.find(path, own);
+    const one = planOf(path, { ...saved, command: "", folder: "", port: null, entry: id }, found);
+    if (!one || one.parts.length === 0) throw new AppError("conflict", "This is not in the repo any more. Pick another one.");
+    const gone = missing(path, one, one.command, own === null ? [] : await emptyInner(path));
+    if (gone !== null) throw new AppError("conflict", gone);
+    const asks = this.asks(path, one);
+    if (asks) throw new AppError("conflict", `Several Pythons are in ${asks.folder === "" ? "the top folder" : asks.folder}. Pick this one under “Change how it starts”, where you can say which.`);
+    const command: PreviewCommand = { command: "", folder: "", port: null, withFiles: saved.withFiles, entry: setOf([idOf(saved), id]) };
+    const plan = planOf(path, command, found)!;
+    this.keep(thread.projectId, command);
+    const before = this.all.get(keyOf(path, "before"));
+    if (before) await this.end(before);
+    const s = this.all.get(keyOf(path, "now"));
+    if (!s || s.state !== "starting" || s.parts.length === 0) {
+      // It has not come that far, or it failed: all of them from the start.
+      if (s) await this.end(s);
+      return this.start(threadId, "now");
+    }
+    [s.command, s.plan] = [command, plan];
+    const fresh = plan.parts.filter((p) => !s.parts.some((r) => isSame(r.part, p)));
+    const added = fresh.map((p, i) => running(p, String(s.parts.length + i)));
+    s.parts.push(...added);
+    for (const r of added) void this.startPart(s, r, path);
+    this.deps.changes.tell("preview");
+  }
+
+  /** One of several, by itself. */
+  async part(threadId: string, id: string, what: "stop" | "start", install = false): Promise<void> {
+    const folder = folderOf(this.thread(threadId));
+    const s = folder.state === "none" ? undefined : this.all.get(keyOf(folder.path, "now"));
+    const r = s?.parts.find((x) => x.id === id && !x.step);
+    if (!s || !r || folder.state === "none") throw new AppError("conflict", "This does not run any more. Start the preview again.");
+    const off = r.state === "ended" || r.state === "failed";
+    if (what === "stop") {
+      if (off) return;
+      if (s.parts.every((x) => x === r || x.state === "ended" || x.state === "failed")) return this.stop(threadId);
+      await this.stopPart(r);
+      return this.deps.changes.tell("preview");
+    }
+    if (!off) return;
+    if (s.state === "failed") return this.start(threadId, "now", install);
+    s.mayInstall = install;
+    void this.startPart(s, r, folder.path);
+  }
+
+  private async stopPart(r: Running): Promise<void> {
+    r.over.abort();
+    [r.state, r.problem, r.at, r.address] = ["ended", null, null, null];
+    const { proxy, program } = r;
+    r.proxy = null;
+    r.held.end();
+    await Promise.all([proxy?.close(), program && this.programs.stop(program)]);
+  }
+
+  /** Its packages and settings, then the program: for one that comes later than the others. */
+  private async startPart(s: Side, r: Running, chatFolder: string): Promise<void> {
+    if (r.proxy) await r.proxy.close();
+    Object.assign(r, { state: "starting", problem: null, first: [], program: null, proxy: null, at: null, address: null, held: new Held(), over: new AbortController() } satisfies Partial<Running>);
+    const signal = AbortSignal.any([s.over.signal, r.over.signal]);
+    this.deps.changes.tell("preview");
+    try {
+      if (s.from !== null) await this.bring(s, s.from, [r.part]);
+      const python = r.part.kind === "python" ? this.pythonOf(chatFolder, r.part) : null;
+      const need = this.needOf(s.root, null, r.part);
+      if (need) {
+        if (need.steps.length === 0 || !this.canInstall(s, need)) throw new Missing(need);
+        r.first.push(`$ ${need.command}`);
+        await this.install(s, need, true);
+      }
+      s.needs = null;
+      if (signal.aborted) return;
+      if (r.part.page) {
+        const proxy = await startProxy(portsFor(r === s.parts.find((x) => x.part.page) ? s.key : `${s.key}:${r.part.name}`));
+        if (signal.aborted) return await proxy.close();
+        r.proxy = proxy;
+      }
+      if (r.part.port !== null) s.taken.delete(r.part.port);
+      await this.runPart(s, r, python && "env" in python ? python.env : null);
+    } catch (err) {
+      if (!signal.aborted) this.failPart(s, r, err);
+    }
+  }
+
+  private failPart(s: Side, r: Running, err: unknown): void {
+    if (!(err instanceof AppError)) console.error("a program of the preview failed", err);
+    if (err instanceof Missing) s.needs ??= err.need;
+    [r.state, r.problem] = ["failed", err instanceof AppError ? err.message : `${r.part.name} could not be started. Try again.`];
+    void this.programs.stop(r.program ?? NEVER);
+    this.deps.changes.tell("preview");
+  }
+
+  /** Into the user's own folder, or a new environment: only after their click. */
+  private canInstall(s: Side, need: Need): boolean {
+    return s.mayInstall || (s.from !== null && /^(npm|pnpm|yarn|bun)$/.test(need.steps[0]![0]!));
   }
 
   async stop(threadId: string): Promise<void> {
@@ -479,14 +593,13 @@ export class Previews {
     // The chat's start may be bringing them right now.
     if (s.which === "now") await this.deps.packages?.ready(chatFolder);
     if (from !== null && s.which === "now") s.closes = closedFor(from);
-    if (from !== null) await this.bring(s, from);
+    if (from !== null) await this.bring(s, from, parts);
     if (signal.aborted) return;
     // The files from before have no packages of their own in git; Python's are used where they are.
     const pythons = parts.map((p, i) => (p.kind === "python" ? this.pythonOf(s.which === "now" ? s.root : chatFolder, s.which === "now" ? p : moved(s.plan!, s.root, chatFolder).parts[i]!) : null));
     const needs = parts.map((p, i) => (s.which === "before" && pythons[i] ? null : this.needOf(s.root, null, p))).filter((n): n is Need => n !== null);
     for (const need of needs.filter((n, i) => needs.findIndex((o) => o.at === n.at && o.command === n.command) === i)) {
-      // Into the user's own folder, or a new environment: only after their click.
-      if (need.steps.length === 0 || !(s.mayInstall || (from !== null && /^(npm|pnpm|yarn|bun)$/.test(need.steps[0]![0]!)))) throw new Missing(need);
+      if (need.steps.length === 0 || !this.canInstall(s, need)) throw new Missing(need);
       await this.install(s, need);
       if (signal.aborted) return;
     }
@@ -494,7 +607,6 @@ export class Previews {
     const bare = s.plan.without.filter((w) => w.bare).map((w) => w.name);
     if (bare.length > 0) s.notes.push(`Started without ${listed(bare)}: the packages are not installed yet. To install and start ${bare.length === 1 ? "it" : "one"}, pick it under “Change how it starts”.`);
     this.pythons.look(s.root);
-    const isOne = parts.length === 1;
     const ordered = parts.filter((p) => p.page).sort((a, b) => b.score - a.score);
     s.parts = [...ordered, ...parts.filter((p) => !p.page)].map((p, i) => running(p, String(i)));
     for (const [i, r] of s.parts.filter((x) => x.part.page).entries()) r.proxy = await startProxy(portsFor(i === 0 ? s.key : `${s.key}:${r.part.name}`));
@@ -507,18 +619,14 @@ export class Previews {
       held = now;
     }, 1000);
     s.watch.unref();
-    const taken = new Set<number>();
     const each = s.parts.map((r) => {
       const at = parts.indexOf(r.part);
       const python = pythons[at] ?? null;
-      return this.runPart(s, r, python && "env" in python ? python.env : null, taken).catch((err: unknown) => {
-        if (signal.aborted) return;
-        if (isOne) throw err;
-        if (!(err instanceof AppError)) console.error("a program of the preview failed", err);
-        if (err instanceof Missing) s.needs ??= err.need;
-        [r.state, r.problem] = ["failed", err instanceof AppError ? err.message : `${r.part.name} could not be started. Try again.`];
-        void this.programs.stop(r.program ?? NEVER);
-        this.deps.changes.tell("preview");
+      return this.runPart(s, r, python && "env" in python ? python.env : null).catch((err: unknown) => {
+        if (signal.aborted || r.over.signal.aborted) return;
+        // By itself it is the whole preview.
+        if (s.parts.length === 1) throw err;
+        this.failPart(s, r, err);
       });
     });
     await Promise.all(each);
@@ -526,8 +634,8 @@ export class Previews {
     if (s.parts.every((r) => r.state === "failed")) throw new AppError("internal", "None of the programs could be started.");
   }
 
-  private async install(s: Side, need: Need): Promise<void> {
-    this.go(s, "installing");
+  private async install(s: Side, need: Need, beside = false): Promise<void> {
+    if (!beside) this.go(s, "installing");
     const python = /(^|\/)(python3?|uv|poetry|pipenv|conda)$/.test(need.steps[0]![0]!);
     // One that is shared with the user's folder gets its own first.
     if (python && s.which === "now") await this.deps.packages?.before(s.root, "pip install");
@@ -547,13 +655,15 @@ export class Previews {
     }
   }
 
-  private async runPart(s: Side, r: Running, python: PythonEnv | null, taken: Set<number>): Promise<void> {
-    const { signal } = s.over;
+  private async runPart(s: Side, r: Running, python: PythonEnv | null): Promise<void> {
+    const { taken } = s;
+    const signal = AbortSignal.any([s.over.signal, r.over.signal]);
     const { part } = r;
     const { env, hide } = this.envFor(s, part, r.held, python);
     if (part.envFile !== null && hide === null) s.notes.push(`The settings file ${relative(s.root, part.envFile)} is not there, so ${part.name} starts without it.`);
     for (let again = false; ; again = true) {
       const { words, port, more } = await this.portFor(s, r, env, taken);
+      if (signal.aborted) return;
       r.first.push(`$ ${words.map((w) => w.replaceAll(`${s.root}/`, "")).join(" ")}`);
       const ended = this.spawn(s, words.map((w) => fillEnv(w, env)), part.cwd, { ...env, ...more }, { name: part.name, held: r.held, hide: hide ?? [], started: (p) => (r.program = p) });
       const failed = (code: number | null, words: string) => {
@@ -685,8 +795,8 @@ export class Previews {
   }
 
   /** What git doesn't have: packages, and files with settings of this computer. */
-  private async bring(s: Side, from: string): Promise<void> {
-    for (const p of s.plan!.parts) {
+  private async bring(s: Side, from: string, parts: readonly Part[]): Promise<void> {
+    for (const p of parts) {
       for (const at of new Set([lockOf(repoAbove(s.root, p.cwd), p.cwd).folder, p.cwd])) {
         const repo = repoAbove(s.root, at);
         const brought = await bringNode(repo, join(from, relative(s.root, repo)), at, { strict: s.which === "now", signal: s.over.signal });
@@ -888,6 +998,17 @@ function folderOf(thread: Thread): { state: "none" } | { state: "missing" | "rea
 
 /** What the saved command starts, with what is found now. Null = its entry is gone. */
 function planOf(root: string, c: PreviewCommand, found: Found): Plan | null {
+  const ids = idsOf(c.entry);
+  if (ids !== null) {
+    const plans = ids.flatMap((id) => planOf(root, { ...c, entry: id }, found) ?? []);
+    const parts: Part[] = [];
+    for (const p of plans.flatMap((x) => x.parts)) if (!parts.some((o) => isSame(o, p))) parts.push(parts.some((o) => o.name === p.name) ? { ...p, name: `${p.name} (${p.folder || "top folder"})` } : p);
+    const step = plans.find((p) => p.step !== null);
+    return parts.length === 0 ? null : { id: c.entry!, kind: "all", name: plans.map((p) => p.name).join(", "), command: c, parts, step: step?.step ?? null, stepIn: step?.stepIn ?? null, without: [] };
+  }
+  // The user's own command among several.
+  const typed = found.plans.some((p) => p.id === c.entry) ? null : /^app:([^:]*):([^]+)$/.exec(c.entry ?? "");
+  if (typed) return planOf(root, { command: typed[2]!, folder: typed[1]!, port: null, withFiles: c.withFiles }, found);
   if (c.entry !== undefined) return found.plans.find((p) => p.id === c.entry) ?? null;
   const name = c.folder === "" ? "The page" : c.folder.split("/").at(-1)!;
   const known = found.plans.find((p) => p.kind === "app" && p.command.command === c.command && p.command.folder === c.folder);
@@ -906,7 +1027,8 @@ function moved(plan: Plan, from: string, to: string): Plan {
   const at = (text: string) => (text === from ? to : text.replaceAll(`${from}/`, `${to}/`));
   return { ...plan, parts: plan.parts.map((p) => ({ ...p, cwd: at(p.cwd), words: p.words.map(at), python: p.python && at(p.python), envFile: p.envFile && at(p.envFile), env: Object.fromEntries(Object.entries(p.env).map(([k, v]) => [k, at(v)])) })) };
 }
-const running = (part: Part, id: string): Running => ({ id, part, step: id === "step", state: "starting", first: [], program: null, proxy: null, at: null, known: part.port, address: null, problem: null, held: new Held() });
+const running = (part: Part, id: string): Running => ({ id, part, step: id === "step", state: "starting", first: [], program: null, proxy: null, at: null, known: part.port, address: null, problem: null, held: new Held(), over: new AbortController() });
+const isSame = (a: Part, b: Part) => a.cwd === b.cwd && a.words.join(" ") === b.words.join(" ");
 const NEVER = { id: "" } as Program;
 /** For the user: without the long way to the repo. */
 const shown = (root: string, p: Part) => p.words.map((w) => w.replaceAll(`${p.cwd}/`, "").replaceAll(`${root}/`, "")).join(" ").replace(/\s*\S*\{port\}/, "").replace(/ --(server\.)?port$/, "");
@@ -922,10 +1044,10 @@ function view(s: Side | undefined): PreviewSide {
   if (s === undefined) return { state: "off", port: null, address: null, lines: [], problem: null, startedAt: null, parts: [], notes: [], needs: null };
   const held = s.parts.flatMap((r) => (r.held.list().length === 0 ? [] : [`${r.part.name} wanted to open ${listed(r.held.list())}. That was held back: nothing opens from here. What it writes is in its output.`]));
   const all = { startedAt: s.startedAt, notes: [...s.notes, ...held], needs: s.needs && { text: s.needs.text, command: s.needs.command }, parts: s.parts.map(partView) };
-  const main = s.parts.find((r) => r.part.page && r.state !== "failed") ?? s.parts.find((r) => r.part.page) ?? null;
+  const main = s.parts.find((r) => r.part.page && r.state !== "failed" && r.state !== "ended") ?? s.parts.find((r) => r.part.page) ?? null;
   const lines = [...s.lines, ...(s.installing?.lines ?? []), ...(main ? [...main.first, ...(main.program?.lines ?? [])] : (s.parts[0] ? partView(s.parts[0]).lines : []))].slice(-SHOWN_LINES);
   if (s.state !== "starting" || s.parts.length === 0) return { ...all, state: s.state, port: s.state === "ready" ? (s.proxy?.port ?? null) : null, address: s.address, lines, problem: s.problem };
-  if (main) return { ...all, state: main.state === "ready" ? "ready" : main.state === "failed" ? "failed" : "starting", port: main.state === "ready" ? main.proxy!.port : null, address: main.address, lines, problem: main.problem };
+  if (main && main.state !== "ended") return { ...all, state: main.state === "ready" ? "ready" : main.state === "failed" ? "failed" : "starting", port: main.state === "ready" ? main.proxy!.port : null, address: main.address, lines, problem: main.problem };
   return { ...all, state: "ready", port: null, address: null, lines, problem: null };
 }
 

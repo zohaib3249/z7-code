@@ -1,3 +1,4 @@
+import type { PreviewOffer } from "../../../shared/work.ts";
 import { type Picked } from "../../../shared/pageComment.ts";
 
 /** What the page in the preview tells, see backend/src/preview/page.js. Every word of it is only text. */
@@ -49,4 +50,13 @@ export function portOf(typed: string): { port: number | null } | { problem: stri
   const at = /^(?:(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):)?(\d{1,5})(?:\/.*)?$/i.exec(text);
   const port = Number(at?.[1]);
   return port > 0 && port < 65536 ? { port } : { problem: "Write a port of this computer, like 3000 or localhost:3000. Pages on other computers are not shown here." };
+}
+
+/** What can still be started next to these: each by itself, and not another way to start one of them. */
+export function beside(offers: readonly PreviewOffer[], here: readonly { name: string; folder: string }[]): PreviewOffer[] {
+  return offers.filter((o) => {
+    const [p, second] = o.programs;
+    if (!p || second) return false;
+    return !here.some((h) => h.folder === p.folder && (o.kind === "app" || h.name === p.name));
+  });
 }

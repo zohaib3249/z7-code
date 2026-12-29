@@ -278,7 +278,7 @@ export interface PreviewCommand {
   port: number | null;
   /** Files with settings that are not in git, like .env.local, come along from the user's own folder. */
   withFiles: boolean;
-  /** One of `PreviewOffer.id` in place of a command: an entry of the launch file, or all apps together. What it starts is read anew each time. */
+  /** One of `PreviewOffer.id` in place of a command: an entry of the launch file, all apps together, or several of them (`shared/previewSet.ts`). What it starts is read anew each time. */
   entry?: string;
 }
 /** A Python that can be used in a folder of a repo. */
@@ -322,7 +322,7 @@ export interface PreviewPart {
   id: string;
   name: string;
   folder: string;
-  /** `running` = it has no page. `ended` = it was done by itself. */
+  /** `running` = it has no page. `ended` = it was done by itself, or the user stopped it. */
   state: "starting" | "ready" | "running" | "ended" | "failed";
   page: boolean;
   /** The step from before the start, which the user ran by hand. */
@@ -627,6 +627,10 @@ export interface WorkMethods {
   /** The step the launch file wants before the start. Only by a click: it can reach out of this computer. */
   "preview.step": { params: { threadId: string }; result: Record<string, never> };
   /** Which Python a folder of the repo uses from now on, everywhere in the app. Null = the nearest again. */
+  /** One more beside what runs; from then on they start together. `offer` = `PreviewOffer.id`. */
+  "preview.add": { params: { threadId: string; offer: string }; result: Record<string, never> };
+  /** One of several, by itself. */
+  "preview.part": { params: { threadId: string; part: string; what: "stop" | "start"; install?: boolean }; result: Record<string, never> };
   "preview.python": { params: { threadId: string; folder: string; choice: string | null }; result: Record<string, never> };
   "preview.stop": { params: { threadId: string }; result: Record<string, never> };
   /** Somebody looks at it. One that nobody looks at ends after a while. */

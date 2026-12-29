@@ -459,6 +459,16 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
     await work.previews.step(used(text(fields(params).threadId)));
     return {};
   }, ours);
+  registry.register("preview.add", async (params) => {
+    await work.previews.add(used(text(fields(params).threadId)), text(fields(params).offer));
+    return {};
+  }, ours);
+  registry.register("preview.part", async (params) => {
+    const { threadId, part, what, install } = fields(params);
+    if (what !== "stop" && what !== "start") throw new AppError("bad_request", RELOAD_MESSAGE);
+    await work.previews.part(used(text(threadId)), text(part), what, install === true);
+    return {};
+  }, ours);
   registry.register("preview.python", (params) => {
     const { threadId, folder, choice } = fields(params);
     if (typeof folder !== "string" || (choice !== null && typeof choice !== "string")) throw new AppError("bad_request", RELOAD_MESSAGE);

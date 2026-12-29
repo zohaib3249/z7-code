@@ -25,6 +25,8 @@ export function registerToolServerMethods(registry: MethodRegistry, servers: Too
     return servers.turn(textOf(id), on);
   });
   registry.register("tools.test", (params) => servers.test(textOf(fields(params).id)));
+  registry.register("tools.calls", (params) => servers.calls(textOf(fields(params).id)));
+  registry.onlyPage("tools.calls");
   registry.register("tools.remove", async (params) => {
     await servers.remove(textOf(fields(params).id));
     return {};

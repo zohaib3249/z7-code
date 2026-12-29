@@ -57,7 +57,6 @@ export function Sidebar({ onGo, client, shell, route, places, onOpenRepo, onClos
     return Object.hasOwn(BAR, kept) ? (kept as BarPart) : "threads";
   });
   const repos = useAnswer(client, "repos.list", {}, ["repos", "settings"]);
-  const counts = useAnswer(client, "team.counts", {}, ["automations"]);
   const stopped = useAnswer(client, "limits.chat", { threadId: null }, ["limits", "settings"]).data?.hold != null;
   const needs = useAnswer(client, "automations.needs", {}, ["decisions", "automations", "jira", "inbox"]).data;
   const began = useAnswer(client, "automations.began", {}, ["automations"]).data?.chats;
@@ -184,7 +183,6 @@ export function Sidebar({ onGo, client, shell, route, places, onOpenRepo, onClos
         <div className="-mx-2 flex items-center border-t border-line px-1.5 pt-2">
           <PageLink href={HREF.settings} icon="gear" here={false} name="Settings" note={stopped ? "all agents are stopped, see Limits" : null} mark={stopped ? "!" : null} />
           <PageLink href={HREF.inbox} icon="inbox" here={route.page === "inbox"} name="Inbox" note={needs?.inbox ? needText(needs.inbox) : null} mark={needs?.inbox ?? null} />
-          <PageLink href={HREF.automations} icon="flows" here={route.page === "automations"} name="Automations" note={needs?.count ? needText(needs.count) : counts.data?.automations ? `${counts.data.automations} on` : null} mark={needs?.count || null} />
           <PageLink href={HREF.databases} icon="database" here={route.page === "databases"} name="Databases" />
           <PageLink href={HREF.servers} icon="server" here={route.page === "servers"} name="Servers" />
         </div>

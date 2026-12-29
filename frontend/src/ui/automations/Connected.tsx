@@ -4,17 +4,14 @@ import { inRepo, needCount, repoLabel, repoValue } from "../../logic/automations
 import { toReview } from "../../logic/reviews.ts";
 import { HREF, watchedHref } from "../../logic/route.ts";
 import { settingsHref } from "../../logic/settingsPages.ts";
-import { age } from "../../logic/sidebar.ts";
 import type { WsClient } from "../../rpc/socket.ts";
-import { Button, ErrorText, IconButton, Link, TextField } from "../bits.tsx";
-import { goTo, useAction, useNow, useOnce } from "../hooks.ts";
+import { Button, ErrorText, Link, TextField } from "../bits.tsx";
+import { goTo, useOnce } from "../hooks.ts";
 import { JiraPart } from "./JiraPart.tsx";
 import { Group, Leaf, Note, NoteLink, Tree } from "./tree.tsx";
 
 /** The pull requests or the tickets the user is part of, as a tree. */
 export function Connected({ client, all, part, repo, picked, connected }: { client: WsClient; all: All; part: "pulls" | "tickets"; repo: RepoName | null; picked: string | null; connected: boolean }) {
-  const now = useNow();
-  const look = useAction({ again: true });
   return (
     <div className="flex flex-col gap-2.5">
       <Tree picked={picked}>
@@ -24,12 +21,7 @@ export function Connected({ client, all, part, repo, picked, connected }: { clie
         <Link href={settingsHref("apps")} className="underline underline-offset-2 hover:text-ink">
           Connect more tools
         </Link>
-        <span className="ml-auto inline-flex items-center gap-1">
-          {all.reading || look.phase !== "ready" ? "Looking…" : all.readAt ? `Looked ${age(all.readAt, now)}` : "Not looked yet"}
-          <IconButton icon="refresh" label="Look now" disabled={all.reading || look.phase !== "ready" || !connected} onClick={() => void look.run(() => client.request("automations.refresh", {}))} />
-        </span>
       </div>
-      <ErrorText>{look.error}</ErrorText>
     </div>
   );
 }

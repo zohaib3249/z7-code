@@ -1,11 +1,23 @@
 import type { FeedRow } from "../../../shared/protocol.ts";
 import { HREF } from "./route.ts";
 
-export const SHOWS = ["all", "needs", "named", "archived"] as const;
+/** `pulls` and `tickets` are all that are open, by repo and board; the others are news. */
+export const SHOWS = ["all", "needs", "named", "pulls", "tickets", "archived"] as const;
 export type Show = (typeof SHOWS)[number];
-export const SHOW_NAME: Record<Show, string> = { all: "All", needs: "Needs you", named: "Mentions", archived: "Archived" };
+/** The tabs. The rest is in the menu beside the title, and a tab while it is looked at. */
+export const FIRST_SHOWS: readonly Show[] = ["all", "needs", "tickets", "pulls"];
+export const SHOW_NAME: Record<Show, string> = { all: "All", needs: "Needs you", named: "Mentions", pulls: "GitHub", tickets: "Tickets", archived: "Archived" };
+export const isTree = (show: Show): show is "pulls" | "tickets" => show === "pulls" || show === "tickets";
 
 export const readShow = (search: string): Show => SHOWS.find((s) => s === new URLSearchParams(search).get("show")) ?? "all";
+/** What is open, and which list stands beside it. A ticket or pull request that is no news is in the list of its kind. */
+export function readInbox(rest: readonly string[], search: string, isNews: (key: string) => boolean): { show: Show; picked: string | null } {
+  const show = readShow(search);
+  const at = rest[0] ?? null;
+  if (at === "pulls" || at === "tickets") return { show: at, picked: null };
+  if (at === null || show !== "all" || isNews(at)) return { show, picked: at };
+  return { show: at.startsWith("ticket:") ? "tickets" : at.startsWith("pull:") ? "pulls" : show, picked: at };
+}
 /** `at` = the id of a question, or the key of a line. Null = the list. */
 export const inboxHref = (at: string | null, show: Show = "all") => `${HREF.inbox}${at === null ? "" : `/${encodeURIComponent(at)}`}${show === "all" ? "" : `?show=${show}`}`;
 export const placeIn = (r: FeedRow) => r.decisionId ?? r.key;
@@ -15,6 +27,8 @@ const inShow: Record<Show, (r: FeedRow) => boolean> = {
   needs: (r) => !r.archived && r.needs,
   named: (r) => !r.archived && r.named,
   archived: (r) => r.archived,
+  pulls: () => false,
+  tickets: () => false,
 };
 
 export interface FeedGroup {

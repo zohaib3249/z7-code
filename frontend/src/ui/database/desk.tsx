@@ -2,7 +2,6 @@ import { createContext, useContext, useEffect, useMemo, useState, useSyncExterna
 import type { DbConnection, DbKind, DbStage } from "../../../../shared/database.ts";
 import { Catalog } from "../../logic/database/catalog.ts";
 import { changesLists, Runs } from "../../logic/database/runs.ts";
-import { deskNow } from "../../logic/database/now.ts";
 import { Talks, type Question } from "../../logic/database/talks.ts";
 import { lately, samePlace, type Place } from "../../logic/database/tree.ts";
 import type { Layout } from "../../logic/database/columns.ts";
@@ -100,7 +99,6 @@ let desk: Desk | undefined;
 export function deskOf(client: WsClient): Desk {
   if (desk?.client === client) return desk;
   const made = (desk = new Desk(client));
-  deskNow.removed = (id) => (made.catalog.forget(id), made.setTabs((t) => withoutConnection(t, id)));
   return made;
 }
 

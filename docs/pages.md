@@ -43,7 +43,7 @@ a refresh button that says how old the list is; Inbox count, automations on, Ski
 - **Settled** (24 Dec): merged, quiet for 12 hours, or settled by the user. One line each, below the cards, foldable. A new
   message brings a chat back up. One that works, waits or needs the user never settles by itself (`isSettled` in `logic/sidebar.ts`).
 - Archive has the same cards, with "Bring back" and "Delete".
-- A press on a repo starts a chat there. Five icons with their names stand at the bottom (Settings, Inbox, Automations, Databases, Servers), with a number where something needs
+- A press on a repo starts a chat there. Four icons with their names stand at the bottom (Settings, Inbox, Databases, Servers), with a number where something needs
   the user. Limits, Agents and rules, Artifacts and Skills repo are in the list of Settings. There the bar becomes the list of its pages (`frontend/src/logic/settingsPages.ts`), with search and "Back".
 - **⌘K** (Ctrl K) opens "Go to anything" (`ui/Palette.tsx`, `logic/palette.ts`): chats, archived ones too, what was said in them, places to start, pages and settings. Not in a terminal with Ctrl nor in the editor, where these keys mean something else.
 - A page that can't be drawn says so in its place; the bar and the rest stay (`frontend/src/ui/Fence.tsx`).
@@ -266,13 +266,18 @@ chat / No, Stop.
   - `apis.ts` puts them together: a router that hangs on another one in the next file, prefixes from constants and settings, and which code asks
     for which address, also from one language to another. What kind of part something is (model, service, job …) is in `groups.ts`.
     `web.test.ts` has a small app for each framework with the whole list it has to give.
+  - Search (`search.ts`): words of names, comments and addresses, words that mean the same (`synonyms.ts`), typing mistakes, and closeness in meaning by a small table of
+    words that ships with the app (`meaning.ts`, `meaning/`); nothing goes out. When nothing fits the closest are given, marked as such.
+  - What an API takes and gives (`data.ts`; `pythonShapes.ts`, `scriptShapes.ts`, `typedShapes.ts`) comes from its serializers, models, types and schemas. `flow.ts` follows which page asks for which API, through hooks and
+    services, so it can say what a page needs, which APIs nobody calls and which fields nobody reads. Not followed: GraphQL.
+  - Two folders are read together when the user picks it at "Read together with" (`links.ts`, kept as `codeLinks` in the settings), and by themselves when a chat works in both.
   - Which files: what git knows or would add, so nothing that is ignored; also never installed packages, build output, made files and files
     with keys. Nothing is written into a repo.
   - Always as the disk is: before each answer the list of files, their size and time are compared, only what differs is read, and what is
     gone goes from the map too. So an answer is never old, whoever changed the files. A tenth of a second in a repo
     of 1,300 files; the first time 4 seconds.
   - The folders of the repos, and copies that were just used, are also watched (`workspace/watch.ts`, up to 24): the page changes by itself within
-    half a second and     keeps a list of files that are new, changed, moved or deleted, with the functions that came, changed or went. Changes from while the app
+    half a second and keeps a list of files that are new, changed, moved or deleted, with the functions that came, changed or went. Changes from while the app
     was closed are found at its next start.
   - A chat's own copy of a repo: the contents are kept once by what is in them, so a new copy only costs the list of its files. It is read
     when the chat gets its folder. A folder that is gone is forgotten.
@@ -614,18 +619,18 @@ Never, Ask me first, Stop at. Add, change, remove (built-in ones can't be remove
 Every decision in one list, oldest danger first, with its own page: allow something, answer a question, plan ready, a
 drafted reply or review to send, a ticket that is due, something Claude was asked to do in the app (5). Below: what agents do now and did today.
 - **One list, newest first** (asked for by the user on 29 Dec; `backend/src/inbox/feed.ts`, `frontend/src/pages/Inbox.tsx`): "Needs you" on top, then Today, Yesterday, This week, Older. One row for each
-  pull request, issue, ticket or chat, however much happened there. What is new is bold until it was opened. Tabs: All, Needs you, Mentions, Archived.
-- **Archive** takes a row out of the way until something new happens there; then it comes back by itself. What needs the user can't be lost that way: it stays under Automations too.
+  pull request, issue, ticket or chat, however much happened there. What is new is bold until it was opened. Tabs: All, Needs you, Tickets, GitHub; Mentions and Archived are in the menu beside the title.
+- **Tickets and GitHub** (moved here from the page Automations, asked for by the user on 29 Dec: it was the same thing twice): all that are open, not only the news. GitHub has "Waiting for your review" first (20),
+  then by repo; Tickets has Jira with its boards (18). A picked one shows what happened, and a drafted reply with Send, Edit, Skip. One that is no news opens beside the list of its kind.
+- **Archive** takes a row out of the way until something new happens there; then it comes back by itself. What needs the user can't be lost that way: it stays under Tickets or GitHub too.
 - **Mentions** are found wherever the user's name stands: issues, pull requests (also closed ones), discussions, and text and comments of Jira tickets, 30 days back the first time.
   Those from before start no automation. Mentions of a whole team are not looked for.
 - A decision is one record. Answered in the chat, it leaves the Inbox, and the other way round.
 - Edge: answered twice; the chat ended meanwhile; pull request merged meanwhile; empty; 100 items; ticket moved to
   someone else; sending fails (the draft stays).
 
-### 16. Automations (`Automations`), changed by the user on 22 Dec, build this version
-Four tabs since 29 Dec, because all of it on one page was too much: **Automations** (on/off, Run now, Edit, "Add your own" in plain words, ideas folded), **Activity** (what ran),
-**Pull requests** ("Waiting for your review" first (20), then by repo) and **Tickets** (Jira, its boards (18)). A number says how many need the user.
-A picked pull request or ticket shows what happened, and a drafted reply with Send, Edit, Skip.
+### 16. Automations (Settings, Automations: `ui/settings/Automations.tsx`)
+No page of its own since 29 Dec: on/off, Run now, Edit, "Add your own" in plain words, ideas folded, and below what they did. Old addresses `/automations…` lead there or into the Inbox.
 - The five built-in ones on the page. Own ones: Claude turns the sentence into when/what/where, the user sees that
   before it turns on.
 - **Chats that start by themselves** are normal chats: in the left bar with a sign "started by …", they open, can be
@@ -697,7 +702,7 @@ file of the repo and changes nothing there.
   is written, disk full, dark and light pages, phone width, 500 of them.
 
 ### 18. Jira (asked for by the user on 22 Dec, not in the pictures)
-No page of its own: Jira is the first part of the tree in Automations. Old addresses `/jira` and `/jira/KEY` lead there.
+No page of its own: the Inbox has them in the tab Tickets. Old addresses `/jira` and `/jira/KEY` lead there.
 - **Tree:** Jira, each board by name, its tickets. Boards with your tickets come first and open. Your own tickets are shown;
   "Show everyone's" on a board adds the rest. A ticket on two boards is in both; one on none is under "Not on a board".
 - **Ticket:** opens in the middle, also one you are not part of: what happened with its comments, a drafted reply, text,
@@ -751,7 +756,7 @@ No page of its own: Jira is the first part of the tree in Automations. Old addre
   answer one quiet line: its tokens with its helpers, about what it cost, how long it took. No numbers, no line.
 
 ### 20. Reviews (asked for by the user on 22 Dec, not in the pictures)
-Pull requests of others that wait for the user's yes. No page of its own: they are in the GitHub part of the tree in Automations,
+Pull requests of others that wait for the user's yes. No page of its own: they are in the tab GitHub of the Inbox,
 and one opens in the middle there. Old addresses `/reviews` and `/reviews/<key>` lead there.
 - **Tree:** "Waiting for your review" first, with the state in words; "Paste a link to a pull request" for any other, which then
   shows under "You opened these". The same state stands on the pull request in its repo.

@@ -8,7 +8,7 @@ import { SERVER_STEPS } from "./servers.ts";
 /** Pages Claude can put a link to into the chat. */
 const PAGES: Record<string, readonly [string, string]> = {
   inbox: ["/inbox", "Inbox"],
-  automations: ["/automations", "Automations"],
+  automations: ["/settings/automations", "Settings, Automations"],
   repos: ["/repos", "Repos"],
   agents: ["/skills/agents", "Agents"],
   rules: ["/skills/rules", "Rules"],
@@ -28,7 +28,7 @@ const PAGES: Record<string, readonly [string, string]> = {
   apps: ["/settings/apps", "Settings, Apps"],
   folders: ["/settings/folders", "Settings, Folders and copies"],
   appearance: ["/settings/appearance", "Settings, Appearance"],
-  database_connections: ["/settings/databases", "Settings, Databases"],
+  database_connections: ["/databases", "Databases"],
   skills_repo: ["/settings/team", "Settings, Skills repo"],
   this_computer: ["/settings/computer", "Settings, This computer"],
   devices: ["/settings/devices", "Settings, Phone and other devices"],

@@ -53,6 +53,7 @@ export const BY_HAND_ONLY = {
   workingFolder: "a folder is picked on its page",
   copiesFolder: "a folder is picked on its page",
   savedMessages: "the user's own words",
+  codeLinks: "picked beside the chat, on the code map",
   setupDone: "of the app itself",
   lidToo: "macOS asks for the password",
   notices: "the browser asks for it",

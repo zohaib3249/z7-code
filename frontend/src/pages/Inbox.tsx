@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import type { FeedMark, FeedRow } from "../../../shared/protocol.ts";
 import { dayText } from "../logic/day.ts";
-import { afterRow, countOf, groupsOf, inboxHref, placeIn, readShow, type Show, SHOW_NAME, SHOWS } from "../logic/feed.ts";
+import { allRows, needCount } from "../logic/automations.ts";
+import { afterRow, countOf, FIRST_SHOWS, groupsOf, inboxHref, isTree, placeIn, readInbox, type Show, SHOW_NAME, SHOWS } from "../logic/feed.ts";
 import { waited } from "../logic/inbox.ts";
 import type { ChatDraft } from "../logic/newChat.ts";
+import { toReview } from "../logic/reviews.ts";
 import { chatHref, HREF, newChatHref } from "../logic/route.ts";
 import { age, recentProject } from "../logic/sidebar.ts";
 import { visible } from "../logic/tools.ts";
 import type { WsClient } from "../rpc/socket.ts";
-import { Blank, Button, ErrorText, IconButton, Link } from "../ui/bits.tsx";
+import { Blank, Button, ErrorText, IconButton, Link, Menu } from "../ui/bits.tsx";
 import { goTo, useAction, useAnswer, useConnection, useNow, useQuery, useShell } from "../ui/hooks.ts";
 import { Icon, type IconName } from "../ui/icons.tsx";
+import { PullCard, Room } from "../ui/automations/PullCard.tsx";
 import { DecisionView } from "../ui/inbox/DecisionView.tsx";
+import { OpenList } from "../ui/inbox/Open.tsx";
 import { Subject } from "../ui/inbox/Subject.tsx";
 import { TicketCard } from "../ui/jira/TicketCard.tsx";
 
@@ -20,13 +24,19 @@ const NOTHING: Record<Show, [string, string]> = {
   all: ["Nothing here", "What people write to you on GitHub and in Jira comes here, and what your agents ask you."],
   needs: ["Nothing needs you", "Questions, plans and drafts of your agents come here, and reviews somebody asked you for."],
   named: ["Nobody named you", "When somebody writes your name in a ticket, an issue or a pull request, it comes here."],
+  pulls: ["Pick a pull request", "You see what was said there, how its checks are, and you can let the Reviewer read it for you."],
+  tickets: ["Pick a ticket", "You see what is asked and what was said, and you can start a chat that works on it."],
   archived: ["Nothing is archived", "What you archive waits here. It goes back to the list by itself when something new happens."],
 };
+
+/** The four first, then the one from the menu. */
+const place = (s: Show) => (FIRST_SHOWS.includes(s) ? FIRST_SHOWS.indexOf(s) : FIRST_SHOWS.length);
 
 /** Everything about the user, newest first, and what waits for them on top. */
 export function Inbox({ client, rest, draftOf }: { client: WsClient; rest: string[]; draftOf: (about: string) => ChatDraft }) {
   const feed = useAnswer(client, "inbox.feed", {}, ["inbox", "decisions", "automations", "jira"]);
-  const show = readShow(useQuery());
+  const tree = useAnswer(client, "automations.connected", {}, ["automations", "decisions", "jira", "tickets", "repos"]);
+  const query = useQuery();
   const now = useNow();
   const connected = useConnection(client) === "open";
   const act = useAction({ again: true });
@@ -34,10 +44,11 @@ export function Inbox({ client, rest, draftOf }: { client: WsClient; rest: strin
   const [undo, setUndo] = useState<string[] | null>(null);
   const [older, setOlder] = useState(false);
   const rows = feed.data?.rows ?? [];
+  const { show, picked } = readInbox(rest, query, (key) => rows.some((r) => r.key === key));
+  const inTree = isTree(show);
   const groups = groupsOf(rows, show, now);
-  const picked = rest[0] ?? null;
   /** A wide screen shows what waits longest until another is picked. */
-  const first = picked === null && show !== "archived" ? (groups.flatMap((g) => g.rows).find((r) => r.needs) ?? null) : null;
+  const first = picked === null && show !== "archived" && !inTree ? (groups.flatMap((g) => g.rows).find((r) => r.needs) ?? null) : null;
   const shown = picked ?? (first && placeIn(first));
   const row = rows.find((r) => r.decisionId === shown || r.key === shown) ?? null;
 
@@ -65,6 +76,10 @@ export function Inbox({ client, rest, draftOf }: { client: WsClient; rest: strin
     void client.request("inbox.mark", { keys: [news.slice(0, news.lastIndexOf(" "))], how: "seen" }).catch(() => {});
   }, [news, connected, client]);
 
+  const open = tree.data ? allRows(tree.data) : [];
+  const waits: Partial<Record<Show, number>> = { needs: countOf(rows, "needs"), named: countOf(rows, "named"), pulls: needCount(open.filter((r) => r.kind === "pull")), tickets: needCount(open.filter((r) => r.kind === "ticket")) };
+  const close = () => goTo(inboxHref(null, show));
+  const nextPull = tree.data ? (toReview(open, tree.data.opened).find((r) => r.key !== shown) ?? null) : null;
   const unread = rows.filter((r) => r.unread && !r.archived).map((r) => r.key);
   return (
     <div className="flex min-h-0 flex-1">
@@ -77,20 +92,22 @@ export function Inbox({ client, rest, draftOf }: { client: WsClient; rest: strin
             </Button>
           )}
           <IconButton icon="refresh" label={feed.data?.reading || look.phase !== "ready" ? "Looking…" : feed.data?.readAt ? `Look now. Looked ${age(feed.data.readAt, now)}` : "Look now"} disabled={feed.data?.reading || look.phase !== "ready" || !connected} onClick={() => void look.run(() => client.request("automations.refresh", {}))} />
+          <Menu label="More of the Inbox" items={SHOWS.filter((s) => !FIRST_SHOWS.includes(s)).map((s) => ({ text: waits[s] ? `${SHOW_NAME[s]} ${waits[s]}` : SHOW_NAME[s], onPick: () => goTo(inboxHref(null, s)) }))} />
         </header>
         <nav aria-label="What to show" className="tabs mx-5">
-          {SHOWS.map((s) => {
-            const n = s === "needs" || s === "named" ? countOf(rows, s) : 0;
+          {SHOWS.filter((s) => s === show || FIRST_SHOWS.includes(s)).sort((a, b) => place(a) - place(b)).map((s) => {
+            const n = waits[s] ?? 0;
             return (
               <Link key={s} href={inboxHref(null, s)} aria-current={s === show ? "page" : undefined}>
                 {SHOW_NAME[s]}
-                {n > 0 && <span className={`text-xs tabular-nums ${s === "needs" ? "text-ask" : "text-quiet"}`}>{n}</span>}
+                {n > 0 && <span className={`text-xs tabular-nums ${s === "named" ? "text-quiet" : "text-ask"}`}>{n}</span>}
               </Link>
             );
           })}
         </nav>
         <div className="flex min-h-40 flex-1 flex-col overflow-y-auto px-2 pb-3.5">
           <ErrorText>{act.error ?? look.error}</ErrorText>
+          {isTree(show) && <OpenList client={client} tree={tree} part={show} picked={picked} connected={connected} />}
           {groups.map((g) => {
             const folds = g.id === "older" && show === "all" && groups.length > 1;
             const keys = g.rows.map((r) => r.key);
@@ -122,14 +139,14 @@ export function Inbox({ client, rest, draftOf }: { client: WsClient; rest: strin
               </section>
             );
           })}
-          {feed.data === null && !feed.error && <p className="px-3 pt-3 text-quiet">Loading…</p>}
-          {feed.error && (
+          {!inTree && feed.data === null && !feed.error && <p className="px-3 pt-3 text-quiet">Loading…</p>}
+          {!inTree && feed.error && (
             <div className="flex flex-col items-start gap-2 px-3 pt-3">
               <ErrorText>{feed.error}</ErrorText>
               <Button onClick={feed.refresh}>Try again</Button>
             </div>
           )}
-          {feed.data && groups.length === 0 && (
+          {!inTree && feed.data && groups.length === 0 && (
             <div className={`m-auto flex flex-col gap-1 px-6 text-center ${show === "all" ? "md:hidden" : ""}`}>
               <h2 className="font-medium">{NOTHING[show][0]}</h2>
               <p className="text-sm text-balance text-quiet">{NOTHING[show][1]}</p>
@@ -183,15 +200,27 @@ export function Inbox({ client, rest, draftOf }: { client: WsClient; rest: strin
           </div>
         )}
         {shown === null ? (
-          feed.data && <Empty client={client} rows={rows} />
+          inTree ? (
+            <Blank title={NOTHING[show][0]}>
+              <p className="max-w-sm text-balance text-quiet">{NOTHING[show][1]}</p>
+            </Blank>
+          ) : (
+            feed.data && <Empty client={client} rows={rows} />
+          )
+        ) : shown.startsWith("ticket:") ? (
+          <Room key={shown} alone>
+            <TicketCard client={client} id={shown.slice("ticket:".length)} connected={connected} close={close} />
+          </Room>
+        ) : shown.startsWith("pull:") && (row === null || row.watched) ? (
+          <PullCard key={shown} client={client} id={shown} alone connected={connected} close={close} next={nextPull} draftOf={draftOf} />
         ) : row && row.decisionId === null ? (
           <div key={row.key} className="mx-auto w-full max-w-[760px] px-4 pb-10 md:px-6">
-            {row.from === "jira" ? <TicketCard client={client} id={row.key.slice("ticket:".length)} connected={connected} close={() => goTo(inboxHref(null, show))} /> : <Subject client={client} r={row} connected={connected} />}
+            <Subject client={client} r={row} />
           </div>
         ) : /^[a-z]+:/.test(shown) ? (
           feed.data && (
             <Blank title="This is not in the Inbox any more">
-              <Button onClick={() => goTo(inboxHref(null, show))}>Go to the Inbox</Button>
+              <Button onClick={close}>Go to the Inbox</Button>
             </Blank>
           )
         ) : (

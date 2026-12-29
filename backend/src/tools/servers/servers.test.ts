@@ -51,6 +51,25 @@ test("a program: saved with its secret in the Keychain, really started, all its 
   await assert.rejects(servers.test(saved.id), /not there any more/);
 });
 
+test("its uses in chats, with what went wrong; its tools stay known when it stops working", async (t) => {
+  const { db, servers } = setup(t);
+  const saved = await servers.save(null, program({ name: "my_notes" }));
+  await servers.test(saved.id);
+  servers.failed(saved.id, "It did not start.");
+  const { tested } = servers.list().servers[0]!;
+  assert.deepEqual([tested!.ok, tested!.message, tested!.tools.length], [false, "It did not start.", 2]);
+  assert.deepEqual(servers.calls(saved.id), { calls: [], worked: 0, failed: 0 });
+  db.exec("PRAGMA foreign_keys = OFF; INSERT INTO projects (id, title, root_path, created_at, updated_at) VALUES ('p', 'shop', '/x', 'a', 'a')");
+  const columns = (db.prepare("PRAGMA table_info(threads)").all() as { name: string; notnull: number; dflt_value: string | null }[]).filter((c) => c.notnull && c.dflt_value === null && !["id", "title", "project_id"].includes(c.name)).map((c) => c.name);
+  db.prepare(`INSERT INTO threads (id, title, project_id${columns.map((c) => `, ${c}`).join("")}) VALUES ('t', 'Look at notes', 'p'${columns.map(() => ", ''").join("")})`).run();
+  const add = (n: number, tool: string, status: string, output: string | null) => db.prepare("INSERT INTO items (id, thread_id, position, type, status, payload_json, created_at, updated_at) VALUES (?, 't', ?, 'tool_call', ?, ?, ?, '')").run(`i${n}`, n, status, JSON.stringify({ tool, input: {}, output, truncated: false }), `2026-01-0${n}`);
+  add(1, "mcp__my_notes__search_notes", "completed", "found");
+  add(2, "mcp__my_notes__add_note", "failed", "<tool_use_error>No room left</tool_use_error>");
+  add(3, "mcp__myxnotes__add_note", "failed", "of another one");
+  const { calls, worked, failed } = servers.calls(saved.id);
+  assert.deepEqual([worked, failed, calls.map((c) => [c.tool, c.state, c.problem, c.chat])], [1, 1, [["add_note", "failed", "No room left", "Look at notes"], ["search_notes", "worked", null, "Look at notes"]]]);
+});
+
 test("what goes wrong with a program is said, without its secrets", async (t) => {
   const { secrets, servers } = setup(t);
   const tried = async (patch: Partial<ToolServerFields>) => {

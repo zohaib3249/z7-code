@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { FeedRow } from "../../../shared/protocol.ts";
-import { afterRow, countOf, groupsOf, inboxHref, readShow } from "./feed.ts";
+import { afterRow, countOf, groupsOf, inboxHref, readInbox, readShow } from "./feed.ts";
 
 const NOW = new Date(2026, 11, 29, 15).getTime();
 const row = (key: string, hoursAgo: number, more: Partial<FeedRow> = {}): FeedRow => ({ key, from: "github", title: key, place: "", who: null, text: "", at: new Date(NOW - hoursAgo * 3600_000).toISOString(), named: false, needs: false, decisionId: null, watched: true, url: null, unread: false, archived: false, ...more });
@@ -28,4 +28,7 @@ test("the address keeps what is shown", () => {
   assert.equal(inboxHref(null), "/inbox");
   assert.equal(readShow("?show=named"), "named");
   assert.equal(readShow("?show=x"), "all");
+  const news = (key: string) => key === "ticket:APP-1";
+  assert.deepEqual([readInbox(["ticket:APP-1"], "", news).show, readInbox(["ticket:APP-2"], "", news).show, readInbox(["pull:h/a/b#1"], "", news).show, readInbox(["pull:h/a/b#1"], "?show=named", news).show, readInbox(["9f3"], "", news).show], ["all", "tickets", "pulls", "named", "all"], "what is no news is in the list of its kind");
+  assert.deepEqual([readInbox(["tickets"], "", news), readInbox([], "?show=pulls", news)], [{ show: "tickets", picked: null }, { show: "pulls", picked: null }]);
 });

@@ -25,7 +25,7 @@ export type { BranchState, CommentWork, InnerPull, CommitLine, FreeBranch, NewFr
 import type { Notice } from "../backend/src/notices/types.ts";
 import type { Added, CommandSaid, Looked, PluginList } from "../backend/src/plugins/types.ts";
 export type { Added, AddKind, CommandSaid, FilledSetting, FoundInClaude, PluginCommand, Runs, Looked, LookItem, PluginList, PluginRow } from "../backend/src/plugins/types.ts";
-import type { ToolServer, ToolServerFields, ToolServerList } from "../backend/src/tools/servers/types.ts";
+import type { ToolCalls, ToolServer, ToolServerFields, ToolServerList } from "../backend/src/tools/servers/types.ts";
 
 export type { Guardrail, GuardLevel, GuardrailList, GuardScope, GuardVerdict, StoppedAction } from "../backend/src/guardrails/types.ts";
 export type { Agent, AgentAsked, AgentDraft, AgentFields, AgentList, AgentRef, AgentRow, AgentSaved, AgentSnapshot, AgentUse, ContextFile, SkillList, SkillPlace, SkillRow } from "../backend/src/skills/types.ts";
@@ -39,7 +39,7 @@ export type { SlackChannel, SlackFound, SlackView } from "../backend/src/slack/t
 export type { Job, JobKind } from "../backend/src/jobs/types.ts";
 export type { TerminalPart, TerminalPlan, TerminalView } from "../backend/src/terminal/types.ts";
 export type { Notice } from "../backend/src/notices/types.ts";
-export type { ToolServer, ToolServerFields, ToolServerList, ToolTest, ToolValue } from "../backend/src/tools/servers/types.ts";
+export type { ToolCall, ToolCalls, ToolServer, ToolServerFields, ToolServerList, ToolTest, ToolValue } from "../backend/src/tools/servers/types.ts";
 export type { CopiesDays, RepoRefresh, SavedMessage, Settings, SettingsSaved, SettingsView, StartMode } from "../backend/src/settings/types.ts";
 
 export type { MappedRepo, MapView, SharedThing } from "../backend/src/rules/mapView.ts";
@@ -112,6 +112,8 @@ export interface TeamMethods extends DatabaseMethods {
   "tools.turn": { params: { id: string; on: boolean }; result: ToolServer };
   /** Really starts or calls it. */
   "tools.test": { params: { id: string }; result: ToolServer };
+  /** How it went in the chats: the newest uses, and how many worked. */
+  "tools.calls": { params: { id: string }; result: ToolCalls };
   "tools.remove": { params: { id: string }; result: Record<string, never> };
   /** Plugins and skills the user added, and what their Claude Code has. */
   "plugins.list": { params: Record<string, never>; result: PluginList };

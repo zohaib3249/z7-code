@@ -10,8 +10,7 @@ test("each page of Settings has an address that leads back to it; dialogs open o
   }
   assert.deepEqual([settingsPageOf(readRoute("/skills/rules")), settingsPageOf(readRoute("/repos")), settingsPageOf(readRoute("/inbox"))], ["agents", "team", null]);
   assert.deepEqual(readSettings(["jira"]), { page: "apps", dialog: "jira", which: undefined });
-  assert.deepEqual(readSettings(["database", "7"]), { page: "databases", dialog: "database", which: "7" });
-  assert.deepEqual(readSettings(["database", "new"]), { page: "databases", dialog: "database", which: "new" });
+  assert.deepEqual([readRoute("/settings/databases"), readRoute("/settings/database/new")], [{ page: "databases", rest: [] }, { page: "databases", rest: [] }]);
   assert.equal(readSettings(["tools"]).page, "plugins");
   assert.equal(readSettings(["team-rules"]).page, "team");
   assert.equal(readSettings(["constructor"]).page, "general");

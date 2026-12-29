@@ -45,7 +45,7 @@ export function AskMenu({ client, threadId, repo, connected, toChat, pull, of, n
   );
 }
 
-/** How far the Reviewer is with it. What it found stands on its page in Automations. */
+/** How far the Reviewer is with it. What it found stands on its page in the Inbox. */
 export function ReviewLine({ client, pull }: { client: WsClient; pull: Pull }) {
   const key = keyOf(pull);
   const review = useAnswer(client, "automations.watched", { key }, ["automations", "decisions"]).data?.view?.review;

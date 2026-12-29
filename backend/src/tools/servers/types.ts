@@ -33,6 +33,26 @@ export interface ToolTest {
   at: string;
 }
 
+/** One use of a server in a chat. */
+export interface ToolCall {
+  id: string;
+  threadId: string;
+  /** The title of the chat. */
+  chat: string;
+  tool: string;
+  state: "worked" | "failed" | "running" | "stopped";
+  /** What it answered when it failed. */
+  problem: string | null;
+  at: string;
+}
+
+export interface ToolCalls {
+  /** The newest first, not all of them. */
+  calls: ToolCall[];
+  worked: number;
+  failed: number;
+}
+
 export interface ToolServer extends ToolServerFields {
   id: string;
   on: boolean;

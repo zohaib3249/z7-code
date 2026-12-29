@@ -18,13 +18,12 @@ export interface GoGroup {
 }
 
 const PAGES: Go[] = [
-  { to: HREF.inbox, label: "Inbox", note: "What needs you", icon: "inbox" },
-  { to: HREF.automations, label: "Automations", note: "Jira tickets, pull requests, what agents start by themselves", icon: "flows" },
+  { to: HREF.inbox, label: "Inbox", note: "What needs you, Jira tickets and pull requests", icon: "inbox" },
   { to: HREF.databases, label: "Databases", note: "Tables and queries", icon: "database" },
   { to: HREF.servers, label: "Servers", note: "Servers, Kubernetes and Docker", icon: "server" },
   ...SETTINGS_PAGES.map((p) => ({ to: settingsHref(p.id), label: p.title, note: p.about, icon: p.icon })),
 ];
-const FEW = { chats: 7, places: 3, pages: 4 };
+const FEW = { chats: 7, places: 3, pages: 3 };
 const MANY = { chats: 8, places: 5, pages: 6 };
 
 /** All that fits the words, the chats first. Without words: what was used last. */

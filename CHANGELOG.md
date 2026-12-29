@@ -10,6 +10,19 @@ What is new in each version of Z7 Code, the newest first.
 - **It knows your languages and frameworks:** Python, JavaScript, TypeScript, Vue, Svelte, Astro, Dart, Go, Rust, C#, Java, Kotlin, PHP, Ruby, Swift, Scala, C and C++; with Django, FastAPI, Flask, Next, Nuxt, React, Angular, Express, Nest, Hono, Flutter, Spring, ASP.NET, Laravel, Rails and more.
 - **All APIs in one list:** each with its full address, the function that answers, and which page or screen asks for it, also when the server is written in another language.
 - **The map beside each chat,** in the tab Code map: the folder this chat works in, and every other worktree of its repos to pick from. Folders and files as a picture, all APIs, each function with its code and who uses it, a search, and a list of what just changed.
+- **Search by meaning.** Agents and you find code without its exact name: other words for the same thing, small typing mistakes, and always the closest when nothing fits.
+- **What each API takes and gives back,** which pages ask for it, what a page asks for, which data nobody reads and which APIs nobody calls. A frontend and a backend in one folder are linked by themselves; two repos or worktrees are put together with one pick.
+- **MCP servers show what is in them:** their tools, whether they work, the error when they don't, and the last uses in chats with success or failure.
+
+### Better
+
+- **Tickets and pull requests are in the Inbox,** each with a tab of its own. The page Automations is gone; what agents start by themselves is in Settings, under Automations. Old links still work.
+- **Preview** opens at once in big repos, and says so when a page has to be built first.
+- **Databases** are set up on their own page only, no longer in Settings too.
+
+### Fixed
+
+- The preview stayed at “Loading…” in big repos, and Start seemed to do nothing.
 
 ## 0.3.0 (29 December 2026)
 

@@ -7,9 +7,9 @@ import { firstJob, fixText, grouped, lasted, limitText, mayFollow, mayRun, asksF
 const job = (name: string, state: FlowJob["state"], steps: FlowJob["steps"] = []): FlowJob => ({ key: name, name, state, note: null, needs: [], steps, startedAt: null, endedAt: null });
 const flow = (more: Partial<Workflow> = {}): Workflow => ({ file: "ci.yml", name: "CI", events: ["push", "pull_request"], inputs: [], jobs: [], keys: [], problem: null, auto: false, last: null, ...more });
 
-test("links to the page the workflows once had lead to Automations", () => {
-  assert.deepEqual(readRoute("/automations/workflows/Ab-1/Run-2"), { page: "automations", rest: [] });
-  assert.deepEqual(readRoute("/automations/ticket:app-1"), { page: "automations", rest: ["ticket:APP-1"] });
+test("links to the page the workflows once had lead to Automations in Settings, a ticket to the Inbox", () => {
+  assert.deepEqual(readRoute("/automations/workflows/Ab-1/Run-2"), { page: "settings", rest: ["automations"] });
+  assert.deepEqual(readRoute("/automations/ticket:app-1"), { page: "inbox", rest: ["ticket:APP-1"] });
 });
 
 test("what starts a workflow and what can't run here is said in words", () => {

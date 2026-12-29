@@ -373,7 +373,7 @@ const makeAutomation: Do = {
     const { fields, on } = step.with as { fields: AutomationFields; on: boolean };
     const { saved } = await ctx.call("automations.save", { id: null, commandId: ctx.commandId, fields });
     if (on) await ctx.call("automations.turn", { id: saved, on: true });
-    return { said: on ? "It is made and on." : "It is made and still off.", href: "/automations", out: { automation: saved } };
+    return { said: on ? "It is made and on." : "It is made and still off.", href: "/settings/automations", out: { automation: saved } };
   },
 };
 
@@ -404,7 +404,7 @@ const changeAutomation: Do = {
   run: async (step, ctx) => {
     const { id, fields } = step.with as { id: string; fields: AutomationFields };
     await ctx.call("automations.save", { id, commandId: ctx.commandId, fields });
-    return { said: "Changed.", href: "/automations" };
+    return { said: "Changed.", href: "/settings/automations" };
   },
 };
 
@@ -427,7 +427,7 @@ const automations: readonly Do[] = [
     run: async (step, ctx) => {
       const { id, on } = step.with as { id: string; on: boolean };
       await ctx.call("automations.turn", { id, on });
-      return { said: on ? "It is on." : "It is off.", href: "/automations" };
+      return { said: on ? "It is on." : "It is off.", href: "/settings/automations" };
     },
   },
   {
@@ -444,7 +444,7 @@ const automations: readonly Do[] = [
     run: async (step, ctx) => {
       const { said, started } = await ctx.call("automations.run", { id: step.with.id as string, commandId: ctx.commandId });
       if (!started) throw new Stopped(said);
-      return { said, href: "/automations" };
+      return { said, href: "/settings/automations" };
     },
   },
   {
@@ -548,7 +548,7 @@ const tickets: readonly Do[] = [
     run: async (step, ctx) => {
       const { key, title } = step.with as { key: string | null; title?: string };
       await ctx.call("ticket.link", { threadId: ctx.threadId, key });
-      return key === null ? { said: "This chat is no longer about a ticket." } : { said: `This chat is now about ${key}: ${title}`, href: `/automations/${encodeURIComponent(`ticket:${key}`)}` };
+      return key === null ? { said: "This chat is no longer about a ticket." } : { said: `This chat is now about ${key}: ${title}`, href: `/inbox/${encodeURIComponent(`ticket:${key}`)}` };
     },
   },
 ];

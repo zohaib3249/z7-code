@@ -29,8 +29,11 @@ export function MapPanel({ client, threadId, open }: { client: WsClient; threadI
   const got = useAnswer(client, "codemap.places", { threadId }, ["repos", "settings", "codemap"]);
   const [path, setPath] = useState<string | null>(null);
   const on = useAction({ again: true });
+  const link = useAction({ again: true });
   const places = got.data?.places ?? [];
   const place = places.find((p) => p.path === path) ?? places[0];
+  /** Its frontend or backend can be another repo. */
+  const choices = (got.data?.choices ?? []).filter((c) => c.path !== place?.path);
   if (got.error) return <Blank title="The code map could not be opened"><ErrorText>{got.error}</ErrorText><Button onClick={got.refresh}>Try again</Button></Blank>;
   if (!got.data) return <p className="animate-late p-5 text-quiet">Loading…</p>;
   if (!got.data.on)
@@ -48,8 +51,21 @@ export function MapPanel({ client, threadId, open }: { client: WsClient; threadI
     <div className="@container flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-11 items-center gap-2 border-b border-line px-5 py-1.5">
         <Select aria-label="Folder" className="max-w-full min-w-0 text-sm" value={place.path} onPick={setPath} options={places.map((p) => ({ value: p.path, label: p.branch ? `${p.repo} / ${p.branch}` : p.repo, note: noteOf(p) }))} />
-        {!place.here && <span className="hidden min-w-0 truncate text-sm text-quiet @lg:block">{noteOf(place)}</span>}
+        {choices.length > 0 && (
+          <label className="flex min-w-0 items-center gap-2 text-sm text-quiet">
+            <span className="shrink-0 max-@lg:sr-only">Read together with</span>
+            <Select
+              aria-label="Read together with"
+              className="max-w-full min-w-0 text-sm text-ink"
+              disabled={link.phase !== "ready"}
+              value={place.linked ?? ""}
+              onPick={(to) => void link.run(async () => (await client.request("codemap.link", { threadId, path: place.path, to: to || null }), got.refresh()))}
+              options={[{ value: "", label: "No other folder", note: "Pages and APIs in one folder are linked by themselves" }, ...choices.map((c) => ({ value: c.path, label: c.branch ? `${c.repo} / ${c.branch}` : c.repo, note: c.path }))]}
+            />
+          </label>
+        )}
       </div>
+      <ErrorText>{link.error}</ErrorText>
       <OneFolder key={place.path} client={client} at={{ threadId, path: place.path }} open={place.threadId === null ? null : (file, line) => open(place.threadId!, file, line)} />
     </div>
   );
@@ -157,7 +173,7 @@ function Work({ client, at: where, data, open: openFile }: { client: WsClient; a
           </div>
         </div>
       )}
-      {shown === "apis" && <Apis all={data.apis} onPick={(a) => jump(() => (a.name === null ? pickFile(a.file) : pickPart({ file: a.file, name: a.name, line: a.line })))} />}
+      {shown === "apis" && <Apis client={client} at={where} all={data.apis} onPick={(a) => jump(() => (a.name === null ? pickFile(a.file) : pickPart({ file: a.file, name: a.name, line: a.line })))} />}
       {shown === "changes" && (
         <Scrolls>
           {data.news.length === 0 && <p className="px-2.5 text-sm text-quiet">Nothing has changed since this folder was read. As soon as a file is saved, it shows up here with the functions that are different.</p>}
@@ -175,35 +191,115 @@ const Scrolls = ({ children }: { children: ReactNode }) => <div className="min-h
 
 const MOST_APIS = 150;
 /** Every address this code answers, by its first parts. */
-function Apis({ all, onPick }: { all: readonly CodeApi[]; onPick: (a: CodeApi) => void }) {
+type ApiKind = "api" | "page" | "unused" | "unread";
+const idOf = (a: CodeApi) => `${a.verb} ${a.path}:${a.file}:${a.line}`;
+
+function Apis({ client, at, all, onPick }: { client: WsClient; at: At; all: readonly CodeApi[]; onPick: (a: CodeApi) => void }) {
   const [typed, setTyped] = useState("");
-  const [what, setWhat] = useState<"api" | "page" | "unused">(all.some((a) => !a.page) ? "api" : "page");
+  const [what, setWhat] = useState<ApiKind>(all.some((a) => !a.page) ? "api" : "page");
   const [most, setMost] = useState(MOST_APIS);
+  const [open, setOpen] = useState<string | null>(null);
+  const unread = useAnswer(client, "codemap.unread", what === "unread" ? at : null, ABOUT);
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
-  const kinds = { api: all.filter((a) => !a.page), page: all.filter((a) => a.page), unused: all.filter((a) => !a.page && a.users === 0) };
-  const found = kinds[what].filter((a) => words.every((w) => `${a.verb} ${a.path} ${a.answer} ${a.file}`.toLowerCase().includes(w)));
+  const nobody = useMemo(() => new Map((unread.data?.apis ?? []).flatMap((u) => (all[u.api] ? [[all[u.api]!, u.fields] as const] : []))), [unread.data, all]);
+  const kinds: Record<ApiKind, readonly CodeApi[]> = { api: all.filter((a) => !a.page), page: all.filter((a) => a.page), unused: all.filter((a) => !a.page && a.users === 0), unread: [...nobody.keys()] };
+  const found = kinds[what].filter((a) => words.every((w) => `${a.verb} ${a.path} ${a.answer} ${a.file} ${nobody.get(a)?.join(" ") ?? ""}`.toLowerCase().includes(w)));
   if (all.length === 0) return <Scrolls><p className="px-2.5 text-sm text-quiet">No APIs or pages were found in this code.</p></Scrolls>;
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
         <TextField type="search" aria-label="Search the APIs" placeholder="Find an address or function" value={typed} onChange={(e) => (setTyped(e.target.value), setMost(MOST_APIS))} className="min-w-0 flex-[1_1_180px]" />
-        <Select aria-label="Show" className="text-sm" value={what} onPick={(w) => (setWhat(w), setMost(MOST_APIS))} options={[{ value: "api", label: `APIs ${kinds.api.length}` }, { value: "page", label: `Pages ${kinds.page.length}` }, { value: "unused", label: `APIs nobody calls ${kinds.unused.length}`, note: "Not called in this repo. Another program may still use them." }]} />
+        <Select
+          aria-label="Show"
+          className="text-sm"
+          value={what}
+          onPick={(w) => (setWhat(w), setMost(MOST_APIS), setOpen(null))}
+          options={[
+            { value: "api", label: `APIs ${kinds.api.length}` },
+            { value: "page", label: `Pages ${kinds.page.length}` },
+            { value: "unused", label: `APIs nobody calls ${kinds.unused.length}`, note: "Not called in this code. Another program may still use them." },
+            { value: "unread", label: "Data nobody reads", note: "Fields an API sends that no page here uses" },
+          ]}
+        />
       </div>
       <Scrolls>
-        {found.slice(0, most).map((a, i) => (
-          <button key={`${a.verb} ${a.path}:${a.file}:${a.line}:${i}`} type="button" onClick={() => onPick(a)} className="flex w-full min-w-0 items-baseline gap-3 rounded-md px-2.5 py-1.5 text-left hover:bg-hover">
-            {!a.page && <span className="w-14 shrink-0 font-mono text-xs text-quiet [overflow-wrap:anywhere]">{a.verb.replaceAll("|", " ") || "ANY"}</span>}
-            <span className="min-w-0 flex-1">
-              <span className="block font-mono text-sm [overflow-wrap:anywhere]">{a.path}</span>
-              <span className="block truncate text-xs text-quiet">{a.answer ? `${a.answer}, ${a.file}` : a.file}</span>
-            </span>
-            <span className="shrink-0 text-xs text-quiet">{a.users === 0 ? "" : a.page ? `${many(a.users, "link")}` : `${many(a.users, "call")}`}</span>
-          </button>
-        ))}
-        {found.length === 0 && <p className="px-2.5 text-sm text-quiet">Nothing fits. Try fewer letters.</p>}
+        {found.slice(0, most).map((a, i) => {
+          const isOpen = open === idOf(a);
+          return (
+            <div key={`${idOf(a)}:${i}`} className={isOpen ? "mb-1 rounded-md bg-hover" : ""}>
+              <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : idOf(a))} className="flex w-full min-w-0 items-baseline gap-3 rounded-md px-2.5 py-1.5 text-left hover:bg-hover">
+                {!a.page && <span className="w-14 shrink-0 font-mono text-xs text-quiet [overflow-wrap:anywhere]">{a.verb.replaceAll("|", " ") || "ANY"}</span>}
+                <span className="min-w-0 flex-1">
+                  <span className="block font-mono text-sm [overflow-wrap:anywhere]">{a.path}</span>
+                  {nobody.has(a) && what === "unread" ? <span className="block text-xs text-ask [overflow-wrap:anywhere]">{nobody.get(a)!.join(", ")}</span> : <span className="block truncate text-xs text-quiet">{a.answer ? `${a.answer}, ${a.file}` : a.file}</span>}
+                </span>
+                <span className="shrink-0 text-xs text-quiet">{a.users === 0 ? "" : a.page ? `${many(a.users, "link")}` : `${many(a.users, "call")}`}</span>
+              </button>
+              {isOpen && <ApiInside client={client} at={at} api={a} onMap={() => onPick(a)} />}
+            </div>
+          );
+        })}
+        {what === "unread" && !unread.data ? (
+          unread.error ? <ErrorText>{unread.error}</ErrorText> : <p className="animate-late px-2.5 text-sm text-quiet">Looking through all pages…</p>
+        ) : (
+          found.length === 0 && <p className="px-2.5 text-sm text-quiet">{words.length > 0 ? "Nothing fits. Try fewer letters." : what === "unread" ? "Nothing found. This only knows APIs that pages in this code ask for. Is the frontend another repo? Pick it above, at “Read together with”." : "None."}</p>
+        )}
         {found.length > most && <Button look="quiet" onClick={() => setMost(most + 300)}>Show more of {found.length.toLocaleString("en-US")}</Button>}
       </Scrolls>
     </>
+  );
+}
+
+/** One address: what goes in and comes back, who asks for it and on which pages. Of a page: what it asks for. */
+function ApiInside({ client, at, api, onMap }: { client: WsClient; at: At; api: CodeApi; onMap: () => void }) {
+  const { data, error } = useAnswer(client, "codemap.api", { ...at, verb: api.verb, address: api.path, file: api.file, line: api.line }, ABOUT);
+  const shape = (title: string, text: string) =>
+    text !== "" && (
+      <div>
+        <h4 className="text-xs text-quiet">{title}</h4>
+        <p className="font-mono text-xs [overflow-wrap:anywhere]">{text}</p>
+      </div>
+    );
+  return (
+    <div className="flex flex-col gap-3 px-2.5 pt-1 pb-3 text-sm">
+      <ErrorText>{error}</ErrorText>
+      {!data && !error && <p className="animate-late text-quiet">Loading…</p>}
+      {data?.data.map((d) => (
+        <div key={d.verb} className="flex flex-col gap-1.5">
+          {data.data.length > 1 && <h3 className="font-mono text-xs font-medium">{d.verb || "ANY"}</h3>}
+          {shape("In the address", d.query)}
+          {shape("It takes", d.takes)}
+          {d.gives.map((g, i) => <div key={i}>{shape(i === 0 ? "It gives back" : "Or", g)}</div>)}
+          {d.nobody.length > 0 && <p className="text-ask [overflow-wrap:anywhere]">Nobody reads: <span className="font-mono text-xs">{d.nobody.join(", ")}</span></p>}
+          {d.query === "" && d.takes === "" && d.gives.length === 0 && <p className="text-quiet">What it takes and gives is not written in the code in a way that can be read.</p>}
+        </div>
+      ))}
+      {data && api.page && (
+        <div>
+          <h4 className="text-xs text-quiet">APIs this page asks for</h4>
+          {data.asks.length === 0 && <p className="text-quiet">None were found.</p>}
+          {data.asks.map((a, i) => (
+            <p key={i} className="[overflow-wrap:anywhere]"><span className="font-mono text-xs">{a.verb} {a.path}</span> <span className="text-xs text-quiet">{[a.by, a.repo].filter(Boolean).join(", ")}</span></p>
+          ))}
+          {data.unknown.length > 0 && <p className="pt-1 text-ask [overflow-wrap:anywhere]">No code here answers: <span className="font-mono text-xs">{data.unknown.join(", ")}</span></p>}
+        </div>
+      )}
+      {data && data.users.length > 0 && (
+        <div>
+          <h4 className="text-xs text-quiet">{api.page ? "Opened from" : "Asked for in"}</h4>
+          {data.users.map((u, i) => (
+            <p key={i} className="[overflow-wrap:anywhere]">{u.name && <span className="font-mono text-xs">{u.name} </span>}<span className="text-xs text-quiet">{u.file}:{u.line}{u.repo && `, ${u.repo}`}</span></p>
+          ))}
+        </div>
+      )}
+      {data && data.pages.length > 0 && (
+        <div>
+          <h4 className="text-xs text-quiet">Pages that need it</h4>
+          <p className="font-mono text-xs [overflow-wrap:anywhere]">{data.pages.join(", ")}</p>
+        </div>
+      )}
+      <Button className="self-start" onClick={onMap}>Show it on the map</Button>
+    </div>
   );
 }
 

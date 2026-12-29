@@ -12,9 +12,9 @@ export const SETTINGS_PAGES = [
   { id: "skills", title: "Skills", icon: "brainstorm", about: "A skill tells agents how to do one kind of work. They open it when a task needs it, or you pick it in a chat with “/”.", find: "install claude code slash commands" },
   { id: "agents", title: "Agents and rules", icon: "book", about: "Who works for you, what they are told in every chat, and what they may never do.", find: "agent subagent helpers guardrails coder reviewer planner forbidden" },
   { id: "memory", title: "Memory", icon: "archive", about: "What agents remember for every repo, for one repo and in single chats, the most important first.", find: "remember remembered facts decisions forget learn notes priority knowledge" },
+  { id: "automations", title: "Automations", icon: "auto", about: "What agents start by themselves, and what they did. Tickets and pull requests are in the Inbox.", find: "schedule trigger every day when mention review checks activity runs jira github" },
   { id: "mcp", title: "MCP servers", icon: "plug", about: "Programs and web services Claude can use as tools.", find: "install tools connect api key claude code" },
   { id: "apps", title: "Apps", icon: "flows", about: "Read and used for you, each with its own sign-in.", find: "connected connect jira slack google meet tickets" },
-  { id: "databases", title: "Databases", icon: "database", about: "The connections of the page Databases.", find: "postgres mysql sqlite sql server kubernetes" },
   { id: "artifacts", title: "Artifacts", icon: "artifact", about: "All pages, documents and diagrams your agents made.", find: "reports charts files pictures deleted" },
   { id: "team", title: "Skills repo", icon: "map", about: "Your team’s rules, skills and agents.", find: "rules skills agents terminal hooks merge" },
   { id: "folders", title: "Folders and copies", icon: "folder", about: "Where repos and the agents’ copies are kept, and backups of your chats.", find: "working folder worktree disk clean backup restore history lost damaged" },
@@ -36,7 +36,6 @@ const OVER: Record<string, SettingsPage> = {
   jira: "apps",
   slack: "apps",
   google: "apps",
-  database: "databases",
 };
 
 /** Those that are a whole page have an address of their own. */

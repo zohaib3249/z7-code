@@ -12,13 +12,13 @@ import { goTo, useAnswer, useShell } from "../ui/hooks.ts";
 import { allowed, turnOnNotices } from "../ui/Notices.tsx";
 import { CheckRow, Row, Section, useSave } from "../ui/settings/bits.tsx";
 import { SettingsFrame } from "../ui/settings/Frame.tsx";
+import { AutomationsSection } from "../ui/settings/Automations.tsx";
 import { AppearanceSection } from "../ui/settings/Appearance.tsx";
 import { BackupsSection } from "../ui/settings/Backups.tsx";
 import { VersionRow } from "../ui/settings/VersionRow.tsx";
 import { ComputerSection } from "../ui/settings/Computer.tsx";
 import { CopiesDialog, CopiesRows } from "../ui/settings/Copies.tsx";
 import { DevicesSection } from "../ui/settings/Devices.tsx";
-import { DatabasesSection } from "../ui/settings/Databases.tsx";
 import { FreeSection } from "../ui/settings/FreeSection.tsx";
 import { FolderDialog } from "../ui/settings/FolderDialog.tsx";
 import { ProgramsSection } from "../ui/settings/Programs.tsx";
@@ -122,6 +122,7 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
       {page === "plugins" && <PluginsSection key="plugin" client={client} kind="plugin" adding={adding} onAdding={setAdding} />}
       {page === "skills" && <PluginsSection key="skill" client={client} kind="skill" adding={adding} onAdding={setAdding} />}
       {page === "memory" && <MemorySection client={client} at={rest[1] ?? null} adding={adding} onAdding={setAdding} />}
+      {page === "automations" && <AutomationsSection client={client} />}
       {page === "mcp" && <McpSection client={client} adding={adding} onAdding={setAdding} />}
       {page === "apps" && (
         <Section title="Apps" alone>
@@ -149,7 +150,6 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
         </Section>
       )}
       {page === "devices" && <DevicesSection client={client} />}
-      {page === "databases" && <DatabasesSection client={client} open={dialog === "database" ? (which ?? null) : null} onOpen={(id) => (id === null ? close() : open("database", id))} />}
       {page === "team" && <SkillsRepoSection client={client} onChange={() => open("skills-repo")} />}
       {page === "folders" && (
         <>

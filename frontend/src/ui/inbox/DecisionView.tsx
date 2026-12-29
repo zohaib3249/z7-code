@@ -278,7 +278,7 @@ function Plan({ d, say, off, error }: Props<"plan">) {
   );
 }
 
-/** The draft, to change and send. Also stands in the card on the Automations page. */
+/** The draft, to change and send. Also stands in the card of a ticket or pull request. */
 export function ReplyText({ text, onChange, disabled }: { text: string; onChange: (text: string) => void; disabled?: boolean }) {
   return <textarea aria-label="Your answer" value={text} disabled={disabled} onChange={(e) => onChange(e.target.value)} className="field-sizing-content max-h-[60vh] min-h-[72px] w-full resize-none bg-transparent text-base leading-relaxed outline-none disabled:opacity-60" />;
 }

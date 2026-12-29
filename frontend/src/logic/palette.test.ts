@@ -12,7 +12,7 @@ test("without words: the last chats but not the open one, where to start, pages"
   const all = labels("", { here: "1" });
   assert.deepEqual(all["Recent chats"], ["Prices", "Emails"]);
   assert.deepEqual(all.Start, ["Open a folder…", "New chat: shop"]);
-  assert.deepEqual(all.Pages, ["Inbox", "Automations", "Databases", "Servers"]);
+  assert.deepEqual(all.Pages, ["Inbox", "Databases", "Servers"]);
 });
 
 test("words find a chat by its title or branch, and a setting by what is on it", () => {

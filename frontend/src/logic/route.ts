@@ -9,14 +9,14 @@ export type Route =
   | { page: "new"; projectId: string }
   | { page: "setup" }
   /** `rest` = what comes after the page's own address, for the page to use. */
-  | { page: "inbox" | "automations" | "artifacts" | "databases" | "servers" | "repos" | "agents" | "rules" | "guardrails" | "limits" | "settings"; rest: string[] }
+  | { page: "inbox" | "artifacts" | "databases" | "servers" | "repos" | "agents" | "rules" | "guardrails" | "limits" | "settings"; rest: string[] }
   | { page: "unknown" };
 
 export const HREF = {
   home: "/",
   setup: "/setup",
   inbox: "/inbox",
-  automations: "/automations",
+  automations: "/settings/automations",
   artifacts: "/artifacts",
   databases: "/databases",
   servers: "/servers",
@@ -49,21 +49,24 @@ export function readRoute(path: string): Route {
       if (second === undefined || more !== undefined || (owner !== undefined && name === undefined)) return { page: "unknown" };
       return { page: "new", projectId: owner !== undefined && name !== undefined ? notHere({ host: second, owner, name }) : second };
     }
-    // "reviews", "jira" and "automations/workflows" were pages of their own; links from then still work.
+    // Pages of their own before; links from then still work.
     case "automations":
-      if (second === "workflows") return { page: "automations", rest: [] };
-    // falls through
+      if (second === undefined || second === "workflows" || second === "rules" || second === "activity") return { page: "settings", rest: ["automations"] };
+      return { page: "inbox", rest: [watchedKey(second)] };
     case "reviews":
-      return { page: "automations", rest: second === undefined ? [] : [watchedKey(second)] };
+      return { page: "inbox", rest: [second === undefined ? "pulls" : watchedKey(second)] };
     case "jira":
-      return { page: "automations", rest: second === undefined ? [] : [watchedKey(`ticket:${second}`)] };
+      return { page: "inbox", rest: [second === undefined ? "tickets" : watchedKey(`ticket:${second}`)] };
+    case "settings":
+      // The connections are on the page Databases only.
+      if (second === "databases" || second === "database") return { page: "databases", rest: [] };
+      return { page: "settings", rest: parts.slice(1) };
     case "inbox":
     case "artifacts":
     case "databases":
     case "servers":
     case "repos":
     case "limits":
-    case "settings":
       return { page: first, rest: parts.slice(1) };
     case "skills":
       // Plugins and skills stood here before they went to Settings.
@@ -76,19 +79,8 @@ export function readRoute(path: string): Route {
 
 export const chatHref = (threadId: string) => `/chat/${encodeURIComponent(threadId)}`;
 export const messageHref = (threadId: string, itemId: string) => `${chatHref(threadId)}?msg=${encodeURIComponent(itemId)}`;
-/** A ticket or pull request in Automations: "ticket:APP-133" or "pull:host/owner/name#9". Null = none is open. */
-export const watchedHref = (key: string | null) => (key === null ? HREF.automations : `${HREF.automations}/${encodeURIComponent(watchedKey(key))}`);
-/** The parts of the page. "rules" has no name in the address. */
-export const AUTO_TABS = ["rules", "activity", "pulls", "tickets"] as const;
-export type AutoTab = (typeof AUTO_TABS)[number];
-export const autoTabHref = (tab: AutoTab) => (tab === "rules" ? HREF.automations : `${HREF.automations}/${tab}`);
-/** Which part is open, and what in it. */
-export function readAutoPlace(rest: readonly string[]): { tab: AutoTab; key: string | null } {
-  const [at] = rest;
-  if (at === undefined) return { tab: "rules", key: null };
-  const tab = AUTO_TABS.find((t) => t === at);
-  return tab ? { tab, key: null } : { tab: at.startsWith("ticket:") ? "tickets" : "pulls", key: at };
-}
+/** A ticket or pull request in the Inbox, beside all others of its kind: "ticket:APP-133" or "pull:host/owner/name#9". */
+export const watchedHref = (key: string) => `${HREF.inbox}/${encodeURIComponent(watchedKey(key))}?show=${key.startsWith("ticket:") ? "tickets" : "pulls"}`;
 export const ticketHref = (number: string) => watchedHref(`ticket:${number}`);
 /** Names on GitHub and numbers in Jira are the same in capitals and without. */
 const watchedKey = (key: string) => (key.startsWith("ticket:") ? `ticket:${key.slice(7).trim().toUpperCase()}` : key.toLowerCase());

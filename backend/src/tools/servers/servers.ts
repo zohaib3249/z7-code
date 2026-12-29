@@ -7,7 +7,7 @@ import type { Secrets } from "../../lib/keychain.ts";
 import type { SettingsStore } from "../../settings/store.ts";
 import { readText, secretLine } from "../../skills/files.ts";
 import { listTools, ToolServerError, type Connection } from "./client.ts";
-import type { SessionTool, ToolServer, ToolServerFields, ToolServerList, ToolTest, ToolValue } from "./types.ts";
+import type { SessionTool, ToolCalls, ToolServer, ToolServerFields, ToolServerList, ToolTest, ToolValue } from "./types.ts";
 
 const NAME = /^[a-z][a-z0-9_-]{0,47}$/;
 /** Ours, and what Claude Code brings itself. */
@@ -146,6 +146,29 @@ export class ToolServers {
     this.keep(id, { ok: false, message, tools: [] });
   }
 
+  /** How it went in the chats. */
+  calls(id: string): ToolCalls {
+    // Every tool call is kept with its tool first. A name can hold "_", which stands for any letter in LIKE.
+    const start = `{"tool":"mcp__${this.get(id).name}__`;
+    const from = "FROM items i JOIN threads t ON t.id = i.thread_id WHERE i.type = 'tool_call' AND substr(i.payload_json, 1, ?) = ?";
+    const rows = this.db.prepare(`SELECT i.id, i.thread_id, t.title, i.status, i.created_at, json_extract(i.payload_json, '$.tool') AS tool, CASE WHEN i.status = 'failed' THEN substr(json_extract(i.payload_json, '$.output'), 1, 600) END AS said ${from} ORDER BY i.created_at DESC LIMIT 20`).all(start.length, start) as { id: string; thread_id: string; title: string | null; status: string; created_at: string; tool: string; said: string | null }[];
+    const counts = this.db.prepare(`SELECT i.status, count(*) AS n ${from} GROUP BY i.status`).all(start.length, start) as { status: string; n: number }[];
+    const count = (status: string) => counts.find((c) => c.status === status)?.n ?? 0;
+    return {
+      calls: rows.map((r) => ({
+        id: r.id,
+        threadId: r.thread_id,
+        chat: r.title || "A chat without a title",
+        tool: r.tool.split("__").slice(2).join("__"),
+        state: r.status === "completed" ? "worked" : r.status === "failed" ? "failed" : r.status === "cancelled" ? "stopped" : "running",
+        problem: r.said === null ? null : r.said.replace(/<\/?tool_use_error>/g, "").trim() || null,
+        at: r.created_at,
+      })),
+      worked: count("completed"),
+      failed: count("failed"),
+    };
+  }
+
   /** The ones that are on for this repo and this agent (null = a chat without one). */
   forChat(projectId: string, agent: string | null): SessionTool[] {
     const team = this.teamList();
@@ -175,8 +198,10 @@ export class ToolServers {
   }
 
   private keep(id: string, result: Omit<ToolTest, "at">, version?: string): void {
+    // What it had when it last worked still says what it is for.
+    const known = result.ok ? result.tools : (this.rows().find((r) => r.id === id && r.tested_json !== null) ? (this.get(id).tested?.tools ?? []) : []);
     // Changed while it was tried: the answer is about the old one.
-    this.db.prepare("UPDATE tool_servers SET tested_json = ? WHERE id = ? AND updated_at = COALESCE(?, updated_at)").run(JSON.stringify({ ...result, at: new Date().toISOString() }), id, version ?? null);
+    this.db.prepare("UPDATE tool_servers SET tested_json = ? WHERE id = ? AND updated_at = COALESCE(?, updated_at)").run(JSON.stringify({ ...result, tools: known, at: new Date().toISOString() }), id, version ?? null);
     this.changes.tell("tools");
   }
 

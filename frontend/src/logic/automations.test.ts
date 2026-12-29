@@ -53,10 +53,10 @@ test("what was folded or opened stays so, also when it would now be the other wa
 
 test("addresses: a ticket, a pull request, and those from before, in capitals or not", () => {
   const pull = "pull:github.com/acme/web#9";
-  assert.deepEqual(readRoute(ticketHref("a-1")), { page: "automations", rest: ["ticket:A-1"] });
-  assert.deepEqual(readRoute("/jira/a-1"), { page: "automations", rest: ["ticket:A-1"] });
-  assert.deepEqual(readRoute("/jira"), { page: "automations", rest: [] });
-  assert.deepEqual(readRoute("/reviews"), { page: "automations", rest: [] });
-  assert.deepEqual(readRoute(`/reviews/${encodeURIComponent("pull:GitHub.com/Acme/Web#9")}`), { page: "automations", rest: [pull] });
-  assert.deepEqual(readRoute(watchedHref(pull)), { page: "automations", rest: [pull] });
+  assert.deepEqual([ticketHref("a-1"), watchedHref(pull)], ["/inbox/ticket%3AA-1?show=tickets", `/inbox/${encodeURIComponent(pull)}?show=pulls`]);
+  assert.deepEqual(readRoute("/jira/a-1"), { page: "inbox", rest: ["ticket:A-1"] });
+  assert.deepEqual(readRoute("/jira"), { page: "inbox", rest: ["tickets"] });
+  assert.deepEqual(readRoute("/reviews"), { page: "inbox", rest: ["pulls"] });
+  assert.deepEqual(readRoute(`/reviews/${encodeURIComponent("pull:GitHub.com/Acme/Web#9")}`), { page: "inbox", rest: [pull] });
+  assert.deepEqual([readRoute("/automations"), readRoute("/automations/activity"), readRoute("/automations/tickets"), readRoute(`/automations/${encodeURIComponent(pull)}`)], [{ page: "settings", rest: ["automations"] }, { page: "settings", rest: ["automations"] }, { page: "inbox", rest: ["tickets"] }, { page: "inbox", rest: [pull] }]);
 });

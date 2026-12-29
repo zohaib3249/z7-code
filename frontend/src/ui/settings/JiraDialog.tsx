@@ -10,8 +10,8 @@ import { Confirm } from "../Confirm.tsx";
 const TOKENS = "https://id.atlassian.com/manage-profile/security/api-tokens";
 
 export const JIRA_STATE: Record<JiraView["state"], { text: string; bad: boolean }> = {
-  none: { text: "Not connected. Your tickets and mentions would show under Automations", bad: false },
-  ok: { text: "Your tickets and mentions show under Automations", bad: false },
+  none: { text: "Not connected. Your tickets and mentions would show in the Inbox", bad: false },
+  ok: { text: "Your tickets and mentions show in the Inbox", bad: false },
   "signed-out": { text: "Jira no longer takes your token. Connect it again.", bad: true },
   unreachable: { text: "Jira can't be reached right now. It is tried again by itself.", bad: true },
 };
@@ -121,7 +121,7 @@ function Connected({ client, jira, onOther, onClose }: { client: WsClient; jira:
       </div>
       {leaving && (
         <Confirm title="Disconnect Jira?" yes="Disconnect" work={() => client.request("jira.disconnect", {})} then={onClose} onClose={() => setLeaving(false)}>
-          The token is removed from this computer, and your tickets no longer show under Automations. Chats and Jira itself stay as they are.
+          The token is removed from this computer, and your tickets no longer show in the Inbox. Chats and Jira itself stay as they are.
         </Confirm>
       )}
     </div>

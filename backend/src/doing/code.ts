@@ -393,7 +393,7 @@ const startReview: Do = {
   },
   run: async (step, ctx) => {
     await ctx.call("reviews.start", { pull: step.with.url as string, commandId: ctx.commandId });
-    return { said: "The review is being written. It comes to the Inbox.", href: `/automations/${encodeURIComponent(step.with.key as string)}` };
+    return { said: "The review is being written. It comes to the Inbox.", href: `/inbox/${encodeURIComponent(step.with.key as string)}` };
   },
 };
 const sendReview: Do = {

@@ -4,7 +4,6 @@ import { uploadFile } from "../logic/upload.ts";
 import { HREF, newChatHref, type Route } from "../logic/route.ts";
 import { Agents } from "../pages/Agents.tsx";
 import { Artifacts } from "../pages/Artifacts.tsx";
-import { Automations } from "../pages/Automations.tsx";
 import { Guardrails } from "../pages/Guardrails.tsx";
 import { Inbox } from "../pages/Inbox.tsx";
 import { Limits } from "../pages/Limits.tsx";
@@ -40,7 +39,6 @@ const Servers = later(() => import("../pages/Servers.tsx").then((m) => m.Servers
 /** Pages that stand on their own. `rest` = the address after the page's own. */
 const PAGES: Record<Extract<Route, { rest: string[] }>["page"], ComponentType<{ client: WsClient; rest: string[]; draftOf: (about: string) => ChatDraft }>> = {
   inbox: Inbox,
-  automations: Automations,
   artifacts: Artifacts,
   databases: Databases,
   servers: Servers,

@@ -94,14 +94,14 @@ connections:
 The page **Skills repo** draws this as a map. **Skills** shows the agents, rules and guardrails, and lets you change them.
 A repo can also have its own in `.code/agents`, `.code/skills` and `.code/rules`.
 
-## Automations
+## Inbox and automations
 
-What you are part of in Jira and on GitHub, as one tree. Pick a ticket or pull request to see what happened and what to do.
+The Inbox has what is new for you, and in the tabs **Tickets** and **GitHub** all you are part of. Pick a ticket or pull request to see what happened and what to do.
 
 - **Jira** › board › ticket: read it, move it, comment, or start a chat for it.
 - **GitHub** › repo › pull request. **Reviews** are here too: under "Waiting for your review", or paste a link. An agent reads
   the change, explains it and drafts comments. You approve or ask for changes; it appears on GitHub in your name.
-- Below are the **automations**, for example "When a check fails on my pull request". All are off until you turn them on. You can
+- **Automations** are in Settings, for example "When a check fails on my pull request". All are off until you turn them on. You can
   add your own in plain words. Some act without asking: the ones for failed checks and for comments push to your pull request
   or answer in your name. "Stop for me" changes that.
 

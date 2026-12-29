@@ -29,7 +29,7 @@ import { cleanEnv } from "../workspace/terminals.ts";
 import { findApps, type Found, listed, missingOf, type Part, partOf, type Plan, withoutText } from "./apps.ts";
 import { installCommand, lockOf, portIn, repoAbove, usualPort, withPort, wordsOf } from "./command.ts";
 import { type Need, type PythonEnv, pythonNeed, readSmall, upTo, withPython } from "./environment.ts";
-import { fillEnv, leftOutText, readTask } from "./launch.ts";
+import { fillEnv, leftOutText, readTask, type Task } from "./launch.ts";
 import { type Proxy, startProxy } from "./proxy.ts";
 
 const SHOWN_LINES = 60;
@@ -157,7 +157,8 @@ export class Previews {
     this.programs = deps.programs ?? new Programs(deps.db);
     this.pythons = deps.pythons ?? new Pythons(deps.dataDir);
     this.timer = setInterval(() => {
-      for (const s of this.all.values()) if (s.state !== "failed" && Date.now() - s.seen > IDLE_MS) void this.end(s);
+      // One with a step before it reaches further than its page, like a tunnel: it runs until it is stopped.
+      for (const s of this.all.values()) if (s.state !== "failed" && !s.plan?.step && Date.now() - s.seen > IDLE_MS) void this.end(s);
     }, 10_000);
     this.timer.unref();
   }
@@ -200,12 +201,12 @@ export class Previews {
     return {
       folder: "ready",
       command,
-      offers: plans.map((p) => ({ id: p.id, kind: p.kind, name: p.name, command: p.command, programs: p.parts.map((x) => this.programView(path, own, x)), page: p.command.entry === undefined || p.parts.some((x) => x.page), step: p.step, without: withoutText(p.without) })),
+      offers: plans.map((p) => ({ id: p.id, kind: p.kind, name: p.name, command: p.command, programs: p.parts.map((x) => this.programView(path, own, x)), page: p.command.entry === undefined || p.parts.length === 0 || p.parts.some((x) => x.page), step: p.step, without: withoutText(p.without) })),
       aside,
       asks: best && this.asks(path, best),
       pythons: this.saidPythons(path, best),
-      step: now && now.state !== "failed" && !now.parts.some((r) => r.step) ? (now.plan?.step ?? null) : null,
-      auto: command !== null && (picked === null || command.entry === undefined || picked.parts.some((p) => p.page)) && !(best && this.asks(path, best)),
+      step: best?.step ?? null,
+      auto: command !== null && !picked?.step && (picked === null || command.entry === undefined || picked.parts.some((p) => p.page)) && !(best && this.asks(path, best)),
       hasPage: found.hasPage,
       files: own === null ? [] : (await settingFiles(own)).filter((f) => !existsSync(join(path, f))),
       now: view(now),
@@ -319,10 +320,13 @@ export class Previews {
     const command = s?.command ?? this.commandOf(thread.projectId);
     const parts = s?.parts.filter((r) => !r.step).map((r) => r.part) ?? [];
     const known = id === null ? undefined : s?.parts.find((r) => r.id === id && !r.step)?.part;
-    if (id !== null && !known) throw new AppError("conflict", "This does not run any more. Start the preview again.");
+    if (id !== null && id !== "step" && !known) throw new AppError("conflict", "This does not run any more. Start the preview again.");
     const own = this.ownFolder(thread, folder.path);
     const all = parts.length > 0 || command === null ? parts : (planOf(folder.path, command, await this.find(folder.path, own))?.parts ?? []);
     const part = known ?? all.find((p) => p.page) ?? all[0];
+    const steps = (s?.plan ?? (command && planOf(folder.path, command, await this.find(folder.path, own))))?.stepIn;
+    const last = (part && id !== "step") || !steps ? undefined : tasksOf(steps)?.at(-1);
+    if (last) return { cwd: last.cwd, env: last.env, text: (last.words[1] === "-c" ? last.words[2]! : last.words.map(inShell).join(" ")).replace(/[\r\n]+/g, " ") };
     if (!part || command === null) return { cwd: folder.path, env: {}, text: "" };
     if (!isFolder(part.cwd)) throw new AppError("conflict", `The folder ${part.folder} is not there any more. Press “Change how it starts” and pick another way.`);
     const port = String(part.port ?? (await freePort()));
@@ -334,34 +338,107 @@ export class Previews {
     return { cwd: part.cwd, env, text: text.replace(/[\r\n]+/g, " ") };
   }
 
-  /** The step the launch file wants before the start, beside what runs. */
+  /** The step the launch file wants before the start once more, like after one that failed. */
   async step(threadId: string): Promise<void> {
     const folder = folderOf(this.thread(threadId));
     const s = folder.state === "none" ? undefined : this.all.get(keyOf(folder.path, "now"));
-    if (!s || s.state === "failed" || !s.plan?.step || !s.plan.stepIn) throw new AppError("conflict", "Start the programs first, then run this step.");
-    if (s.parts.some((r) => r.step && r.state === "running")) return;
-    const tasks = readTask(s.plan.stepIn.file, s.plan.stepIn.workspace, s.plan.step, shell());
-    if (!tasks) throw new AppError("conflict", "This step can't be run here. Run it in your editor, or in a terminal of this chat.");
+    if (!s || s.state === "failed" || !s.plan?.step) throw new AppError("conflict", "Start the programs first, then run this step.");
+    if (s.parts.some((r) => r.id === "step" && r.state === "running")) return;
+    const old = s.parts.filter((r) => r.step);
     s.parts = s.parts.filter((r) => !r.step);
-    const r = running({ name: s.plan.step, folder: "", cwd: s.root, words: [], kind: "other", python: null, env: {}, envFile: null, page: false, score: -1, port: null }, "step");
+    await Promise.all(old.map((r) => this.stopPart(r)));
+    if (!s.over.signal.aborted) void this.runStep(s);
+  }
+
+  /** As an editor does before it starts the programs. It is over when the step has ended; what it leaves running stays, and its pages are shown too. */
+  private async runStep(s: Side): Promise<void> {
+    const { step, stepIn } = s.plan!;
+    const r = running({ name: step!, folder: "", cwd: s.root, words: [], kind: "other", python: null, env: {}, envFile: null, page: false, score: -1, port: null }, "step");
     r.state = "running";
     s.parts.push(r);
     this.deps.changes.tell("preview");
-    void (async () => {
-      for (const t of tasks) {
-        r.first = [...r.first, ...(r.program?.lines ?? []), `$ ${t.words.at(-1)!.replaceAll(s.root, ".")}`];
-        const { env } = this.envFor(s, { ...r.part, cwd: t.cwd, env: t.env }, r.held);
-        const watch = setInterval(() => this.programs.look(), 1000);
-        // What it leaves running is what it is for; it ends with the rest.
-        const code = await this.spawn(s, t.words, t.cwd, env, { name: t.name, held: r.held, keep: true, started: (p) => (r.program = p) }).finally(() => clearInterval(watch));
-        if (s.over.signal.aborted) return;
-        if (code === 0) continue;
-        [r.state, r.problem] = ["failed", code === null ? "This step could not be started." : "This step ended with an error. What it wrote stands below."];
-        return this.deps.changes.tell("preview");
-      }
-      r.state = "ended";
+    const failed = (words: string) => {
+      [r.state, r.problem] = ["failed", words];
       this.deps.changes.tell("preview");
-    })();
+    };
+    const tasks = stepIn && tasksOf(stepIn);
+    if (!tasks) return failed("This step can't be run here. Run it in your editor, or in a terminal of this chat.");
+    const signal = AbortSignal.any([s.over.signal, r.over.signal]);
+    const mine: Program[] = [];
+    for (const t of tasks) {
+      r.first = [...r.first, ...(r.program?.lines ?? []), `$ ${t.words.at(-1)!.replaceAll(s.root, ".")}`];
+      const { env } = this.envFor(s, { ...r.part, cwd: t.cwd, env: t.env }, r.held);
+      // The user's own script knows which Python it wants.
+      env.PATH = env.PATH!.split(delimiter).filter((p) => p !== this.pythons.look(s.root)).join(delimiter);
+      const watch = setInterval(() => this.programs.look(), 1000);
+      // What it leaves running is what it is for; it ends with the rest.
+      const ended = this.spawn(s, t.words, t.cwd, env, { name: t.name, held: r.held, keep: true, started: (p) => (r.program = p, mine.push(p)) }).finally(() => clearInterval(watch));
+      const code = await Promise.race([ended, this.goesOn(t, () => r.program, signal)]);
+      if (signal.aborted) return;
+      if (code === "goes on") continue;
+      if (code !== 0) return failed(code === null ? "This step could not be started." : "This step ended with an error, so what it starts may be missing. What it wrote stands below.");
+    }
+    r.state = "ended";
+    this.deps.changes.tell("preview");
+    void this.followStep(s, mine, signal).catch((err: unknown) => console.error("what a step left running could not be looked at", err));
+  }
+
+  /** A step that is there but does not end: a watcher, or a server nobody marked as one. */
+  private async goesOn(t: Task, program: () => Program | null, signal: AbortSignal): Promise<"goes on"> {
+    const started = Date.now();
+    const ready = t.background?.ready ? patternOf(t.background.ready) : null;
+    let [written, quietSince] = [0, started];
+    while (!signal.aborted) {
+      await new Promise((done) => setTimeout(done, 300).unref());
+      const p = program();
+      if (p?.state !== "running") continue;
+      if (p.written !== written) [written, quietSince] = [p.written, Date.now()];
+      const quiet = Date.now() - quietSince;
+      if (t.background !== null && (ready ? p.lines.some((l) => ready.test(l)) || Date.now() - started > 60_000 : (written > 0 && quiet > 2000) || Date.now() - started > 20_000)) return "goes on";
+      if (t.background === null && quiet > 45_000 && (await listening(this.programs.pidsOf(p))).length > 0) return "goes on";
+    }
+    return new Promise(() => {});
+  }
+
+  /** The pages of what a step left running, as they come and go. */
+  private async followStep(s: Side, mine: readonly Program[], signal: AbortSignal): Promise<void> {
+    const seen = new Set<number>();
+    for (let round = 0; !signal.aborted; round++) {
+      for (const r of s.parts.filter((x) => x.step && x.at !== null && x.state === "ready")) {
+        if (await isOpen(r.at!.port, r.at!.host)) continue;
+        await r.proxy?.close();
+        Object.assign(r, { state: "ended", proxy: null, at: null, address: null } satisfies Partial<Running>);
+        seen.delete(r.part.port!);
+        this.deps.changes.tell("preview");
+      }
+      for (const { port, cwd, name } of await listening(mine.flatMap((p) => this.programs.pidsOf(p)))) {
+        if (seen.has(port) || signal.aborted) continue;
+        const at = await look(port, signal);
+        if (!at) continue;
+        seen.add(port);
+        if (!at.page) continue;
+        // The system tells the real place, also of a folder that is only linked.
+        const top = realpathSync(s.root);
+        const folder = cwd.startsWith(`${top}/`) ? relative(top, cwd) : "";
+        const app = folder !== "" && existsSync(join(cwd, "package.json"));
+        const r = running({ name: folder === "" ? name : folder.split("/").at(-1)!, folder, cwd, words: [], kind: "other", python: null, env: {}, envFile: null, page: true, score: -1, port }, `step:${port}`);
+        const proxy = await startProxy(portsFor(`${s.key}:step:${port}`));
+        if (signal.aborted) return void (await proxy.close());
+        Object.assign(r, { step: true, state: "ready", proxy, at, address: `localhost:${port}`, first: [`Started by “${s.plan!.step}”.`] } satisfies Partial<Running>);
+        this.join(s, r);
+        s.parts = s.parts.filter((o) => o.id !== r.id);
+        // The app's own page is the one to look at first.
+        if (app) s.parts.unshift(r);
+        else s.parts.push(r);
+        this.deps.changes.tell("preview");
+      }
+      await new Promise((done) => setTimeout(done, round < 60 ? 1500 : 10_000).unref());
+    }
+  }
+
+  /** Its address leads to it, and to the others at the ports they are known by. */
+  private join(s: Side, r: Running): void {
+    r.proxy!.to({ host: r.at!.host, port: r.at!.port, usual: r.known, others: () => new Map(s.parts.filter((o) => o !== r && o.at !== null).flatMap((o) => [...new Set([o.known ?? o.at!.port, o.at!.port])].map((p) => [p, o.at!] as const))) });
   }
 
   /** One more beside what runs. From now on they start together. */
@@ -484,6 +561,7 @@ export class Previews {
   /** The address of the page, for a look at it: started if the user said how. `app` = which one, when several have a page. */
   async address(threadId: string, signal?: AbortSignal, app?: string): Promise<{ port: number; also?: string } | { problem: string }> {
     const v = await this.get(threadId);
+    if (v.now.state === "off" && v.command !== null && v.step !== null) return { problem: `The user has to start this in the Preview tab: it also runs “${v.step}”, which can reach out of this computer. Ask them to press Start there.` };
     if (v.now.state === "off" && !v.auto) return { problem: v.asks ? "The user has to pick first which Python is used. Ask them to do that in the Preview tab." : (v.aside[0] ?? "What is started here has no page.") };
     await this.start(threadId, "now");
     const key = keyOf(this.thread(threadId).worktreePath!, "now");
@@ -593,6 +671,8 @@ export class Previews {
       if ("ask" in python || (python.env === null && python.said) || (python.env !== null && !python.env.broken)) return null;
       return pythonNeed(root, this.placeOf(root, p), p.name);
     }
+    // One file of a folder that asks for no packages runs as it is.
+    if (p.words[0] === "node" && !/"(dev|peer|optional)?dependencies"\s*:\s*\{\s*"/i.test(readSmall(join(p.cwd, "package.json")))) return null;
     const install = this.installOf(root, relative(root, p.cwd), own);
     if (!install) return null;
     const at = lockOf(repoAbove(root, p.cwd), p.cwd).folder;
@@ -648,7 +728,11 @@ export class Previews {
       held = now;
     }, 1000);
     s.watch.unref();
-    const all = s.parts.map((r) => {
+    if (s.plan.step !== null && s.which === "now") {
+      await this.runStep(s);
+      if (signal.aborted) return;
+    }
+    const all = s.parts.filter((r) => !r.step).map((r) => {
       const at = parts.indexOf(r.part);
       const need = each[at] ?? null;
       if (alone && never(need)) return this.failPart(s, r, new Missing(need));
@@ -662,7 +746,12 @@ export class Previews {
     });
     await Promise.all(all);
     if (signal.aborted) return;
-    if (s.parts.every((r) => r.state === "failed")) throw new AppError("internal", "None of the programs could be started.");
+    if (parts.length === 0) {
+      const step = s.parts.find((r) => r.id === "step");
+      if (step?.state === "failed") throw new AppError("internal", step.problem ?? "It could not be started.");
+      return;
+    }
+    if (s.parts.filter((r) => !r.step).every((r) => r.state === "failed")) throw new AppError("internal", "None of the programs could be started.");
   }
 
   private async install(s: Side, need: Need, beside = false): Promise<void> {
@@ -722,7 +811,7 @@ export class Previews {
       if (typeof found === "object" && found !== null) {
         r.at = found;
         r.known = part.port ?? usualPort(s.command.command, part.cwd);
-        r.proxy!.to({ host: found.host, port: found.port, usual: r.known, others: () => new Map(s.parts.filter((o) => o !== r && o.at !== null).flatMap((o) => [...new Set([o.known ?? o.at!.port, o.at!.port])].map((p) => [p, o.at!] as const))) });
+        this.join(s, r);
         r.address = `localhost:${found.port}`;
         r.state = "ready";
         this.programs.look();
@@ -1035,7 +1124,7 @@ function planOf(root: string, c: PreviewCommand, found: Found): Plan | null {
     const parts: Part[] = [];
     for (const p of plans.flatMap((x) => x.parts)) if (!parts.some((o) => isSame(o, p))) parts.push(parts.some((o) => o.name === p.name) ? { ...p, name: `${p.name} (${p.folder || "top folder"})` } : p);
     const step = plans.find((p) => p.step !== null);
-    return parts.length === 0 ? null : { id: c.entry!, kind: "all", name: plans.map((p) => p.name).join(", "), command: c, parts, step: step?.step ?? null, stepIn: step?.stepIn ?? null, without: [] };
+    return parts.length === 0 && !step ? null : { id: c.entry!, kind: "all", name: plans.map((p) => p.name).join(", "), command: c, parts, step: step?.step ?? null, stepIn: step?.stepIn ?? null, without: [] };
   }
   // The user's own command among several.
   const typed = found.plans.some((p) => p.id === c.entry) ? null : /^app:([^:]*):([^]+)$/.exec(c.entry ?? "");
@@ -1059,6 +1148,17 @@ function moved(plan: Plan, from: string, to: string): Plan {
   return { ...plan, parts: plan.parts.map((p) => ({ ...p, cwd: at(p.cwd), words: p.words.map(at), python: p.python && at(p.python), envFile: p.envFile && at(p.envFile), env: Object.fromEntries(Object.entries(p.env).map(([k, v]) => [k, at(v)])) })) };
 }
 const running = (part: Part, id: string): Running => ({ id, part, step: id === "step", state: "starting", first: [], program: null, proxy: null, at: null, known: part.port, address: null, problem: null, needs: null, held: new Held(), over: new AbortController() });
+const tasksOf = ({ file, workspace, names }: NonNullable<Plan["stepIn"]>): Task[] | null => {
+  const all = names.map((n) => readTask(file, workspace, n, shell()));
+  return all.includes(null) ? null : all.flatMap((t) => t!);
+};
+const patternOf = (text: string): RegExp | null => {
+  try {
+    return new RegExp(text);
+  } catch {
+    return null;
+  }
+};
 /** As it is typed. What the shell fills in stays to be filled in. */
 const inShell = (w: string) => (/^[\w@%+=:,./-]+$/.test(w) ? w : w.includes("${env:") ? `"${w.replace(/["\\`]|\$(?!\{env:)/g, "\\$&").replace(/\$\{env:([^}]+)\}/g, "${$1}")}"` : `'${w.replaceAll("'", "'\\''")}'`);
 const isSame = (a: Part, b: Part) => a.cwd === b.cwd && a.words.join(" ") === b.words.join(" ");
@@ -1080,6 +1180,8 @@ function view(s: Side | undefined): PreviewSide {
   const main = s.parts.find((r) => r.part.page && r.state !== "failed" && r.state !== "ended") ?? s.parts.find((r) => r.part.page) ?? null;
   const lines = [...s.lines, ...(s.installing?.lines ?? []), ...(main ? [...main.first, ...(main.program?.lines ?? [])] : (s.parts[0] ? partView(s.parts[0]).lines : []))].slice(-SHOWN_LINES);
   if (s.state !== "starting" || s.parts.length === 0) return { ...all, state: s.state, port: s.state === "ready" ? (s.proxy?.port ?? null) : null, address: s.address, lines, problem: s.problem };
+  const before = s.parts.find((r) => r.id === "step" && r.state === "running");
+  if (before && (!main || main.first.length === 0)) return { ...all, state: "starting", port: null, address: null, lines: partView(before).lines, problem: null };
   if (main && main.state !== "ended") return { ...all, state: main.state === "ready" ? "ready" : main.state === "failed" ? "failed" : "starting", port: main.state === "ready" ? main.proxy!.port : null, address: main.address, lines, problem: main.problem };
   return { ...all, state: "ready", port: null, address: null, lines, problem: null };
 }
@@ -1098,6 +1200,21 @@ function freePort(): Promise<number> {
       s.close(() => resolve(port));
     });
   });
+}
+
+/** What these processes can be reached at, where each runs, and what it is called. */
+async function listening(pids: readonly number[]): Promise<{ port: number; cwd: string; name: string }[]> {
+  if (pids.length === 0) return [];
+  const r = await exec("lsof", ["-nP", "-a", "-p", pids.join(","), "-iTCP", "-sTCP:LISTEN", "-Fpcn"], { timeoutMs: 5000 });
+  const found = new Map<number, { pid: string; name: string }>();
+  let [pid, name] = ["", ""];
+  for (const line of r.stdout.split("\n")) {
+    if (line.startsWith("p")) pid = line.slice(1);
+    else if (line.startsWith("c")) name = line.slice(1);
+    const port = /^n.*:(\d+)$/.exec(line)?.[1];
+    if (port !== undefined && !found.has(Number(port))) found.set(Number(port), { pid, name });
+  }
+  return Promise.all([...found].map(async ([port, { pid, name }]) => ({ port, name, cwd: /^n(.*)$/m.exec((await exec("lsof", ["-a", "-p", pid, "-d", "cwd", "-Fn"], { timeoutMs: 5000 })).stdout)?.[1] ?? "" })));
 }
 
 /** Where this program and those it started can be reached. */

@@ -204,6 +204,14 @@ export class Programs {
     return [...this.all.values()].filter((p) => p.owner === owner);
   }
 
+  /** What runs of it now, also what it left running. */
+  pidsOf(program: Program): number[] {
+    const p = this.all.get(program.id);
+    if (!p) return [];
+    this.remember(p);
+    return p.mine.map((r) => r.pid);
+  }
+
   async stopAll(owner: string): Promise<void> {
     await Promise.all(this.of(owner).map((p) => this.stop(p)));
   }

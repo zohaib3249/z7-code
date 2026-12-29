@@ -86,7 +86,7 @@ export function PreviewPanel(props: Props) {
 const words = (o: PreviewOffer) => (o.kind === "app" && o.command.command === "" ? "Show the files as they are" : o.name);
 const keyOf = (c: PreviewCommand) => `${c.entry ?? ""}\n${c.folder}\n${c.command}\n${c.port ?? ""}`;
 /** What stands small under a name: what is in it, or the command and where. */
-const noteOf = (o: PreviewOffer) => (o.programs.length > 1 ? o.programs.map((p) => p.name).join(", ") : [o.programs[0]?.command, o.command.folder || o.programs[0]?.folder ? `in ${o.command.folder || o.programs[0]!.folder}` : null].filter(Boolean).join(", ") || null);
+const noteOf = (o: PreviewOffer) => (o.step !== null ? [`first “${o.step}”`, ...o.programs.map((p) => p.name)].join(", then ") : o.programs.length > 1 ? o.programs.map((p) => p.name).join(", ") : [o.programs[0]?.command, o.command.folder || o.programs[0]?.folder ? `in ${o.command.folder || o.programs[0]!.folder}` : null].filter(Boolean).join(", ") || null);
 /** It is started outside of the app and only shown here. */
 const isElsewhere = (c: PreviewCommand | null) => c !== null && c.command === "" && c.port !== null && c.entry === undefined;
 
@@ -140,6 +140,8 @@ function HowToStart({ client, threadId, view, connected, onDone, onCancel }: { c
             onPick={(v) => {
               const picked = view.offers.find((o) => keyOf(o.command) === v)?.command;
               setOwn(picked === undefined);
+              // Ticked for the one before.
+              setAlso([]);
               setNow({ ...(picked ?? { command: "", folder: now.folder, port: null }), withFiles: now.withFiles });
             }}
           />
@@ -147,7 +149,7 @@ function HowToStart({ client, threadId, view, connected, onDone, onCancel }: { c
       )}
       {!own && known && known.programs.length > 0 && <Programs offer={known} />}
       {!own && known?.without.map((w) => <p key={w} className="text-sm text-quiet [overflow-wrap:anywhere]">{w}</p>)}
-      {!own && known?.step && <p className="text-sm text-quiet">“{known.step}” is wanted before this start. It is left out, as it can reach out of this computer. You can run it by hand once this runs.</p>}
+      {!own && (known?.step || ticked.some((o) => o.step)) && <p className="text-sm text-quiet">First runs “{known?.step ?? ticked.find((o) => o.step)?.step}”, as in VS Code. It can reach out of this computer, like webhooks and tunnels, and may end what uses the same ports. So this never starts by itself, only when you press Start. It runs until you stop it.</p>}
       {more.length > 0 && (
         <fieldset className="flex flex-col gap-1.5 text-sm">
           <legend className="pb-1.5">Start together with it</legend>
@@ -291,7 +293,7 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, termina
   const [pickedPart, setPickedPart] = useState<string | null>(null);
   const { parts } = view[side];
   const several = parts.length > 1;
-  const part = several ? (parts.find((p) => p.id === pickedPart) ?? parts[0]!) : null;
+  const part = several ? (parts.find((p) => p.id === pickedPart) ?? parts.find((p) => p.id === "step" && p.state === "running") ?? parts[0]!) : null;
   const now = part === null ? view[side] : ofPart(view[side], part);
   const [read, setRead] = useState<readonly string[]>([]);
   const [said, setSaid] = useState(false);
@@ -363,7 +365,7 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, termina
   const more = side === "now" && view.command !== null && (view.command.command !== "" || view.command.entry !== undefined) && (view.now.state === "starting" || view.now.state === "ready") ? beside(view.offers, [...parts, ...(view.command.entry === undefined ? [{ name: "", folder: view.command.folder }] : [])]) : [];
   const turn = (id: string, what: "stop" | "start", install = false) => void one.run(async () => void (await client.request("preview.part", { threadId, part: id, what, install })));
   const off = now.state === "off" || now.state === "failed" || part?.state === "ended";
-  const byHand = terminal === null || side === "before" ? null : () => void one.run(() => terminal(part?.id ?? null, off));
+  const byHand = terminal === null || side === "before" || (part?.step && part.id !== "step") ? null : () => void one.run(() => terminal(part?.id ?? null, off));
   const how = now.lines.find((l) => l.startsWith("$ "))?.slice(2) ?? null;
   const where = (part ?? parts[0])?.folder ?? view.command?.folder ?? "";
   const noBefore = view.beforeIs === null && view.before.state === "off";
@@ -378,8 +380,8 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, termina
             After
           </button>
         </div>
-        <button type="button" aria-pressed={place.phone} onClick={() => show({ phone: !place.phone })} className={toggled(place.phone)}>
-          Phone width
+        <button type="button" aria-pressed={place.phone} title="As wide as a phone" onClick={() => show({ phone: !place.phone })} className={toggled(place.phone)}>
+          Phone
         </button>
         <button type="button" aria-pressed={picking || picked !== null} disabled={now.state !== "ready"} title="Click something in the page to comment on it" onClick={pick} className={`${toggled(picking || picked !== null)} inline-flex items-center gap-1.5`}>
           <Icon name="comment" size={14} />
@@ -389,7 +391,7 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, termina
           Output
         </button>
         <form
-          className="ml-auto flex min-w-32 flex-1 items-center justify-end gap-0.5"
+          className="ml-auto flex min-w-40 flex-1 items-center justify-end gap-0.5"
           onSubmit={(e) => {
             e.preventDefault();
             const to = pageAddress(typed ?? at);
@@ -484,14 +486,6 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, termina
           )}
         </div>
       )}
-      {side === "now" && view.step !== null && !read.includes(view.step) && (
-        <Line onClose={() => setRead([...read, view.step!])}>
-          “{view.step}”, which the launch file wants before the start, was left out: it can reach out of this computer.{" "}
-          <button type="button" className="underline disabled:opacity-50" disabled={!connected || step.phase !== "ready"} onClick={() => void step.run(async () => (await client.request("preview.step", { threadId }), setPickedPart("step")))}>
-            Run it now
-          </button>
-        </Line>
-      )}
       {view[side].notes.filter((n) => !read.includes(n)).map((n) => (
         <Line key={n} onClose={() => setRead([...read, n])}>
           {n}
@@ -576,7 +570,7 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, termina
         })}
         {now.state === "ready" && now.port === null && part === null && <Output part={{ name: "The program", state: "running", lines: now.lines }} />}
         {part !== null && (!part.page || part.state === "ended") && part.state !== "failed" && <Output part={part} />}
-        {now.state !== "ready" && <NotThere now={now} side={side} elsewhere={isElsewhere(view.command)} noBefore={noBefore} busy={fix.busy} connected={connected} start={part !== null && view[side].state !== "failed" ? (install) => turn(part.id, "start", install) : start} change={change} askFix={askFix} how={how} where={where} byHand={byHand} />}
+        {now.state !== "ready" && <NotThere now={now} side={side} elsewhere={isElsewhere(view.command)} noBefore={noBefore} busy={fix.busy} connected={connected} start={part !== null && view[side].state !== "failed" ? (install) => (part.step ? void step.run(async () => void (await client.request("preview.step", { threadId }))) : turn(part.id, "start", install)) : start} change={change} askFix={askFix} how={how} where={where} byHand={byHand} before={view.step} step={part?.id === "step"} />}
       </div>
     </div>
   );
@@ -634,7 +628,7 @@ function Line({ tone = "quiet", onClose, children }: { tone?: "quiet" | "bad"; o
 
 const DOING = { off: "", copying: "Getting the files ready…", installing: "Installing the packages. This can take some minutes…", starting: "The page is starting…", ready: "", failed: "" };
 
-function NotThere({ now, side, elsewhere, noBefore, busy, connected, start, change, askFix, how, where, byHand }: { how: string | null; where: string; /** Null = no terminal here. */ byHand: (() => void) | null; now: PreviewSide; side: "now" | "before"; elsewhere: boolean; noBefore: boolean; busy: boolean; connected: boolean; start: (install?: boolean) => void; change: () => void; askFix: (what: string, words: string) => void }) {
+function NotThere({ now, side, elsewhere, noBefore, busy, connected, start, change, askFix, how, where, byHand, before, step }: { /** What runs first when it is started. */ before: string | null; /** It is about that step itself. */ step: boolean; how: string | null; where: string; /** Null = no terminal here. */ byHand: (() => void) | null; now: PreviewSide; side: "now" | "before"; elsewhere: boolean; noBefore: boolean; busy: boolean; connected: boolean; start: (install?: boolean) => void; change: () => void; askFix: (what: string, words: string) => void }) {
   const who = useWho();
   const slow = useSlow(now.state === "starting" ? now.startedAt : null);
   if (side === "before" && noBefore)
@@ -647,6 +641,7 @@ function NotThere({ now, side, elsewhere, noBefore, busy, connected, start, chan
   if (now.state === "off")
     return (
       <Blank title="The preview is off">
+        {before !== null && <p className="text-quiet">Start first runs “{before}”, then the programs.</p>}
         <Button look="main" disabled={!connected} onClick={() => start()}>
           Start it
         </Button>
@@ -656,7 +651,7 @@ function NotThere({ now, side, elsewhere, noBefore, busy, connected, start, chan
   if (now.state === "failed")
     return (
       <div className="flex w-full max-w-xl flex-col items-start gap-3 overflow-y-auto pt-4">
-        <h2 className="text-lg font-medium">The page is not there</h2>
+        <h2 className="text-lg font-medium">{step ? "The step before the start failed" : "The page is not there"}</h2>
         <p className="text-quiet">{now.problem}</p>
         {error !== null && <p className="font-mono text-sm text-bad [overflow-wrap:anywhere]">{error}</p>}
         {now.needs !== null && now.needs.command !== "" && <p className="font-mono text-xs text-quiet [overflow-wrap:anywhere]">{now.needs.command}</p>}

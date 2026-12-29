@@ -64,7 +64,7 @@ test("all apps: each with its own Python or node_modules, one start, one stop, o
   const first = await s.previews.get(s.id);
   assert.deepEqual([first.command, first.auto, first.offers[0]!.name], [null, false, "All apps"]);
   assert.deepEqual(first.offers[0]!.programs.map((p) => p.uses), ["shop-be/.venv", "shop-be/.venv", "shop-fe/node_modules"]);
-  assert.match(first.aside.join(), /2 only join a program that runs already, 1 needs something only the editor knows/);
+  assert.match(first.aside.join(), /1 only joins a program that runs already, 1 needs something only the editor knows/);
   await s.pick("All apps");
   assert.equal((await s.previews.get(s.id)).auto, true, "started once, it is remembered for the repo");
   await s.previews.start(s.id, "now");
@@ -85,18 +85,24 @@ test("all apps: each with its own Python or node_modules, one start, one stop, o
   assert.equal(s.db.prepare("SELECT count(*) n FROM preview_processes").get()!.n, 0);
 });
 
-test("the step before the start is never run by itself; run by a click it opens no window, and what it leaves running ends too", async (t) => {
+test("a start with a step before it, like F5 in an editor: one press runs the step, then the programs; its pages are there too, no window opens, and all ends together", async (t) => {
   const s = await setup(t);
+  s.put("web/package.json", "{}");
+  s.put("web/index.html", "<h1>Front of the step</h1>");
   await s.pick("Prep + Django + Worker");
   await assert.rejects(s.previews.step(s.id), /Start the programs first/);
-  await s.previews.start(s.id, "now");
-  let v = await s.when((x) => x.now.state === "ready", "the page");
-  assert.deepEqual([v.step, existsSync(join(s.root, "prep.pid"))], ["Prep", false]);
+  let v = await s.previews.get(s.id);
+  assert.deepEqual([v.step, v.auto], ["Prep", false], "never by itself");
+  assert.match(((await s.previews.address(s.id)) as { problem: string }).problem, /user has to start this/, "nor by an agent");
   const windows = () => execFileSync("ps", ["-axo", "command="], { encoding: "utf8" }).split("\n").filter((l) => /\/(Terminal|iTerm2)\.app\/Contents\/MacOS|window-was-opened/.test(l)).length;
   const before = windows();
-  await s.previews.step(s.id);
-  v = await s.when((x) => x.now.parts.some((p) => p.step && p.state === "ended"), "the step to end");
+  await s.previews.start(s.id, "now");
+  v = await s.when((x) => x.now.parts.some((p) => p.name === "web" && p.state === "ready") && s.part(x, "Django")?.state === "ready" && s.part(x, "Worker").lines.length > 1, "all of it");
   assert.match(s.part(v, "Prep").lines.join("\n"), /prep begins[\s\S]*prep done/);
+  assert.equal(s.part(v, "Prep").state, "ended");
+  assert.match(await body(s.part(v, "web").port!), /Front of the step/);
+  assert.equal(v.now.port, s.part(v, "web").port, "the app's page is shown first");
+  assert.match(await body(v.now.port!, `/__z7/at/${s.be}/api`), /django/, "and finds the backend");
   assert.match(v.now.notes.join(), /Prep wanted to open .*Terminal.*That was held back/);
   for (const what of ["Terminal", "iTerm2", "VS Code", "a page in the browser"]) assert.ok(v.now.notes.join().includes(what), what);
   assert.equal(windows(), before, "no window");
@@ -105,6 +111,31 @@ test("the step before the start is never run by itself; run by a click it opens 
   assert.ok(s.left().includes(tunnel));
   await s.previews.stop(s.id);
   await until(() => !isAlive(tunnel) && s.left().length === 0, "all to end");
+
+  // It fails: said, and the programs start all the same. Then once more.
+  s.put("prep-fails", "");
+  await s.previews.start(s.id, "now");
+  v = await s.when((x) => s.part(x, "Django")?.state === "ready", "the program");
+  assert.deepEqual([s.part(v, "Prep").state, s.part(v, "Prep").problem?.slice(0, 29)], ["failed", "This step ended with an error"]);
+  rmSync(join(s.root, "prep-fails"));
+  await s.previews.step(s.id);
+  await s.when((x) => s.part(x, "Prep")?.state === "ended" && s.part(x, "web")?.state === "ready", "the step to work");
+});
+
+test("a page that only a step starts and that goes on running, as for a browser entry of an editor", async (t) => {
+  const s = await setup(t);
+  s.put("web/package.json", "{}");
+  s.put("web/index.html", "<h1>Kept by a watcher</h1>");
+  s.put(".vscode/launch.json", JSON.stringify({ configurations: [{ name: "Chrome", type: "chrome", request: "launch", url: "http://localhost:3999", preLaunchTask: "serve" }] }));
+  s.put(".vscode/tasks.json", JSON.stringify({ tasks: [{ label: "serve", type: "shell", command: "echo is-there; exec python3 -m http.server --bind 127.0.0.1 0", options: { cwd: "${workspaceFolder}/web" }, isBackground: true, problemMatcher: { background: { endsPattern: "is-there" } } }] }));
+  await s.pick("Chrome");
+  await s.previews.start(s.id, "now");
+  const v = await s.when((x) => s.part(x, "web")?.state === "ready", "its page");
+  assert.match(await body(v.now.port!), /Kept by a watcher/);
+  assert.equal(s.part(v, "serve").state, "ended");
+  assert.match((await s.previews.byHand(s.id, "step")).text, /^echo is-there; exec python3/);
+  await s.previews.stop(s.id);
+  await until(() => s.left().length === 0, "it to end");
 });
 
 test("a port that is taken: it moves and says who asks there; one program that fails is said and the others go on", async (t) => {

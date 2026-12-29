@@ -312,7 +312,7 @@ export interface PreviewOffer {
   command: PreviewCommand;
   programs: PreviewProgram[];
   page: boolean;
-  /** A step the launch file wants before. It is never run by itself. */
+  /** A step the launch file wants before: it runs first. Such a start is only made by the user, never by itself. */
   step: string | null;
   /** One line each about what "All apps" leaves out. */
   without: string[];
@@ -325,7 +325,7 @@ export interface PreviewPart {
   /** `running` = it has no page. `ended` = it was done by itself, or the user stopped it. */
   state: "starting" | "ready" | "running" | "ended" | "failed";
   page: boolean;
-  /** The step from before the start, which the user ran by hand. */
+  /** The step from before the start (id "step"), or a page of something it left running. */
   step: boolean;
   port: number | null;
   address: string | null;
@@ -366,7 +366,7 @@ export interface PreviewView {
   asks: { folder: string; choices: PythonChoice[] } | null;
   /** Folders whose Python the user picked. */
   pythons: { folder: string; picked: string; choices: PythonChoice[] }[];
-  /** The step before the start that was left out and can be run by hand now. */
+  /** The step that runs before what is picked. */
   step: string | null;
   /** It may start without a click: the user started it before, and it shows a page. */
   auto: boolean;

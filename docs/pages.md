@@ -440,7 +440,14 @@ No mode of its own any more, a tab in every chat of a repo with a page. Live pre
 - Which Python (`backend/src/workspace/pythons.ts`), the same for the preview, agents' commands and the user's terminal: the one the
   launch file names, the nearest up from the folder, the only one there is. Several and none belongs: asked once per folder.
 - Nothing opens a window: the lock refuses it, and stand-ins for `open`, `osascript`, `code` note what was wanted, so the page can say it.
-  A step the launch file wants before the start (it can open terminals, start tunnels) runs only by a click, with its output here.
+  Steps the launch file wants before (`preLaunchTask`, of a group and of its entries, with `dependsOn`) run first, as in an editor, with their
+  output here. They can reach out of this computer (tunnels, webhooks), so such a start is only ever the user's own press of Start: never by
+  itself, never by an agent, and it does not end after 10 minutes unseen. A step that fails is said and the programs start all the same.
+  A watcher (`isBackground`) counts as done when it says it is ready. What steps leave running ends with Stop; its pages are found by their
+  ports and shown too, an app's page first.
+- Launch files: Python, Node, terminal commands, browsers (they say which page), Go, Ruby, PHP, .NET, Rust, C and C++, Dart and Flutter, bash.
+  Entries that only join a debugger are left out, unless a step starts something. Tasks that start something ("Start …", "dev", "up") are
+  offered too, not those that build, test or stop. No breakpoints; `postDebugTask` is not run.
 - A file with secrets the launch file names is only handed to the program: its values are not shown, logged or given to Claude.
 - Edge: no web page in this repo; server fails (show its last lines); slow start; port taken; crashes later; page
   refuses to be shown inside another page; dev server is left behind at stop, chat delete and quit (it must not be);

@@ -43,10 +43,40 @@ test("each kind of entry as a plain program; what only an editor can do is left 
   assert.equal(words({ type: "pwa-node", program: "${workspaceFolder}/server.js", runtimeArgs: ["--inspect"], args: ["x"] }), "node --inspect @/server.js x");
   assert.equal(words({ type: "node", runtimeExecutable: "npm", runtimeArgs: ["run", "dev"] }), "npm run dev");
   assert.equal(words({ type: "node-terminal", command: "npm run dev" }), "npm run dev");
-  assert.deepEqual([words({ type: "debugpy", request: "attach" }), words({ type: "debugpy", program: "${file}" }), words({ type: "debugpy", module: "x", args: ["${input:date}"] }), words({ type: "lldb", program: "x" }), words({ type: "python" })], ["attach", "asks", "asks", "kind", "kind"]);
+  assert.deepEqual([words({ type: "debugpy", request: "attach" }), words({ type: "debugpy", program: "${file}" }), words({ type: "debugpy", module: "x", args: ["${input:date}"] }), words({ type: "extensionHost" }), words({ type: "python" })], ["attach", "asks", "asks", "kind", "kind"]);
   assert.equal(leftOutText([{ name: "a", why: "attach" }, { name: "b", why: "attach" }, { name: "c", why: "asks" }]), "Left out from the launch file: 2 only join a program that runs already, 1 needs something only the editor knows, like the open file.");
   const two = launch(t, { configurations: [{ name: "x", type: "node", request: "launch", program: "a.js" }, { name: "x", type: "node", request: "launch", program: "b.js" }] });
   assert.deepEqual(two.entries.map((e) => e.name), ["x", "x (2)"], "the same name twice stays two");
+});
+
+test("other languages, settings and choices of the folder", (t) => {
+  const words = (c: object) => ((p) => (typeof p === "object" ? `${p.cwd} ${p.words}` : p))(one(t, c));
+  assert.equal(words({ type: "go", program: "${workspaceFolder}/cmd/api", args: ["-v"] }), "@/cmd/api go run . -v");
+  assert.equal(words({ type: "go", program: "${workspaceFolder}/cmd/api", cwd: "${workspaceFolder}" }), "@ go run ./cmd/api");
+  assert.equal(words({ type: "go", mode: "test", program: "x" }), "kind");
+  assert.equal(words({ type: "php", runtimeArgs: ["-S", "localhost:8080"] }), "@ php -S localhost:8080");
+  assert.equal(words({ type: "rdbg", script: "bin/rails", args: ["server"], useBundler: true }), "@ bundle exec ruby bin/rails server");
+  assert.equal(words({ type: "coreclr", program: "${workspaceFolder}/bin/Shop.dll" }), "@ dotnet @/bin/Shop.dll");
+  assert.equal(words({ type: "dotnet", projectPath: "${workspaceFolder}/Shop.csproj" }), "@ dotnet run --project @/Shop.csproj");
+  assert.equal(words({ type: "lldb", cargo: { args: ["build", "--bin=shop"] }, args: ["x"] }), "@ cargo run --bin=shop -- x");
+  assert.equal(words({ type: "cppdbg", program: "${workspaceFolder}/a.out" }), "@ @/a.out");
+  const { top, put } = folder(t);
+  put(".vscode/settings.json", '{ "shop.port": 81, /* c */ }');
+  put(".vscode/launch.json", JSON.stringify({ inputs: [{ id: "how", type: "pickString", options: ["fast", "slow"] }], configurations: [{ name: "a", type: "node", request: "launch", program: "a.js", args: ["${config:shop.port}", "${input:how}"] }, { name: "b", type: "node", request: "launch", program: "a.js", args: ["${config:nope}"] }] }));
+  const read = readLaunch(join(top, ".vscode/launch.json"), top, "l:");
+  assert.deepEqual([read.entries.map((e) => e.programs[0]!.words!.join(" ")), read.leftOut], [["node a.js 81 fast"], [{ name: "b", why: "asks" }]]);
+});
+
+test("steps: of a group and of its entries, before an entry that only joins, before a browser, and tasks that start something", (t) => {
+  const { top, put } = folder(t);
+  put(".vscode/launch.json", JSON.stringify({ configurations: [{ name: "api", type: "node", request: "launch", program: "a.js", preLaunchTask: "db up" }, { name: "join", type: "node", request: "attach", port: 1 }, { name: "join2", type: "node", request: "attach", preLaunchTask: "all" }, { name: "web", type: "chrome", request: "launch", url: "http://localhost:3000", preLaunchTask: "npm: dev" }], compounds: [{ name: "both", preLaunchTask: "gen", configurations: ["api", "join"] }, { name: "joins", configurations: ["join"] }] }));
+  put(".vscode/tasks.json", JSON.stringify({ tasks: [{ label: "db up", command: "x" }, { label: "all", command: "x" }, { label: "gen", command: "x" }, { type: "npm", script: "dev", isBackground: true, problemMatcher: { background: { endsPattern: "ready" } } }, { label: "Start everything", type: "shell", command: "./up.sh" }, { label: "Stop everything", command: "x" }, { label: "Run build", command: "x" }] }));
+  const { entries, leftOut } = readLaunch(join(top, ".vscode/launch.json"), top, "l:");
+  assert.deepEqual(entries.map((e) => [e.name, e.programs.length, e.steps.join()]), [["both", 1, "gen,db up"], ["api", 1, "db up"], ["join2", 0, "all"], ["web", 1, "npm: dev"]]);
+  assert.deepEqual(leftOut.map((l) => l.name), ["join", "joins"]);
+  const plans = findApps({ root: top, own: null, listed: [] }).plans;
+  assert.deepEqual(plans.filter((p) => p.parts.length === 0).map((p) => [p.name, p.step]), [["join2", "all"], ["web", "npm: dev"], ["Start everything", "Start everything"]]);
+  assert.deepEqual(readTask(join(top, ".vscode/tasks.json"), top, "npm: dev", "/bin/sh")!.map((x) => [x.words.join(" "), x.background]), [["npm run dev", { ready: "ready" }]]);
 });
 
 test("a step is read with the ones it needs; it is only a command, however its window should look", (t) => {
@@ -71,10 +101,11 @@ test("a project of several repos: its launch entries, apps in the repos inside i
     "app: shop-fe (start): shop-fe (start)*",
     "app: shop-be: shop-be*",
     "app: dash: dash*",
+    "launch: Stack + join (step): ",
     "launch: Worker: Worker",
     "launch: Beat: Beat",
   ]);
-  assert.deepEqual(leftOut.map((l) => `${l.name}: ${l.why}`), ["Join Django: attach", "This file: asks", "Stack + join: attach"]);
+  assert.deepEqual(leftOut.map((l) => `${l.name}: ${l.why}`), ["Join Django: attach", "This file: asks"]);
   assert.deepEqual(plans[1]!.parts.map((p) => [p.folder, p.port, basename(p.envFile!)]), [["shop-be", 8000, ".env"], ["shop-be", null, ".env"]]);
   // Nothing is left out in silence: what stands beside, a program of the launch file, and an app that was never installed.
   const without = () => findApps({ root, own: null, listed }).plans.find((p) => p.kind === "all")!;

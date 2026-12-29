@@ -38,6 +38,8 @@ open http://localhost:4040 || true
 /usr/bin/open -a Terminal || true
 nohup sleep 600 >/dev/null 2>&1 &
 echo $! > prep.pid
+[ -d web ] && (cd web && exec nohup python3 -m http.server --bind 127.0.0.1 0 >/dev/null 2>&1) &
+[ -f prep-fails ] && exit 3
 echo "prep done"
 `;
 const MANAGE = `

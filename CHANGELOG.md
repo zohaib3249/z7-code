@@ -13,6 +13,7 @@ What is new in each version of Z7 Code, the newest first.
 - **Search by meaning.** Agents and you find code without its exact name: other words for the same thing, small typing mistakes, and always the closest when nothing fits.
 - **What each API takes and gives back,** which pages ask for it, what a page asks for, which data nobody reads and which APIs nobody calls. A frontend and a backend in one folder are linked by themselves; two repos or worktrees are put together with one pick.
 - **Several previews at once.** Tick everything that should start together, start another beside what runs, and stop or start each by itself.
+- **Your VS Code launch file with one press.** Pick an entry and everything it starts comes up, also what it runs before, like tunnels, webhooks and the frontend. Works for Python, Node, Go, Ruby, PHP, .NET, Rust, C++ and Flutter entries, and for start tasks.
 - **A terminal from the preview.** One press runs the app in a terminal, in the right folder and with the same command. When a page does not start, its error stands on top.
 - **MCP servers show what is in them:** their tools, whether they work, the error when they don't, and the last uses in chats with success or failure.
 

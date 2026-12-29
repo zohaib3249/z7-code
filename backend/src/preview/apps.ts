@@ -2,7 +2,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import type { PreviewCommand } from "../../../shared/work.ts";
 import { APP_FILE, guessAll, portIn, repoAbove, showsPage, wordsOf } from "./command.ts";
-import { hasLaunch, type LaunchProgram, type LeftOut, readLaunch } from "./launch.ts";
+import { hasLaunch, type LaunchProgram, type LeftOut, readLaunch, readTask, startTasks } from "./launch.ts";
 
 // All that can be started in a folder: also in repos inside it and in folders git leaves out.
 
@@ -31,7 +31,7 @@ export interface Plan {
   parts: Part[];
   step: string | null;
   /** Where the step is written down, and the folder it is for. */
-  stepIn: { file: string; workspace: string } | null;
+  stepIn: { file: string; workspace: string; names: string[] } | null;
   /** Of "All apps": what is not in it. */
   without: Without[];
 }
@@ -103,12 +103,18 @@ export function findApps({ root, own, listed }: { root: string; own: string | nu
   for (const [from, folder] of [...launches.map((f) => [root, f] as const), ...elsewhere.map((f) => [own!, f] as const)]) {
     const file = join(from, folder, ".vscode", "launch.json");
     const workspace = join(root, folder);
+    const tasks = join(from, folder, ".vscode", "tasks.json");
     const read = readLaunch(file, workspace, `launch:${folder}`);
     leftOut.push(...read.leftOut);
     for (const e of read.entries) {
       const parts = launchParts(root, e.programs);
-      if (parts.length === 0) leftOut.push({ name: e.name, why: "kind" });
-      else launched.push({ id: e.id, kind: "launch", name: folder === "" ? e.name : `${e.name} (${folder})`, command: { command: "", folder: "", port: null, withFiles: true, entry: e.id }, parts, step: e.step, stepIn: e.step === null ? null : { file: join(from, folder, ".vscode", "tasks.json"), workspace }, without: [] });
+      if (parts.length === 0 && e.steps.length === 0) leftOut.push({ name: e.name, why: "kind" });
+      else launched.push({ id: e.id, kind: "launch", name: folder === "" ? e.name : `${e.name} (${folder})`, command: { command: "", folder: "", port: null, withFiles: true, entry: e.id }, parts, step: e.steps.length === 0 ? null : e.steps.join(", "), stepIn: e.steps.length === 0 ? null : { file: tasks, workspace, names: e.steps }, without: [] });
+    }
+    for (const name of startTasks(tasks, read.entries.flatMap((e) => e.steps))) {
+      if (readTask(tasks, workspace, name, "/bin/sh") === null) continue;
+      const id = `task:${folder}#${name}`;
+      launched.push({ id, kind: "launch", name: folder === "" ? name : `${name} (${folder})`, command: { command: "", folder: "", port: null, withFiles: true, entry: id }, parts: [], step: name, stepIn: { file: tasks, workspace, names: [name] }, without: [] });
     }
   }
   const pages = launched.filter((p) => p.parts.some((x) => x.page));

@@ -3,7 +3,6 @@ import { basename, join } from "node:path";
 import type { Api } from "./apis.ts";
 import { groupsOf } from "./groups.ts";
 import type { Sym } from "./store.ts";
-import { inWords } from "./store.ts";
 import { isTestFile, langOf } from "./types.ts";
 import type { User, View } from "./view.ts";
 
@@ -138,8 +137,8 @@ export function overview(view: View, folder: string, named: readonly string[], w
     list("Folders, with how many files", folders(view, 20)),
     list("It starts in", starts(view)),
     list("Used most", mostUsed(view, 12).map(({ s }) => s.name)),
-    'One folder or file: `path`. One of these groups: do "find" with `group`. All APIs or pages: do "apis".',
-  ].filter(Boolean).join("\n\n");
+    'One folder or file: `path`. One of these groups: do "find" with `group`. All APIs: do "apis". Pages with the APIs they ask for: do "pages". All files: do "tree".',
+  ].filter(Boolean).join("\n");
 }
 export const apiText = (a: Pick<Api, "verb" | "path" | "page">): string => `${a.page ? "page " : a.verb === "" ? "" : `${a.verb} `}${a.path}`;
 export const answerOf = (a: Api): string => a.answer.replace(/#(list|detail)$/, "");
@@ -168,40 +167,25 @@ function answersAt(view: View, most: number): string[] {
   ].filter(Boolean);
 }
 
-const MOST_APIS = 80;
-/** By their address. `words` = a part of it, or who answers. Only a few: with where they stand. */
-export function apiList(view: View, words: string, kind: string): string {
-  const parts = words.toLowerCase().split(/\s+/).filter(Boolean);
-  const verb = parts.find((p) => /^(get|post|put|patch|delete)$/.test(p));
-  const rest = parts.filter((p) => p !== verb);
-  const pages = kind === "pages";
-  let all = view.apis().filter((a) => (kind === "" || a.page === pages) && (verb === undefined || a.verb === "" || a.verb.toLowerCase().includes(verb)));
-  const said = rest.join(" ");
-  const asked = said.startsWith("/") ? view.addresses.answers({ path: "", by: null, how: "asks", name: said, on: verb?.toUpperCase() ?? "", line: 0 }) : [];
-  if (asked.length > 0 && !all.some((a) => a.path.toLowerCase().startsWith(`${said}/`))) all = asked;
-  else if (rest.length > 0) all = all.filter((a) => rest.every((p) => `${a.path} ${answerOf(a)}`.toLowerCase().includes(p)));
-  if (all.length === 0) return view.apis().length === 0 ? "This code answers under no address that the map knows." : `No address here has ${JSON.stringify(words)} in it. Without \`words\` you get all of them.`;
-  const few = all.length <= 6;
-  const line = (a: Api): string => {
-    const who = [...new Set(a.users.map((u) => (u.by === null ? basename(u.path) : fullName(view, view.byId.get(u.by)!))))];
-    const at = a.handlers[0];
-    const by = at && a.handlers.length === 1 ? fullName(view, at) : answerOf(a);
-    return `${apiText(a)}${by ? ` → ${by}` : ""}${few ? ` (${at ? placeOf(at) : `${a.file}:${a.line}`})` : ""}${who.length > 0 ? ` ← ${who.slice(0, few ? 12 : 3).join(", ")}${who.length > (few ? 12 : 3) ? ` and ${who.length - (few ? 12 : 3)} more` : ""}` : ""}`;
-  };
-  return `${all.slice(0, MOST_APIS).map((a) => `- ${line(a)}`).join("\n")}${all.length > MOST_APIS ? `\n${all.length - MOST_APIS} more. Give \`words\`, for example a part of the address.` : ""}\n→ who answers, ← who asks for it here.${few ? "" : " Where one stands: do \"show\" with its name, or ask for less."}`;
+/** No blank lines and no signs before a line: whoever reads it pays for each letter. */
+export const block = (title: string, all: readonly string[]) => (all.length === 0 ? "" : `${title}:\n${all.join("\n")}`);
+/** Each file once, with what was found in it below. */
+export function byFile(view: View, all: readonly Sym[]): string {
+  const files = new Map<string, Sym[]>();
+  for (const s of all) files.set(s.path, [...(files.get(s.path) ?? []), s]);
+  return [...files].map(([path, inside]) => (inside.length === 1 ? lineOf(view, inside[0]!) : `${path}\n${inside.map((s) => ` ${lineOf(view, s).slice(path.length + 1)}`).join("\n")}`)).join("\n");
 }
-export const block = (title: string, all: readonly string[]) => (all.length === 0 ? "" : `${title}:\n${all.map((l) => `- ${l}`).join("\n")}`);
 
 const MOST_IN_FOLDER = 60;
 function inFolder(view: View, within: string): string {
   const at = within.replace(/^\.?\/+|\/+$/g, "");
   if (view.files.has(at)) return outline(view, at);
   const files = [...view.files].filter((f) => f.startsWith(`${at}/`)).sort();
-  if (files.length === 0) return `There is no code in ${JSON.stringify(within)}. Give a folder or a file from the top of the repo.`;
+  if (files.length === 0) return `There is no code in ${JSON.stringify(within)}. Give a folder or a file from the top of the repo, or do "tree" for files that are no code.`;
   const lines = files.slice(0, MOST_IN_FOLDER).map((f) => {
     const top = (view.byFile.get(f) ?? []).filter((s) => s.parent === null && s.kind !== "route" && (s.open || s.kind !== "constant"));
     const names = top.slice(0, 12).map((s) => s.name).join(", ");
-    return `${f}${names ? `: ${names}${top.length > 12 ? ` and ${top.length - 12} more` : ""}` : ""}${view.docOf(f) ? ` — ${firstLine(view.docOf(f), 100)}` : ""}`;
+    return `${f.slice(at.length + 1)}${names ? `: ${names}${top.length > 12 ? ` and ${top.length - 12} more` : ""}` : ""}${view.docOf(f) ? ` — ${firstLine(view.docOf(f), 100)}` : ""}`;
   });
   return `${block(`${at}/, ${files.length} files`, lines)}${files.length > MOST_IN_FOLDER ? `\n${files.length - MOST_IN_FOLDER} more. Look into a folder inside of it.` : ""}`;
 }
@@ -215,7 +199,7 @@ export function outline(view: View, path: string): string {
     return n;
   };
   const shown = all.filter((s) => depth(s) < 2 && !(s.kind === "constant" && s.parent !== null && !s.doc)).slice(0, 150);
-  const lines = shown.map((s) => `${"  ".repeat(depth(s))}- ${s.line}-${s.end} ${s.kind}: ${s.kind === "route" ? `${s.name}${s.note ? ` → ${s.note}` : ""}` : s.sign}${firstLine(s.doc) ? ` — ${firstLine(s.doc)}` : ""}`);
+  const lines = shown.map((s) => `${" ".repeat(depth(s))}${s.line}-${s.end} ${s.kind}: ${s.kind === "route" ? `${s.name}${s.note ? ` → ${s.note}` : ""}` : s.sign}${firstLine(s.doc) ? ` — ${firstLine(s.doc)}` : ""}`);
   const inside = [...new Set(view.importsOf(path).flatMap((i) => (i.from === "=" ? [] : view.filesOf(i))))].filter((f) => f !== path);
   const outside = [...new Set(view.importsOf(path).flatMap((i) => (i.from === "=" || view.filesOf(i).length > 0 ? [] : [i.from])))];
   const users = view.importersOf(path);
@@ -225,7 +209,7 @@ export function outline(view: View, path: string): string {
     inside.length > 0 ? `It imports from this repo: ${inside.slice(0, 30).join(", ")}` : "",
     outside.length > 0 ? `It imports from outside: ${outside.slice(0, 30).join(", ")}` : "",
     users.length > 0 ? `Imported by ${users.length}: ${users.slice(0, 30).join(", ")}${users.length > 30 ? " …" : ""}` : "No other file imports it.",
-  ].filter(Boolean).join("\n\n");
+  ].filter(Boolean).join("\n");
 }
 
 /** One that is asked for by name: "Orders.save", "save", or with its file "src/orders.py:save" or "src/orders.py:12". */
@@ -245,22 +229,6 @@ export function byName(view: View, asked: string): Sym[] {
   // A class and its constructor have one name: the class is meant.
   const all = (exact.length > 0 ? exact : found).filter((s) => !(s.kind === "method" && s.parent !== null && view.byId.get(s.parent)?.name === s.name));
   return all.sort((a, b) => Number(isTestFile(a.path)) - Number(isTestFile(b.path)) || Number(a.parent !== null) - Number(b.parent !== null) || b.open - a.open || a.path.localeCompare(b.path));
-}
-
-/** The best first: the name itself, then those with all words in the name, then what is said about them. */
-export function search(view: View, words: string, most: number): Sym[] {
-  const parts = [...new Set(inWords(words).toLowerCase().split(" ").filter((w) => w.length > 1))].slice(0, 12);
-  if (parts.length === 0) return [];
-  const same = view.named(words.trim());
-  const found = view.search(parts.map((w) => `"${w}"*`).join(" OR "), most * 6);
-  const worth = (s: Sym, i: number) => {
-    const name = inWords(s.name).toLowerCase();
-    const hits = parts.filter((p) => name.includes(p)).length;
-    const about = parts.filter((p) => !name.includes(p) && `${s.doc} ${s.note} ${s.path}`.toLowerCase().includes(p)).length;
-    return hits * 10 + about * 5 - i / found.length - (isTestFile(s.path) ? 12 : 0) - (s.kind === "constant" ? 3 : 0) + (s.open ? 1 : 0) + (s.parent === null ? 2 : 0) + (s.kind === "class" || s.kind === "component" || s.kind === "widget" ? 1 : 0);
-  };
-  const ranked = found.map((s, i) => ({ s, n: worth(s, i) })).sort((a, b) => b.n - a.n).map((x) => x.s);
-  return [...new Map([...same, ...ranked].map((s) => [`${s.path}:${s.id}`, s])).values()].slice(0, most);
 }
 
 export function userLines(view: View, users: readonly User[], most: number): string[] {

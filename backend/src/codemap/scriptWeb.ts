@@ -2,6 +2,7 @@ import type { Node } from "web-tree-sitter";
 import { PAGE } from "./apis.ts";
 import { commentAbove, field, is, kids, oneLine, type Out, unquoted, VERBS } from "./core.ts";
 import { joinPath } from "./paths.ts";
+import type { scriptShapes } from "./scriptShapes.ts";
 
 // The web frameworks of JavaScript and TypeScript. On the server: Express, Hono, Fastify, Koa, Elysia, Nest, hapi, tRPC. In the
 // browser: the routers of React, Vue, Angular and TanStack, links, and every way a page asks for an address.
@@ -10,6 +11,7 @@ import { joinPath } from "./paths.ts";
 export interface ScriptTools {
   called(n: Node | null): { name: string; on: string };
   walk(n: Node, by: number | null): void;
+  shapes: ReturnType<typeof scriptShapes>;
 }
 
 const FUNCTIONS = ["arrow_function", "function_expression", "generator_function", "function"];
@@ -21,7 +23,7 @@ const FETCH = /^(\$?fetch|ofetch|useFetch|useLazyFetch|\$api|useSWR\w*|useApi\w*
 const PAGE_KEYS = ["element", "component", "Component", "children", "lazy", "loadComponent", "loadChildren", "redirectTo", "redirect", "components", "errorElement"];
 const GO = /^(push|replace|navigate|redirect|permanentRedirect|prefetch|navigateByUrl|navigateTo|goto)$/;
 
-export function scriptWeb(out: Out, { called, walk }: ScriptTools) {
+export function scriptWeb(out: Out, { called, walk, shapes }: ScriptTools) {
   const texts = new Map<string, string>();
   const servers = new Set<string>();
   const clients = new Set<string>();
@@ -225,6 +227,10 @@ export function scriptWeb(out: Out, { called, walk }: ScriptTools) {
         const verb = /^(all|route|use)$/.test(name) ? "" : name === "ws" || name === "websocket" ? "WEBSOCKET" : name;
         let me: number | null = by;
         for (const p of paths) if (!p.startsWith("@") || /[A-Z]/.test(p)) me = out.route(by, { verb, path: p || "/", node: n, body: fn, doc: commentAbove(n.parent ?? n, ["comment"]), note: handler(last), sign: oneLine(out.text.slice(n.startIndex, Math.min(fn?.startIndex ?? n.endIndex, n.startIndex + 300))), group });
+        if (me !== null && me !== by) {
+          if (fn) shapes.server(fn, me);
+          shapes.checks(args.slice(1), me);
+        }
         if (chain) walk(field(what!, "object")!, by);
         for (const a of args) {
           if (fn && a === last) walkFn(fn, me);
@@ -291,6 +297,7 @@ export function scriptWeb(out: Out, { called, walk }: ScriptTools) {
     }
 
     // It asks for an address.
+    const before = out.uses.length;
     const text = textOf(first);
     if (isAddress(text)) {
       const last_ = root.split(".").at(-1)!;
@@ -309,6 +316,7 @@ export function scriptWeb(out: Out, { called, walk }: ScriptTools) {
       // React Navigation: navigate("Home")
       else if (is(b, "string") && name !== "redirect" && /^[A-Z]\w+$/.test(unquoted(b.text)) && /navigation|nav$/i.test(root)) out.ask(by, "PAGE", `/${unquoted(b.text)}`, n);
     }
+    if (out.uses.slice(before).some((u) => u.how === "asks" && u.on !== "PAGE")) shapes.asks(n, by, name);
     // TanStack Router: createFileRoute("/posts/$id")({ component })
     if (name === "" && is(what, "call_expression") && called(field(what, "function")).name === "createFileRoute") {
       const path = textOf(argsOf(what)[0]);

@@ -62,7 +62,7 @@ export function soleFile(text: string, lang: "vue" | "svelte" | "astro", name: s
         if (path) uses.push({ by: 0, how: "asks", name: path, line: lineOf(m.index), on: "PAGE" });
       }
       const component0 = symbols[0]!.name;
-      return { ...file, symbols, uses, joins: file.joins.map((j) => ({ ...j, by: shift(j.by) })), imports: [...file.imports.filter((i) => i.as !== "default"), { from: "=", name: component0, as: "default", line: 1, out: true }] };
+      return { ...file, symbols, uses, joins: file.joins.map((j) => ({ ...j, by: shift(j.by) })), shapes: file.shapes.map((x) => ({ ...x, by: shift(x.by) })), reads: [...file.reads.map((r) => ({ ...r, by: shift(r.by) })), { by: 0, names: [...new Set([...page.matchAll(/\.([A-Za-z_]\w*)|\[["'](\w+)["']\]/g)].map((m) => (m[1] ?? m[2])!))] }], imports: [...file.imports.filter((i) => i.as !== "default"), { from: "=", name: component0, as: "default", line: 1, out: true }] };
     },
   };
 }

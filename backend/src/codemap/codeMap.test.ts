@@ -44,7 +44,7 @@ function home(t: TestContext) {
     map.stop();
     rmSync(root, { recursive: true, force: true });
   });
-  const tool = codeMapTool({ map, here: () => ({ title: "shop", folder: repo }), others: () => [{ title: "copy", folder: join(root, "copy") }], mayRead: (p) => !closed.has(p) });
+  const tool = codeMapTool({ map, here: () => ({ title: "shop", folder: repo }), others: () => [{ title: "copy", folder: join(root, "copy") }], linked: () => [], mayRead: (p) => !closed.has(p) });
   const ask = async (given: Record<string, string>) => String(await tool.run(given, "1", undefined));
   return { root, repo, put, git, map, ask, on, closed };
 }
@@ -54,12 +54,12 @@ test("only the repo's own files are in it, and names are followed through other 
   const all = await ask({ do: "overview" });
   assert.match(all, /^4 files of code/);
   assert.match(all, /Made with React/);
-  assert.match(await ask({ do: "show", name: "withTax" }), /Adds the tax[\s\S]*Used here:\n- src\/Bill\.tsx:2 Bill calls it/);
+  assert.match(await ask({ do: "show", name: "withTax" }), /Adds the tax[\s\S]*Used here:\nsrc\/Bill\.tsx:2 Bill calls it/);
   await assert.rejects(ask({ do: "show", name: "fromOutside" }), /Nothing is called/);
   await assert.rejects(ask({ do: "show", name: "from_venv" }), /Nothing is called/);
-  assert.match(await ask({ do: "reach", name: "withTax" }), /Tests that reach it:\n- src\/bill\.test\.ts/);
+  assert.match(await ask({ do: "reach", name: "withTax" }), /Tests that reach it:\nsrc\/bill\.test\.ts/);
   assert.match(await ask({ do: "uses", name: "unused" }), /^Nothing in this code uses unused/);
-  assert.match(await ask({ do: "find", words: "tax" }), /^- src\/money\.ts:2 function: /);
+  assert.match(await ask({ do: "find", words: "tax" }), /^src\/money\.ts:2 function: /);
 });
 
 test("what is changed, renamed, deleted or ignored later is right in the next answer", async (t) => {
@@ -227,7 +227,7 @@ test("a damaged file of the map is made anew, and one that can't be made stops n
 test("the page gets the files with their links, one file, and one part with who uses it", async (t) => {
   const { map, repo } = home(t);
   const registry = new MethodRegistry();
-  registerCodeMapMethods(registry, map, async () => [{ path: repo, repo: "shop", branch: "main", here: true, main: true, chats: [], threadId: "t" }]);
+  registerCodeMapMethods(registry, map, { places: async () => [{ path: repo, repo: "shop", branch: "main", here: true, main: true, chats: [], threadId: "t", linked: null, together: [] }], linked: () => [], choices: () => [], link: () => {} });
   const call = async <M extends keyof CodeMapMethods>(method: M, params: CodeMapMethods[M]["params"]) => {
     const said = await registry.call(method, params);
     if (!said.ok) throw new Error(said.error.message);
@@ -254,14 +254,14 @@ test("the APIs by their address, and nothing in an answer that was not asked for
   assert.match(all, /What is in it: data shapes 1, components 1\./);
   assert.match(all, /APIs, 1 in all, 1 of them asked for by other code here: \/api\/bills \(1\)\./);
   assert.doesNotMatch(all, /money\.ts|secret_sum/, "no files, no code");
-  assert.match(await ask({ do: "apis" }), /^- GET \/api\/bills\/\{id\} → bill \(api\/app\.py:4\) ← load\n/);
+  assert.match(await ask({ do: "apis" }), /^GET \/api\/bills\/\{id\} → bill \(api\/app\.py:4\) — One bill\.\nasked by: load \(src\/load\.ts:1\)$/);
   assert.match(await ask({ do: "apis", words: "GET /api/bills/7" }), /→ bill/);
   assert.match(await ask({ do: "apis", words: "nothing" }), /No address here/);
   const shown = await ask({ do: "show", name: "bill" });
-  assert.match(shown, /It answers:\n- GET \/api\/bills\/\{id\}[\s\S]*src\/load\.ts:1 load asks for it/);
+  assert.match(shown, /It answers:\nGET \/api\/bills\/\{id\}[\s\S]*src\/load\.ts:1 load asks for it/);
   assert.doesNotMatch(shown, /secret_sum/);
   assert.match(await ask({ do: "code", name: "bill" }), /secret_sum\(id\)/);
   assert.match(await ask({ do: "uses", name: "bill" }), /src\/load\.ts:1 load asks for it/);
-  assert.match(await ask({ do: "find", group: "data shapes" }), /^- Bill \(api\/app\.py:9\)$/);
+  assert.match(await ask({ do: "find", group: "data shapes" }), /^Bill \(api\/app\.py:9\)$/);
   await assert.rejects(ask({ do: "find", group: "birds" }), /There are: data shapes, components/);
 });

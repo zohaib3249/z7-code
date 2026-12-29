@@ -1,3 +1,5 @@
+import type { ReadShape } from "./shape.ts";
+
 export type Lang = "python" | "javascript" | "typescript" | "tsx" | "dart" | "go" | "vue" | "svelte" | "astro" | More;
 export type More = "rust" | "csharp" | "java" | "kotlin" | "php" | "ruby" | "swift" | "scala" | "c" | "cpp";
 /** Languages where a name is found all over the program, not only in what a file imports; those that see each other are one. */
@@ -64,6 +66,10 @@ export interface ReadFile {
   joins: ReadJoin[];
   /** Addresses that are kept under a name: USERS.ONE → /users/{} */
   texts: { key: string; text: string }[];
+  /** What it takes and gives, and the fields of its classes. */
+  shapes: ReadShape[];
+  /** The names of fields it reads, by where. */
+  reads: { by: number | null; names: string[] }[];
 }
 
 const LANGS: Record<string, Lang> = { py: "python", pyi: "python", js: "javascript", jsx: "javascript", mjs: "javascript", cjs: "javascript", ts: "typescript", mts: "typescript", cts: "typescript", tsx: "tsx", dart: "dart", go: "go", pyw: "python", ipynb: "python", vue: "vue", svelte: "svelte", astro: "astro", rs: "rust", cs: "csharp", java: "java", kt: "kotlin", kts: "kotlin", php: "php", rb: "ruby", rake: "ruby", swift: "swift", scala: "scala", c: "c", h: "cpp", cc: "cpp", cpp: "cpp", cxx: "cpp", hpp: "cpp", hh: "cpp", hxx: "cpp" };

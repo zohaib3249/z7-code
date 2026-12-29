@@ -14,6 +14,14 @@ export interface SavedMessage {
   text: string;
 }
 
+/** Two repos whose code belongs together: pages, and the APIs they ask for. */
+export interface CodeLink {
+  repo: string;
+  with: string;
+  /** Of the second one: its own folder, or a worktree of it. */
+  folder: string;
+}
+
 export interface Settings {
   /** GitHub accounts the user switched off for the left bar. */
   hiddenAccounts: string[];
@@ -33,6 +41,7 @@ export interface Settings {
   dropFlagged: boolean;
   /** Agents get a map of the code, see `codemap/codeMap.ts`. */
   codeMap: boolean;
+  codeLinks: CodeLink[];
   /** Below each chat stands a link to all the model has in view, word for word. */
   rawContext: boolean;
   /** Agents may open files with passwords and keys. Off = they can't, and values the app knows are taken out of what they get. */

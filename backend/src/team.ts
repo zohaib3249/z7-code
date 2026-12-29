@@ -9,7 +9,8 @@ import { registerMemoryMethods } from "./memory/methods.ts";
 import { Memory } from "./memory/memory.ts";
 import type { CodeMapPlace } from "../../shared/codemap.ts";
 import { CodeMap } from "./codemap/codeMap.ts";
-import { registerCodeMapMethods } from "./codemap/methods.ts";
+import { type MapPlaces, registerCodeMapMethods } from "./codemap/methods.ts";
+import { linkChoices, linkedPlaces, withLink } from "./codemap/links.ts";
 import { mapPlaces } from "./codemap/places.ts";
 import { CODE_MAP_LINE, codeMapText } from "./codemap/tool.ts";
 import { MEMORY_AT_COMMIT, MEMORY_TEXT } from "./memory/tool.ts";
@@ -144,7 +145,7 @@ export interface Team {
   /** What stands where in the code, for agents. */
   codeMap: CodeMap;
   /** The folders a chat's map can show. */
-  mapPlaces(threadId: string): Promise<CodeMapPlace[]>;
+  codeFolders: MapPlaces;
   /** What agents made to look at. */
   artifacts: Artifacts;
   /** Facts kept for later chats. */
@@ -333,7 +334,12 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
     artifacts,
     memory,
     codeMap,
-    mapPlaces: (threadId) => mapPlaces(store, threadId),
+    codeFolders: {
+      places: (threadId) => mapPlaces(store, settings.get().codeLinks, threadId),
+      linked: (threadId, folder) => linkedPlaces(store, settings.get().codeLinks, threadId, folder),
+      choices: (places) => linkChoices(store, places),
+      link: (folder, to) => void settings.update({ codeLinks: withLink(settings.get().codeLinks, folder, to) }),
+    },
     skillFiles,
     repoMap,
     mapView: () => mapView({ map: repoMap, teamRepo: settings.get().teamRepo, agents, skillFiles, folderOf: (repo) => otherRepos.folderOf(repo), projects: store.listProjects() }),
@@ -512,7 +518,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
 
 export function registerTeamMethods(registry: MethodRegistry, team: Team): void {
   registerMemoryMethods(registry, team.memory);
-  registerCodeMapMethods(registry, team.codeMap, (threadId) => team.mapPlaces(threadId));
+  registerCodeMapMethods(registry, team.codeMap, team.codeFolders);
   registerSettingsMethods(registry, team.settings);
   registerDecisionMethods(registry, team.decisions, team.automationsOn);
   registerAgentMethods(registry, team.agents, team.agentDrafts);

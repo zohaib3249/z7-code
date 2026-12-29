@@ -42,6 +42,7 @@ interface Hang {
 
 export class Apis {
   readonly all: Api[] = [];
+  readonly asks: readonly Use[];
   private readonly view: View;
   private readonly hangs = new Map<string, Hang[]>();
   private readonly own = new Map<string, Join[]>();
@@ -60,6 +61,7 @@ export class Apis {
   constructor(view: View, joins: readonly Join[], texts: Map<string, Map<string, string>>, asks: readonly Use[]) {
     this.view = view;
     this.texts = texts;
+    this.asks = asks;
     for (const all of texts.values()) for (const [key, text] of all) {
       const end = key.slice(key.lastIndexOf(".") + 1);
       this.ends.set(end, this.ends.has(end) && this.ends.get(end) !== text ? null : text);
@@ -84,16 +86,22 @@ export class Apis {
 
   /** What an ask reaches. */
   answers(u: Use): Api[] {
-    let text = u.name;
-    if (text.startsWith("@")) {
-      const [, name = "", rest = ""] = /^@([\w$.]+)(.*)$/.exec(text) ?? [];
-      const found = this.textOf(u.path, name, u);
-      if (found === null && !rest.startsWith("/")) return [];
-      text = (found ?? "") + rest;
-    }
-    const key = `${u.on} ${text}`;
+    const text = this.textFor(u);
+    return text === null ? [] : this.look(text, u.on);
+  }
+
+  /** The address as it is written, with what is kept under a name put in. Null = not known. */
+  textFor(u: Use): string | null {
+    if (!u.name.startsWith("@")) return u.name;
+    const [, name = "", rest = ""] = /^@([\w$.]+)(.*)$/.exec(u.name) ?? [];
+    const found = this.textOf(u.path, name, u);
+    return found === null && !rest.startsWith("/") ? null : (found ?? "") + rest;
+  }
+
+  look(text: string, verb: string): Api[] {
+    const key = `${verb} ${text}`;
     let hit = this.asked.get(key);
-    if (!hit) this.asked.set(key, (hit = this.look(text, u.on)));
+    if (!hit) this.asked.set(key, (hit = this.find(text, verb)));
     return hit;
   }
 
@@ -126,7 +134,7 @@ export class Apis {
     return null;
   }
 
-  private look(text: string, verb: string): Api[] {
+  private find(text: string, verb: string): Api[] {
     const path = askedPath(text);
     if (path === null) return [];
     const asked = partsOf(path.replaceAll("{}", "*"));
@@ -168,6 +176,8 @@ export class Apis {
     const page = s.group === PAGE;
     const handlers = this.handlersOf(s);
     const verbs = verb !== "" || page ? verb : this.verbsOf(handlers, /#(list|detail)$/.exec(s.note)?.[1] ?? "");
+    // A set of views that has only actions answers nothing at its list and at one of it.
+    if (verbs === "" && /#(list|detail)$/.test(s.note) && handlers.length > 0 && handlers.every((h) => [...this.above(h, new Set())].every((b) => /^(Generic)?ViewSet$|^object$/.test(b) || this.view.byName.has(b)))) return;
     const prefixes = this.prefixes(s.path, s.group, s.parent, s.line, []);
     if (s.group.startsWith(IF_USED) && prefixes.length === 0) return;
     const app = s.group.startsWith("#") ? this.everywhere.filter((j) => j.name === s.group).sort((a, b) => shared(b.path, s.path) - shared(a.path, s.path))[0] : undefined;

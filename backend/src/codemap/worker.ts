@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { parentPort } from "node:worker_threads";
+import { meaningsOf } from "./meaning.ts";
 import { readCode } from "./read.ts";
 import { plainCode } from "./sole.ts";
 import { isNamedByFile, type Lang, type ReadFile } from "./types.ts";
@@ -26,6 +27,8 @@ export interface Wanted {
 export interface Told {
   id: number;
   file: ReadFile | null;
+  /** What each thing in it means, for the search. */
+  means: (Int8Array | null)[];
 }
 
 /** A line this long was made by a tool. */
@@ -49,10 +52,10 @@ parentPort!.on("message", (m: Job | Wanted | { id: number; read: false }) => {
   texts.delete(m.id);
   if (!m.read || !kept) return;
   readCode(kept.text, kept.lang, kept.name).then(
-    (file) => parentPort!.postMessage({ id: m.id, file } satisfies Told),
+    (file) => parentPort!.postMessage({ id: m.id, file, means: meaningsOf(file) } satisfies Told),
     (err: unknown) => {
       console.error("a file of code could not be read", err);
-      parentPort!.postMessage({ id: m.id, file: null } satisfies Told);
+      parentPort!.postMessage({ id: m.id, file: null, means: [] } satisfies Told);
     },
   );
 });

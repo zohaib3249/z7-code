@@ -202,7 +202,7 @@ try {
       return p ? { title: p.title, folder: t!.worktreePath ?? p.rootPath } : null;
     };
     const repos = () => store.listProjects().filter((p) => p.id !== WITHOUT_REPO).map((p) => ({ title: p.title, folder: p.rootPath }));
-    return [codeMapTool({ map: team.codeMap, here: () => placeOf(threadId), others: () => [...store.partsOf(threadId).flatMap((id) => placeOf(id) ?? []), ...repos()], mayRead: (path) => team.guard.check(threadId, { tool: "Read", input: { file_path: path }, cwd: dirname(path), helper: null }, null, { again: true }).decision === "allow" })];
+    return [codeMapTool({ map: team.codeMap, here: () => placeOf(threadId), others: () => [...store.partsOf(threadId).flatMap((id) => placeOf(id) ?? []), ...repos()], linked: (folder) => team.codeFolders.linked(threadId, folder), mayRead: (path) => team.guard.check(threadId, { tool: "Read", input: { file_path: path }, cwd: dirname(path), helper: null }, null, { again: true }).decision === "allow" })];
   };
   /** Other programs than Claude: tools that look, make something kept in the app, or ask the user. No helpers, nothing of the user's buttons. */
   const toolsForOthers = ({ threadId, skills }: SessionOptions): Given[] => [

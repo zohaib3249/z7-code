@@ -2,6 +2,8 @@ import { dirname } from "node:path";
 import { ImportPaths } from "./imports.ts";
 import type { Bring, MapStore, Sym, Use } from "./store.ts";
 import { Apis, type Api, keyOf } from "./apis.ts";
+import { Data } from "./data.ts";
+import { DIMS } from "./meaning.ts";
 import { FAMILY, isTestFile, langOf } from "./types.ts";
 
 const DEEPEST = 6;
@@ -24,8 +26,13 @@ export class View {
   /** Who imports which file. */
   private users: Map<string, Set<string>> | null = null;
   private readonly store: MapStore;
+  private shaped: Data | null = null;
+  private meaning: { all: Int8Array; who: Sym[] } | null = null;
+  private readonly inFile = new Map<string, readonly Use[]>();
   private readonly folders = new Map<string, string[]>();
   readonly files: ReadonlySet<string>;
+  /** Files that name the packages of a project. */
+  readonly manifests: readonly string[];
   private counts: Map<string, number> | null = null;
   private routing: Apis | null = null;
   private based: Map<string, string[]> | null = null;
@@ -36,6 +43,7 @@ export class View {
 
   constructor(store: MapStore, folder: number, root: string, named: readonly string[]) {
     this.store = store;
+    this.manifests = named.filter((n) => !/[tj]sconfig|libs\.versions/.test(n));
     this.folder = folder;
     const files = store.files(folder).map((f) => f.path);
     this.files = new Set(files);
@@ -65,6 +73,48 @@ export class View {
   /** Everything that answers under an address, and who asks for it. */
   get addresses(): Apis {
     return (this.routing ??= new Apis(this, this.store.joins(this.folder), this.store.texts(this.folder), this.store.usesHow(this.folder, "asks")));
+  }
+
+  /** What the APIs take and give. */
+  get data(): Data {
+    return (this.shaped ??= new Data(this, this.store.shapes(this.folder)));
+  }
+
+  /** The names of fields each place reads. */
+  fieldsRead(): { path: string; by: number | null; names: string }[] {
+    return this.store.reads(this.folder);
+  }
+
+  /** What everything means, one after the other. */
+  means(): { all: Int8Array; who: readonly Sym[] } {
+    if (!this.meaning) {
+      const rows = this.store.means(this.folder);
+      const at = new Map([...this.byFile.values()].flat().map((s) => [keyOf(s), s]));
+      const all = new Int8Array(rows.length * DIMS);
+      const who: Sym[] = [];
+      for (const r of rows) {
+        const s = at.get(keyOf(r));
+        if (!s) continue;
+        all.set(new Int8Array(r.mean.buffer, r.mean.byteOffset, DIMS), who.length * DIMS);
+        who.push(s);
+      }
+      this.meaning = { all, who };
+    }
+    return this.meaning;
+  }
+
+  /** Kept: walking from page to page comes by the same files again and again. */
+  private usesInFile(path: string): readonly Use[] {
+    let all = this.inFile.get(path);
+    if (!all) this.inFile.set(path, (all = this.store.usesIn(this.folder, path)));
+    return all;
+  }
+
+  /** What stands in it uses, only where it is sure. Not through "asks". */
+  directly(s: Sym): Sym[] {
+    const out = new Map<string, Sym>();
+    for (const u of this.usesInFile(s.path)) if (u.how !== "asks" && this.isInside(u.by, s.id)) for (const w of this.meant(u) ?? []) if (w.id !== s.id && !this.isInside(w.id, s.id)) out.set(keyOf(w), w);
+    return [...out.values()];
   }
 
   apis(): readonly Api[] {
@@ -189,9 +239,33 @@ export class View {
   private inside(all: readonly Sym[], name: string, deep = 0): Sym[] {
     const hit = all.flatMap((s) => (this.byFile.get(s.path) ?? []).filter((c) => c.parent === s.id && c.name === name && c.kind !== "route").concat(s.kind === "constant" ? [] : this.besideOf(s, name)));
     if (hit.length > 0 || deep > DEEPEST) return hit;
+    // const api = { users: usersApi, ...base }
+    const kept = all.filter((s) => s.kind === "constant").flatMap((s) => {
+      const parent = s.parent === null ? null : this.byId.get(s.parent);
+      const whole = parent ? `${parent.name}.${s.name}` : s.name;
+      const mine = (this.byBrought(s.path).get(`${whole}.${name}`) ?? []).flatMap((i) => this.said(s.path, i.name));
+      return mine.length > 0 ? mine : (this.byBrought(s.path).get(`${whole}.*`) ?? []).flatMap((i) => this.inside(this.said(s.path, i.name).filter((o) => o.id !== s.id), name, deep + 1));
+    });
+    if (kept.length > 0) return kept;
     // From the class it extends.
-    const above = all.filter((s) => s.kind !== "constant").flatMap((s) => this.store.usesIn(this.folder, s.path).filter((u) => u.by === s.id && u.how === "extends").flatMap((u) => this.meant(u) ?? [])).filter((s) => !all.includes(s));
+    const above = all.filter((s) => s.kind !== "constant").flatMap((s) => this.usesInFile(s.path).filter((u) => u.by === s.id && u.how === "extends").flatMap((u) => this.meant(u) ?? [])).filter((s) => !all.includes(s));
     return above.length === 0 ? [] : this.inside(above, name, deep + 1);
+  }
+
+  private readonly brought = new Map<string, Map<string, Bring[]>>();
+  /** What the objects of a file only hand on. */
+  private byBrought(path: string): Map<string, Bring[]> {
+    let all = this.brought.get(path);
+    if (!all) {
+      this.brought.set(path, (all = new Map()));
+      for (const i of this.importsOf(path)) if (i.from === "=" && i.as.includes(".")) push(all, i.as, i);
+    }
+    return all;
+  }
+
+  private said(path: string, name: string): Sym[] {
+    const dot = name.lastIndexOf(".");
+    return this.meant({ path, by: null, how: "names", line: 0, name: name.slice(dot + 1), on: dot === -1 ? "" : name.slice(0, dot) }) ?? [];
   }
 
   private besideOf(s: Sym, name: string): Sym[] {
@@ -290,13 +364,14 @@ export class View {
       const isFile = whole.name === "*" || (langOf(path) === "python" && files.every((f) => this.handed(f, whole.name).length === 0));
       if (isFile && steps.length === 0) return files.flatMap((f) => this.handed(f, name));
       const start = files.flatMap((f) => (isFile ? this.handed(f, steps.shift() ?? "") : this.handed(f, whole.name)));
-      return steps.length === 0 && start.length > 0 ? orUnknown(this.inside(start, name)) : null;
+      return orUnknown(this.inside(this.down(start, steps), name));
     }
-    if (rest.length === 0) {
-      const start = this.meant({ ...use, name: first, on: "" }) ?? [];
-      if (start.length > 0) return orUnknown(this.inside(start, name));
-    }
-    return null;
+    const start = this.meant({ ...use, name: first, on: "" }) ?? [];
+    return start.length > 0 ? orUnknown(this.inside(this.down(start, rest), name)) : null;
+  }
+
+  private down(start: Sym[], steps: readonly string[]): Sym[] {
+    return steps.reduce((all, step) => (all.length === 0 ? all : this.inside(all, step)), start);
   }
 
   private receives(by: number | null, name: string): boolean {
@@ -358,7 +433,7 @@ export class View {
   usedBy(s: Sym): Sym[] {
     const out = new Map<string, Sym>();
     if (s.kind === "route") for (const h of this.apisOf(s).flatMap((a) => a.handlers)) out.set(keyOf(h), h);
-    for (const u of this.store.usesIn(this.folder, s.path)) {
+    for (const u of this.usesInFile(s.path)) {
       if (!this.isInside(u.by, s.id)) continue;
       let who = this.meant(u);
       if (who === null && !COMMON.has(u.name)) {

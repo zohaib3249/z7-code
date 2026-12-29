@@ -1,11 +1,14 @@
 import { join } from "node:path";
-import { Language, type Node, Parser } from "web-tree-sitter";
+import { Language, type Node, Parser, Query } from "web-tree-sitter";
 import { PAGE } from "./apis.ts";
 import { commentAbove, cut, field, is, kids, LONGEST_DOC, oneLine, Out, plainComment, unquoted } from "./core.ts";
 import { more } from "./more.ts";
+import { pythonShapes } from "./pythonShapes.ts";
 import { pythonWeb } from "./pythonWeb.ts";
+import { READS, READS_JSX, scriptShapes } from "./scriptShapes.ts";
 import { scriptWeb } from "./scriptWeb.ts";
 import { type SoleFile, soleFile } from "./sole.ts";
+import { typedShapes } from "./typedShapes.ts";
 import type { Lang, ReadFile, SymbolKind } from "./types.ts";
 
 /** Vue, Svelte and Astro files are read as the script in them. */
@@ -42,11 +45,45 @@ export async function readCode(text: string, lang: Lang, name = ""): Promise<Rea
     WALKS[grammar](tree.rootNode, out);
     out.withKinds();
     out.withoutOwnNames();
-    const file: ReadFile = { lines: text === "" ? 0 : text.split("\n").length, doc: out.fileDoc, symbols: out.symbols, uses: out.uses, imports: out.imports, joins: out.joins, texts: out.texts };
+    typedShapes(out, grammar);
+    reads(tree.rootNode, grammar, out);
+    const file: ReadFile = { lines: text === "" ? 0 : text.split("\n").length, doc: out.fileDoc, symbols: out.symbols, uses: out.uses, imports: out.imports, joins: out.joins, texts: out.texts, shapes: out.shapes, reads: out.reads };
     return sole ? sole.finish(file) : file;
   } finally {
     tree.delete();
   }
+}
+
+const queries = new Map<Grammar, Query>();
+const NAME = /^[A-Za-z_$][\w$-]{0,60}$/;
+/** Which fields of data are read, and in what. In JavaScript by its grammar; elsewhere every name behind a dot or in quotes, so rather too many. */
+function reads(root: Node, lang: Grammar, out: Out): void {
+  const found: { name: string; line: number }[] = [];
+  if (lang === "javascript" || lang === "typescript" || lang === "tsx") {
+    let query = queries.get(lang);
+    if (!query) queries.set(lang, (query = new Query(root.tree.language, lang === "typescript" ? READS : READS_JSX)));
+    for (const { node } of query.captures(root)) {
+      const text = out.text.slice(node.startIndex, node.endIndex);
+      found.push({ name: node.type === "string" ? text.slice(1, -1) : text, line: node.startPosition.row + 1 });
+    }
+  } else out.text.split("\n").forEach((l, i) => {
+    for (const m of l.matchAll(/(?<=[\w)\]?!])\.([A-Za-z_]\w*)|["']([A-Za-z_]\w*)["']/g)) found.push({ name: (m[1] ?? m[2])!, line: i + 1 });
+  });
+  // The innermost one it stands in: those that begin later stand further inside.
+  const at = out.symbols.map((s, i) => ({ s, i })).filter(({ s }) => s.kind !== "constant" || s.end > s.line).sort((a, b) => a.s.line - b.s.line || b.s.end - a.s.end);
+  const by = new Map<number | null, Set<string>>();
+  const open: typeof at = [];
+  let next = 0;
+  for (const { name, line } of found.sort((a, b) => a.line - b.line)) {
+    if (!NAME.test(name)) continue;
+    while (next < at.length && at[next]!.s.line <= line) open.push(at[next++]!);
+    while (open.length > 0 && open.at(-1)!.s.end < line) open.pop();
+    const who = open.at(-1)?.i ?? null;
+    let all = by.get(who);
+    if (!all) by.set(who, (all = new Set()));
+    all.add(name);
+  }
+  for (const [who, names] of by) out.reads.push({ by: who, names: [...names] });
 }
 
 // ---------- Python ----------
@@ -194,7 +231,10 @@ function python(root: Node, out: Out): void {
     if (under) out.inside(under, all);
     else all();
     given = before;
+    if (isClass) shapes.klass(n, me);
+    else shapes.fn(n, me, above);
   };
+  const shapes = pythonShapes(out, { dotted, called });
   const web = pythonWeb(out, { dotted, called, walk: (n, by) => walk(n, by, false) });
   for (const k of kids(root)) walk(k, null, false);
 }
@@ -228,7 +268,9 @@ function script(root: Node, out: Out): void {
     const [name, type] = [field(p, "pattern"), field(p, "type")];
     if (is(name, "identifier") && type) out.typed(me, name.text, type.text.replace(/^:\s*/, ""));
   };
+  const shapes = scriptShapes(out, called);
   const inside = (fn: Node, me: number | null) => {
+    if (me !== null && field(fn, "body")) shapes.server(fn, me);
     for (const p of kids(field(fn, "parameters") ?? fn)) if (me !== null) typedParam(p, me);
     for (const part of ["type_parameters", "parameters", "return_type", "body"]) {
       const p = field(fn, part);
@@ -243,6 +285,7 @@ function script(root: Node, out: Out): void {
     const base = kids(n).find((k) => k.type === "class_heritage")?.text ?? "";
     const isView = /^@Component\(|@customElement\(/.test(note) || /\b(React\.)?(Pure)?Component\b|\b(HTML|Lit)Element\b/.test(base);
     const me = out.add(by, { name, kind: isView ? "component" : "class", node: wholeOf(at), head: at, body, doc: above(at), open: isOut(at), note });
+    shapes.data(n, me);
     for (const d of own) walk(d, me);
     const prefixes = web.prefixesOf(own);
     for (const h of kids(n).filter((k) => k.type === "class_heritage")) {
@@ -312,6 +355,7 @@ function script(root: Node, out: Out): void {
       case "enum_declaration": {
         const kind = n.type === "interface_declaration" ? "interface" : n.type === "enum_declaration" ? "enum" : "type";
         const me = out.add(by, { name: field(n, "name")?.text ?? "", kind, node: wholeOf(n), head: n, body: kind === "type" ? null : field(n, "body"), doc: above(n), open: isOut(n) });
+        shapes.data(n, me);
         if (kind === "enum") for (const e of kids(field(n, "body") ?? n)) if (is(e, "enum_assignment")) web.keep(`${field(n, "name")?.text}.${field(e, "name")?.text}`, field(e, "value"), true);
         for (const k of kids(n).slice(1)) {
           if (/extends_(type_)?clause/.test(k.type)) for (const b of kids(k)) out.use(me, "extends", called(is(b, "generic_type") ? (field(b, "name") ?? b.namedChild(0)) : b).name, b);
@@ -458,6 +502,9 @@ function script(root: Node, out: Out): void {
       for (const p of is(name, "object_pattern") ? kids(name) : []) out.bring(unquoted(got.text), (field(p, "key") ?? p).text, (field(p, "value") ?? p).text, d);
       return;
     }
+    // const Chart = dynamic(() => import("./Chart")) is that Chart.
+    const later = is(value, "call_expression") && /^(dynamic|loadable|defineAsyncComponent)$|[lL]azy/.test(called(field(value, "function")).name) ? /import\(\s*(?:\/\*.*?\*\/\s*)?["'`]([^"'`]+)["'`]\s*\)/s.exec(value.text)?.[1] : undefined;
+    if (later && is(name, "identifier")) return out.bring(later, /\.then\(\s*\(?\s*\w+\s*\)?\s*=>\s*\(?\{?[^.]*?\b\w+\.(\w+)/s.exec(value!.text)?.[1] ?? "default", name.text, d, isOut(whole));
     // const x = memo(function …) is x.
     let fn = value;
     while (is(fn, "call_expression") && WRAPS.test(called(field(fn, "function")).name)) fn = kids(field(fn, "arguments") ?? fn).find((k) => is(k, ...FUNCTIONS, "call_expression")) ?? null;
@@ -469,21 +516,31 @@ function script(root: Node, out: Out): void {
     }
     if (is(name, "identifier") && top && value && (isOut(whole) || /^[A-Z][A-Z0-9_]+$/.test(name.text) || is(value, "new_expression", "call_expression", "object"))) {
       const me = out.add(by, { name: name.text, kind: is(value, "class") ? "class" : "constant", node: wholeOf(whole), head: whole, doc: above(whole), open: isOut(whole), sign: oneLine(`${whole.child(0)?.text ?? "const"} ${d.text.slice(0, 600)}`) });
+      shapes.constant(value, me);
       if (type) walk(type, me);
-      // What stands in it by name: { find() {…}, save: async () => … }
-      for (const p of is(value, "object") ? kids(value) : [value]) {
-        const inner = is(p, "pair") ? field(p, "value") : p;
-        if (is(p, "method_definition") || (is(p, "pair") && is(inner, ...FUNCTIONS))) inside(inner!, out.add(me, { name: unquoted((field(p, "name") ?? field(p, "key"))?.text ?? ""), kind: "method", node: p, body: field(inner!, "body"), doc: commentAbove(p, COMMENT), open: true }));
-        else if (is(p, "identifier")) out.use(me, "names", p.text, p);
-        else walk(p, me);
-      }
+      // What stands in it by name: { find() {…}, save: async () => …, users: usersApi, orders: { list() {…} } }
+      const stand = (object: Node, at: number, before: string, deep: number) => {
+        for (const p of is(object, "object") ? kids(object) : [object]) {
+          const inner = is(p, "pair") ? field(p, "value") : p;
+          const key = unquoted((field(p, "name") ?? field(p, "key"))?.text ?? "");
+          if (is(p, "method_definition") || (is(p, "pair") && is(inner, ...FUNCTIONS))) inside(inner!, out.add(at, { name: key, kind: "method", node: p, body: field(inner!, "body"), doc: commentAbove(p, COMMENT), open: true }));
+          else if (is(p, "pair") && is(inner, "object") && deep < 3 && kids(inner!).some((k) => is(k, "method_definition") || is(field(k, "value"), ...FUNCTIONS))) stand(inner!, out.add(at, { name: key, kind: "constant", node: p, doc: commentAbove(p, COMMENT), open: true, sign: `${key}: {…}` }), `${before}.${key}`, deep + 1);
+          else {
+            const named = is(p, "spread_element") ? p.namedChild(0) : inner;
+            if (is(object, "object") && is(named, "identifier", "shorthand_property_identifier", "member_expression") && /^[\w$.]+$/.test(named!.text)) out.bring("=", named!.text, `${before}.${is(p, "spread_element") ? "*" : is(p, "pair") ? key : named!.text}`, p);
+            if (is(p, "identifier", "shorthand_property_identifier")) out.use(at, "names", p.text, p);
+            else walk(p, at);
+          }
+        }
+      };
+      stand(value, me, name.text, 0);
       return;
     }
     if (type) walk(type, by);
     if (is(value, "identifier")) out.use(by, "names", value.text, value);
     else if (value) walk(value, by);
   };
-  const web = scriptWeb(out, { called, walk });
+  const web = scriptWeb(out, { called, walk, shapes });
   for (const k of kids(root)) walk(k, null);
   for (const s of out.symbols) if (s.parent === null && names.has(s.name)) s.open = true;
   // What is imported and handed on: import { a } … export { a }

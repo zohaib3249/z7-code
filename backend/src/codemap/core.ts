@@ -1,6 +1,7 @@
 import { hash } from "node:crypto";
 import type { Node } from "web-tree-sitter";
 import { askedPath, joinPath, plainPath } from "./paths.ts";
+import type { Shape, Way } from "./shape.ts";
 import type { ReadFile, ReadSymbol, SymbolKind, UseKind } from "./types.ts";
 
 // What every reader of a language writes into, and what they share.
@@ -8,6 +9,7 @@ import type { ReadFile, ReadSymbol, SymbolKind, UseKind } from "./types.ts";
 const LONGEST_SIGN = 260;
 export const LONGEST_DOC = 600;
 const MOST_USES = 20_000;
+const MOST_SHAPES = 5_000;
 
 export interface New {
   name: string;
@@ -36,6 +38,8 @@ export class Out implements ReadFile {
   readonly text: string;
   readonly joins: ReadFile["joins"] = [];
   readonly texts: ReadFile["texts"] = [];
+  readonly shapes: ReadFile["shapes"] = [];
+  readonly reads: ReadFile["reads"] = [];
   /** Addresses that hold for what is read right now: a group in a group. */
   readonly within: string[] = [];
   /** What kind of thing a name is, for each one it is written in; "" = the whole file. */
@@ -59,6 +63,10 @@ export class Out implements ReadFile {
     if (name === "" || this.seen.has(key) || this.uses.length >= MOST_USES) return;
     this.seen.add(key);
     this.uses.push({ by, how, name, line, on: cut(on, 80) });
+  }
+
+  shape(by: number | null, way: Way, shape: Shape, at: Node): void {
+    if (this.shapes.length < MOST_SHAPES) this.shapes.push({ by, way, line: at.startPosition.row + 1, shape });
   }
 
   /** An address this code answers. `verb` "" = any, or a page. */

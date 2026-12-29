@@ -17,7 +17,7 @@ const AT_ONCE = 48;
 const PER_WRITE = 24;
 /** So long an answer is waited for when a folder is read for the first time. */
 const PATIENCE_MS = 20_000;
-const MOST_VIEWS = 4;
+const MOST_VIEWS = 6;
 const IDLE_MS = 60_000;
 const CALM_MS = 60_000;
 /** The text for the start of a chat may be so old: making it takes a moment in a big repo. */
@@ -304,9 +304,9 @@ export class CodeMap {
           this.worker?.postMessage({ id: n, read: false });
           ready.push(() => store.put(id, row(known)));
         } else {
-          const { file } = (await this.ask(n, { id: n, read: true })) as Told;
+          const { file, means } = (await this.ask(n, { id: n, read: true })) as Told;
           // What can't be read stands there without anything in it, so it is not tried again until it changes.
-          ready.push(() => store.put(id, row(store.keep(hash, lang, file ?? { lines: 0, doc: "", symbols: [], uses: [], imports: [], joins: [], texts: [] }))));
+          ready.push(() => store.put(id, row(store.keep(hash, lang, file ?? { lines: 0, doc: "", symbols: [], uses: [], imports: [], joins: [], texts: [], shapes: [], reads: [] }, means))));
         }
         state.done++;
         if (ready.length >= PER_WRITE) write();

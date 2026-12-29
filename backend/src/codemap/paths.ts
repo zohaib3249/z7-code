@@ -10,6 +10,7 @@ export function joinPath(...parts: readonly string[]): string {
 /** Every framework writes its places in another way: <int:id>, :id, {id:int}, (?P<id>\\d+), [id]. Here all are {id}, and {id*} for all that follows. */
 export function plainPath(path: string): string {
   return path
+    .replace(/\(\?:[^()]*\)\?/g, "")
     .replace(/\(\?P?<(\w+)>(?:[^()]|\([^()]*\))*\)/g, "{$1}")
     .replace(/<path:(\w+)>/g, "{$1*}")
     .replace(/<(?:[\w.()"', |]+:)?(\w+)>/g, "{$1}")

@@ -5,9 +5,11 @@ import type { ChatStore } from "../chats/store.ts";
 import { git } from "../git/git.ts";
 import { AppError } from "../lib/errors.ts";
 import { realPath } from "../lib/realPath.ts";
+import type { CodeLink } from "../settings/types.ts";
+import { linkedPlaces, pickedFor } from "./links.ts";
 
 /** Which folders the map of a chat can show: where it works, then every other worktree of these repos. */
-export async function mapPlaces(store: ChatStore, threadId: string): Promise<CodeMapPlace[]> {
+export async function mapPlaces(store: ChatStore, links: readonly CodeLink[], threadId: string): Promise<CodeMapPlace[]> {
   const chat = store.getThread(threadId);
   if (!chat) throw new AppError("not_found", "This chat is not there any more.");
   const out: CodeMapPlace[] = [];
@@ -22,13 +24,13 @@ export async function mapPlaces(store: ChatStore, threadId: string): Promise<Cod
   for (const { project } of works) if (!trees.has(project.id)) trees.set(project.id, await worktrees(project.rootPath));
   for (const { t, project } of works) {
     const path = t.worktreePath ?? project.rootPath;
-    add({ path, repo: project.title, branch: trees.get(project.id)!.find((w) => realPath(w.path) === realPath(path))?.branch ?? null, here: true, main: path === project.rootPath, chats: [], threadId: t.id });
+    add({ path, repo: project.title, branch: trees.get(project.id)!.find((w) => realPath(w.path) === realPath(path))?.branch ?? null, here: true, main: path === project.rootPath, chats: [], threadId: t.id, linked: null, together: [] });
   }
   for (const { project } of works) for (const w of trees.get(project.id)!) {
     const main = realPath(w.path) === realPath(project.rootPath);
-    add({ path: main ? project.rootPath : w.path, repo: project.title, branch: w.branch, here: false, main, chats: main ? [] : chats.filter((c) => c.worktreePath && realPath(c.worktreePath) === realPath(w.path)).map((c) => c.title).slice(0, 3), threadId: null });
+    add({ path: main ? project.rootPath : w.path, repo: project.title, branch: w.branch, here: false, main, chats: main ? [] : chats.filter((c) => c.worktreePath && realPath(c.worktreePath) === realPath(w.path)).map((c) => c.title).slice(0, 3), threadId: null, linked: null, together: [] });
   }
-  return out;
+  return out.map((p) => ({ ...p, linked: pickedFor(links, p.path), together: linkedPlaces(store, links, threadId, p.path).map((l) => l.folder) }));
 }
 
 /** The user's own folder is the first. One without git has only that. */

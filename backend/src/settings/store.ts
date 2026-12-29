@@ -127,6 +127,10 @@ const CHECKS: { [K in Key]: Check<Settings[K]> } = {
   ownClaudeSettings: yesNo,
   dropFlagged: yesNo,
   codeMap: yesNo,
+  codeLinks: (value) => {
+    if (!Array.isArray(value) || value.length > 500 || value.some((l: unknown) => typeof l !== "object" || l === null || (["repo", "with", "folder"] as const).some((k) => typeof (l as Record<string, unknown>)[k] !== "string"))) throw bad("Pick one of the folders in the list.");
+    return (value as Settings["codeLinks"]).map((l) => ({ repo: l.repo, with: l.with, folder: l.folder }));
+  },
   rawContext: yesNo,
   seeSecrets: yesNo,
   allowAll: yesNo,
@@ -181,6 +185,7 @@ export class SettingsStore {
       ownClaudeSettings: false,
       dropFlagged: false,
       codeMap: true,
+      codeLinks: [],
       rawContext: false,
       seeSecrets: false,
       allowAll: false,

@@ -20,7 +20,7 @@ test("a chat sees the map of its own folder first, then every other worktree wit
   git("worktree", "add", "-q", two, "-b", "two");
   const chat = (path: string, title: string) => h.store.createThread({ projectId: h.project.id, model: "m", runtimeMode: "approval-required", workspaceKind: "existing", worktreePath: path, title }).id;
   const [mine] = [chat(one, "Mine"), chat(two, "Other")];
-  const places = (await h.team.mapPlaces(mine!)).map((p) => [p.branch, p.here, p.main, p.chats.join(), p.threadId === mine]);
+  const places = (await h.team.codeFolders.places(mine!)).map((p) => [p.branch, p.here, p.main, p.chats.join(), p.threadId === mine]);
   assert.deepEqual(places, [["one", true, false, "", true], ["main", false, true, "", false], ["two", false, false, "Other", false]]);
-  await assert.rejects(h.team.mapPlaces("nope"), /not there any more/);
+  await assert.rejects(h.team.codeFolders.places("nope"), /not there any more/);
 });

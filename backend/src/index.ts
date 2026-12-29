@@ -131,6 +131,7 @@ try {
   });
   accounts.isAtWork = (provider, id) => (db.prepare("SELECT id, model FROM threads WHERE run_state IN ('running', 'waiting') AND deleted_at IS NULL").all() as { id: string; model: string }[]).some((t) => providerOf(t.model) === provider && accounts.at(t.id, provider) === id);
   accounts.used = (id) => stops.known(id);
+  accounts.tryOut = (id) => stops.ask(id);
   accounts.onMove = (threadIds) => stops.moved(threadIds);
   accounts.endSignIn = (provider, id) => work.terminals.closeOf(setUpKey(provider, id));
   /** What Claude Code is started with outside of the chats: the usual account. */
@@ -169,7 +170,12 @@ try {
   work.github.offline = offline;
   team.newest.offline = offline;
   work.clones.noRoom = () => computer.noRoom("the repo was not fetched");
-  const stops: Stops = new Stops({ outside: () => computer.outside(), db, store, settings: team.settings, limits: team.guard.limits, changes: team.changes, accountOf: (threadId) => (threadId !== null && runs.isAnswering(threadId) ? accounts.at(threadId) : accounts.of(threadId)), atWork: () => (db.prepare("SELECT id, model FROM threads WHERE run_state IN ('running', 'waiting') AND deleted_at IS NULL").all() as { id: string; model: string }[]).filter((t) => providerOf(t.model) === "claude").map((t) => accounts.at(t.id)), read: (account) => askUsage({ executable: config.claudePath, env: claudeAs(process.env, accounts.vars("claude", account)) }), runs: () => runs });
+  const stops: Stops = new Stops({ outside: () => computer.outside(), db, store, settings: team.settings, limits: team.guard.limits, changes: team.changes, accountOf: (threadId) => (threadId !== null && runs.isAnswering(threadId) ? accounts.at(threadId) : accounts.of(threadId)), atWork: () => (db.prepare("SELECT id, model FROM threads WHERE run_state IN ('running', 'waiting') AND deleted_at IS NULL").all() as { id: string; model: string }[]).filter((t) => providerOf(t.model) === "claude").map((t) => accounts.at(t.id)), read: async (account) => {
+    const reading = await askUsage({ executable: config.claudePath, env: claudeAs(process.env, accounts.vars("claude", account)) });
+    // No plan can also mean that Claude just refused the sign-in.
+    if (!reading.plan) await accounts.look("claude", account);
+    return reading;
+  }, runs: () => runs });
   team.jobs.gate = stops;
   const kubeconfig = join(config.dataDir, "kube", "config");
   const servers = new Servers({ db, secrets, changes: team.changes, ssh: new Ssh({ dataDir: config.dataDir, program: config.sshPath }), kube: new Kube({ program: config.kubectlPath, more: kubeconfig }), kubeconfig, aws: config.awsPath, docker: config.dockerBin, terminals: work.terminals, downloads: config.downloadsPath ?? join(homedir(), "Downloads"), ...(config.lan && { lan: { addresses: () => config.lan!.split(",") } }) });

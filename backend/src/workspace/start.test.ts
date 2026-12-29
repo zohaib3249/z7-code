@@ -205,7 +205,7 @@ test("a question to Claude: answer, too slow, signed out; the cost is told each 
   const how = { executable: FAKE_CLAUDE, spent: (d: number) => costs.push(d) };
   assert.equal(await nameBranch("Export reports page", how), "export reports page");
   const ask = (prompt: string, timeoutMs = 10_000) => askClaude({ ...how, system: "s", prompt, schema: { type: "object" }, timeoutMs });
-  await assert.rejects(ask("(signed out)"), /isn't signed in/);
+  await assert.rejects(ask("(signed out)"), /isn’t signed in any more/);
   await assert.rejects(ask("(no answer)", 800), /took too long/);
   await assert.rejects(askClaude({ ...how, executable: "/nope", system: "s", prompt: "x", schema: {} }), /couldn't start/);
   assert.deepEqual(costs, [0.01, 0.01]);

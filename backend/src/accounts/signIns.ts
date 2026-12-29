@@ -13,6 +13,8 @@ export interface SignIn {
   text: string;
   /** Can be worked with, now or after the program has made it new. */
   usable: boolean;
+  /** Claude refused it, so Claude Code emptied it. A copy of it is just as dead. */
+  ended: boolean;
   /** The later one is the newer one: with each new one the one before may stop working. */
   stamp: number;
   who: string | null;
@@ -112,15 +114,15 @@ const rawOf = (text: string): Raw | null => {
   }
 };
 const isText = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
-const NOTHING = (text: string): SignIn => ({ text, usable: false, stamp: 0, who: null });
+const NOTHING = (text: string): SignIn => ({ text, usable: false, ended: false, stamp: 0, who: null });
 
 function claudes(text: string): SignIn {
   const oauth = rawOf(text)?.claudeAiOauth as Raw | undefined;
-  if (!oauth || !isText(oauth.accessToken)) return NOTHING(text);
+  if (!oauth || !isText(oauth.accessToken)) return { ...NOTHING(text), ended: oauth?.refreshToken === "" };
   const expires = Number(oauth.expiresAt) || 0;
   const ends = Number(oauth.refreshTokenExpiresAt) || Infinity;
   // Only the sign-in itself: beside it Claude Code keeps those of tool servers.
-  return { text: JSON.stringify({ claudeAiOauth: oauth }), usable: isText(oauth.refreshToken) ? ends > Date.now() : expires > Date.now(), stamp: expires, who: null };
+  return { text: JSON.stringify({ claudeAiOauth: oauth }), usable: isText(oauth.refreshToken) ? ends > Date.now() : expires > Date.now(), ended: false, stamp: expires, who: null };
 }
 
 const READ: Partial<Record<ProviderId, (text: string, changedAt: number) => SignIn>> = {
@@ -129,15 +131,15 @@ const READ: Partial<Record<ProviderId, (text: string, changedAt: number) => Sign
     const raw = rawOf(text);
     const tokens = raw?.tokens as Raw | null | undefined;
     if (!isText(tokens?.refresh_token)) return { ...NOTHING(text), usable: isText(raw?.OPENAI_API_KEY), stamp: changedAt };
-    return { text, usable: true, stamp: Date.parse(String(raw?.last_refresh)) || changedAt, who: mailIn(tokens.id_token) };
+    return { text, usable: true, ended: false, stamp: Date.parse(String(raw?.last_refresh)) || changedAt, who: mailIn(tokens.id_token) };
   },
   gemini: (text, changedAt) => {
     const raw = rawOf(text);
-    return { text, usable: isText(raw?.refresh_token), stamp: Number(raw?.expiry_date) || changedAt, who: mailIn(raw?.id_token) };
+    return { text, usable: isText(raw?.refresh_token), ended: false, stamp: Number(raw?.expiry_date) || changedAt, who: mailIn(raw?.id_token) };
   },
   opencode: (text, changedAt) => {
     const names = Object.keys(rawOf(text) ?? {});
-    return { text, usable: names.length > 0, stamp: changedAt, who: names.length === 0 ? null : names.slice(0, 3).join(", ") };
+    return { text, usable: names.length > 0, ended: false, stamp: changedAt, who: names.length === 0 ? null : names.slice(0, 3).join(", ") };
   },
 };
 

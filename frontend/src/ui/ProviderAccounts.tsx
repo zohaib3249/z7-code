@@ -67,7 +67,7 @@ export function AccountsOf({ client, provider }: { client: WsClient; provider: P
             onClick={() =>
               void run.run(async () => {
                 const { brought, failed } = await client.request("accounts.bringOver", {});
-                setSays([brought > 0 ? `${brought === 1 ? "1 account is" : `${brought} accounts are`} here now. From now on switch here, not with claude-account: used in both places, one can sign the other out.` : "", failed.length > 0 ? `The sign-in of ${failed.join(", ")} is too old. Press Add account and sign in again.` : ""].filter(Boolean).join(" "));
+                setSays([brought > 0 ? `${brought === 1 ? "1 account is" : `${brought} accounts are`} here now. From now on switch here, not with claude-account: used in both places, one can sign the other out.` : "", failed.length > 0 ? `${failed.join(", ")} ${failed.length === 1 ? "is" : "are"} here too, but Claude no longer takes the saved sign-in: it was used in another place since. Press Sign in beside the name.` : ""].filter(Boolean).join(" "));
               })
             }
           >

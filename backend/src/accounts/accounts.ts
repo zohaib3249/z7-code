@@ -44,6 +44,8 @@ export interface AccountsDeps {
 interface Seen {
   state: AccountView["state"];
   who: string | null;
+  /** Its copy can't help either. */
+  ended?: boolean;
 }
 interface Copy {
   stamp: number;
@@ -71,6 +73,8 @@ export class Accounts {
   endSignIn: (provider: ProviderId, id: string) => Promise<void> = async () => {};
   /** Percent used, by account; only Claude says it. */
   used: (id: string) => AccountView["used"] = () => [];
+  /** Has Claude asked something that costs nothing, so that a sign-in it refuses is emptied. Never rejects. */
+  tryOut: (id: string) => Promise<void> = async () => {};
 
   constructor(deps: AccountsDeps) {
     this.deps = deps;
@@ -121,7 +125,8 @@ export class Accounts {
       this.complete(provider, id, closed);
       let now = await this.signIns.read(provider, this.folder(provider, id));
       // The computer's own one may be signed out on purpose, in a terminal.
-      const lost = () => !now?.usable && id !== MAIN_ACCOUNT && this.copyOf(provider, id) !== null;
+      // One that Claude refused stays empty: its copy would be refused again, at every message.
+      const lost = () => !now?.usable && !now?.ended && id !== MAIN_ACCOUNT && this.copyOf(provider, id) !== null;
       if (lost() && (await this.signIns.isThere(provider, this.folder(provider, id)))) {
         // Another chat's program may be writing a new one right now.
         await new Promise((r) => setTimeout(r, SECOND_LOOK_MS));
@@ -211,7 +216,7 @@ export class Accounts {
       const { name, who } = this.noteOf(provider, id);
       const copy = this.copyOf(provider, id);
       const state = seen?.state ?? "looking";
-      return { id, name, who: seen?.who ?? who, state, usual: id === usual, kept: copy?.at ?? null, canPutBack: copy !== null && state === "signed-out", used: provider === "claude" ? this.used(id) : [] };
+      return { id, name, who: seen?.who ?? who, state, usual: id === usual, kept: copy?.at ?? null, canPutBack: copy !== null && state === "signed-out" && !seen?.ended, used: provider === "claude" ? this.used(id) : [] };
     });
   }
 
@@ -293,7 +298,8 @@ export class Accounts {
     try {
       if (provider === "claude") {
         const { signedIn, who } = await this.deps.status(claudeAs(this.env, this.vars(provider, id)));
-        seen = { state: signedIn ? "ready" : "signed-out", who };
+        const ended = id !== MAIN_ACCOUNT && ((await this.signIns.read(provider, this.folder(provider, id)))?.ended ?? false);
+        seen = { state: signedIn && !ended ? "ready" : "signed-out", who, ended };
       } else {
         const now = await this.signIns.read(provider, this.folder(provider, id));
         seen = { state: now?.usable ? "ready" : "signed-out", who: now?.who ?? null };
@@ -323,28 +329,28 @@ export class Accounts {
   found(): number {
     return this.ofScript().length;
   }
+  /** `failed` = Claude no longer takes the saved sign-in. The account is here all the same, with its name: signing in to it is one press. */
   async bringOver(): Promise<{ brought: number; failed: string[] }> {
     const failed: string[] = [];
     let brought = 0;
     for (const { name, identity, who } of this.ofScript()) {
       const kept = await this.signIns.ofScript(name);
-      if (!kept?.usable) {
-        failed.push(name);
-        continue;
-      }
       const { id } = this.add("claude");
       const folder = this.folderOf("claude", id);
       this.note("claude", id, { name, who });
       writeJson(join(folder, ".claude.json"), { ...readJson(join(folder, ".claude.json")), ...identity, hasCompletedOnboarding: true });
-      await this.signIns.write("claude", folder, kept.text);
+      if (kept?.usable) await this.signIns.write("claude", folder, kept.text);
       await this.look("claude", id);
-      if (this.seen.get(`claude/${id}`)?.state === "ready") {
+      const isReady = () => this.seen.get(`claude/${id}`)?.state === "ready";
+      // Claude Code calls every sign-in good that is there. Whether Claude still takes it shows only when it is used.
+      if (isReady()) {
+        await this.tryOut(id);
+        await this.look("claude", id);
+      }
+      if (isReady()) {
         await this.keep("claude", id);
         brought += 1;
-      } else {
-        await this.remove("claude", id);
-        failed.push(name);
-      }
+      } else failed.push(name);
     }
     return { brought, failed };
   }

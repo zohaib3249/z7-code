@@ -13,7 +13,7 @@ export const MONEY_LIMIT_MESSAGE = "Claude used far more than usual for this, so
 export const STOPPED_EARLY_MESSAGE = "Claude stopped before it finished answering. Send your message again to continue.";
 export const FLAGGED_MESSAGE = "Claude’s safety check flagged this message, so it was not answered. Change it and send it again. If that happens more than once, start a new chat.";
 export const HELPER_FLAGGED_MESSAGE = "Claude’s safety check flagged what a helper was doing, so that helper stopped. Nothing else was stopped.";
-const SIGNED_OUT_MESSAGE = "Claude isn't signed in on this computer. Run `claude` in a terminal and sign in, then send the message again.";
+const SIGNED_OUT_MESSAGE = "The Claude account of this chat isn’t signed in any more. Open Settings, then Providers, and sign in to it again. Then send your message again.";
 const UNREACHABLE_MESSAGE = "Claude couldn’t be reached for a few minutes, so it stopped. Check the internet connection, then send “go on”.";
 const BUSY_MESSAGE = "Claude is busy right now. Wait a minute, then send your message again.";
 

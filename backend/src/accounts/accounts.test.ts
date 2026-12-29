@@ -160,7 +160,7 @@ test("removing takes its folder, sign-in and copy; what is shared stays, and not
   await assert.rejects(accounts.use("claude", "../../x"), /not there any more/);
 });
 
-test("accounts of the script come over, but not the active one, and an old one is named", async (t) => {
+test("accounts of the script come over, but not the active one, and an old one has to sign in", async (t) => {
   const { accounts, home, put } = setup(t);
   mkdirSync(join(home, ".claude-accounts"));
   for (const [name, mail] of [["here", "main@x.test"], ["two", "two@x.test"], ["old", "old@x.test"]] as const) writeFileSync(join(home, ".claude-accounts", `${name}.json`), JSON.stringify({ oauthAccount: { emailAddress: mail }, userID: name }));
@@ -168,10 +168,41 @@ test("accounts of the script come over, but not the active one, and an old one i
   put("claude-account:old/tester", oauth("old", -HOUR, { refreshTokenExpiresAt: Date.now() - 1 }));
   assert.equal(accounts.found(), 2);
   assert.deepEqual(await accounts.bringOver(), { brought: 1, failed: ["old"] });
-  const list = accounts.list("claude")!;
-  assert.deepEqual(list.map((a) => [a.name, a.who, a.state]).at(-1), ["two", "two@x.test", "ready"]);
-  assert.ok(list.at(-1)!.kept !== null);
-  assert.equal(accounts.found(), 1, "the one that failed can be tried again");
+  const of = (name: string) => accounts.list("claude")!.find((a) => a.name === name)!;
+  assert.deepEqual([of("two").who, of("two").state, of("two").kept !== null], ["two@x.test", "ready", true]);
+  assert.deepEqual([of("old").who, of("old").state, of("old").canPutBack], ["old@x.test", "signed-out", false]);
+  assert.equal(accounts.found(), 0);
+});
+
+test("a sign-in of the script that Claude refuses is not lost: the account is here and asks to sign in", async (t) => {
+  const { accounts, home, put, keychain, folder } = setup(t);
+  mkdirSync(join(home, ".claude-accounts"));
+  writeFileSync(join(home, ".claude-accounts/used.json"), JSON.stringify({ oauthAccount: { emailAddress: "used@x.test" } }));
+  put("claude-account:used/tester", oauth("used"));
+  // What Claude Code does once the service says no.
+  accounts.tryOut = async (id) => put(service(folder(id)), { claudeAiOauth: { ...oauth("used").claudeAiOauth, accessToken: "", refreshToken: "", expiresAt: 0 } });
+  assert.deepEqual(await accounts.bringOver(), { brought: 0, failed: ["used"] });
+  const [, used] = accounts.list("claude")!;
+  assert.deepEqual([used!.name, used!.who, used!.state, used!.canPutBack], ["used", "used@x.test", "signed-out", false]);
+  assert.match(keychain()["claude-account:used/tester"]!, /refresh-used/, "what the script keeps is not touched");
+  // Signed in anew: the same account works.
+  put(service(folder(used!.id)), oauth("new"));
+  await accounts.look("claude", used!.id);
+  assert.equal(accounts.list("claude")![1]!.state, "ready");
+});
+
+test("a sign-in that Claude refused is not filled with its old copy again", async (t) => {
+  const { accounts, folder, put, keychain } = setup(t);
+  const { id } = accounts.add("claude");
+  const key = service(folder(id));
+  put(key, oauth("one"));
+  await accounts.keep("claude", id);
+  const refused = { claudeAiOauth: { ...oauth("one").claudeAiOauth, accessToken: "", refreshToken: "", expiresAt: 0 } };
+  put(key, refused);
+  await accounts.ready("claude", id);
+  assert.deepEqual(JSON.parse(keychain()[key]!), refused);
+  await accounts.look("claude", id);
+  assert.deepEqual(accounts.list("claude")!.map((a) => [a.state, a.canPutBack]).at(-1), ["signed-out", false], "the page offers to sign in");
 });
 
 test("Codex, Gemini and OpenCode keep theirs in a file; Cursor and Grok have only one", async (t) => {

@@ -34,7 +34,7 @@ export interface AccountMethods {
   "accounts.use": { params: { provider: ProviderId; id: string }; result: Record<string, never> };
   /** Puts the kept copy of the sign-in back. */
   "accounts.putBack": { params: { provider: ProviderId; id: string }; result: Record<string, never> };
-  /** Brings over those of the script `claude-account`. `failed` = names whose sign-in is too old. */
+  /** Brings over those of the script `claude-account`. `failed` = names that are here too, but have to sign in: theirs is too old, or Claude refused it. */
   "accounts.bringOver": { params: Record<string, never>; result: { brought: number; failed: string[] } };
   /** This chat uses it from its next message on. Null = the usual one. */
   "thread.account": { params: { threadId: string; account: string | null }; result: Record<string, never> };

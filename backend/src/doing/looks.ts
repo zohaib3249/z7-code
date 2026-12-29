@@ -41,6 +41,11 @@ export const LOOKS: readonly Look[] = [
     return { number, title: p.title, by: p.author, mine, state: pullState(p).words, branch: p.branch, into: p.base, commit: p.headSha, i_may_merge: p.mayMerge, ways_to_merge: p.styles, checks: p.checkList.map((c) => ({ name: c.name, state: c.state, needed: c.required })), text: p.text, comments: comments.map((c) => ({ id: c.id, by: c.author, at: c.path ? `${c.path}:${c.line}` : null, text: c.text })) };
   }),
   look("waiting", "What waits for the user", "decision.list", "What is in the Inbox: questions, plans, drafts", {}, async (_, ctx) => (await ctx.read("decision.list", {})).open.map((d) => ({ what: d.title, kind: d.kind, chat: d.chat, repo: d.repo }))),
+  look("news", "What waits for the user", "inbox.feed", "What happened around the user on GitHub and in Jira, newest first: who said what, where they are named", { "only?": "named (somebody names the user), unread, or needs (only the user can go on)" }, async (given, ctx) => {
+    const only = maybe(given, "only");
+    if (only !== null && !["named", "unread", "needs"].includes(only)) throw wrong("`only` is one of: named, unread, needs.");
+    return (await ctx.read("inbox.feed", {})).rows.filter((r) => !r.archived && (only === null || r[only as "named" | "unread" | "needs"])).slice(0, 40).map((r) => ({ title: r.title, place: r.place, by: r.who, said: r.text, at: r.at, names_user: r.named, unread: r.unread, waits_for_user: r.needs, url: r.url }));
+  }),
   look("reviews", "What waits for the user", "automations.needs", "Pull requests where somebody waits for the user's review", {}, async (_, ctx) => (await ctx.read("automations.needs", {})).reviews.map((r) => ({ key: r.key, title: r.title, by: r.author, state: r.state, said: r.said, url: r.url }))),
   look("chats", "Chats", "chats.find", "Chats, last used first. settled = the user put it aside as done", { "words?": "Of the title, repo or branch", "only?": "open (not in the archive), finished (open, and nothing goes on or waits in it), settled or archived" }, async (given, ctx) => {
     const { chats: all, more } = await ctx.read("chats.find", { text: maybe(given, "words") ?? "" });

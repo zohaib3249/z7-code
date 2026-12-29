@@ -21,7 +21,7 @@ export function pullApi(args, world, login, save, fail) {
   if (!path) return false;
   const method = flag("-X") ?? "GET";
   const body = args.includes("--input") ? JSON.parse(readFileSync(0, "utf8")) : {};
-  const refused = (world.refuse ?? []).find((r) => `${method} ${path}`.includes(r.call));
+  const refused = (world.refuse ?? []).find((r) => `${method} ${path} ${path === "graphql" ? String(body.query).split("(")[0] : ""}`.includes(r.call));
   if (refused) {
     if (refused.body) process.stdout.write(JSON.stringify(refused.body));
     fail(refused.say);
@@ -65,6 +65,13 @@ export function pullApi(args, world, login, save, fail) {
       const nodes = (test) => ({ nodes: pulls.filter(test).map(node) });
       const since = /merged:>=(\S+)/.exec(v.merged)[1];
       say({ data: { own: nodes((p) => p.author === login && open(p)), toReview: nodes((p) => open(p) && (p.reviewers ?? []).includes(login)), involved: nodes((p) => open(p) && p.author !== login && !(p.reviewers ?? []).includes(login) && (p.involved ?? []).includes(login)), merged: nodes((p) => p.author === login && p.state === "merged" && (p.mergedAt ?? now) >= since) } });
+      return true;
+    }
+    // `talks: [{ kind: "Issue" | "PullRequest" | "Discussion", owner, name, number, title, text, author, updatedAt, comments: [as of a pull request], given: [{ at, by, to }] }]`
+    if (query.startsWith("query Named") || query.startsWith("query Talks")) {
+      const words = (c) => ({ databaseId: c.id, body: c.body, url: c.html_url, createdAt: c.created_at, author: { __typename: user(c.user.login).type, login: c.user.login } });
+      const of = (kind) => ({ nodes: (world.talks ?? []).filter((x) => x.kind === kind).map((x) => ({ __typename: kind, number: x.number, title: x.title, url: `https://github.com/${x.owner}/${x.name}/issues/${x.number}`, updatedAt: x.updatedAt ?? now, createdAt: x.createdAt ?? now, body: x.text ?? "", author: { __typename: "User", login: x.author }, repository: { name: x.name, owner: { login: x.owner } }, comments: { nodes: (x.comments ?? []).map(words) }, timelineItems: { nodes: (x.given ?? []).map((g) => ({ createdAt: g.at, actor: { login: g.by }, assignee: { login: g.to } })) } })) });
+      say({ data: query.startsWith("query Named") ? { issues: of("Issue"), pulls: of("PullRequest") } : { talks: of("Discussion") } });
       return true;
     }
     if (query.startsWith("query Open")) {

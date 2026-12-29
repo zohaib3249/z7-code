@@ -78,6 +78,17 @@ export const chatHref = (threadId: string) => `/chat/${encodeURIComponent(thread
 export const messageHref = (threadId: string, itemId: string) => `${chatHref(threadId)}?msg=${encodeURIComponent(itemId)}`;
 /** A ticket or pull request in Automations: "ticket:APP-133" or "pull:host/owner/name#9". Null = none is open. */
 export const watchedHref = (key: string | null) => (key === null ? HREF.automations : `${HREF.automations}/${encodeURIComponent(watchedKey(key))}`);
+/** The parts of the page. "rules" has no name in the address. */
+export const AUTO_TABS = ["rules", "activity", "pulls", "tickets"] as const;
+export type AutoTab = (typeof AUTO_TABS)[number];
+export const autoTabHref = (tab: AutoTab) => (tab === "rules" ? HREF.automations : `${HREF.automations}/${tab}`);
+/** Which part is open, and what in it. */
+export function readAutoPlace(rest: readonly string[]): { tab: AutoTab; key: string | null } {
+  const [at] = rest;
+  if (at === undefined) return { tab: "rules", key: null };
+  const tab = AUTO_TABS.find((t) => t === at);
+  return tab ? { tab, key: null } : { tab: at.startsWith("ticket:") ? "tickets" : "pulls", key: at };
+}
 export const ticketHref = (number: string) => watchedHref(`ticket:${number}`);
 /** Names on GitHub and numbers in Jira are the same in capitals and without. */
 const watchedKey = (key: string) => (key.startsWith("ticket:") ? `ticket:${key.slice(7).trim().toUpperCase()}` : key.toLowerCase());

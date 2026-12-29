@@ -75,7 +75,9 @@ export function AddOwn({ client, lists, connected }: { client: WsClient; lists: 
       )}
       {job && draft?.fields && <Read key={job.id} client={client} job={job} said={draft.said} fields={draft.fields} lists={lists} connected={connected} saved={() => { setText(""); forgetText(); }} />}
       {!running && !draft?.fields && (
-        <div className="flex flex-col items-start px-1">
+        <details className="px-1">
+          <summary className="text-sm text-quiet hover:text-ink">Ideas</summary>
+          <div className="flex flex-col items-start pt-1 pl-4">
           {IDEAS.map((idea) => (
             <button
               key={idea}
@@ -90,7 +92,8 @@ export function AddOwn({ client, lists, connected }: { client: WsClient; lists: 
               {idea}
             </button>
           ))}
-        </div>
+          </div>
+        </details>
       )}
       <p className="px-1 text-sm text-quiet">Say it in your own words. You see what it will do before it turns on.</p>
       <ErrorText>{end.error}</ErrorText>

@@ -1,4 +1,4 @@
-import type { CheckState, MergeStyle, Pull, PullCheck, PullStory, PullSummary } from "./pullTypes.ts";
+import type { CheckState, MergeStyle, Pull, PullCheck, PullComment, PullStory, PullSummary, Talk, TalkWords } from "./pullTypes.ts";
 
 const SUMMARY = `number title url isDraft state updatedAt mergedAt headRefName headRefOid reviewDecision mergeable mergeStateStatus author { login }
   repository { name owner { login } }
@@ -10,6 +10,68 @@ export const MINE_QUERY = `query Mine($own: String!, $review: String!, $merged: 
   involved: search(type: ISSUE, first: 50, query: $involved) { nodes { ... on PullRequest { ${SUMMARY} } } }
   merged: search(type: ISSUE, first: 20, query: $merged) { nodes { ... on PullRequest { ${SUMMARY} } } }
 }`;
+
+const WORDS = "databaseId body url createdAt author { __typename login }";
+const TALK = `__typename number title url updatedAt createdAt body author { __typename login } repository { name owner { login } }`;
+/** Issues the user is part of, pull requests that name them, and issues that were given to them. */
+export const NAMED_QUERY = `query Named($issues: String!, $pulls: String!) {
+  issues: search(type: ISSUE, first: 30, query: $issues) { nodes { ... on Issue { ${TALK}
+    comments(last: 30) { nodes { ${WORDS} } }
+    timelineItems(last: 5, itemTypes: [ASSIGNED_EVENT]) { nodes { ... on AssignedEvent { createdAt actor { login } assignee { ... on User { login } } } } }
+  } } }
+  pulls: search(type: ISSUE, first: 30, query: $pulls) { nodes { ... on PullRequest { ${TALK}
+    comments(last: 30) { nodes { ${WORDS} } }
+    reviews(last: 15) { nodes { ${WORDS} } }
+    reviewThreads(last: 15) { nodes { comments(last: 5) { nodes { ${WORDS} } } } }
+  } } }
+}`;
+/** Apart, because an older GitHub of a company has no discussions. */
+export const TALKS_QUERY = `query Talks($talks: String!) {
+  talks: search(type: DISCUSSION, first: 20, query: $talks) { nodes { ... on Discussion { ${TALK}
+    comments(last: 20) { nodes { ${WORDS} replies(last: 10) { nodes { ${WORDS} } } } }
+  } } }
+}`;
+
+interface WordsNode {
+  databaseId: number;
+  body: string;
+  url: string;
+  createdAt: string;
+  author: { __typename: string; login: string } | null;
+}
+type Many<T> = { nodes: (T | null)[] };
+export interface TalkNode extends Omit<WordsNode, "databaseId"> {
+  __typename: "Issue" | "PullRequest" | "Discussion";
+  number: number;
+  title: string;
+  updatedAt: string;
+  repository: { name: string; owner: { login: string } };
+  comments: Many<WordsNode & { replies?: Many<WordsNode> }>;
+  reviews?: Many<WordsNode>;
+  reviewThreads?: Many<{ comments: Many<WordsNode> }>;
+  timelineItems?: Many<{ createdAt?: string; actor?: { login: string } | null; assignee?: { login?: string } | null }>;
+}
+
+const full = <T>(list: Many<T> | undefined): T[] => (list?.nodes ?? []).filter((n): n is Awaited<T> & T => n !== null && n !== undefined);
+export function talkOf(host: string, n: TalkNode): Talk {
+  const words = (kind: PullComment["kind"] | "text", w: WordsNode | Omit<WordsNode, "databaseId">): TalkWords => ({ id: "databaseId" in w ? `${kind}:${w.databaseId}` : kind, who: w.author?.login ?? "ghost", bot: w.author?.__typename === "Bot", text: w.body ?? "", url: w.url, at: w.createdAt });
+  return {
+    host,
+    owner: n.repository.owner.login,
+    name: n.repository.name,
+    number: n.number,
+    kind: n.__typename === "Issue" ? "issue" : n.__typename === "PullRequest" ? "pull" : "talk",
+    title: n.title,
+    url: n.url,
+    words: [
+      words("text", n),
+      ...full(n.comments).flatMap((c) => [words("talk", c), ...full(c.replies).map((r) => words("talk", r))]),
+      ...full(n.reviews).map((c) => words("review", c)),
+      ...full(n.reviewThreads).flatMap((t) => full(t.comments).map((c) => words("line", c))),
+    ].filter((w) => w.text.trim() !== ""),
+    given: full(n.timelineItems).flatMap((e) => (e.createdAt && e.assignee?.login ? [{ at: e.createdAt, by: e.actor?.login ?? "GitHub", to: e.assignee.login }] : [])),
+  };
+}
 
 export const LOOK_QUERY = `query Look($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {

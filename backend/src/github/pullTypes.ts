@@ -123,3 +123,23 @@ export interface Push {
   after: string;
   forced: boolean;
 }
+
+/** One thing somebody wrote, wherever it stands. */
+export interface TalkWords {
+  /** As in `PullComment`; "text" = the text at the top. */
+  id: string;
+  who: string;
+  bot: boolean;
+  text: string;
+  url: string;
+  at: string;
+}
+/** An issue, a discussion or a pull request, with what was said there last. */
+export interface Talk extends PullRef {
+  kind: "issue" | "pull" | "talk";
+  title: string;
+  url: string;
+  words: TalkWords[];
+  /** Who was made responsible for it. */
+  given: { at: string; by: string; to: string }[];
+}

@@ -151,7 +151,9 @@ export class FakeJira {
     if (path === "search/jql") {
       const minutes = /updated >= "-(\d+)m"/.exec(body.jql)?.[1];
       const mine = (t: FakeTicket) => t.assignee?.accountId === ME.accountId;
-      const found = this.tickets.filter((t) => (minutes === undefined ? mine(t) && (t.status !== "Done" || body.jql.includes(" OR updated")) : Date.parse(t.updated) >= Date.now() - Number(minutes) * 60_000)).sort((a, b) => (a.updated < b.updated ? 1 : -1));
+      const named = (t: FakeTicket) => JSON.stringify([t.description, t.comments.map((c) => c.body)]).includes(ME.accountId);
+      const only = body.jql.startsWith("(comment ~");
+      const found = this.tickets.filter((t) => (minutes === undefined ? mine(t) && (t.status !== "Done" || body.jql.includes(" OR updated")) : Date.parse(t.updated) >= Date.now() - Number(minutes) * 60_000 && (!only || named(t)))).sort((a, b) => (a.updated < b.updated ? 1 : -1));
       const from = Number(body.nextPageToken ?? 0);
       const to = from + Math.min(2, body.maxResults);
       return [200, { issues: found.slice(from, to).map((t) => this.issue(t)), ...(to < found.length ? { nextPageToken: String(to) } : { isLast: true }) }];

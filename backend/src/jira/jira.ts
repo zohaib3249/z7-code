@@ -95,11 +95,12 @@ export class Jira {
     return this.search("assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC");
   }
 
-  /** Tickets changed since then where the user is in it: assigned, reported, watching, or named in a comment. */
-  async changedSince(at: Date): Promise<JiraTicket[]> {
+  /** Tickets changed since then where the user is in it: assigned, reported, watching, or named in a comment or in its text. `named` = only where they are named. */
+  async changedSince(at: Date, named = false): Promise<JiraTicket[]> {
     // Jira reads times in the user's own time zone; minutes ago means the same everywhere.
     const minutes = Math.max(1, Math.ceil((Date.now() - at.getTime()) / 60_000) + 1);
-    return this.search(`(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser() OR comment ~ currentUser()) AND updated >= "-${minutes}m" ORDER BY updated DESC`);
+    const inIt = named ? "" : "assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser() OR ";
+    return this.search(`(${inIt}comment ~ currentUser() OR description ~ currentUser()) AND updated >= "-${minutes}m" ORDER BY updated DESC`, MANY, [...FIELDS, "description"]);
   }
 
   async ticket(key: string): Promise<JiraTicketFull> {
@@ -233,11 +234,11 @@ export class Jira {
     return this.search(`${plain.map((w) => `summary ~ "${w}*"`).join(" AND ")} ORDER BY updated DESC`, 20);
   }
 
-  private async search(jql: string, most = MANY): Promise<JiraTicket[]> {
+  private async search(jql: string, most = MANY, fields: readonly string[] = FIELDS): Promise<JiraTicket[]> {
     const out: JiraTicket[] = [];
     let next: string | undefined;
     do {
-      const raw = (await this.ask("search/jql", { method: "POST", body: { jql, maxResults: Math.min(100, most), fields: FIELDS, ...(next ? { nextPageToken: next } : {}) } })) as Raw;
+      const raw = (await this.ask("search/jql", { method: "POST", body: { jql, maxResults: Math.min(100, most), fields, ...(next ? { nextPageToken: next } : {}) } })) as Raw;
       out.push(...((raw.issues ?? []) as Raw[]).map((i) => this.ticketOf(i)));
       next = typeof raw.nextPageToken === "string" ? raw.nextPageToken : undefined;
     } while (next && out.length < most);
@@ -248,7 +249,7 @@ export class Jira {
     const f = (raw.fields ?? {}) as Raw;
     const kind = f.status?.statusCategory?.key;
     const row = this.row();
-    return { key: String(raw.key), title: String(f.summary ?? ""), status: String(f.status?.name ?? ""), type: typeof f.issuetype?.name === "string" ? f.issuetype.name : null, assignee: typeof f.assignee?.displayName === "string" ? f.assignee.displayName : null, phase: kind === "done" ? "done" : kind === "indeterminate" ? "doing" : "todo", labels: (f.labels ?? []) as string[], url: `${row?.site ?? ""}/browse/${raw.key}`, updatedAt: String(f.updated ?? ""), assignedToMe: f.assignee?.accountId !== undefined && f.assignee.accountId === row?.account_id, due: typeof f.duedate === "string" ? f.duedate : null };
+    return { key: String(raw.key), title: String(f.summary ?? ""), status: String(f.status?.name ?? ""), type: typeof f.issuetype?.name === "string" ? f.issuetype.name : null, assignee: typeof f.assignee?.displayName === "string" ? f.assignee.displayName : null, phase: kind === "done" ? "done" : kind === "indeterminate" ? "doing" : "todo", labels: (f.labels ?? []) as string[], url: `${row?.site ?? ""}/browse/${raw.key}`, updatedAt: String(f.updated ?? ""), assignedToMe: f.assignee?.accountId !== undefined && f.assignee.accountId === row?.account_id, due: typeof f.duedate === "string" ? f.duedate : null, ...(f.description && row && mentionsIn(f.description).includes(row.account_id) ? { namesMe: true } : {}) };
   }
 
   private ask(path: string, options?: Parameters<typeof jiraRequest>[2]): Promise<unknown> {

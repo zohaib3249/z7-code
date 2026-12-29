@@ -133,6 +133,7 @@ export function buildWorld(at) {
   const said = (list = [], more = () => ({})) =>
     list.map(({ by, hoursAgo, ...c }) => ({ id: ++id, user: { login: by, type: by.endsWith("[bot]") ? "Bot" : "User" }, created_at: ago(hoursAgo), updated_at: ago(hoursAgo), html_url: `https://github.com/c/${id}`, ...c, ...more(c) }));
   const world = {
+    talks: JSON.parse(readFileSync(join(WORLD, "talks.json"), "utf8")).map(({ hoursAgo, comments, ...t }) => ({ ...t, createdAt: ago(hoursAgo), updatedAt: ago(comments.at(-1)?.hoursAgo ?? hoursAgo), comments: said(comments) })),
     /** Merging, pushing and the changes of a pull request are read from the git part. */
     real: true,
     accounts: [

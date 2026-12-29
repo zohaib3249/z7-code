@@ -1,100 +1,248 @@
-import { useEffect } from "react";
-import type { DecisionRow, ReviewRow } from "../../../shared/protocol.ts";
-import { needText } from "../logic/automations.ts";
-import { nextAfter, placeText, titleFor, waited } from "../logic/inbox.ts";
-import type { ChatDraft } from "../logic/newChat.ts";
-import { chatHref, HREF, newChatHref, watchedHref } from "../logic/route.ts";
+import { useEffect, useRef, useState } from "react";
+import type { FeedMark, FeedRow } from "../../../shared/protocol.ts";
 import { dayText } from "../logic/day.ts";
-import { recentProject } from "../logic/sidebar.ts";
+import { afterRow, countOf, groupsOf, inboxHref, placeIn, readShow, type Show, SHOW_NAME, SHOWS } from "../logic/feed.ts";
+import { waited } from "../logic/inbox.ts";
+import type { ChatDraft } from "../logic/newChat.ts";
+import { chatHref, HREF, newChatHref } from "../logic/route.ts";
+import { age, recentProject } from "../logic/sidebar.ts";
 import { visible } from "../logic/tools.ts";
 import type { WsClient } from "../rpc/socket.ts";
-import { Blank, Button, ErrorText, Link, Pill } from "../ui/bits.tsx";
-import { goTo, useAnswer, useNow, useShell } from "../ui/hooks.ts";
-import { Icon } from "../ui/icons.tsx";
+import { Blank, Button, ErrorText, IconButton, Link } from "../ui/bits.tsx";
+import { goTo, useAction, useAnswer, useConnection, useNow, useQuery, useShell } from "../ui/hooks.ts";
+import { Icon, type IconName } from "../ui/icons.tsx";
 import { DecisionView } from "../ui/inbox/DecisionView.tsx";
+import { Subject } from "../ui/inbox/Subject.tsx";
+import { TicketCard } from "../ui/jira/TicketCard.tsx";
 
-const inboxHref = (id: string | null) => (id === null ? HREF.inbox : `${HREF.inbox}/${encodeURIComponent(id)}`);
+const FROM: Record<FeedRow["from"], { icon: IconName; name: string }> = { github: { icon: "branch", name: "GitHub" }, jira: { icon: "ticket", name: "Jira" }, agent: { icon: "spark", name: "Your agents" } };
+const NOTHING: Record<Show, [string, string]> = {
+  all: ["Nothing here", "What people write to you on GitHub and in Jira comes here, and what your agents ask you."],
+  needs: ["Nothing needs you", "Questions, plans and drafts of your agents come here, and reviews somebody asked you for."],
+  named: ["Nobody named you", "When somebody writes your name in a ticket, an issue or a pull request, it comes here."],
+  archived: ["Nothing is archived", "What you archive waits here. It goes back to the list by itself when something new happens."],
+};
 
-/** Everything that waits for the user, and below it what goes on without them. */
+/** Everything about the user, newest first, and what waits for them on top. */
 export function Inbox({ client, rest, draftOf }: { client: WsClient; rest: string[]; draftOf: (about: string) => ChatDraft }) {
-  const list = useAnswer(client, "decision.list", {}, ["decisions"]);
-  // Asked for on GitHub, and not read by anybody: they are looked at under Automations.
-  const reviews = useAnswer(client, "automations.needs", {}, ["decisions", "automations", "jira"]).data?.reviews ?? [];
+  const feed = useAnswer(client, "inbox.feed", {}, ["inbox", "decisions", "automations", "jira"]);
+  const show = readShow(useQuery());
   const now = useNow();
-  const open = list.data?.open ?? [];
-  const all = open.length + reviews.length;
+  const connected = useConnection(client) === "open";
+  const act = useAction({ again: true });
+  const look = useAction({ again: true });
+  const [undo, setUndo] = useState<string[] | null>(null);
+  const [older, setOlder] = useState(false);
+  const rows = feed.data?.rows ?? [];
+  const groups = groupsOf(rows, show, now);
   const picked = rest[0] ?? null;
-  /** A wide screen shows the first one until another is picked. */
-  const shown = picked ?? open[0]?.id ?? null;
+  /** A wide screen shows what waits longest until another is picked. */
+  const first = picked === null && show !== "archived" ? (groups.flatMap((g) => g.rows).find((r) => r.needs) ?? null) : null;
+  const shown = picked ?? (first && placeIn(first));
+  const row = rows.find((r) => r.decisionId === shown || r.key === shown) ?? null;
+
+  const mark = (keys: string[], how: FeedMark) => act.run(() => client.request("inbox.mark", { keys, how }));
+  const archive = (keys: string[]) => {
+    void mark(keys, "archive");
+    setUndo(keys);
+    if (row && keys.includes(row.key) && picked !== null) {
+      const next = keys.length === 1 ? afterRow(groups, row.key) : null;
+      goTo(inboxHref(next && placeIn(next), show), { replace: true });
+    }
+  };
+  useEffect(() => {
+    if (undo === null) return;
+    const timer = setTimeout(() => setUndo(null), 10_000);
+    return () => clearTimeout(timer);
+  }, [undo]);
+
+  // Looked at = opened by the user. Once for each news, so "Mark as unread" holds.
+  const seen = useRef<string | null>(null);
+  const news = picked !== null && row?.unread ? `${row.key} ${row.at}` : null;
+  useEffect(() => {
+    if (news === null || seen.current === news || !connected) return;
+    seen.current = news;
+    void client.request("inbox.mark", { keys: [news.slice(0, news.lastIndexOf(" "))], how: "seen" }).catch(() => {});
+  }, [news, connected, client]);
+
+  const unread = rows.filter((r) => r.unread && !r.archived).map((r) => r.key);
   return (
     <div className="flex min-h-0 flex-1">
-      <section aria-label="Needs you" className={`${picked ? "hidden md:flex" : "flex"} w-full shrink-0 flex-col border-line md:w-[300px] md:border-r xl:w-[340px]`}>
-        <header className="flex min-h-12 shrink-0 items-center gap-3 px-5">
+      <section aria-label="Inbox" className={`${picked ? "hidden md:flex" : "flex"} w-full shrink-0 flex-col border-line md:w-[340px] md:border-r xl:w-[400px]`}>
+        <header className="flex min-h-12 shrink-0 items-center gap-1 pr-2.5 pl-5">
           <h1 className="flex-1 text-lg font-medium">Inbox</h1>
-          {all > 0 && <Pill tone="ask">{needText(all)}</Pill>}
+          {unread.length > 0 && (
+            <Button look="quiet" disabled={!connected} onClick={() => void mark(unread, "seen")}>
+              Mark all as read
+            </Button>
+          )}
+          <IconButton icon="refresh" label={feed.data?.reading || look.phase !== "ready" ? "Looking…" : feed.data?.readAt ? `Look now. Looked ${age(feed.data.readAt, now)}` : "Look now"} disabled={feed.data?.reading || look.phase !== "ready" || !connected} onClick={() => void look.run(() => client.request("automations.refresh", {}))} />
         </header>
-        <div className="flex min-h-40 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-3.5">
-          {open.map((d) => (
-            <Row key={d.id} d={d} on={d.id === shown} now={now} />
-          ))}
-          {list.data && reviews.map((r) => <Line key={r.key} href={watchedHref(r.key)} on={false} title={`Review ${r.title}`} about={`${r.ref.name} ${r.ref.number}, by ${r.author}`} when={waited(r.updatedAt, now)} />)}
-          {list.data === null && !list.error && <p className="px-3 text-quiet">Loading…</p>}
-          {list.error && (
-            <div className="flex flex-col items-start gap-2 px-3">
-              <ErrorText>{list.error}</ErrorText>
-              <Button onClick={list.refresh}>Try again</Button>
+        <nav aria-label="What to show" className="tabs mx-5">
+          {SHOWS.map((s) => {
+            const n = s === "needs" || s === "named" ? countOf(rows, s) : 0;
+            return (
+              <Link key={s} href={inboxHref(null, s)} aria-current={s === show ? "page" : undefined}>
+                {SHOW_NAME[s]}
+                {n > 0 && <span className={`text-xs tabular-nums ${s === "needs" ? "text-ask" : "text-quiet"}`}>{n}</span>}
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="flex min-h-40 flex-1 flex-col overflow-y-auto px-2 pb-3.5">
+          <ErrorText>{act.error ?? look.error}</ErrorText>
+          {groups.map((g) => {
+            const folds = g.id === "older" && show === "all" && groups.length > 1;
+            const keys = g.rows.map((r) => r.key);
+            return (
+              <section key={g.id} aria-label={g.name} className="flex flex-col">
+                <div className="group/head sticky top-0 z-[1] flex min-h-9 items-center gap-2 bg-page px-3 pt-2 text-xs font-medium text-quiet">
+                  {folds ? (
+                    <button type="button" aria-expanded={older} onClick={() => setOlder(!older)} className="flex min-h-7 items-center gap-1.5 hover:text-ink">
+                      <Icon name="right" size={11} className={`transition-transform ${older ? "rotate-90" : ""}`} />
+                      {g.name}
+                      <span className="font-normal tabular-nums">{g.rows.length}</span>
+                    </button>
+                  ) : (
+                    <h2 className={g.id === "needs" ? "text-ask" : ""}>{g.name}</h2>
+                  )}
+                  {show !== "archived" && g.id !== "needs" && (
+                    <button type="button" disabled={!connected} onClick={() => archive(keys)} className={`ml-auto min-h-7 font-normal hover:text-ink hover:underline ${folds ? "" : "opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"}`}>
+                      Archive all
+                    </button>
+                  )}
+                </div>
+                {(!folds || older) && (
+                  <ul className="flex flex-col gap-0.5">
+                    {g.rows.map((r) => (
+                      <Line key={r.key} r={r} on={r === row} href={inboxHref(placeIn(r), show)} now={now} connected={connected} archive={() => archive([r.key])} back={() => void mark([r.key], "back")} />
+                    ))}
+                  </ul>
+                )}
+              </section>
+            );
+          })}
+          {feed.data === null && !feed.error && <p className="px-3 pt-3 text-quiet">Loading…</p>}
+          {feed.error && (
+            <div className="flex flex-col items-start gap-2 px-3 pt-3">
+              <ErrorText>{feed.error}</ErrorText>
+              <Button onClick={feed.refresh}>Try again</Button>
             </div>
           )}
-          {list.data && all === 0 && (
-            <div className="my-auto md:hidden">
-              <Empty client={client} />
+          {feed.data && groups.length === 0 && (
+            <div className={`m-auto flex flex-col gap-1 px-6 text-center ${show === "all" ? "md:hidden" : ""}`}>
+              <h2 className="font-medium">{NOTHING[show][0]}</h2>
+              <p className="text-sm text-balance text-quiet">{NOTHING[show][1]}</p>
             </div>
           )}
         </div>
+        {undo && (
+          <div role="status" className="flex shrink-0 items-center gap-3 border-t border-line px-5 py-2 text-sm">
+            <span className="flex-1">{undo.length === 1 ? "Archived until something new happens." : `${undo.length} archived until something new happens.`}</span>
+            <Button
+              look="quiet"
+              disabled={!connected}
+              onClick={() => {
+                void mark(undo, "back");
+                setUndo(null);
+              }}
+            >
+              Undo
+            </Button>
+          </div>
+        )}
         <Today client={client} />
       </section>
-      <section aria-label="Decision" className={`${picked ? "flex" : "hidden md:flex"} min-w-0 flex-1 flex-col overflow-y-auto`}>
-        <Link href={HREF.inbox} className="inline-flex min-h-8 items-center gap-1.5 self-start px-4 pt-3 text-sm text-quiet hover:text-ink md:hidden">
-          <Icon name="right" size={14} className="rotate-180" />
-          Inbox
-        </Link>
-        {shown !== null ? <Detail key={shown} client={client} id={shown} open={open} draftOf={draftOf} /> : reviews.length > 0 ? <ToReview reviews={reviews} /> : list.data && <Empty client={client} />}
+      <section aria-label="Opened" className={`${picked ? "flex" : "hidden md:flex"} min-w-0 flex-1 flex-col overflow-y-auto`}>
+        {shown !== null && (
+          <div className="flex min-h-12 shrink-0 items-center gap-1 px-2.5 md:justify-end">
+            <Link href={inboxHref(null, show)} className="mr-auto inline-flex min-h-8 items-center gap-1.5 px-1.5 text-sm text-quiet hover:text-ink md:hidden">
+              <Icon name="right" size={14} className="rotate-180" />
+              Inbox
+            </Link>
+            {row && (
+              <>
+                {picked !== null && !row.unread && (
+                  <Button look="quiet" disabled={!connected} onClick={() => void mark([row.key], "unseen")}>
+                    Mark as unread
+                  </Button>
+                )}
+                {row.archived ? (
+                  <Button look="quiet" disabled={!connected} onClick={() => void mark([row.key], "back")}>
+                    <Icon name="back" size={14} />
+                    Put it back
+                  </Button>
+                ) : (
+                  <Button look="quiet" disabled={!connected} title="It comes back by itself when something new happens" onClick={() => archive([row.key])}>
+                    <Icon name="archive" size={14} />
+                    Archive
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+        )}
+        {shown === null ? (
+          feed.data && <Empty client={client} rows={rows} />
+        ) : row && row.decisionId === null ? (
+          <div key={row.key} className="mx-auto w-full max-w-[760px] px-4 pb-10 md:px-6">
+            {row.from === "jira" ? <TicketCard client={client} id={row.key.slice("ticket:".length)} connected={connected} close={() => goTo(inboxHref(null, show))} /> : <Subject client={client} r={row} connected={connected} />}
+          </div>
+        ) : /^[a-z]+:/.test(shown) ? (
+          feed.data && (
+            <Blank title="This is not in the Inbox any more">
+              <Button onClick={() => goTo(inboxHref(null, show))}>Go to the Inbox</Button>
+            </Blank>
+          )
+        ) : (
+          <Detail key={shown} client={client} id={shown} next={groups.flatMap((g) => g.rows).find((r) => r.needs && r.decisionId !== shown) ?? null} draftOf={draftOf} />
+        )}
       </section>
     </div>
   );
 }
 
-function Row({ d, on, now }: { d: DecisionRow; on: boolean; now: number }) {
-  const title = titleFor(d, now);
-  return <Line href={inboxHref(d.id)} on={on} title={title} about={placeText(d)} when={d.kind === "ticket" && d.details.due !== null ? (title.startsWith("Overdue") ? "Late" : "Today") : waited(d.createdAt, now)} />;
-}
-
-function Line({ href, on, title, about, when }: { href: string; on: boolean; title: string; about: string; when: string }) {
+function Line({ r, on, href, now, connected, archive, back }: { r: FeedRow; on: boolean; href: string; now: number; connected: boolean; archive: () => void; back: () => void }) {
+  const from = FROM[r.from];
   return (
-    <Link href={href} aria-current={on ? "true" : undefined} className={`flex shrink-0 gap-3 rounded-md px-3 py-2 ${on ? "md:bg-picked" : "hover:bg-hover"}`}>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="line-clamp-2 font-medium [overflow-wrap:anywhere]">{visible(title)}</span>
-        <span className="truncate text-xs text-quiet">{about}</span>
-      </span>
-      <span className="pt-0.5 text-xs whitespace-nowrap text-quiet">{when}</span>
-    </Link>
+    <li className="group relative">
+      <Link href={href} aria-current={on ? "true" : undefined} className={`flex gap-2.5 rounded-md py-2 pr-3 pl-3 ${on ? "md:bg-picked" : "hover:bg-hover"}`}>
+        <span className="relative mt-0.5 shrink-0 text-quiet" title={from.name}>
+          <Icon name={from.icon} size={15} />
+          {r.unread && <span className="absolute -top-0.5 -right-1 size-2 rounded-full bg-accent ring-2 ring-page" />}
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="flex items-baseline gap-2 text-xs text-quiet">
+            <span className="min-w-0 flex-1 truncate">{r.place}</span>
+            <span className="shrink-0 group-focus-within:invisible group-hover:invisible pointer-coarse:visible! pointer-coarse:pr-9">{waited(r.at, now)}</span>
+          </span>
+          <span className={`line-clamp-2 [overflow-wrap:anywhere] ${r.unread ? "font-medium" : r.needs ? "" : "text-ink/80"}`}>
+            {r.unread && <span className="sr-only">Unread: </span>}
+            {visible(r.title)}
+          </span>
+          {r.text !== "" && (
+            <span className="truncate text-sm text-quiet">
+              {r.named && (
+                <span title="Somebody names you here" className="mr-1 font-medium text-accent">
+                  @
+                </span>
+              )}
+              {r.who && <span className={r.unread ? "text-ink" : ""}>{r.who}: </span>}
+              {visible(r.text)}
+            </span>
+          )}
+        </span>
+      </Link>
+      <button type="button" disabled={!connected} aria-label={r.archived ? "Put it back" : "Archive"} title={r.archived ? "Put it back in the list" : "Archive. It comes back when something new happens"} onClick={r.archived ? back : archive} className="absolute top-1 right-1.5 flex size-7 items-center justify-center rounded-md bg-hover text-quiet opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-ink pointer-coarse:size-9 pointer-coarse:bg-transparent pointer-coarse:opacity-100">
+        <Icon name={r.archived ? "back" : "archive"} size={14} />
+      </button>
+    </li>
   );
 }
 
-function ToReview({ reviews: [first] }: { reviews: readonly ReviewRow[] }) {
-  return (
-    <Blank title="You were asked for a review">
-      <p className="text-quiet">Nobody has read “{first!.title}” by {first!.author} yet. The Reviewer can read it first and explain it to you.</p>
-      <Button look="main" onClick={() => goTo(watchedHref(first!.key))}>
-        Look at it
-      </Button>
-    </Blank>
-  );
-}
-
-function Detail({ client, id, open, draftOf }: { client: WsClient; id: string; open: readonly DecisionRow[]; draftOf: (about: string) => ChatDraft }) {
+function Detail({ client, id, next: after, draftOf }: { client: WsClient; id: string; /** Another one that waits. */ next: FeedRow | null; draftOf: (about: string) => ChatDraft }) {
   const { data: d, error, refresh } = useAnswer(client, "decision.get", { id }, ["decisions"]);
-  const next = nextAfter(open, id);
+  const next = after && placeIn(after);
   if (!d) {
     return (
       <Blank title={error ? "This can’t be shown" : "Loading…"}>
@@ -192,18 +340,23 @@ function Today({ client }: { client: WsClient }) {
   );
 }
 
-function Empty({ client }: { client: WsClient }) {
+function Empty({ client, rows }: { client: WsClient; rows: readonly FeedRow[] }) {
   const shell = useShell(client).data;
   const today = useAnswer(client, "automations.today", {}, ["automations", "decisions"]).data;
   const n = today?.now.length ?? 0;
+  const news = rows.filter((r) => r.unread && !r.archived).length;
   const recent = shell ? recentProject(shell) : null;
   return (
     <div className="m-auto flex flex-col items-center gap-2 px-6 py-[60px] text-center">
       <h2 className="text-lg font-medium">Nothing needs you</h2>
-      <p className="max-w-sm text-quiet">{n === 0 ? "Questions, plans and drafts of your agents come here." : `${n === 1 ? "One agent is" : `${n} agents are`} still working. You will see it here if ${n === 1 ? "it gets" : "one gets"} stuck.`}</p>
-      <Button look="main" className="mt-2.5" onClick={() => goTo(recent ? newChatHref(recent) : HREF.home)}>
-        New chat
-      </Button>
+      <p className="max-w-sm text-balance text-quiet">
+        {news > 0 ? `${news === 1 ? "One thing is" : `${news} things are`} new. Pick one on the left to read it.` : n === 0 ? "What people write to you on GitHub and in Jira comes here, and what your agents ask you." : `${n === 1 ? "One agent is" : `${n} agents are`} still working. You will see it here if ${n === 1 ? "it gets" : "one gets"} stuck.`}
+      </p>
+      {news === 0 && (
+        <Button look="main" className="mt-2.5" onClick={() => goTo(recent ? newChatHref(recent) : HREF.home)}>
+          New chat
+        </Button>
+      )}
     </div>
   );
 }

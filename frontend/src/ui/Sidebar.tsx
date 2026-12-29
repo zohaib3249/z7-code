@@ -59,7 +59,7 @@ export function Sidebar({ onGo, client, shell, route, places, onOpenRepo, onClos
   const repos = useAnswer(client, "repos.list", {}, ["repos", "settings"]);
   const counts = useAnswer(client, "team.counts", {}, ["automations"]);
   const stopped = useAnswer(client, "limits.chat", { threadId: null }, ["limits", "settings"]).data?.hold != null;
-  const needs = useAnswer(client, "automations.needs", {}, ["decisions", "automations", "jira"]).data;
+  const needs = useAnswer(client, "automations.needs", {}, ["decisions", "automations", "jira", "inbox"]).data;
   const began = useAnswer(client, "automations.began", {}, ["automations"]).data?.chats;
   const tickets = useAnswer(client, "ticket.chats", {}, ["tickets"]).data?.chats;
   const lists = useAnswer(client, "checklist.counts", {}, ["checklist"]).data?.chats;
@@ -757,7 +757,7 @@ function Rename({ client, chat, onClose }: { client: WsClient; chat: Thread; onC
 function PageLink({ href, icon, here, name, note = null, mark = null }: { href: string; icon: IconName; here: boolean; name: string; note?: string | null; mark?: number | "!" | null }) {
   const says = note ? `${name}: ${note}` : name;
   return (
-    <Link href={href} title={says} aria-label={says} aria-current={here ? "page" : undefined} className={`relative flex h-11 min-w-0 flex-auto flex-col items-center justify-center gap-0.5 rounded-md px-0.5 hover:bg-hover hover:text-ink pointer-coarse:h-12 ${here ? HERE : "text-quiet"}`}>
+    <Link href={href} title={says} aria-label={says} aria-current={here ? "page" : undefined} className={`relative flex h-11 shrink-0 grow flex-col items-center justify-center gap-0.5 rounded-md px-0.5 hover:bg-hover hover:text-ink pointer-coarse:h-12 ${here ? HERE : "text-quiet"}`}>
       <Icon name={icon} size={17} />
       <span className="text-[10px] leading-none whitespace-nowrap">{name}</span>
       {mark !== null && mark !== 0 && (

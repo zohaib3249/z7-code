@@ -4,6 +4,7 @@ import { pullState, STATE } from "../../../shared/states.ts";
 import type { RepoName } from "../../../shared/work.ts";
 import { repoKey } from "../git/remote.ts";
 import type { GitHub } from "../github/github.ts";
+import type { Feed } from "../inbox/feed.ts";
 import type { Decisions } from "../inbox/decisions.ts";
 import type { DecisionRow } from "../inbox/types.ts";
 import type { Jira } from "../jira/jira.ts";
@@ -31,7 +32,7 @@ const chat = (id: string) => `/chat/${encodeURIComponent(id)}`;
 
 /** What the pages show of the automations and of what they watch. */
 export class AutomationPages {
-  private readonly deps: { db: DatabaseSync; store: AutomationStore; decisions: Decisions; github: Pick<GitHub, "accounts" | "repos">; jira: Jira; tickets: Tickets; reviews: Reviews; hands: Pick<Hands, "here">; watcher: Watcher };
+  private readonly deps: { db: DatabaseSync; store: AutomationStore; decisions: Decisions; github: Pick<GitHub, "accounts" | "repos">; jira: Jira; tickets: Tickets; reviews: Reviews; hands: Pick<Hands, "here">; watcher: Watcher; feed: Pick<Feed, "waiting"> };
   constructor(deps: AutomationPages["deps"]) {
     this.deps = deps;
   }
@@ -76,7 +77,7 @@ export class AutomationPages {
     const open = this.openDecisions();
     const chats = new Set((this.deps.db.prepare("SELECT DISTINCT thread_id AS id FROM automation_runs WHERE thread_id IS NOT NULL").all() as { id: string }[]).map((r) => r.id));
     const here = open.filter((d) => ["reply", "ticket", "note", "review"].includes(d.kind) || (d.threadId !== null && chats.has(d.threadId)));
-    return { count: here.length + reviews.length, inbox: open.length + reviews.length, reviews };
+    return { count: here.length + reviews.length, inbox: this.deps.feed.waiting(), reviews };
   }
 
   /** Everything that is watched, and the pull requests the user opened by a link. */

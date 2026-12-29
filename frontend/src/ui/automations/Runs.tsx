@@ -6,21 +6,22 @@ import type { WsClient } from "../../rpc/socket.ts";
 import { Button, ErrorText, Link, Pill } from "../bits.tsx";
 import { useAction, useNow } from "../hooks.ts";
 
+const FIRST = 15;
+
 /** What the automations did, the newest first. */
 export function Runs({ client, runs, connected }: { client: WsClient; runs: readonly AutomationRun[]; connected: boolean }) {
   const [all, setAll] = useState(false);
   return (
-    <section aria-label="Recent runs" className="flex flex-col">
-      <h2 className="px-1 pb-2 font-medium">Recent runs</h2>
+    <section aria-label="What agents did" className="flex flex-col">
       {runs.length === 0 && <p className="rows px-4 py-3 text-sm text-quiet">Nothing ran yet. What agents do without you stands here, with a link to the chat.</p>}
       <ul className={runs.length === 0 ? "" : "rows"}>
-        {(all ? runs : runs.slice(0, 6)).map((r) => (
+        {(all ? runs : runs.slice(0, FIRST)).map((r) => (
           <Run key={r.id} client={client} r={r} connected={connected} />
         ))}
       </ul>
-      {!all && runs.length > 6 && (
+      {!all && runs.length > FIRST && (
         <button type="button" onClick={() => setAll(true)} className="mt-1 min-h-8 self-start px-1 text-sm text-quiet underline underline-offset-2 hover:text-ink">
-          Show {runs.length - 6} more
+          Show {runs.length - FIRST} more
         </button>
       )}
     </section>

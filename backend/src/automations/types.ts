@@ -125,7 +125,7 @@ export interface ReviewRow {
 export interface NeedsView {
   /** On the page of the automations. */
   count: number;
-  /** Everything. */
+  /** Everything, without what the user put away. */
   inbox: number;
   /** Asked for, and not read by anybody. */
   reviews: ReviewRow[];

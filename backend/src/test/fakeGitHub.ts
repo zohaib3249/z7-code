@@ -15,6 +15,8 @@ export interface FakeWorld {
   protocol?: "ssh" | "https";
   /** See fakePulls.mjs. */
   pulls?: Record<string, unknown>[];
+  /** See fakePulls.mjs. */
+  talks?: Record<string, unknown>[];
   refuse?: { call: string; say: string; body?: unknown }[];
   cut?: boolean;
   permission?: string;

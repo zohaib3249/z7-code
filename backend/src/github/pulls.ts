@@ -4,8 +4,8 @@ import type { GitAccess } from "../git/access.ts";
 import { AppError } from "../lib/errors.ts";
 import { GitHubError, problemOf, signedOut } from "./api.ts";
 import type { GitHub } from "./github.ts";
-import { LOOK_QUERY, mayWrite, MINE_QUERY, OPEN_QUERY, READY_QUERY, STORY_QUERY, storyOf, TOO_BIG, pullOf, summaryOf, type Look, type Node, type OpenList, type StoryNode } from "./pullQuery.ts";
-import type { LineWords, MergeStyle, NewPull, Pull, PullComment, PullRef, PullStory, PullSummary, Push, ReviewDraft } from "./pullTypes.ts";
+import { LOOK_QUERY, mayWrite, MINE_QUERY, NAMED_QUERY, OPEN_QUERY, READY_QUERY, STORY_QUERY, storyOf, TALKS_QUERY, TOO_BIG, pullOf, summaryOf, talkOf, type TalkNode, type Look, type Node, type OpenList, type StoryNode } from "./pullQuery.ts";
+import type { LineWords, MergeStyle, NewPull, Pull, PullComment, PullRef, PullStory, PullSummary, Push, ReviewDraft, Talk } from "./pullTypes.ts";
 
 export interface PullsDeps {
   db: DatabaseSync;
@@ -46,6 +46,23 @@ export class Pulls {
     });
     const list = (part: { nodes: Node[] }) => part.nodes.filter((n) => n?.number !== undefined).map((n) => summaryOf(account.host, n));
     return { own: list(data.own), toReview: list(data.toReview), involved: list(data.involved), merged: list(data.merged) };
+  }
+
+  /** Where else this account is named or takes part since then: issues, discussions, and pull requests that name it, also closed ones. */
+  async talks(account: Account, since: string): Promise<Talk[]> {
+    const q = (rest: string) => `${rest} updated:>=${since.slice(0, 19)}Z sort:updated-desc`;
+    const of = (part: { nodes: (TalkNode | null)[] }) => part.nodes.filter((n): n is TalkNode => n?.number !== undefined).map((n) => talkOf(account.host, n));
+    const [{ issues, pulls }, talks] = await Promise.all([
+      this.graph<Record<"issues" | "pulls", { nodes: TalkNode[] }>>(account, NAMED_QUERY, { issues: q(`is:issue archived:false involves:${account.login}`), pulls: q(`is:pr archived:false mentions:${account.login}`) }),
+      this.graph<{ talks: { nodes: TalkNode[] } }>(account, TALKS_QUERY, { talks: q(`mentions:${account.login}`) }).then(
+        (d) => of(d.talks),
+        (err: unknown) => {
+          if (err instanceof GitHubError && err.kind !== "network" && err.kind !== "limit") return [];
+          throw err;
+        },
+      ),
+    ]);
+    return [...of(issues), ...of(pulls), ...talks];
   }
 
   get(ref: PullRef): Promise<Pull> {

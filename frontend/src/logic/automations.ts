@@ -61,8 +61,6 @@ export const onCount = (all: readonly Automation[]) => `${all.filter((a) => a.on
 
 /** All of the tree in the order it stands there. */
 export const allRows = (c: Connected): WatchedRow[] => [...c.jira.tickets, ...c.opened, ...c.github.flatMap((a) => a.repos.flatMap((r) => r.pulls))];
-/** What a wide page shows before the user picked something. A review fills the page, so that one is only opened by a click. */
-export const firstRow = (c: Connected): WatchedRow | null => allRows(c).find((r) => r.state.tone === "ask" && r.review === null) ?? null;
 export const needCount = (rows: readonly WatchedRow[]): number => new Set(rows.filter((r) => r.state.tone === "ask").map((r) => r.key)).size;
 export const needText = (n: number) => (n === 1 ? "1 needs you" : `${n} need you`);
 /** "GitHub / work-account / api-server" */

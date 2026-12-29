@@ -955,6 +955,23 @@ export const migrations: readonly string[] = [
   `,
   // The agent an answer was given by, as the user knows it.
   `ALTER TABLE runs ADD COLUMN agent TEXT;`,
+  // The Inbox: what was looked at and put away, and issues and talks that name the user. '*' = what came before that is no news.
+  `
+  CREATE TABLE inbox_marks (
+    key TEXT PRIMARY KEY,
+    seen_at TEXT,
+    archived_at TEXT
+  );
+  INSERT INTO inbox_marks (key, seen_at) VALUES ('*', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+  CREATE TABLE inbox_about (
+    key TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    title TEXT NOT NULL,
+    place TEXT NOT NULL,
+    url TEXT NOT NULL
+  );
+  CREATE INDEX watch_events_at ON watch_events(at);
+  `,
 ];
 
 /** What this app writes. */

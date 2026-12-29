@@ -19,27 +19,6 @@ export function titleFor(d: DecisionRow, now: number): string {
   return `${d.details.due < dayOf(new Date(now)) ? "Overdue" : "Due today"}: ${d.details.title}`;
 }
 
-/** The second line in the list. */
-export function placeText(d: DecisionRow): string {
-  switch (d.kind) {
-    case "reply":
-      return d.details.place;
-    case "review":
-      return `${d.details.ref.name} ${d.details.ref.number}, by ${d.details.author}`;
-    case "ticket":
-      return `${d.details.key}, ${d.details.repo ? `for ${d.details.repo.name}` : "nobody has started"}`;
-    default:
-      return [d.repo, d.chat].filter(Boolean).join(", ") || "Automations";
-  }
-}
-
-/** Which one comes after this one. Null = none is left. */
-export function nextAfter(open: readonly { id: string }[], id: string): string | null {
-  const at = open.findIndex((d) => d.id === id);
-  const rest = open.filter((d) => d.id !== id);
-  return (rest[Math.max(0, at)] ?? rest[0])?.id ?? null;
-}
-
 export const agentName = (agent: string | null) => (agent === null ? "Claude" : titleOf(agent));
 export const sameRepo = (a: RepoName, b: RepoName) => [a.host, a.owner, a.name].join("/").toLowerCase() === [b.host, b.owner, b.name].join("/").toLowerCase();
 

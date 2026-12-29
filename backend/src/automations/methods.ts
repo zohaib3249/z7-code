@@ -1,4 +1,6 @@
 import type { RepoName } from "../../../shared/work.ts";
+import type { Feed } from "../inbox/feed.ts";
+import type { FeedMark } from "../inbox/types.ts";
 import type { Jobs } from "../jobs/jobs.ts";
 import type { Job } from "../jobs/types.ts";
 import { AppError } from "../lib/errors.ts";
@@ -18,6 +20,7 @@ const STALE_MS = 2 * 60_000;
 
 export interface AutomationParts {
   store: AutomationStore;
+  feed: Feed;
   engine: Engine;
   pages: AutomationPages;
   reviews: Reviews;
@@ -114,6 +117,17 @@ export function registerAutomationMethods(registry: MethodRegistry, p: Automatio
   registry.register("automations.refresh", async () => {
     await p.engine.look();
     return p.pages.connected(true);
+  });
+  registry.register("inbox.feed", () => {
+    lookWhenOld();
+    return p.feed.view();
+  });
+  registry.register("inbox.about", (params) => ({ events: p.feed.about(textOf(fields(params).key, 500)) }));
+  registry.register("inbox.mark", (params) => {
+    const { keys, how } = fields(params);
+    if (!Array.isArray(keys) || keys.length > 500 || !["seen", "unseen", "archive", "back"].includes(how as string)) throw reload();
+    p.feed.mark(keys.map((k) => textOf(k, 500)), how as FeedMark);
+    return {};
   });
   registry.register("automations.needs", () => p.pages.needs());
   registry.register("automations.watched", (params) => ({ view: p.pages.watched(textOf(fields(params).key, 500)) }));

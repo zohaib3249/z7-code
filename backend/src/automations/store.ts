@@ -48,6 +48,10 @@ export interface EventData {
   label?: string;
   headSha?: string;
   edited?: boolean;
+  /** Names the user. Unlike `mentionsMe` also in their own pull request, and where no automation answers. */
+  named?: boolean;
+  /** New, though it is kept as old so that no automation starts because of it. */
+  fresh?: boolean;
   comment?: Pick<PullComment, "id" | "kind" | "replyTo" | "path" | "line">;
 }
 
@@ -123,6 +127,7 @@ export class AutomationStore {
   forgetSource(name: string): void {
     this.db.prepare("DELETE FROM watch_sources WHERE source = ?").run(name);
     this.db.prepare("DELETE FROM watched WHERE source = ?").run(name);
+    this.db.prepare("DELETE FROM inbox_about WHERE source = ?").run(name);
   }
 
   watched(key: string): Watched | null {
@@ -140,6 +145,11 @@ export class AutomationStore {
       .run(key, source, Number(open), JSON.stringify(w), now(), w.updatedAt);
   }
 
+  /** What an event is about that is not watched: an issue, a talk, a pull request that was over before. */
+  keepAbout(source: string, a: { key: string; title: string; place: string; url: string }): void {
+    this.db.prepare("INSERT OR REPLACE INTO inbox_about (key, source, title, place, url) VALUES (?, ?, ?, ?, ?)").run(a.key, source, a.title, a.place, a.url);
+  }
+
   /** `changed` = the same comment with other words. */
   addEvent(e: Omit<WatchEvent, "seenAt">): "new" | "changed" | "known" {
     const before = this.event(e.key);
@@ -147,7 +157,11 @@ export class AutomationStore {
       this.db.prepare("INSERT INTO watch_events (key, subject, kind, who, text, data_json, old, at, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(e.key, e.subject, e.kind, e.who, e.text, JSON.stringify(e.data), Number(e.old), e.at, now());
       return "new";
     }
-    if (before.text === e.text) return "known";
+    if (before.text === e.text) {
+      // Read first with an account that it does not name.
+      if (e.data.named && !before.data.named) this.db.prepare("UPDATE watch_events SET data_json = ? WHERE key = ?").run(JSON.stringify({ ...before.data, named: true }), e.key);
+      return "known";
+    }
     this.db.prepare("UPDATE watch_events SET text = ?, data_json = ? WHERE key = ?").run(e.text, JSON.stringify({ ...e.data, edited: true }), e.key);
     return "changed";
   }
@@ -165,6 +179,11 @@ export class AutomationStore {
   /** What came in since then, oldest first. */
   eventsSince(at: string): WatchEvent[] {
     return (this.db.prepare("SELECT * FROM watch_events WHERE seen_at >= ? AND old = 0 ORDER BY at, rowid").all(at) as Row[]).map(eventOf);
+  }
+
+  /** All since then but these kinds, newest first. */
+  eventsFrom(at: string, without: readonly string[]): WatchEvent[] {
+    return (this.db.prepare(`SELECT * FROM watch_events WHERE at >= ? AND kind NOT IN (${without.map(() => "?").join(", ")}) ORDER BY at DESC, rowid DESC LIMIT 3000`).all(at, ...without) as Row[]).map(eventOf);
   }
 
   /** Newest first, also what was there before the app looked. */

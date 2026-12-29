@@ -159,5 +159,36 @@ interface DecisionOf<K extends DecisionKind> {
 export type Decision<K extends DecisionKind = DecisionKind> = { [P in K]: DecisionOf<P> }[K];
 export type DecisionAnswer = DecisionKinds[DecisionKind]["answer"];
 
+/** One line of the Inbox: a ticket, a pull request, an issue, or a question of an agent, with the last thing that happened there. */
+export interface FeedRow {
+  /** "pull:…", "ticket:…", "issue:…", "talk:…" or "decision:<id>". */
+  key: string;
+  from: "github" | "jira" | "agent";
+  title: string;
+  /** Where it is, in words. */
+  place: string;
+  who: string | null;
+  text: string;
+  at: string;
+  /** Somebody names the user there. */
+  named: boolean;
+  /** Only the user can go on with it. */
+  needs: boolean;
+  decisionId: string | null;
+  /** The app has a page about it. */
+  watched: boolean;
+  url: string | null;
+  unread: boolean;
+  /** Put away by the user, until something new happens. */
+  archived: boolean;
+}
+export interface FeedView {
+  /** Newest first. */
+  rows: FeedRow[];
+  readAt: string | null;
+  reading: boolean;
+}
+export type FeedMark = "seen" | "unseen" | "archive" | "back";
+
 /** With the names of its repo and chat, for a list. */
 export type DecisionRow = Decision & { repo: string | null; chat: string | null };

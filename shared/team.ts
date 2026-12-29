@@ -3,13 +3,13 @@
 import type { TerminalPlan, TerminalView } from "../backend/src/terminal/types.ts";
 import type { MapView } from "../backend/src/rules/mapView.ts";
 import type { GuardLevel, GuardrailList, GuardVerdict, StoppedAction } from "../backend/src/guardrails/types.ts";
-import type { DecisionAnswer, DecisionRow } from "../backend/src/inbox/types.ts";
+import type { DecisionAnswer, DecisionRow, FeedMark, FeedView } from "../backend/src/inbox/types.ts";
 import type { DocsDraft, DocsView, Given, RuleAsked, RuleFields, RuleIdea, RuleFile, RuleList, RuleRef, RuleSaved, RulesNews, RepoState, RepoUpdate } from "../backend/src/rules/types.ts";
 import type { Settings, SettingsSaved, SettingsView } from "../backend/src/settings/types.ts";
 import type { ArtifactFile, ArtifactPage, ArtifactRow, ArtifactSaved, ArtifactSpot, ArtifactView, ArtifactWriting } from "../backend/src/artifacts/types.ts";
 import type { Job } from "../backend/src/jobs/types.ts";
 import type { Agent, AgentAsked, AgentDraft, AgentFields, AgentList, AgentRef, AgentSaved, SkillList } from "../backend/src/skills/types.ts";
-import type { Automation, AutomationDraft, AutomationFields, AutomationsView, CodePlace, Connected, NeedsView, PullAbout, PullChanges, PullDraft, PullRemark, RepoNote, ReviewFix, TodayView, WatchedView } from "../backend/src/automations/types.ts";
+import type { Automation, AutomationDraft, AutomationFields, AutomationsView, CodePlace, Connected, NeedsView, PullAbout, PullChanges, PullDraft, PullRemark, RepoNote, ReviewFix, TodayView, WatchedEvent, WatchedView } from "../backend/src/automations/types.ts";
 import type { DatabaseMethods } from "./database.ts";
 import type { FileDiff } from "./work.ts";
 import type { BoardView, JiraTicket, JiraView, TicketLink, TicketView } from "../backend/src/jira/types.ts";
@@ -29,7 +29,7 @@ import type { ToolServer, ToolServerFields, ToolServerList } from "../backend/sr
 
 export type { Guardrail, GuardLevel, GuardrailList, GuardScope, GuardVerdict, StoppedAction } from "../backend/src/guardrails/types.ts";
 export type { Agent, AgentAsked, AgentDraft, AgentFields, AgentList, AgentRef, AgentRow, AgentSaved, AgentSnapshot, AgentUse, ContextFile, SkillList, SkillPlace, SkillRow } from "../backend/src/skills/types.ts";
-export type { Decision, DecisionAnswer, DecisionKind, DecisionKinds, DecisionRow, DecisionStatus, ReviewExplain } from "../backend/src/inbox/types.ts";
+export type { Decision, DecisionAnswer, DecisionKind, DecisionKinds, DecisionRow, DecisionStatus, FeedMark, FeedRow, FeedView, ReviewExplain } from "../backend/src/inbox/types.ts";
 export type { Disagreement, DocsDraft, DocsPage, DocsView, Given, GivenItem, RuleAdd, RuleAsked, RuleFields, RuleIdea, RuleTried, RuleQuote, RuleFile, RuleList, RuleRef, RuleRow, RuleSaved, RulesNews, RepoAge, RepoState, RepoUpdate, RuleWhen, Touch } from "../backend/src/rules/types.ts";
 export type { BoardPlace, BoardView, JiraBoard, JiraComment, JiraStep, JiraTicket, JiraTicketFull, JiraView, TicketChat, TicketLink, TicketView } from "../backend/src/jira/types.ts";
 export type { Automation, AutomationDraft, AutomationFields, AutomationRun, AutomationsView, CodePlace, Connected, NeedsView, PageChange, PullAbout, PullChanges, PullDraft, PullFile, PullRemark, RepoNote, ReviewFix, ReviewRow, RunState, StopAt, TodayView, Trigger, WaitingNotes, WatchedEvent, WatchedRow, WatchedView } from "../backend/src/automations/types.ts";
@@ -313,6 +313,12 @@ export interface TeamMethods extends DatabaseMethods {
   "notes.remove": { params: { id: string }; result: Record<string, never> };
   /** Numbers for the left bar. */
   "team.counts": { params: Record<string, never>; result: { automations: number } };
+  /** Everything about the user from GitHub, Jira and their agents, one line for each thing. */
+  "inbox.feed": { params: Record<string, never>; result: FeedView };
+  /** What was said about something that has no page here: an issue, a discussion. */
+  "inbox.about": { params: { key: string }; result: { events: WatchedEvent[] } };
+  /** Only here, nothing on GitHub or in Jira. `archive` = out of the list until something new happens there. */
+  "inbox.mark": { params: { keys: string[]; how: FeedMark }; result: Record<string, never> };
   /** What waits for the user, most dangerous first. */
   "decision.list": { params: Record<string, never>; result: { open: DecisionRow[] } };
   /** Also one that is answered or gone. */
@@ -321,4 +327,4 @@ export interface TeamMethods extends DatabaseMethods {
 }
 
 /** What a `changed` frame can be about. */
-export type TeamChanged = "automations" | "settings" | "agents" | "rules" | "guardrails" | "decisions" | "jira" | "tickets" | "tools" | "jobs" | "pulls" | "artifacts" | "writing" | "contexts" | "slack" | "google" | "databases";
+export type TeamChanged = "automations" | "inbox" | "settings" | "agents" | "rules" | "guardrails" | "decisions" | "jira" | "tickets" | "tools" | "jobs" | "pulls" | "artifacts" | "writing" | "contexts" | "slack" | "google" | "databases";

@@ -156,7 +156,7 @@ export function useOnce() {
 }
 
 /** What is around a chat: the last answer shows at once while a new one is asked for. Never for what is filled in or confirmed from it. */
-const AGAIN: ReadonlySet<MethodName> = new Set<MethodName>(["agents.list", "artifacts.list", "auto.get", "automations.needs", "checklist.counts", "checklist.get", "clone.get", "comments.list", "helpers.list", "limits.get", "providers.list", "pull.get", "pull.list", "pull.one", "repos.list", "thread.has", "thread.money", "thread.usage", "ticket.chats", "ticket.of", "workflows.get", "workflows.run", "workflows.runs"]);
+const AGAIN: ReadonlySet<MethodName> = new Set<MethodName>(["agents.list", "artifacts.list", "auto.get", "automations.needs", "checklist.counts", "checklist.get", "clone.get", "comments.list", "helpers.list", "inbox.feed", "limits.get", "providers.list", "pull.get", "pull.list", "pull.one", "repos.list", "thread.has", "thread.money", "thread.usage", "ticket.chats", "ticket.of", "workflows.get", "workflows.run", "workflows.runs"]);
 const answers = new Map<string, unknown>();
 /** The left list, and what stands beside a chat, are drawn from these too: this device keeps the last ones. */
 const LASTING: ReadonlySet<MethodName> = new Set<MethodName>(["auto.get", "checklist.counts", "helpers.list", "pull.get", "repos.list", "thread.has", "ticket.chats"]);

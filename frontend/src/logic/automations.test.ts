@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AutomationFields, Connected } from "../../../shared/protocol.ts";
-import { firstRow, isOpen, missing, newTrigger, nextText, pathText, repoLabel, runHref, timeText, toggled, whenText } from "./automations.ts";
+import { isOpen, missing, newTrigger, nextText, pathText, repoLabel, runHref, timeText, toggled, whenText } from "./automations.ts";
 import { readRoute, ticketHref, watchedHref } from "./route.ts";
 
 const repo = { host: "github.com", owner: "acme", name: "web" };
@@ -39,13 +39,8 @@ test("times, places and links", () => {
   assert.equal(runHref({ decisionId: null, href: null, threadId: null }), null);
 });
 
-test("the first one shown is one that waits for the user", () => {
-  const row = (key: string, tone: "ask" | "quiet") => ({ key, kind: "pull" as const, title: key, number: "1", repo, account: "me", url: "", state: { text: "", tone }, review: null });
-  const c: Connected = { jira: { state: "none", tickets: [], problem: null, boards: [], noBoards: null, placing: false }, opened: [], github: [{ host: "github.com", login: "me", problem: null, repos: [{ repo, open: 2, pulls: [row("a", "quiet"), row("b", "ask")] }] }], needYou: 1, readAt: null, reading: false };
-  assert.equal(firstRow(c)!.key, "b");
-  assert.equal(pathText(firstRow(c)!), "GitHub / me / web");
-  assert.equal(firstRow({ ...c, github: [] }), null);
-  assert.equal(firstRow({ ...c, github: [], opened: [{ ...row("c", "ask"), review: "ready" }] }), null, "a review fills the page, so it is only opened by a click");
+test("where a pull request is, in words", () => {
+  assert.equal(pathText({ key: "b", kind: "pull", title: "b", number: "1", repo, account: "me", url: "", state: { text: "", tone: "ask" }, review: null }), "GitHub / me / web");
 });
 
 test("what was folded or opened stays so, also when it would now be the other way by itself", () => {

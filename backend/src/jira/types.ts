@@ -27,6 +27,8 @@ export interface JiraTicket {
   assignedToMe: boolean;
   /** The day it is due, "2026-12-22". */
   due: string | null;
+  /** Its own text names the user. Only known where the text was asked for. */
+  namesMe?: boolean;
 }
 
 export interface JiraComment {

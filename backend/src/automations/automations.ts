@@ -14,6 +14,7 @@ import { registerTicketMethods } from "../jira/ticketMethods.ts";
 import { registerPullMethods } from "../pull/methods.ts";
 import { PullDrafts } from "./drafts.ts";
 import { Engine, type Hands } from "./engine.ts";
+import { Feed } from "../inbox/feed.ts";
 import { registerAutomationMethods } from "./methods.ts";
 import { Reviews } from "./reviews.ts";
 import { AutomationStore } from "./store.ts";
@@ -56,7 +57,8 @@ export function createAutomations({ db, chats, bus, team, work, runs, hands, hel
   const kept = new Kept(db);
   const engine = new Engine({ keeps: (threadId) => kept.of(threadId) !== null, store, chats, bus, changes, decisions, agents, rules, ruleWriter, jobs, settings, jira, pulls, hands: arms, watcher, notes, artifacts, isMe, held, stopped, touches: (about, files) => team.touches(about, files) });
   const reviews = new Reviews({ store, chats, drafts: new PullDrafts(db, changes), pulls, decisions, engine, hands: arms, changes, isMe });
-  const pages = new AutomationPages({ db, store, decisions, github, jira, tickets: team.tickets, reviews, hands: arms, watcher });
+  const feed = new Feed({ db, store, decisions, reviews, jira, watcher, changes });
+  const pages = new AutomationPages({ feed, db, store, decisions, github, jira, tickets: team.tickets, reviews, hands: arms, watcher });
   const pull = new ChatPull({ store: chats, bus, team, work, runs, isAbout: (threadId, key) => store.isAbout(threadId, key), look: () => void engine.look().catch((err: unknown) => console.error("could not look at GitHub and Jira", err)) });
   team.tickets.onLinked = (threadId, key) => {
     const thread = chats.getThread(threadId);
@@ -74,7 +76,7 @@ export function createAutomations({ db, chats, bus, team, work, runs, hands, hel
     register: (registry) => {
       registerPullMethods(registry, pull);
       registerTicketMethods(registry, { jira, tickets: team.tickets, repoFor: (t) => engine.repoFor(t), fileOf: (id, path) => fileOfChat(work.files, [id, ...chats.partsOf(id)], path), hasChat: (id) => chats.getThread(id) !== null });
-      registerAutomationMethods(registry, { store, engine, pages, reviews, watcher, notes, jobs, agents, repos: () => github.repos().map(({ host, owner, name }) => ({ host, owner, name })), placeOf: team.placeOf });
+      registerAutomationMethods(registry, { feed, store, engine, pages, reviews, watcher, notes, jobs, agents, repos: () => github.repos().map(({ host, owner, name }) => ({ host, owner, name })), placeOf: team.placeOf });
     },
     start: () => engine.start(),
     stop: () => {

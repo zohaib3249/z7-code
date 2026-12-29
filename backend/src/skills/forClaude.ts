@@ -164,10 +164,8 @@ const toLookUp = (lines: readonly string[]) => (lines.length === 0 ? "" : `# Too
 /** How many helpers one helper may start, and all of them together in one answer. */
 export const MOST_STARTS = 4;
 export const MOST_IN_ANSWER = 12;
-/** One that changes no files can hand parts of a big job to more of its own kind. One that does can't: what it starts changes nothing. */
-const ownKind = (h: Pick<HelperSnapshot, "uses" | "starts">) => (h.starts?.length ?? 0) > 0 && !h.uses.includes("change");
-const startsText = (starts: readonly string[] = [], /** Every agent of the chat. */ all = false, /** Its own name, when it may start more of its kind. */ own: string | null = null) => (starts.length === 0 ? "" : `# Your own helpers (sub-agents)
-You may start ${all ? "any agent the Agent tool lists" : starts.join(", ")} with the Agent tool, at most ${MOST_STARTS}, all in one message so that they work at the same time: for a separate part, for what another knows better, or to check your finished work.${own === null ? "" : ` When your own job is too big for one, split it and start another ${own} for each part, not an agent that is made for other work.`} Give each one part, with its borders, so that no two do the same. They know only what you write: the goal, what is known, where to look, the rules that fit, what you want back. They may do no more than you, change no files and start nobody. Say in your answer what they found.`);
+const startsText = (starts: readonly string[] = [], /** Every agent of the chat. */ all = false, /** Its own name: it may start more of its kind. */ own = "") => (starts.length === 0 ? "" : `# Your own helpers (sub-agents)
+You may start ${all ? "any agent the Agent tool lists" : starts.join(", ")} with the Agent tool, at most ${MOST_STARTS}, all in one message so that they work at the same time: for a separate part, for what another knows better, or to check your finished work. When your own job is too big for one, split it and start another ${own} for each part, not an agent that is made for other work. Give each one part, with its borders, so that no two do the same. They know only what you write: the goal, what is known, where to look, the rules that fit, what you want back. They may do no more than you, and start nobody. When they change files, give each its own files, name them, and leave those alone until it is done: one file is only ever changed by one agent at a time. Check what they did, and say in your answer what they found and changed.`);
 
 /** The chat's agent as the provider needs it, and what it may read outside the repo. First who it is and the mode, as the user picked them; then what it can call on, each only by what it is for; then the rules and the place. */
 export function agentForSession(snapshot: AgentSnapshot, { copies, rules, connected = "", ticket = "", place = null, nowhere = "", mode = "", changing = "", gives, lead = "", leadTools = [], helperTools, readTools = [], notes = false, toolLines = () => [], toolsOf = () => [], skills = [], byItself = false }: SessionParts): Pick<SessionSkills, "agent" | "instructions" | "readFolders"> {
@@ -191,7 +189,7 @@ export function agentForSession(snapshot: AgentSnapshot, { copies, rules, connec
     helpers: snapshot.helpers.map((h) => {
       const { prompt, folder } = promptOf(h, copies, h.uses, true);
       folders.push(folder, ...(h.of?.folders ?? []));
-      return { name: h.name, title: h.title, description: h.description, prompt: [prompt, HELPER_NOTES_TEXT, startsText(h.starts, h.starts?.length === snapshot.helpers.filter((o) => o !== h && !o.of).length, ownKind(h) ? h.name : null), ...(h.of ? [h.of.text, ticket] : [told(h, [], true)])].filter(Boolean).join("\n\n"), model: h.model, uses: h.uses, tools: toolsOf(h.name), never: h.never ?? [], ask: h.ask ?? [], skills: (h.skills ?? []).filter((n) => skills.some((s) => s.name === n)), ...(h.starts?.length ? { starts: ownKind(h) && !h.starts.includes(h.name) ? [...h.starts, h.name] : h.starts } : {}), ...(h.of === undefined ? {} : { repo: h.of.repo }), ...(h.of?.root === undefined ? {} : { root: h.of.root }) };
+      return { name: h.name, title: h.title, description: h.description, prompt: [prompt, HELPER_NOTES_TEXT, startsText(h.starts, h.starts?.length === snapshot.helpers.filter((o) => o !== h && !o.of).length, h.name), ...(h.of ? [h.of.text, ticket] : [told(h, [], true)])].filter(Boolean).join("\n\n"), model: h.model, uses: h.uses, tools: toolsOf(h.name), never: h.never ?? [], ask: h.ask ?? [], skills: (h.skills ?? []).filter((n) => skills.some((s) => s.name === n)), ...(h.starts?.length ? { starts: [...new Set([...h.starts, h.name])] } : {}), ...(h.of === undefined ? {} : { repo: h.of.repo }), ...(h.of?.root === undefined ? {} : { root: h.of.root }) };
     }),
   };
   const others = [...new Set(snapshot.helpers.flatMap((h) => h.uses))].filter((u) => !snapshot.uses.includes(u));
@@ -200,17 +198,17 @@ export function agentForSession(snapshot: AgentSnapshot, { copies, rules, connec
 }
 
 /**
- * What a helper may that another helper started: no more than everyone above it, and it changes no file, so the two never
- * write over each other. `above` = whose guardrails count too. Not known who started it: as if all who can had done it.
+ * What a helper may that another helper started: no more than everyone above it. That two don't write over each other is
+ * seen to file by file (`HelperDesk.check`). `above` = whose guardrails count too. Not known who started it: as if all who can had done it.
  */
 export function asStarted(agent: SessionAgent | null, { helper, above: names = [] }: ToolCall): { agent: SessionAgent | null; above: SessionHelper[] } {
   const me = agent?.helpers.find((h) => h.name === helper);
   if (!agent || !me) return { agent, above: [] };
-  const above = agent.helpers.filter((h) => (names === null ? (h !== me || !h.uses.includes("change")) && h.starts?.includes(me.name) : names.includes(h.name)));
+  const above = agent.helpers.filter((h) => (names === null ? h.starts?.includes(me.name) : names.includes(h.name)));
   if (names !== null && names.some((n) => !above.some((h) => h.name === n))) return { agent: { ...agent, helpers: agent.helpers.filter((h) => h !== me) }, above }; // by one that is not in the chat
   if (above.length === 0) return { agent, above };
   const all = (test: (h: SessionHelper) => boolean) => above.every(test);
-  const now: SessionHelper = { ...me, uses: me.uses.filter((u) => u !== "change" && all((h) => h.uses.includes(u))), tools: me.tools.filter((t) => all((h) => h.tools.includes(t))), tests: all((h) => h.uses.includes("change") && h.uses.includes("commands")) };
+  const now: SessionHelper = { ...me, uses: me.uses.filter((u) => all((h) => h.uses.includes(u))), tools: me.tools.filter((t) => all((h) => h.tools.includes(t))), tests: all((h) => h.uses.includes("change") && h.uses.includes("commands")) };
   return { agent: { ...agent, helpers: agent.helpers.map((h) => (h === me ? now : h)) }, above };
 }
 
@@ -261,13 +259,13 @@ export function agentRefusal(agent: SessionAgent | null, call: Pick<ToolCall, "t
   if (call.tool === GET_REPO) return who.uses.includes("read") ? null : `Blocked: ${who.title} may not ${WORDS.read}. Say in your answer which code is needed.`;
   if (call.tool === ADD_FOLDER && call.helper !== null && agent.addsFolders) return (who as SessionHelper).tests === undefined ? null : `Blocked: ${who.title} was started by a helper. Say in your answer what has to change and where.`;
   if (CHAT_TOOLS.includes(call.tool) || call.tool === ADD_FOLDER) return call.helper === null ? null : "Blocked: only the main agent of the chat does this. Say it in your answer.";
-  if (agent.changing?.includes(call.tool.slice(5)) && call.helper !== null && (who as SessionHelper).tests !== undefined) return `Blocked: ${who.title} changes no files when another helper started it. Say in your answer what has to change and where.`;
+  if (agent.changing?.includes(call.tool.slice(5)) && call.helper !== null && (who as SessionHelper).tests !== undefined && !who.uses.includes("change")) return `Blocked: ${who.title} changes no files here, because the agent that started it may not either. Say in your answer what has to change and where.`;
   const server = /^mcp__(.+?)__/.exec(call.tool)?.[1];
   // A whole server of the user, or one script of a plugin.
   if (server !== undefined && (who.tools.includes(server) || who.tools.includes(call.tool.slice(5)))) return null;
   const use = TOOL_USE.get(call.tool);
   if (use === undefined) return `Blocked: ${who.title} may not use this tool (${call.tool}).`;
-  if (use === "change" && call.helper !== null && (who as SessionHelper).tests !== undefined) return `Blocked: ${who.title} changes no files when another helper started it. Say in your answer what has to change and where.`;
+  if (use === "change" && call.helper !== null && (who as SessionHelper).tests !== undefined && !who.uses.includes("change")) return `Blocked: ${who.title} changes no files here, because the agent that started it may not either. Say in your answer what has to change and where.`;
   return who.uses.includes(use) ? null : `Blocked: ${who.title} may not ${WORDS[use]}. The user decides that on the Agents page. Go on without it, or say what you would need it for.`;
 }
 
@@ -279,7 +277,7 @@ function helperStarts(agent: SessionAgent | null, { tool, input, helper, above, 
   if (above == null) return `Blocked: it is not clear who started ${who.title}, so it can't start another helper. ${instead}`;
   if (above.length > 0) return `Blocked: ${who.title} was started by a helper, and goes no deeper. ${instead}`;
   const wanted = typeof input.subagent_type === "string" ? input.subagent_type : "";
-  if ((wanted === who.name && who.uses.includes("change")) || !who.starts.includes(wanted) || !agent!.helpers.some((h) => h.name === wanted)) return `Blocked: ${who.title} may only start ${who.starts.join(", ")}. ${instead}`;
+  if (!who.starts.includes(wanted) || !agent!.helpers.some((h) => h.name === wanted)) return `Blocked: ${who.title} may only start ${who.starts.join(", ")}. ${instead}`;
   if ((before?.mine ?? 0) >= MOST_STARTS) return `Blocked: ${who.title} already started ${MOST_STARTS} helpers, and more are not allowed. ${instead}`;
   if ((before?.inAnswer ?? 0) >= MOST_IN_ANSWER) return `Blocked: the helpers in this answer already started ${MOST_IN_ANSWER} more, and that is the most. ${instead}`;
   return null;

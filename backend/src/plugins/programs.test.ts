@@ -198,7 +198,7 @@ test("a broken manifest says what is wrong and where, and is not added", async (
   assert.equal(plugins.list().plugins.length, 0);
 });
 
-test("agents get the scripts that fit what they may do; one started by a helper gets none that change things", async (t) => {
+test("agents get the scripts that fit what they may do; one started by a helper gets those that change things only from one that may", async (t) => {
   const { plugins, add } = setup(t);
   await add();
   await plugins.save("kit", { KIT_KEY: "k", KIT_TONE: "warm" });
@@ -208,14 +208,15 @@ test("agents get the scripts that fit what they may do; one started by a helper 
   assert.match(scriptLines(on, ["read"]).join(), /^mcp__plugin-kit__…, scripts of the plugin kit: tell, wait$/);
   assert.deepEqual([scriptOf(on, "mcp__plugin-kit__make")?.changes, scriptOf(on, "mcp__plugin-kit__other"), scriptOf(undefined, "mcp__plugin-kit__tell")], [true, null, null]);
   const who = (name: string, uses: ("read" | "change" | "commands")[], starts: string[] = []) => ({ name, title: name, description: "", prompt: "", model: null, uses, tools: scriptsFor(on, uses), never: [], ask: [], starts });
-  const agent = { ...who("lead", ["read"]), helpers: [who("coder", ["read", "change", "commands"], ["second"]), who("second", ["read", "change", "commands"])], changing: changingOf(on) };
+  const agent = { ...who("lead", ["read"]), helpers: [who("coder", ["read", "change", "commands"], ["second"]), who("second", ["read", "change", "commands"]), who("looker", ["read"], ["second"])], changing: changingOf(on) };
   const ask = (tool: string, helper: string | null, above: string[] = []) => {
     const call = { tool: `mcp__plugin-kit__${tool}`, input: {}, helper, above };
     return agentRefusal(asStarted(agent as never, call as never).agent, call);
   };
   assert.deepEqual([ask("tell", null), ask("make", "coder"), ask("tell", "second", ["coder"])], [null, null, null]);
   assert.match(ask("make", null)!, /may not use this tool/);
-  assert.match(ask("make", "second", ["coder"])!, /changes no files when another helper started it/);
+  assert.equal(ask("make", "second", ["coder"]), null);
+  assert.match(ask("make", "second", ["looker"])!, /changes no files here/);
 });
 
 test("agents of a plugin can be picked and help others, and take nobody's place", async (t) => {

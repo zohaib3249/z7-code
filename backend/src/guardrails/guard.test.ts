@@ -130,11 +130,12 @@ test("a helper that another one started: the guardrails of both count, and it ma
   assert.deepEqual(each("gh pr view 1"), ["allow", "ask", "block", "block"]);
   assert.deepEqual(each("npm test"), ["allow", "allow", "block", "block"]);
   assert.deepEqual(each("git log | head"), ["allow", "allow", "block", "block"]);
-  for (const c of ["echo x > a.ts", "npm test > a.ts", "rm a.ts", "sed -i s/a/b/ a.ts", "npm test && git commit -am x", "curl https://example.com"]) assert.equal(check(["coder"], c), "block", c);
-  for (const c of ["node fix.js", "npm test -- -u", "npm test -- --fix", "npm test $(node x.js)", "npm run build", "pytest --junit-xml=a.ts", "FOO=1 ./test.sh"]) assert.notEqual(check(["coder"], c), "allow", c);
+  for (const c of ["echo x > a.ts", "sed -i s/a/b/ a.ts"]) assert.deepEqual([check(["coder"], c), check(["planner"], c)], ["allow", "block"], c);
+  assert.equal(check(["coder"], "curl https://example.com"), "block", "the coder may not");
   const write = (above: string[]) => guard.check(thread.id, { tool: "Write", input: { file_path: join(dir, "shop/a.ts") }, cwd: join(dir, "shop"), helper: "tester", above }, a);
   assert.equal(write([]).decision, "allow");
-  assert.match((write(["coder"]) as { reason: string }).reason, /changes no files when another helper started it/);
+  assert.equal(write(["coder"]).decision, "allow");
+  assert.match((write(["planner"]) as { reason: string }).reason, /changes no files here, because the agent that started it may not either/);
 });
 
 test("a guardrail holds wherever a command stands: after cd, in a folder further down, and for a helper of another repo", (t) => {

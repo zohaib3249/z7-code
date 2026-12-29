@@ -89,7 +89,7 @@ test("a helper starts only who is on its list, one level deep, and only a few", 
   assert.equal(start("looker", "tester"), null);
   assert.match(start("planner", "coder")!, /may only start tester/);
   assert.match(start("gone", "coder")!, /may only start/, "on the list, but not in this chat");
-  assert.match(start("coder", "coder")!, /may only start/, "it would change nothing");
+  assert.equal(start("coder", "coder"), null, "more of its own kind");
   assert.equal(start("planner", "planner"), null, "a part of its own job");
   assert.match(start("planner", "planner", { above: ["planner"] })!, /goes no deeper/);
   for (const odd of ["general-purpose", "fork", "Tester", "", undefined]) assert.match(start(odd, "coder")!, /may only start/, String(odd));
@@ -105,14 +105,14 @@ test("a helper starts only who is on its list, one level deep, and only a few", 
   assert.match(start("tester", "coder", { above: [], before: { mine: 0, inAnswer: 12 } })!, /already started 12/);
 });
 
-test("one that a helper started may no more than that helper, and changes nothing", () => {
+test("one that a helper started may no more than that helper", () => {
   const may = (helper: string, above: readonly string[] | null | undefined) => {
     const now = asStarted(team, { tool: "Read", input: {}, cwd: "/", helper, ...(above === undefined ? {} : { above }) });
     const me = now.agent!.helpers.find((h) => h.name === helper);
     return [me?.uses, me?.tools, now.above.map((h) => h.name)];
   };
   assert.deepEqual(may("tester", []), [["read", "change", "commands"], ["db", "chart"], []]);
-  assert.deepEqual(may("tester", ["coder"]), [["read", "commands"], ["db"], ["coder"]]);
+  assert.deepEqual(may("tester", ["coder"]), [["read", "change", "commands"], ["db"], ["coder"]]);
   assert.deepEqual(may("tester", ["planner"]), [["read"], [], ["planner"]]);
   assert.deepEqual(may("looker", ["coder"]), [["read"], [], ["coder"]], "no web, because the coder has none");
   assert.deepEqual(may("tester", null), [["read"], [], ["coder", "planner"]], "not known who: the least of all who could");

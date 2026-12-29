@@ -590,7 +590,7 @@ Reviewer, UI designer, Rule writer. Planner, Coder, Debugger and UI designer hav
 - What an agent may use is enforced by the app, not only written in its text.
 - A helper can start helpers of this chat for a part of its own work, and those start nobody. Whom: `helpers` in its file; when it says
   nothing, a coder gets tester, reviewer and the repo's own, a planner and a debugger the repo's own, and all of them the general Helper. A helper of
-  another repo starts nobody. One that changes no files can also start more of its own kind, for parts of a big job (a reviewer three reviewers). At most 4 for each and 12 in one answer. One that a helper started changes no files, may no more than
+  another repo starts nobody. Each can also start more of its own kind, for parts of a big job (a coder three coders). At most 4 for each and 12 in one answer. One that a helper started may change files when the one above may; a file is changed by one agent at a time, the others are told to leave it. It may no more than
   the one above it, and the guardrails of both count (`asStarted`, `helperStarts`); it may run plain test commands without a question
   when the one above it may change files. Who started whom comes from Claude Code (`providers/claude/lineage.ts`); if that is not
   known, starting is refused. The money it shows and the time limit count all of them.

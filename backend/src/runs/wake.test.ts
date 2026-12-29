@@ -1,6 +1,7 @@
 // The main agent wakes one it started, and that one can ask it something. Claude Code is real in the last test, the service behind it is not.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { ClaudeProvider } from "../providers/claude/provider.ts";
 import { createToolbox } from "../providers/claude/toolbox.ts";
@@ -285,6 +286,30 @@ test("the real Claude Code: no answer in time, so it goes on and says so; the qu
   assert.ok(h.of("Team").some((r) => /Coder \(\w+\) asked you something and waits/.test(h.last(r))), "it is reminded once when it ends its turn without an answer");
   assert.match(h.last(h.of("Team").find((r) => /is done and asks you/.test(h.last(r)))!), /- Comma\?[^]*CODER-ALONE/, "both in one go");
   assert.deepEqual(h.list().map((x) => [x.woken, x.state, x.asked]), [[false, "done", [{ question: "Comma?", answer: "LATE-ANSWER", waits: false }]], [true, "done", []]]);
+});
+
+test("the real Claude Code: a coder starts two coders, they build at the same time, and one file is changed by one of them", { timeout: 90_000 }, async (t) => {
+  const file = (name: string) => (): ApiBlock => ({ tool: "Write", input: { file_path: join(h.folder, name), content: "x" } });
+  const part = (n: number): ApiBlock => ({ tool: "Agent", input: { subagent_type: "coder", description: `Part ${n}`, prompt: `PART-${n}` } });
+  const steps: Record<string, (() => ApiBlock)[]> = { "1": [file("same.txt"), () => slow(4), file("one.txt")], "2": [() => slow(1), () => ({ tool: "Read", input: { file_path: join(h.folder, "same.txt") } }), file("same.txt"), file("two.txt")] };
+  const h = await real(t, {
+    lead: (last) => (/^Go$/m.test(last) ? start() : null),
+    coder: (last, r) => {
+      const n = /PART-(\d)/.exec(wordsOf(r.messages[0]))?.[1];
+      if (n !== undefined) return steps[n]!.shift()?.() ?? { text: `PART-DONE ${n}` };
+      return /coder's part/.test(last) ? [part(1), part(2)] : { text: "BOTH-DONE" };
+    },
+  });
+  await h.send("Go");
+  await h.over("Go");
+  const [first, one, two] = h.list();
+  assert.deepEqual([one, two].map((x) => [x!.name, x!.parentId, x!.state]), [["coder", first!.id, "done"], ["coder", first!.id, "done"]]);
+  assert.ok(one!.startedAt < two!.endedAt! && two!.startedAt < one!.endedAt!, "at the same time");
+  assert.deepEqual(["same.txt", "one.txt", "two.txt"].map((f) => existsSync(join(h.folder, f))), [true, true, true]);
+  const refused = h.items().filter((i) => i.type === "file_change" && i.status === "failed").map((i) => [i.parentItemId, (i.payload as { output: string }).output]);
+  assert.equal(refused.length, 1, JSON.stringify(refused));
+  assert.equal(refused[0]![0], two!.id);
+  assert.match(refused[0]![1]!, /^Blocked: another agent is changing this file/);
 });
 
 test("the real Claude Code: a message that comes too late wakes it, and that is shown as such", { timeout: 90_000 }, async (t) => {

@@ -33,7 +33,7 @@ export interface SessionHelper {
   tools: string[];
   /** Names of the helpers it may start itself. None = it starts nobody. */
   starts?: string[];
-  /** Only while another helper started it: it may run tests, though it changes no files then. */
+  /** Only while another helper started it: it may run tests, also when it changes no files. */
   tests?: boolean;
   /** Its own guardrails. */
   never: string[];

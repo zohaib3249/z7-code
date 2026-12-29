@@ -6,7 +6,7 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
-- **Big jobs are split better.** A reviewer or planner can hand parts of its job to more of its own kind, and each agent gets a direction of its own.
+- **Big jobs are split better.** Every agent can hand parts of its job to more of its own kind, coders too, and they build at the same time. Each gets a direction of its own, and one file is only changed by one agent at a time.
 
 ### Fixed
 

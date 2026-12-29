@@ -113,7 +113,7 @@ test("a helper asks before it changes a file; a no is told to it and Stop ends i
   assert.equal(existsSync(join(dir, "demo-rewards/a.txt")) || existsSync(join(dir, "demo-rewards/b.txt")), false);
 });
 
-test("a big job of one that changes nothing: it starts more of its own kind, and those start nobody", { timeout: 90_000 }, async (t) => {
+test("a big job for one: it starts more of its own kind, and those start nobody", { timeout: 90_000 }, async (t) => {
   const part = (n: number) => ({ tool: "Agent", input: { subagent_type: "planner", description: `Part ${n}`, prompt: `PART-${n}` } });
   const { events, session, by } = await start(t, () => ({ helper: "Coder", lead: [part(0)], does: [], others: { Planner: (r) => (/tool_result/.test(wordsOf(r.messages)) ? [] : /PART-0/.test(wordsOf(r.messages)) ? [part(1), part(2)] : [part(3)]) } }));
   const done = (await ask(session, "Plan it")).at(-1)!;
@@ -125,36 +125,40 @@ test("a big job of one that changes nothing: it starts more of its own kind, and
 });
 
 // Four levels are tried: the lead, the coder, its tester, and whom that one wants.
-test("a helper starts its own, one level deep: who started whom is known, and the deeper one changes nothing", { timeout: 90_000 }, async (t) => {
+test("a helper starts its own, one level deep: who started whom is known, and the deeper one may build too", { timeout: 90_000 }, async (t) => {
   const agent = (type: string) => ({ tool: "Agent", input: { subagent_type: type, description: type, prompt: "Check it" } });
   const { dir, events, session, by } = await start(
     t,
     () => ({
       helper: "Coder",
       lead: [agent("coder")],
-      does: [agent("lead"), agent("coder"), agent("nobody"), { tool: "Workflow", input: { script: "x" } }, ...Array.from({ length: 5 }, () => agent("tester"))],
+      does: [agent("lead"), agent("nobody"), agent(""), { tool: "Workflow", input: { script: "x" } }, ...Array.from({ length: 5 }, () => agent("tester"))],
       others: { Tester: [agent("helper"), agent("coder"), { tool: "Write", input: { file_path: "a.txt", content: "x" } }, { tool: "Bash", input: { command: "echo x > a.txt" } }] },
     }),
   );
+  let files = 0;
+  session.on("event", (e) => {
+    if (e.type !== "approval.requested") return;
+    files += 1;
+    session.answer(e.requestId, true);
+  });
   const done = (await ask(session, "Build it")).at(-1)!;
   assert.ok(done.type === "turn.done" && done.status === "completed");
   const coder = wordsOf(by("Coder").at(-1)!.messages);
-  assert.equal(coder.match(/Blocked: Coder may only start planner, debugger, tester, reviewer, ui-designer, points-investigator, helper\./g)?.length, 3);
+  assert.equal(coder.match(/Blocked: Coder may only start planner, debugger, tester, reviewer, ui-designer, points-investigator, helper, coder\./g)?.length, 3);
   assert.equal(coder.match(/HELPER-DONE/g)?.length, 4);
   assert.match(coder, /Blocked: Coder already started 4 helpers/);
   const refused = events.flatMap((e) => (e.type === "tool.done" && e.isError && /Coder (may only|already)/.test(e.output) ? [e.output] : []));
   assert.ok(refused.length >= 4 && refused.every((o) => o.startsWith("Blocked: ")), "without the words of Claude Code before it");
   const tester = wordsOf(by("Tester").find((r) => r.messages.length > 8)!.messages);
   assert.doesNotMatch(tester, /HELPER-DONE/);
-  assert.match(tester, /Tester changes no files when another helper started it/);
-  assert.match(tester, /Tester may not change files, and `> a\.txt` does/);
   assert.ok(by("Tester").every((r) => !toolsOf(r).includes("Agent")), "Claude Code doesn't even offer it");
   assert.equal(by("Helper").length + by("Planner").length, 0);
-  assert.equal(existsSync(join(dir, "demo-rewards/a.txt")), false);
+  assert.equal(existsSync(join(dir, "demo-rewards/a.txt")), true);
   const calls = events.filter((e) => e.type === "tool.started" && e.name === "Agent") as unknown as { toolUseId: string; input: { subagent_type: string }; parent?: string }[];
   assert.equal(calls[0]!.parent ?? null, null);
   assert.ok(calls.filter((c) => c.input.subagent_type === "tester").every((c) => c.parent === calls[0]!.toolUseId));
-  assert.equal(events.filter((e) => e.type === "approval.requested").length, 0);
+  assert.ok(files > 0, "the user is asked for what the deeper one changes too");
 });
 
 test("Stop ends the deeper one too, and its card says who asks", { timeout: 90_000 }, async (t) => {

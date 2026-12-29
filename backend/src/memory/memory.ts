@@ -80,6 +80,16 @@ export class Memory {
     return this.rows([{ level, owner }]).map((r) => this.fact(r, this.folderOf(r)));
   }
 
+  /** Of every place that is still there. */
+  all(): { facts: MemoryFact[]; chats: { threadId: string; title: string }[] } {
+    const chats = (this.db.prepare("SELECT owner, MAX(updated_at) AS at FROM memories WHERE level = 'chat' AND gone_at IS NULL GROUP BY owner ORDER BY at DESC").all() as { owner: string }[]).flatMap(({ owner }) => {
+      const thread = this.store.getThread(owner);
+      return thread ? [{ threadId: owner, title: thread.title }] : [];
+    });
+    const repos = this.store.listProjects().map((p) => ({ level: "repo" as const, owner: p.id }));
+    return { facts: [{ level: "app" as const, owner: "" }, ...repos, ...chats.map((c) => ({ level: "chat" as const, owner: c.threadId }))].flatMap((place) => this.list(place)), chats };
+  }
+
   count({ level, owner }: MemoryPlace): number {
     return (this.db.prepare("SELECT COUNT(*) AS n FROM memories WHERE level = ? AND owner = ? AND gone_at IS NULL").get(level, owner) as { n: number }).n;
   }

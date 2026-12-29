@@ -14,7 +14,7 @@ import { Select } from "../Select.tsx";
 export type FactDraft = Pick<MemoryFact, "topic" | "text" | "priority" | "level" | "owner"> & { id: number | null };
 
 /** What is remembered, each with its buttons. `off` = only to read. */
-export function Facts({ client, facts, places, inChat, off = false }: { client: WsClient; facts: readonly MemoryFact[]; places: readonly MemoryPlace[]; /** The chat it is shown beside: no link to itself. */ inChat?: string; off?: boolean }) {
+export function Facts({ client, facts, places, inChat, off = false, priority = false }: { client: WsClient; facts: readonly MemoryFact[]; places: readonly MemoryPlace[]; /** The chat it is shown beside: no link to itself. */ inChat?: string; off?: boolean; /** Say it with each one. */ priority?: boolean }) {
   const [open, setOpen] = useState<MemoryFact | null>(null);
   const [gone, setGone] = useState<MemoryFact | null>(null);
   const act = useAction({ again: true });
@@ -32,7 +32,7 @@ export function Facts({ client, facts, places, inChat, off = false }: { client: 
       {facts.length > 0 && (
         <ul className="rows">
           {facts.map((f) => (
-            <Fact key={f.id} f={f} inChat={inChat} off={off} onChange={() => setOpen(f)} onRemove={() => void act.run(async () => (await client.request("memory.remove", { id: f.id }), setGone(f)))} />
+            <Fact key={f.id} f={f} inChat={inChat} off={off} priority={priority} onChange={() => setOpen(f)} onRemove={() => void act.run(async () => (await client.request("memory.remove", { id: f.id }), setGone(f)))} />
           ))}
         </ul>
       )}
@@ -41,7 +41,7 @@ export function Facts({ client, facts, places, inChat, off = false }: { client: 
   );
 }
 
-function Fact({ f, inChat, off, onChange, onRemove }: { f: MemoryFact; inChat: string | undefined; off: boolean; onChange: () => void; onRemove: () => void }) {
+function Fact({ f, inChat, off, priority, onChange, onRemove }: { f: MemoryFact; inChat: string | undefined; off: boolean; priority: boolean; onChange: () => void; onRemove: () => void }) {
   const who = useWho();
   const [past, setPast] = useState(false);
   return (
@@ -51,6 +51,7 @@ function Fact({ f, inChat, off, onChange, onRemove }: { f: MemoryFact; inChat: s
           <p className="text-sm text-quiet [overflow-wrap:anywhere]">{f.topic}</p>
           <p className="pt-0.5 [overflow-wrap:anywhere]">{f.text}</p>
           <p className="pt-0.5 text-xs text-quiet [overflow-wrap:anywhere]">
+            {priority && `${PRIORITY_WORDS[f.priority]} · `}
             {f.by === "user" ? "You said this" : `${who} found this`}, {atWords(f.at)}
             {f.from && f.from.threadId !== inChat && (
               <>

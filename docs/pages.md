@@ -231,7 +231,7 @@ chat / No, Stop.
   at most 8,000 letters). Without decisions and plan nothing is said. The start text never changes for it.
 - **Memory** (asked for by the user on 29 Dec; `memory/memory.ts`, `memory/tool.ts`, table `memories`): short facts for later, one sentence
   each, never whole messages. One tool, `memory`: find, save, change, forget.
-  - Three levels: every repo (only after the user's yes, card `remember_rule`), one repo, one chat. There is one fact for each topic: the
+  - Three levels: every repo (saved by agents without asking, wanted by the user on 29 Dec; not by a chat that works alone), one repo, one chat. There is one fact for each topic: the
     newer sentence takes the place of the older, which stays readable behind it.
   - The priority says who gets it first. Always: told to every new chat, at most 15 for each place, only what the user said. Important: told
     as long as there is room (4,000 letters). When needed: only the topic is told. All three are found by their words, and a message of the
@@ -244,8 +244,8 @@ chat / No, Stop.
   - When a chat is shortened: whoever writes the summary is asked for what is not saved yet ("Learned"), and afterwards the chat gets its
     decisions and its own facts back and compares both once. At the first commit of a chat that saved nothing it is reminded once.
     Other programs than Claude get the start text, the tool and the facts beside a message, not the steps around shortening.
-  - The user sees, changes and forgets it: beside a chat in the tab Memory, under its decisions, and for repos and every repo on the page
-    Memory of Settings. "Keep" beside a decision saves it for later chats. Files `remembered.md` from before still count, as rules.
+  - The user sees, changes and forgets it: beside a chat in the tab Memory, under its decisions, and all of it on the page
+    Memory of Settings, by place: every repo, each repo, each chat. "Keep" beside a decision saves it for later chats. Files `remembered.md` from before still count, as rules.
 - **More than one repo or folder in one chat** (asked for by the user on 23 Dec, made simple on 24 Dec; `workspace/folders.ts`): a chat has
   one plain list of folders, and its agents work in all of them with their normal tools.
   - Look: `connections` names every repo of the list, the working folder and GitHub, its folders, branches and the chats there.

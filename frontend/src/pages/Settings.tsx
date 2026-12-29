@@ -119,7 +119,7 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
       )}
       {page === "plugins" && <PluginsSection key="plugin" client={client} kind="plugin" adding={adding} onAdding={setAdding} />}
       {page === "skills" && <PluginsSection key="skill" client={client} kind="skill" adding={adding} onAdding={setAdding} />}
-      {page === "memory" && <MemorySection client={client} repo={rest[1] ?? null} adding={adding} onAdding={setAdding} />}
+      {page === "memory" && <MemorySection client={client} at={rest[1] ?? null} adding={adding} onAdding={setAdding} />}
       {page === "mcp" && <McpSection client={client} adding={adding} onAdding={setAdding} />}
       {page === "apps" && (
         <Section title="Apps" alone>

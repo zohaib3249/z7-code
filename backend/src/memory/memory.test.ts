@@ -131,3 +131,20 @@ test("only so many are told to every chat", (t) => {
   assert.throws(() => s.memory.save({ ...s.app, topic: "One more", text: "x", priority: "always", by: "user" }), /lower priority/);
   s.memory.save({ ...s.app, topic: "T3", text: "y", priority: "always", by: "user" });
 });
+
+test("an agent saves for every repo, also from a chat without one; a chat that works alone can't", async (t) => {
+  const s = setup(t);
+  const plain = s.chat("Plain", { projectId: WITHOUT_REPO });
+  await s.use(plain.id, { do: "save", topic: "Answers", fact: "Short answers are read, long ones are not.", level: "app", priority: "important" });
+  assert.deepEqual(s.memory.list(s.app).map((f) => [f.topic, f.by]), [["Answers", "agent"]]);
+  s.memory.remove(1);
+  await assert.rejects(s.use(plain.id, { do: "save", topic: "Look first", fact: "Read the code first.", by: "user" }), /level "app"/);
+  await s.use(plain.id, { do: "save", topic: "Look first", fact: "Read the code first.", level: "chat", by: "user", priority: "always" });
+  assert.deepEqual(s.memory.all().chats, [{ threadId: plain.id, title: "Plain" }]);
+  assert.match(await s.use(plain.id, { do: "change", id: "m2", level: "app", priority: "always", by: "user" }), /Changed m2/);
+  const all = s.memory.all();
+  assert.deepEqual([all.chats, all.facts.map((f) => [f.level, f.owner, f.topic, f.from?.threadId])], [[], [["app", null, "Look first", plain.id]]]);
+  assert.match(s.memory.startText(s.chat()), /Read the code first/);
+  const alone = s.chat("Alone", { partOf: plain.id });
+  await assert.rejects(s.use(alone.id, { do: "save", topic: "X", fact: "Y.", level: "app" }), /works alone/);
+});

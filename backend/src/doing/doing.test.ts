@@ -475,27 +475,6 @@ test("an entry can only look with what looks, and only call what it names", asyn
   assert.equal(h.team.settings.get().stayAwake, "work");
 });
 
-test("remember: the card shows the sentence and when it is told; the yes keeps it for every repo", async (t) => {
-  const h = await home(t);
-  const app = () => h.team.memory.list({ level: "app", owner: "" });
-  await h.ask([["remember_rule", { topic: "Package manager", rule: "Use pnpm,\nnever npm." }]]);
-  assert.match(h.card().steps[0]!.words, /every repo/);
-  assert.deepEqual(h.card().steps[0]!.facts.map((f) => f.text), ["Package manager", "Use pnpm, never npm.", "In every new chat"]);
-  await assert.rejects(h.ask([["remember_rule", { topic: "Other", rule: "Another one." }]]), /still waits/, "it does not push away a card");
-  assert.equal(app().length, 0, "nothing before the yes");
-  await h.press("yes");
-  await h.over();
-  assert.equal(h.card().state, "done", JSON.stringify(h.card().steps));
-  assert.deepEqual(app().map((f) => [f.text, f.by, f.priority]), [["Use pnpm, never npm.", "user", "always"]]);
-  await h.idle();
-  await assert.rejects(h.ask([["remember_rule", { topic: "Npm", rule: "use pnpm, never npm." }]]), /remembered already/);
-  await h.ask([["remember_rule", { topic: "package manager", rule: "Use bun.", priority: "needed" }]]);
-  assert.ok(h.card().steps[0]!.facts.some((f) => f.label === "In place of" && f.text === "Use pnpm, never npm."));
-  await h.press("yes");
-  await h.over();
-  assert.deepEqual(app().map((f) => [f.text, f.priority]), [["Use bun.", "needed"]]);
-});
-
 test("a file of the chat goes on a ticket after a yes; one that changed meanwhile, holds keys or lies elsewhere does not", async (t) => {
   const h = await home(t, { jira: true });
   h.jira.add({ key: "APP-5", summary: "Slow page" });

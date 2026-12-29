@@ -19,6 +19,7 @@ export function registerMemoryMethods(registry: MethodRegistry, memory: Memory):
   const { store } = memory;
   registry.register("memory.places", () => ({ app: memory.count({ level: "app", owner: "" }), repos: store.listProjects().filter((p) => p.id !== WITHOUT_REPO).map((p) => ({ projectId: p.id, title: p.title, count: memory.count({ level: "repo", owner: p.id }) })) }));
   registry.register("memory.list", (params) => ({ facts: memory.list(placeOf(fields(params).level, fields(params).owner)) }));
+  registry.register("memory.all", () => memory.all());
   registry.register("memory.ofChat", (params) => {
     const threadId = textOf(fields(params).threadId);
     const thread = store.getThread(threadId);

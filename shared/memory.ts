@@ -29,6 +29,8 @@ export interface MemoryMethods {
   /** How many there are, for every repo of the list. */
   "memory.places": { params: Record<string, never>; result: { app: number; repos: { projectId: string; title: string; count: number }[] } };
   "memory.list": { params: { level: "app" | "repo"; owner: string | null }; result: { facts: MemoryFact[] } };
+  /** All of it, the most important first, and the chats that keep something for themselves, the newest first. */
+  "memory.all": { params: Record<string, never>; result: { facts: MemoryFact[]; chats: { threadId: string; title: string }[] } };
   /** Beside a chat: its own, and what it saved for later ones. */
   "memory.ofChat": { params: { threadId: string }; result: { chat: MemoryFact[]; saved: MemoryFact[]; repo: { projectId: string; title: string; count: number } | null; app: number } };
   /** By the user. `id` null = a new one. */

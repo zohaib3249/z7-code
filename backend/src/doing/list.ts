@@ -2,7 +2,6 @@ import type { MethodName } from "../../../shared/protocol.ts";
 import { CODE } from "./code.ts";
 import { type Do, fact, type Look, str, wrong } from "./kinds.ts";
 import { LOOKS } from "./looks.ts";
-import { rememberRule } from "./remember.ts";
 import { REST } from "./rest.ts";
 import { SERVER_STEPS } from "./servers.ts";
 
@@ -54,10 +53,10 @@ const showPage: Do = {
 };
 
 /** All that can be asked for in a chat. What the app can do and is not here stands in `coverage.ts`. */
-export const LIST: readonly (Look | Do)[] = [...LOOKS, ...CODE, ...REST, ...SERVER_STEPS, rememberRule, showPage];
+export const LIST: readonly (Look | Do)[] = [...LOOKS, ...CODE, ...REST, ...SERVER_STEPS, showPage];
 
 /** Asked while a card is made. They look and change nothing of the user's. */
-export const READS: ReadonlySet<MethodName> = new Set<MethodName>([...LOOKS.map((l) => l.method), "pull.from", "reviews.about", "ticket.of", "jira.attachable", "thread.leftover", "tools.read", "plugins.look", "memory.list", "servers.list", "cluster.list", "docker.agents"]);
+export const READS: ReadonlySet<MethodName> = new Set<MethodName>([...LOOKS.map((l) => l.method), "pull.from", "reviews.about", "ticket.of", "jira.attachable", "thread.leftover", "tools.read", "plugins.look", "servers.list", "cluster.list", "docker.agents"]);
 
 /** Told to Claude, so it can tell the user. */
 export const BY_HAND = `Only the user does these, by hand; say where:
@@ -70,5 +69,5 @@ export const BY_HAND = `Only the user does these, by hand; say where:
 - Let everything go on after a stop: the page Limits.
 - Another way of working, another model or account for a chat: below its message field.
 - Folders, models, own Claude Code settings: the page Settings. Raising a limit or taking it away: the page Limits.
-- Start a preview: the tab Preview beside the chat. Agents and rules: their pages; only one more thing to remember for every repo can be asked for here, with remember_rule.
+- Start a preview: the tab Preview beside the chat. Agents and rules: their pages. Something to remember, also for every repo: the tool memory.
 Reminders and looking again later: the tool later.`;

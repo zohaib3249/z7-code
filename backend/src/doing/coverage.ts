@@ -22,14 +22,14 @@ export const NOT_HERE: Record<string, readonly MethodName[]> = {
     "checklist.counts", "checklist.get", "clone.get", "code.log", "code.open", "code.reviewFile", "code.search", "code.state", "code.textAt", "code.versions", "comments.list", "computer.get", "contexts.get", "contexts.list",
     "debug.echo", "decision.get", "docs.view", "files.find", "files.list", "files.read", "files.search", "folders.list", "given.get", "given.preview", "google.check", "google.get", "google.transcripts",
     "guardrails.list", "guardrails.stopped", "helpers.get", "helpers.items", "helpers.list", "inbox.about", "jira.board", "jira.check", "jira.get", "kube.contexts", "kube.namespaces", "kube.targets", "kube.variables",
-    "limits.chat", "limits.program", "memory.ofChat", "memory.places", "models.list", "notes.list", "notices.list", "plans.check", "plans.get", "preview.get", "preview.has", "preview.seen", "programs.list", "project.settings",
+    "limits.chat", "limits.program", "memory.all", "memory.list", "memory.ofChat", "memory.places", "models.list", "notes.list", "notices.list", "plans.check", "plans.get", "preview.get", "preview.has", "preview.seen", "programs.list", "project.settings",
     "pull.changes", "pull.commits", "pull.file", "pull.revisions", "repos.map", "repos.refresh", "repos.state", "reviews.changes", "reviews.file", "reviews.fixed", "reviews.notes", "reviews.remarks",
     "rules.count", "rules.get", "rules.list", "rules.newest", "sessions.bringing", "sessions.list", "sessions.look", "setup.get", "skills.list", "skillsRepo.look", "slack.channels", "slack.check", "slack.get",
     "version.get", "version.look", "team.counts", "thread.added", "thread.context", "thread.has", "thread.history", "thread.money", "thread.raw", "thread.rawHelper", "thread.rawText", "thread.usage", "ticket.chats", "later.list",
   ],
   "Claude has a tool or a way of its own for it": [
     "workflows.get", "workflows.runs", "workflows.run", "workflows.log", "workflows.start", "workflows.again", "workflows.stop", "later.add", "later.change", "later.remove", "later.now", "programs.start", "programs.stop", "programs.again", "programs.longer", "programs.forget", "artifacts.rename", "artifacts.save", "artifacts.toRepo",
-    "memory.remove", "memory.back", "checklist.change", "agreed.change", "notes.save", "notes.remove", "code.message", "pull.write", "plans.save", "automations.write", "chat.connect", "chat.disconnect",
+    "memory.save", "memory.remove", "memory.back", "checklist.change", "agreed.change", "notes.save", "notes.remove", "code.message", "pull.write", "plans.save", "automations.write", "chat.connect", "chat.disconnect",
   ],
   "it is the user's word to an agent, or about what one wrote": [
     "helpers.tell", "helpers.stop", "checklist.goOn", "waiting.change", "waiting.now", "waiting.remove", "comments.save", "comments.remove", "artifacts.comment", "thread.takeBack", "thread.tryAgain", "changes.undo",

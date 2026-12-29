@@ -112,7 +112,7 @@ function Remembered({ client, threadId, off, got: { data, error } }: { client: W
             All of {data.repo.title}: {data.repo.count}
           </Link>
         )}
-        <Link href={settings} className="underline underline-offset-2 hover:text-ink">
+        <Link href={`${settings}/app`} className="underline underline-offset-2 hover:text-ink">
           For every repo: {data.app}
         </Link>
       </p>

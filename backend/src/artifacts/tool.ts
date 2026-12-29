@@ -79,7 +79,9 @@ export interface ArtifactMaker {
   readFile(threadId: string, path: string): Buffer;
 }
 
-export function artifactsServer({ artifacts, readFile }: ArtifactMaker, threadId: string): McpSdkServerConfigWithInstance {
+export const artifactsServer = (maker: ArtifactMaker, threadId: string): McpSdkServerConfigWithInstance => ownServer(ARTIFACTS_SERVER, artifactTools(maker, threadId));
+
+export function artifactTools({ artifacts, readFile }: ArtifactMaker, threadId: string): OwnTool[] {
   const filesOf = (list: string | undefined) =>
     (list ?? "")
       .split("\n")
@@ -158,17 +160,14 @@ export function artifactsServer({ artifacts, readFile }: ArtifactMaker, threadId
       },
     },
   ];
-  return ownServer(
-    ARTIFACTS_SERVER,
-    tools.map((t) => ({
-      ...t,
-      run: async (given) => {
-        try {
-          return await t.run(given);
-        } catch (err) {
-          throw err instanceof AppError ? new OwnToolError(err.message) : err;
-        }
-      },
-    })),
-  );
+  return tools.map((t) => ({
+    ...t,
+    run: async (given) => {
+      try {
+        return await t.run(given);
+      } catch (err) {
+        throw err instanceof AppError ? new OwnToolError(err.message) : err;
+      }
+    },
+  }));
 }

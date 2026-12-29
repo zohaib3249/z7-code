@@ -13,12 +13,13 @@ export interface OwnTool {
   always?: boolean;
   /** It changes things, so Claude Code asks as the chat's mode says. */
   changes?: boolean;
-  /** `jpeg` = a picture for Claude, as base64. */
-  run(given: Record<string, string>, /** Claude's id of this call. */ callId?: string, /** It is not wanted any more. */ signal?: AbortSignal): Promise<string | { text: string; jpeg: string }>;
+  run(given: Record<string, string>, /** Claude's id of this call. */ callId?: string, /** It is not wanted any more. */ signal?: AbortSignal): Promise<Said>;
 }
+/** What a tool gives back. `jpeg` = a picture, as base64. */
+export type Said = string | { text: string; jpeg: string };
 export class OwnToolError extends Error {}
 
-interface Message {
+export interface Message {
   id?: number | string;
   method?: string;
   params?: Record<string, unknown>;
@@ -30,11 +31,15 @@ interface Wire {
   close(): Promise<void>;
 }
 
-/**
- * Tools that run inside the app, in the shape the Agent SDK takes (Model Context Protocol). They only read, so
- * Claude may use them without asking, except those that say otherwise. One per Claude process.
- */
-export function ownServer(name: string, tools: readonly OwnTool[]): McpSdkServerConfigWithInstance {
+/** What the app's own tools answer (Model Context Protocol), whichever way they are asked. */
+export interface Answers {
+  /** Undefined = it doesn't know this. */
+  answer(message: Message): Promise<unknown>;
+  /** A call that is not wanted any more. */
+  cancel(id: unknown): void;
+}
+
+export function answersOf(name: string, tools: readonly OwnTool[]): Answers {
   const going = new Map<unknown, AbortController>();
   const answer = async ({ id, method, params = {} }: Message): Promise<unknown> => {
     if (method === "initialize") return { protocolVersion: params.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name, version: "1" } };
@@ -62,12 +67,21 @@ export function ownServer(name: string, tools: readonly OwnTool[]): McpSdkServer
       going.delete(id);
     }
   };
+  return { answer, cancel: (id) => going.get(id)?.abort() };
+}
+
+/**
+ * Tools that run inside the app, in the shape the Agent SDK takes. They only read, so Claude may use them without
+ * asking, except those that say otherwise. One per Claude process. Other programs get them through `door.ts`.
+ */
+export function ownServer(name: string, tools: readonly OwnTool[]): McpSdkServerConfigWithInstance {
+  const { answer, cancel } = answersOf(name, tools);
   let wire: Wire | null = null;
   const instance = {
     async connect(to: Wire) {
       wire = to;
       to.onmessage = (message) => {
-        if (message.method === "notifications/cancelled") return going.get(message.params?.requestId)?.abort();
+        if (message.method === "notifications/cancelled") return cancel(message.params?.requestId);
         if (message.id === undefined || message.method === undefined) return;
         const { id } = message;
         void answer(message).then((result) => to.send(result === undefined ? { jsonrpc: "2.0", id, error: { code: -32601, message: "not known" } } : { jsonrpc: "2.0", id, result })).catch(() => {});

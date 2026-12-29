@@ -3,6 +3,7 @@ import type { ProviderId } from "../../../../shared/providers.ts";
 import type { Fence } from "../../lib/lock.ts";
 import { type ApiAccess, KEY_VAR } from "../api/connections.ts";
 import { apiFailure, apiGivesUp } from "../api/words.ts";
+import { OWN_SERVER } from "./ownTools.ts";
 
 export type OtherId = Exclude<ProviderId, "claude">;
 
@@ -57,6 +58,10 @@ export interface OtherProgram {
   givesUp?(meta: unknown): string | null;
   /** Its sign-in command goes on when the user is signed in, so the app ends it. */
   signInStays?: boolean;
+  /** What it calls a tool of the app (`ownTools.ts`). Left out = it gets none of them. */
+  shows?(tool: string): string;
+  /** It connects to them at once and asks which there are only when it answers. */
+  listsLate?: boolean;
   /** Free models work without a sign-in; then this is said. */
   says?(models: readonly { id: string }[]): string | null;
 }
@@ -65,6 +70,7 @@ const AGY_DATA = "antigravity-acp";
 const agyFolder = (own: string) => ["--gemini-dir", join(own, "home"), "--app-data-dir", AGY_DATA];
 const quoted = (word: string) => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`);
 const NO = { allow: [], deny: [] };
+const underscored = (tool: string) => `${OWN_SERVER}_${tool}`;
 const shellIn = (own: string) => join(own, "shell/zsh");
 
 /** `more` = settings beside the ones that make it ask. */
@@ -77,7 +83,7 @@ const openCodeEnv = (own: string, more: object = {}): NodeJS.ProcessEnv => ({
   OPENCODE_DISABLE_CLAUDE_CODE: "1",
   OPENCODE_DISABLE_EXTERNAL_SKILLS: "1",
   // The last one that fits counts. A list of what there is, as it has tools that start work on their own.
-  OPENCODE_CONFIG_CONTENT: JSON.stringify({ autoupdate: false, share: "disabled", experimental: { todo: true } /* its list, for the checklist: off unless it is asked for */, permission: { "*": "deny", ...Object.fromEntries(["read", "list", "glob", "grep", "edit", "write", "patch", "shell", "bash", "webfetch", "websearch", "external_directory"].map((t) => [t, "ask"])), todowrite: "allow", todoread: "allow" }, ...more }),
+  OPENCODE_CONFIG_CONTENT: JSON.stringify({ autoupdate: false, share: "disabled", experimental: { todo: true } /* its list, for the checklist: off unless it is asked for */, permission: { "*": "deny", ...Object.fromEntries(["read", "list", "glob", "grep", "edit", "write", "patch", "shell", "bash", "webfetch", "websearch", "external_directory"].map((t) => [t, "ask"])), todowrite: "allow", todoread: "allow", [`${OWN_SERVER}_*`]: "allow" /* the app checks each call when it comes in */ }, ...more }),
 });
 
 export const OTHER_PROGRAMS: readonly OtherProgram[] = [
@@ -85,13 +91,14 @@ export const OTHER_PROGRAMS: readonly OtherProgram[] = [
     id: "codex",
     command: "codex",
     // Its own sandbox doesn't start inside of ours, which holds more.
-    args: () => ["app-server", "-c", "mcp_servers={}"],
+    args: () => ["app-server"],
     speaks: "codex",
     signIn: "codex login",
     env: () => ({}),
     keeps: ({ home }) => [join(home, ".codex")],
     but: ({ home }) => [join(home, ".codex/config.toml"), join(home, ".codex/rules"), join(home, ".codex/hooks.json")],
     asks: false,
+    shows: (tool) => `mcp__${OWN_SERVER}__${tool}`,
   },
   {
     id: "cursor",
@@ -107,6 +114,8 @@ export const OTHER_PROGRAMS: readonly OtherProgram[] = [
     needs: ["security"],
     asks: false,
     lookMode: "ask",
+    shows: (tool) => `${OWN_SERVER}: ${tool}`,
+    listsLate: true,
   },
   {
     id: "gemini",
@@ -117,17 +126,19 @@ export const OTHER_PROGRAMS: readonly OtherProgram[] = [
     // No NO_BROWSER here: it would take our first words for a code from Google and send them there.
     env: ({ own }) => ({ GEMINI_CLI_SYSTEM_SETTINGS_PATH: join(own, "settings.json") }),
     files: ({ own }) => ({
-      [join(own, "settings.json")]: JSON.stringify({ general: { enableAutoUpdate: false, enableAutoUpdateNotification: false }, security: { disableYoloMode: true, disableAlwaysAllow: true, enablePermanentToolApproval: false, folderTrust: { enabled: true } }, hooksConfig: { enabled: false }, mcp: { allowed: [] }, tools: { sandbox: false }, experimental: { enableAgents: false }, telemetry: { enabled: false } }),
+      [join(own, "settings.json")]: JSON.stringify({ general: { enableAutoUpdate: false, enableAutoUpdateNotification: false }, security: { disableYoloMode: true, disableAlwaysAllow: true, enablePermanentToolApproval: false, folderTrust: { enabled: true } }, hooksConfig: { enabled: false }, mcp: { allowed: [OWN_SERVER] }, tools: { sandbox: false }, experimental: { enableAgents: false }, telemetry: { enabled: false } }),
       [join(own, "ask-first.toml")]: [
         ["*", "ask_user", 900],
         ["update_topic", "allow", 950],
         ["mcp_*", "deny", 960],
+        [`mcp_${OWN_SERVER}_*`, "allow", 970],
         ...["invoke_agent", "activate_skill", "enter_plan_mode", "exit_plan_mode", "save_memory", "ask_user"].map((t): [string, string, number] => [t, "deny", 960]),
       ].map(([tool, decision, priority]) => `[[rule]]\ntoolName = "${tool}"\ndecision = "${decision}"\npriority = ${priority}\n`).join("\n"),
     }),
     keeps: ({ home }) => [join(home, ".gemini")],
     but: ({ home }) => ["settings.json", "policies", "extensions", "commands", "skills", "GEMINI.md", "trustedFolders.json"].map((f) => join(home, ".gemini", f)),
     asks: true,
+    shows: (tool) => `mcp_${OWN_SERVER}_${tool}`,
     titled: true,
     quietWithoutSignIn: true,
     signInStays: true,
@@ -177,6 +188,7 @@ export const OTHER_PROGRAMS: readonly OtherProgram[] = [
     env: () => ({}),
     keeps: ({ home }) => [join(home, ".grok")],
     asks: false,
+    shows: (tool) => `${OWN_SERVER}__${tool}`,
   },
   {
     id: "opencode",
@@ -188,6 +200,7 @@ export const OTHER_PROGRAMS: readonly OtherProgram[] = [
     env: ({ own }) => openCodeEnv(own),
     keeps: ({ home }) => [join(home, ".local/share/opencode")],
     asks: true,
+    shows: underscored,
     says: (models) => (models.length > 0 && models.every((m) => /-free$|\/big-pickle$/.test(m.id)) ? "Only its free models are here. To add yours, sign in below." : null),
   },
   {
@@ -207,6 +220,7 @@ export const OTHER_PROGRAMS: readonly OtherProgram[] = [
     files: ({ own }) => ({ [shellIn(own)]: `#!/bin/sh\nunset ${KEY_VAR}\nexec /bin/zsh "$@"\n` }),
     keeps: () => [],
     asks: true,
+    shows: underscored,
     failed: apiFailure,
     givesUp: apiGivesUp,
   },

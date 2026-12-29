@@ -61,7 +61,7 @@ export const reposText = (root: string) => `# The repos of the team
 Each has its pages in ${root}/repos/<repo>/, where index.md says which page holds what; ${root}/index.md lists all repos. You may read all of it, and the code of those repos on this computer. Search in the folder of each repo, not in one above them.
 ${MAP_TEXT}`;
 
-/** For another program than Claude, which has none of our tools. */
+/** For another program than Claude. */
 export const soloReposText = (root: string) => `# The repos of the team
 Each has its pages in ${root}/repos/<repo>/, where index.md says which page holds what; ${root}/index.md lists all repos. When the user asks about the team's repos or data, look there first, then in the code of those repos on this computer. When an answer rests on the pages, say from which date they are.`;
 
@@ -70,15 +70,22 @@ export const lookItUpText = (root: string, _start = "", _fetches = false) => `# 
 You can look it up, also without a repo in this chat. Go in this order and stop when it is answered: ${CONNECTIONS}, the pages of the repos concerned (start at ${root}/index.md), then the code if the pages don't answer it or may be out of date. For more than a few files start one ${HELPER} per repo, all in one message, each with the repo, its folders and the question.
 When an answer rests on the pages, say what date they are from. Helpers that a page names (agents/<name>/…) work only in a chat in their repo.`;
 
+/** The same for an agent that works alone and has no way to other repos but their folders. */
+const OWED_ALONE = `What this means:
+- Keep the change working for the others: for example send the new field beside the old one, and change the reader to take both before you change the writer. If that can't be done, stop before the change, say what breaks where, and let the user decide, unless they already did.
+- Never edit the user's folder of another repo. If its folder can't be opened from here, say which repo still has to be checked.
+- ${SAYS}
+If nothing shared was changed or planned, leave out this list and say what matters about another repo in the answer itself.`;
+
 const WAY = { in: "reads", out: "writes", both: "reads and writes" } as const;
 const MOST = 40;
 
 /** `folderOf` = where the code of a repo is on this computer. */
-export function connectionsTool(map: Pick<RepoMap, "whole">, folderOf: (repo: string) => string | null, places?: { elsewhere: Pick<Elsewhere, "find" | "about" | "names" | "stateOf">; threadId: string; /** Told which repos use what was asked for. */ named?: (repos: string[]) => void }): OwnTool {
-  const none = "not on this computer; its helper gets it when it starts, or get it with get_repo (ToolSearch finds it)";
+export function connectionsTool(map: Pick<RepoMap, "whole">, folderOf: (repo: string) => string | null, places?: { elsewhere: Pick<Elsewhere, "find" | "about" | "names" | "stateOf">; threadId: string; /** Told which repos use what was asked for. */ named?: (repos: string[]) => void }, /** For an agent without helpers and without the other tools for repos. */ alone = false): OwnTool {
+  const none = alone ? "not on this computer" : "not on this computer; its helper gets it when it starts, or get it with get_repo (ToolSearch finds it)";
   return {
     name: "connections",
-    about: "Which repos share something, through what, in which direction and in which files. Give `uses` to find every repo that uses a stream, table, bucket or API; give `repo` (a name or owner/name, also the repo of this chat) for its folders, its branches, what is not committed there and which chat works where, and for everything it shares; give nothing for the list of repos.",
+    about: `Which repos share something, through what, in which direction and in which files. Give \`uses\` to find every repo that uses a stream, table, bucket or API; give \`repo\` (a name${alone ? ") for its folder" : " or owner/name, also the repo of this chat) for its folders, its branches, what is not committed there and which chat works where,"} and for everything it shares; give nothing for the list of repos.`,
     always: true,
     takes: {},
     mayTake: { uses: "The name of the shared thing or a part of it, for example: partner-rewards or reward_ledger", repo: "The name of a repo" },
@@ -99,7 +106,7 @@ export function connectionsTool(map: Pick<RepoMap, "whole">, folderOf: (repo: st
         const state = root === null || !places ? "" : await places.elsewhere.stateOf(root);
         return state === "" ? [] : [`- ${name}: ${state}`];
       }));
-      const said = uses.trim() !== "" ? [usersOf(whole, uses.trim(), where), states.flat().length === 0 ? "" : `Their folders are the user's own:\n${states.flat().join("\n")}`, users.length > 1 ? OWED : ""].filter(Boolean).join("\n\n") : repo.trim() !== "" ? ofRepo(whole, repo.trim(), where) : listOf(whole);
+      const said = uses.trim() !== "" ? [usersOf(whole, uses.trim(), where), states.flat().length === 0 ? "" : `Their folders are the user's own:\n${states.flat().join("\n")}`, users.length > 1 ? (alone ? OWED_ALONE : OWED) : ""].filter(Boolean).join("\n\n") : repo.trim() !== "" ? ofRepo(whole, repo.trim(), where) : listOf(whole);
       return whole.broken.length === 0 ? said : `${said}\n\nNot read, so something may be missing: ${whole.broken.map((b) => `${b.path} (${b.why})`).join("; ")}`;
     },
   };

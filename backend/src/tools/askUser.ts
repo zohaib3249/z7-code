@@ -26,7 +26,7 @@ export function userServer({ ask, more, askMain }: { ask: boolean; more: readonl
   return ownServer(USER_SERVER, [ASK, ...(ask ? [askTheMain(askMain)] : []), ...more]);
 }
 
-const ASK: OwnTool = {
+export const ASK: OwnTool = {
   name: "ask",
   about: "Ask the user one question and wait for the answer. Use it when you need an OK, or for something that changes the result and only the user knows. Don't use it for what the code can tell you or what has a sensible default: decide that and mention it. The user may not have seen your work, so say in a sentence or two what it is about. They can always write their own answer.",
   always: true,

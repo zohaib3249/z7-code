@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { fenceReads, fenceWrites, type Fence } from "../../lib/lock.ts";
 import { pathsOf } from "../../guardrails/rules.ts";
@@ -6,8 +7,12 @@ import { type ContextSaid, isShorten, windowIn } from "../../../../shared/contex
 import { partsOf } from "../../chats/instructionParts.ts";
 import { shortenedText } from "../shortened.ts";
 import { readOnly } from "../../runs/readOnly.ts";
+import { ASK_USER } from "../../tools/askUser.ts";
+import type { Door, Way } from "../../tools/door.ts";
+import { OwnToolError, type Said } from "../../tools/ownServer.ts";
 import type { AgentProcess } from "../claude/spawn.ts";
 import type { ProviderEvent, ProviderSession, SessionOptions, ToolCheck, TurnFailure, TurnInput } from "../types.ts";
+import { type Given, OWN_SERVER, shortName, toolsFor, toolsText } from "./ownTools.ts";
 import { type Step, Unclear } from "./steps.ts";
 
 /** How often it is told why something was refused and goes on, in one answer. */
@@ -15,6 +20,8 @@ const MOST_AGAIN = 5;
 /** Between saying that it begins and asking for it. */
 const ASKS_WITHIN_MS = 1_500;
 const KILL_AFTER_MS = 3_000;
+/** For the program to ask which tools of the app there are. */
+const LISTS_WITHIN_MS = 5_000;
 const NO = "The user said no to this. Don't try the same in another way: go on without it, or say what you need it for.";
 
 export interface GateDeps {
@@ -29,6 +36,8 @@ export interface GateDeps {
   instructions: string;
   notices?: string[];
   asksWithinMs?: number;
+  /** The app's tools for this chat, and how the program calls them. Left out = it gets none. */
+  tools?: { door: Door; given: readonly Given[]; shows(tool: string): string; listsLate?: boolean; listsWithinMs?: number };
 }
 
 interface Turn {
@@ -47,6 +56,8 @@ interface Turn {
   shown: Map<string, number>;
   over: Set<string>;
   timers: Set<NodeJS.Timeout>;
+  /** Tools of the app that work for it. */
+  calls: Set<AbortController>;
   /** What it did is still being looked at. The answer doesn't end before that. */
   looking: Set<Promise<void>>;
   /** What it writes just now. */
@@ -68,7 +79,11 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
   private told = false;
   private closing: Promise<void> | undefined;
   private ended = false;
-  private readonly cards = new Map<string, (yes: boolean, text?: string) => void>();
+  private readonly cards = new Map<string, (yes: boolean, text?: string, input?: Record<string, unknown>) => void>();
+  /** The app's tools, for this process alone. */
+  private way: Way | null = null;
+  /** Said of them in the instructions, once it is sure that the program has them. */
+  private toolsSaid = "";
   /** What it said about how much it has in view. */
   protected seen: { used: number | null; size: number | null } = { used: null, size: null };
   /** It makes the talk shorter: what it writes then is not for the user. */
@@ -98,8 +113,81 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
   protected abstract shorten(): Promise<unknown>;
   abstract canShorten(): boolean;
 
+  // ---------- the app's own tools ----------
+
+  /** Where the program finds them. Null = there are none for it. */
+  protected async openTools(): Promise<string | null> {
+    const { tools } = this.deps;
+    if (!tools || tools.given.length === 0) return null;
+    this.way = await tools.door.open(OWN_SERVER, toolsFor(tools.given, tools.shows, (given, input, signal) => this.own(given, input, signal)));
+    if (this.ended || this.closing) this.closeTools();
+    return this.way?.url ?? null;
+  }
+  private closeTools(): void {
+    this.way?.close();
+    this.way = null;
+  }
+  /** Their short names. */
+  protected get ownNames(): string[] {
+    return this.way === null ? [] : this.deps.tools!.given.map((g) => shortName(g.name));
+  }
+  protected ownStep(name: string): Step[] {
+    return [{ tool: name, input: {}, cwd: this.opts.cwd, own: true }];
+  }
+
+  /** Only what it has seen is named: a program may be set up to take no tools from outside. */
+  private async sayTools(): Promise<void> {
+    if (this.way === null || this.toolsSaid !== "") return;
+    const { given, shows, listsLate, listsWithinMs } = this.deps.tools!;
+    if (await this.way.took(listsLate ? "connected" : "listed", listsWithinMs ?? LISTS_WITHIN_MS)) this.toolsSaid = toolsText(given, shows);
+    else console.error(`${this.deps.name} did not take the app's tools in chat ${this.threadId}`);
+  }
+  private get instructions(): string {
+    return [this.deps.instructions, this.toolsSaid].filter(Boolean).join("\n\n");
+  }
+
+  /**
+   * It calls a tool of the app. What the program asked before doesn't count: whoever has the address could call, also a
+   * script it runs. So the check and the card are here, where the call comes in.
+   */
+  private async own({ name, tool }: Given, input: Record<string, unknown>, signal: AbortSignal | undefined): Promise<Said> {
+    const { turn } = this;
+    if (!turn || turn.stopping || turn.failure || this.closing) throw new OwnToolError("Nobody waits for an answer in this chat now, so nothing was done.");
+    const callId = `own-${randomUUID()}`;
+    const step: Step = { tool: name, input, cwd: this.opts.cwd };
+    const stop = new AbortController();
+    const off = () => stop.abort();
+    signal?.addEventListener("abort", off, { once: true });
+    turn.calls.add(stop);
+    this.show(callId, [step]);
+    try {
+      const { decision, reason } = await this.verdict(callId, step, false, true);
+      if (decision === "block") throw new OwnToolError(reason ?? "Blocked.");
+      let using = input;
+      if (decision === "ask" || name === ASK_USER || (tool.changes === true && !this.isFree)) {
+        if (this.turn !== turn || turn.stopping || stop.signal.aborted) throw new OwnToolError(NO);
+        const { yes, text, input: answered } = await this.card(callId, step, stop.signal);
+        if (!yes) throw new OwnToolError(text ? `${NO} They said: ${text}` : NO);
+        // What it wrote there as the answer is not the user's.
+        using = answered ?? (name === ASK_USER ? { question: input.question } : input);
+      }
+      if (this.turn !== turn || turn.stopping || stop.signal.aborted) throw new OwnToolError("This was stopped.");
+      const said = await tool.run(using as Record<string, string>, callId, stop.signal);
+      if (this.turn === turn) this.done(callId, typeof said === "string" ? said : said.text, false);
+      return said;
+    } catch (err) {
+      if (!(err instanceof OwnToolError)) console.error(`the tool ${name} failed for ${this.deps.name}`, err);
+      const why = err instanceof OwnToolError ? err : new OwnToolError("This did not work. Go on without it.");
+      if (this.turn === turn) this.done(callId, why.message, true);
+      throw why;
+    } finally {
+      signal?.removeEventListener("abort", off);
+      turn.calls.delete(stop);
+    }
+  }
+
   async context(): Promise<ContextSaid | null> {
-    return { used: this.seen.used, size: this.seen.size ?? windowIn(this.opts.model.model), shortensAt: null, parts: partsOf(this.deps.instructions), whole: false };
+    return { used: this.seen.used, size: this.seen.size ?? windowIn(this.opts.model.model), shortensAt: null, parts: partsOf(this.instructions), whole: false };
   }
 
   // ---------- the answer ----------
@@ -107,12 +195,13 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
   send({ turnId, text, images = [], shortenFirst }: TurnInput): void {
     if (this.ended || this.closing) throw new Error(`${this.deps.name} has ended`);
     if (this.turn !== null) throw new Error(`${this.deps.name} is answering already`);
-    const turn: Turn = { id: turnId, reasons: [], again: 0, stopping: false, failure: null, allowed: new Set(), refused: new Set(), asking: new Set(), shown: new Map(), over: new Set(), timers: new Set(), looking: new Set(), writing: null, parts: 0 };
+    const turn: Turn = { id: turnId, reasons: [], again: 0, stopping: false, failure: null, allowed: new Set(), refused: new Set(), asking: new Set(), shown: new Map(), over: new Set(), timers: new Set(), calls: new Set(), looking: new Set(), writing: null, parts: 0 };
     this.turn = turn;
     const only = isShorten(text);
     // What it was told goes with the rest, so it is told again.
     if (only || shortenFirst) this.told = false;
-    const before = [this.told || this.deps.instructions === "" ? "" : `<instructions>\n${this.deps.instructions}\n</instructions>`, noteOf(this.left)].filter(Boolean);
+    const tells = !this.told;
+    const note = noteOf(this.left);
     const notices = this.told ? [] : (this.deps.notices ?? []);
     if (!only) {
       this.left = [];
@@ -122,16 +211,18 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
     queueMicrotask(() => {
       notices.forEach((n, i) => this.tell({ type: "notice", id: `program-${i}`, text: n }));
       this.tell({ type: "session.ready", nativeSessionId: this.nativeId, model: this.opts.model.model, permissionMode: this.opts.mode });
-      void this.run(turn, only ? null : [...before, text].join("\n\n"), images, only || shortenFirst === true);
+      void this.run(turn, only ? null : () => [tells && this.instructions !== "" ? `<instructions>\n${this.instructions}\n</instructions>` : "", note, text].filter(Boolean).join("\n\n"), images, only || shortenFirst === true);
     });
   }
 
   /** `text` null = it only makes the talk shorter. */
-  private async run(turn: Turn, text: string | null, images: NonNullable<TurnInput["images"]>, shortens: boolean): Promise<void> {
+  private async run(turn: Turn, text: (() => string) | null, images: NonNullable<TurnInput["images"]>, shortens: boolean): Promise<void> {
     try {
       if (shortens) await this.makeShorter(text === null);
       if (text === null || turn.stopping) return this.finish(turn, { status: turn.stopping ? "interrupted" : "completed" });
-      let how = await this.prompt(text, images);
+      await this.sayTools();
+      if (turn.stopping) return this.finish(turn, { status: "interrupted" });
+      let how = await this.prompt(text(), images);
       // Some end their answer at the first no. They get the reason, and go on.
       while (how === "cancelled" && !turn.stopping && turn.reasons.length > 0 && turn.again < MOST_AGAIN && this.turn === turn) {
         turn.again += 1;
@@ -165,6 +256,7 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
     this.noCards();
     this.endText();
     for (const t of turn.timers) clearTimeout(t);
+    for (const c of turn.calls) c.abort();
     this.left.push(...turn.reasons);
     this.turn = null;
     this.tell({ type: "turn.done", turnId: turn.id, ...how });
@@ -210,6 +302,10 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
     try {
       steps = read();
       if (steps.length === 0) throw new Unclear("It didn't say what it wants to do.");
+      if (steps.every((s) => s.own)) {
+        turn.allowed.add(callId);
+        return true;
+      }
       this.show(callId, steps);
       const asked: { step: Step; reason?: string }[] = [];
       for (const step of steps) {
@@ -238,7 +334,7 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
     return this.opts.mode === "full-access" || this.opts.skills?.free === "all";
   }
 
-  private async verdict(callId: string, step: Step, unasked = false): Promise<{ decision: "allow" | "ask" | "block"; reason?: string }> {
+  private async verdict(callId: string, { own: _, ...step }: Step, unasked = false, /** The app holds it until there is an answer. */ held = false): Promise<{ decision: "allow" | "ask" | "block"; reason?: string }> {
     // The guardrails first: what they stop is written down.
     const checked = await this.deps.check(this.opts, { ...step, helper: null, callId });
     if (checked.decision === "block") return checked;
@@ -246,7 +342,7 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
     if (looks !== null) return { decision: "block", reason: looks.reason };
     const outside = this.outside(step);
     if (outside !== null) return { decision: "block", reason: outside };
-    if (checked.decision === "ask" && !checked.limit && !this.deps.asks && !unasked) return { decision: "block", reason: `Blocked: the user wants to be asked before this, and that is not certain with ${this.deps.name}. ${checked.reason ?? ""} Say what the user should do by hand.` };
+    if (checked.decision === "ask" && !checked.limit && !this.deps.asks && !unasked && !held) return { decision: "block", reason: `Blocked: the user wants to be asked before this, and that is not certain with ${this.deps.name}. ${checked.reason ?? ""} Say what the user should do by hand.` };
     return checked;
   }
 
@@ -320,6 +416,7 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
     try {
       const steps = read();
       const [first] = steps;
+      if (first && steps.every((s) => s.own)) return true;
       if (first) what = first.tool === "Bash" ? `run \`${String(first.input.command).slice(0, 200)}\`` : typeof first.input.file_path === "string" ? `${first.tool === "Read" ? "read" : "change"} ${first.input.file_path}` : `use ${first.tool}`;
       this.show(callId, steps);
       let fine = steps.length > 0 && !turn.refused.has(callId);
@@ -346,31 +443,35 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
 
   // ---------- the user ----------
 
-  private card(callId: string, { tool, input, cwd }: Step): Promise<{ yes: boolean; text?: string }> {
+  private card(callId: string, { tool, input, cwd }: Step, signal?: AbortSignal): Promise<{ yes: boolean; text?: string; input?: Record<string, unknown> }> {
     let requestId = callId;
     for (let n = 2; this.cards.has(requestId) || this.used.has(requestId); n++) requestId = `${callId}:${n}`;
     this.used.add(requestId);
     return new Promise((resolve) => {
-      this.cards.set(requestId, (yes, text) => resolve({ yes, ...(text === undefined || text.trim() === "" ? {} : { text }) }));
+      this.cards.set(requestId, (yes, text, given) => resolve({ yes, ...(text === undefined || text.trim() === "" ? {} : { text }), ...(given === undefined ? {} : { input: given }) }));
+      signal?.addEventListener("abort", () => this.withdraw(requestId), { once: true });
       this.tell({ type: "approval.requested", requestId, tool, input, blockedPath: null, cwd, helper: null });
     });
   }
   private readonly used = new Set<string>();
 
-  answer(requestId: string, allow: boolean, text?: string): boolean {
+  answer(requestId: string, allow: boolean, text?: string, input?: Record<string, unknown>): boolean {
     const settle = this.cards.get(requestId);
     if (!settle) return false;
     this.cards.delete(requestId);
-    settle(allow, text);
+    settle(allow, text, input);
     return true;
   }
 
   private noCards(): void {
-    for (const [id, settle] of [...this.cards]) {
-      this.cards.delete(id);
-      this.tell({ type: "approval.closed", requestId: id });
-      settle(false);
-    }
+    for (const id of [...this.cards.keys()]) this.withdraw(id);
+  }
+  private withdraw(id: string): void {
+    const settle = this.cards.get(id);
+    if (!settle) return;
+    this.cards.delete(id);
+    this.tell({ type: "approval.closed", requestId: id });
+    settle(false);
   }
 
   async interrupt(): Promise<void> {
@@ -383,6 +484,7 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
   close(): Promise<void> {
     this.closing ??= (async () => {
       this.noCards();
+      this.closeTools();
       this.proc.rememberChildren();
       this.proc.child.stdin?.end();
       const kill = setTimeout(() => this.proc.kill(), KILL_AFTER_MS);
@@ -396,6 +498,7 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
 
   private gone(): void {
     this.ended = true;
+    this.closeTools();
     const { turn } = this;
     if (turn && !this.closing) {
       console.error(`${this.deps.name} ended in the middle of an answer in chat ${this.threadId}: ${this.proc.stderrTail()}`);

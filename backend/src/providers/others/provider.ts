@@ -10,6 +10,7 @@ import { realPath } from "../../lib/realPath.ts";
 import { builtInCheck } from "../claude/options.ts";
 import { type AgentProcess, spawnFenced } from "../claude/spawn.ts";
 import type { ApiConnections } from "../api/connections.ts";
+import { Door } from "../../tools/door.ts";
 import { ProviderStartError } from "../errors.ts";
 import { installCommand, withInstalled } from "../install.ts";
 import type { Found } from "../programs.ts";
@@ -17,6 +18,7 @@ import type { Provider, ProviderSession, SessionOptions, ToolCheck } from "../ty
 import { acpFailure, AcpSession, AcpTalk } from "./acp.ts";
 import { codexFailure, CodexSession, CodexTalk } from "./codex.ts";
 import { otherEnv } from "./env.ts";
+import type { Given } from "./ownTools.ts";
 import { OTHER_PROGRAMS, type OtherId, type OtherProgram, type Place } from "./programs.ts";
 import { NoAnswer, RpcError } from "./rpc.ts";
 import type { GateDeps } from "./session.ts";
@@ -45,11 +47,14 @@ export interface OthersDeps {
   accounts?: { of(threadId: string | null, id: OtherId): string; began(threadId: string, id: OtherId, account: string): void; ready(id: OtherId, account: string, closed: readonly string[]): Promise<void>; vars(id: OtherId, account: string): Record<string, string>; folder(id: OtherId, account: string): string | null; usual(id: OtherId): string };
   /** The user's own services for models. */
   api?: Pick<ApiConnections, "models" | "access" | "versionOf">;
+  /** The app's own tools for a chat (`ownTools.ts`). Left out = none. */
+  tools?: (opts: SessionOptions) => readonly Given[];
   env?: NodeJS.ProcessEnv;
   home?: string;
   /** For tests. */
   helloMs?: number;
   asksWithinMs?: number;
+  listsWithinMs?: number;
 }
 
 const WITHOUT_LOCK = "It only runs closed off from the rest of this computer, and Z7 Code was started without that protection. Start Z7 Code as usual to use it.";
@@ -59,6 +64,7 @@ export class OtherPrograms implements Provider {
   readonly id = "opencode"; // one of them; the router picks
   private readonly deps: OthersDeps;
   private readonly programs: readonly OtherProgram[];
+  private readonly door = new Door();
 
   constructor(deps: OthersDeps) {
     this.deps = deps;
@@ -103,6 +109,7 @@ export class OtherPrograms implements Provider {
         reach,
         asks: program.asks,
         instructions: [program.id === "api" ? whoItIs(PROVIDERS.opencode, name) : whoItIs(name, bareModel(opts.model.model)), howItIs(opts.interactionMode === "plan", mayChange, opts.skills?.free), opts.skills?.instructions ?? ""].filter(Boolean).join("\n\n"),
+        ...(program.shows && this.deps.tools ? { tools: { door: this.door, given: this.deps.tools(opts), shows: program.shows, listsLate: program.listsLate === true, ...(this.deps.listsWithinMs === undefined ? {} : { listsWithinMs: this.deps.listsWithinMs }) } } : {}),
         ...(this.deps.asksWithinMs === undefined ? {} : { asksWithinMs: this.deps.asksWithinMs }),
       };
       const key = this.sessionKey(opts);

@@ -212,7 +212,7 @@ function Loaded({ client, view, place }: { client: WsClient; view: ArtifactView;
         <Bar tone="ask">
           <p className="min-w-40 flex-1">
             This is version {view.version}
-            {v ? `, ${v.by === "user" ? "changed by you" : "by Claude"}` : ""}. The newest is version {a.version}.
+            {v ? `, ${v.by === "user" ? "changed by you" : "by the agent"}` : ""}. The newest is version {a.version}.
           </p>
           <Button onClick={() => setCompare(view.version)}>
             Compare
@@ -225,7 +225,7 @@ function Loaded({ client, view, place }: { client: WsClient; view: ArtifactView;
       )}
       {v?.unfinished && (
         <Bar tone="ask">
-          <p className="min-w-40 flex-1">Claude was stopped while it wrote this, so the end is missing.</p>
+          <p className="min-w-40 flex-1">The agent was stopped while it wrote this, so the end is missing.</p>
           {talkIn && newest && <Ask client={client} artifact={a} threadId={talkIn} connected={connected} toChat={place.toChat} text="You were stopped while you wrote this artifact. Read it and finish it.">{`Let ${who} finish it`}</Ask>}
         </Bar>
       )}
@@ -323,7 +323,7 @@ function Talk({ client, artifact: a, threadId, connected, spot, clearSpot, marki
   if (threadId === null) {
     return (
       <div className="flex flex-wrap items-center gap-3 border-t border-line px-3.5 py-3 text-sm">
-        <p className="min-w-40 flex-1 text-quiet">The chat it was made in was deleted. Start a new chat and tell Claude there to change “{a.title}”.</p>
+        <p className="min-w-40 flex-1 text-quiet">The chat it was made in was deleted. Start a new chat and ask there to change “{a.title}”.</p>
         <Link href={a.projectId === null ? HREF.home : newChatHref(a.projectId)} className="text-accent underline">
           New chat
         </Link>
@@ -411,7 +411,7 @@ function Editing({ client, artifact: a, draft, setDraft, connected, close, saved
     send.fresh();
     setDraft({ ...draft, text });
   };
-  const who = theirs?.versions[0]?.by === "user" ? "You changed this in another window" : "Claude changed this";
+  const who = theirs?.versions[0]?.by === "user" ? "You changed this in another window" : "The agent changed this";
   return (
     <section aria-label={`Change ${a.title}`} className="flex min-h-0 flex-1 flex-col">
       <header className="flex min-h-11 flex-wrap items-center gap-2 border-b border-line py-1.5 pr-2.5 pl-3.5">
@@ -442,7 +442,7 @@ function Editing({ client, artifact: a, draft, setDraft, connected, close, saved
           <ErrorText>{send.error}</ErrorText>
         </Bar>
       )}
-      <Suspense fallback={LOADING}>{theirs ? <TwoTexts name={fileNameOf(a)} left={theirs.text} right={draft.text} words={[`Version ${theirs.version}, ${theirs.versions[0]?.by === "user" ? "by hand" : "by Claude"}`, "Yours"]} onChange={change} /> : <TextEditor name={fileNameOf(a)} first={first} onChange={change} onSave={() => changed && go(false)} />}</Suspense>
+      <Suspense fallback={LOADING}>{theirs ? <TwoTexts name={fileNameOf(a)} left={theirs.text} right={draft.text} words={[`Version ${theirs.version}, ${theirs.versions[0]?.by === "user" ? "by hand" : "by the agent"}`, "Yours"]} onChange={change} /> : <TextEditor name={fileNameOf(a)} first={first} onChange={change} onSave={() => changed && go(false)} />}</Suspense>
       {leaving && (
         <Dialog title="Throw away what you wrote?" onClose={() => setLeaving(false)}>
           <div className="flex flex-col gap-4 p-4">
@@ -499,7 +499,7 @@ function Versions({ versions, shown, close, pick, compare }: { versions: Artifac
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{v.note}</span>
                 <span className="text-xs text-quiet">
-                  {v.by === "user" ? "You" : "Claude"} · {age(v.at, now)} · {sizeText(v.size)}
+                  {v.by === "user" ? "You" : "The agent"} · {age(v.at, now)} · {sizeText(v.size)}
                 </span>
               </span>
             </button>
@@ -572,7 +572,7 @@ function PutIntoRepo({ taken, threadId, hasFolder, close, toChanges }: { taken: 
   if (threadId === null || !hasFolder) {
     return (
       <Dialog title="Put into the repo" onClose={close}>
-        <p className="p-4">{threadId === null ? "The chat it was made in was deleted, so there is no branch to put it on. Save it to your downloads instead, with “Save or copy”." : "This chat has no folder on this computer yet. Send Claude a message first, then it gets one."}</p>
+        <p className="p-4">{threadId === null ? "The chat it was made in was deleted, so there is no branch to put it on. Save it to your downloads instead, with “Save or copy”." : "This chat has no folder on this computer yet. Send a message first, then it gets one."}</p>
       </Dialog>
     );
   }

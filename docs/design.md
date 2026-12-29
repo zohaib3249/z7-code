@@ -236,7 +236,7 @@ Claude's hook runs before every tool. These programs only ask when they want to,
 So nothing can be pushed or fetched there: the user does it. Without the lock none of these programs starts.
 
 - OpenCode and Gemini were seen to ask before each tool. Nobody saw that of Cursor, Antigravity, Codex and Grok, so there "ask me first" counts as "never".
-- The app's own tools, helpers, steps on Auto and Detail are only for Claude. `ProviderView.modes` says what a program can do.
+- Helpers, steps on Auto and Detail are only for Claude. `ProviderView.modes` says what a program can do.
 - Another program can't go on with a conversation. It begins a new one with a summary, also when the chat comes back to one it had
   before: that one missed a part. Which one a session belongs to is known from the model of its last run.
 - Never run `opencode auth list` or `opencode models` from the app: they leave a service running that is not behind the lock. Never
@@ -261,6 +261,17 @@ So nothing can be pushed or fetched there: the user does it. Without the lock no
 - **Install and Sign in** in Settings run its maker's command from a fixed list (`providers/install.ts`, `programs.ts`; the page only says
   which one) in a terminal like that below a chat: the user's own shell, without the lock, for the page only.
 - Looking what a program has starts it in an empty folder and sends nothing to a model. Its sign-in is its own; the app never reads it.
+
+**The door** (`tools/door.ts`, `providers/others/ownTools.ts`): these programs get some of the app's own tools too, over MCP on
+`127.0.0.1`: ask the user, notes of the chat, reminders, the map of repos, a picture of the page (Debug and Auto), artifacts. Which: `toolsForOthers` in `index.ts`.
+- It is a server of its own that knows nothing but these tools. Each session has an address with a random token, which opens only the
+  tools of that chat and is gone when the session ends. Another host, or anything a browser page sends, is refused.
+- **The check is where the call comes in** (`own` in `session.ts`), not where the program asks: the same check, guardrails and cards, under
+  the app's name of the tool (`mcp__user__ask`). So a script that finds the address gets no further than the program, and between answers nobody says yes.
+- The prompt names them as that program does (`shows`), and only once it has asked which there are. Cursor asks only when it answers, so
+  there it is enough that it connected (`listsLate`).
+- Tool servers of the user and the repo stay off. Codex can't be told "none", so each one it knows is switched off by name.
+- Antigravity gets none: it was not here to look at how it takes them.
 
 Not covered: a program reads its own sign-in, so a script it runs could too. File names in the home folder can be listed.
 A server of the user on this computer that takes orders (an own `opencode serve`) can be called.

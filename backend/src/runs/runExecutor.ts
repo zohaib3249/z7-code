@@ -322,9 +322,9 @@ async function answer(begun: Run, handle: RunHandle, timeline: Timeline, { store
   store.setRunStatus(run.id, "running", { claudeSessionId: sessionId, mode: run.mode, model: run.model });
   store.db.prepare("UPDATE runs SET agent = ? WHERE id = ?").run(skills?.agent?.title ?? null, run.id);
   if (!started) plans?.began(run);
-  // What belongs to the app's own tools, which only Claude has.
+  // What belongs to tools of the app that only Claude has.
   const withTools = providerOf(run.model) === "claude";
-  const notes = [cutOffNote(run, store), snapshots?.undoneNote(run), await snapshots?.changedNote(run, folder), ...(withTools ? [await plans?.note(run, started, folder), autoNote?.(run, started !== undefined), shorten ? null : skillsNamed?.(run.threadId, text, skills?.openSkill), shorten ? null : decided?.(run.threadId, text)] : [])].flatMap((n) => (n ? [`${n}\n\n`] : [])).join("");
+  const notes = [cutOffNote(run, store), snapshots?.undoneNote(run), await snapshots?.changedNote(run, folder), ...(withTools ? [await plans?.note(run, started, folder)] : []), autoNote?.(run, started !== undefined), ...(withTools ? [shorten ? null : skillsNamed?.(run.threadId, text, skills?.openSkill), shorten ? null : decided?.(run.threadId, text)] : [])].flatMap((n) => (n ? [`${n}\n\n`] : [])).join("");
   if (signal.aborted) return null;
   if (handle.stopped.aborted) return STOPPED;
   if (handle.paused) return "again";

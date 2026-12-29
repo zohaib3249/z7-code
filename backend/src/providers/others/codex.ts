@@ -2,6 +2,7 @@ import type { CodexLimits } from "./usage.ts";
 import { resolve } from "node:path";
 import type { AgentProcess } from "../claude/spawn.ts";
 import type { SessionOptions, TurnFailure, TurnInput } from "../types.ts";
+import { OWN_SERVER } from "./ownTools.ts";
 import type { OtherProgram } from "./programs.ts";
 import { Ended, type Heard, NoAnswer, Rpc, RpcError } from "./rpc.ts";
 import { type GateDeps, OtherSession, plainFailure } from "./session.ts";
@@ -9,6 +10,8 @@ import { type Step, Unclear } from "./steps.ts";
 
 const HELLO_MS = 30_000;
 const OPEN_MS = 60_000;
+/** How long it waits for a tool of the app: a question to the user can lie there for a while. */
+const WAITS_S = 24 * 60 * 60;
 
 export interface CodexModel {
   id: string;
@@ -52,6 +55,12 @@ export class CodexTalk {
     return account != null || requiresOpenaiAuth === false;
   }
 
+  /** Tool servers of the user and the repo, each switched off: `-c mcp_servers={}` only adds to them. */
+  async othersOff(cwd: string): Promise<Record<string, { enabled: false }>> {
+    const { config } = await this.rpc.request<{ config?: { mcp_servers?: Record<string, unknown> | null } }>("config/read", { cwd, includeLayers: false }, OPEN_MS);
+    return Object.fromEntries(Object.keys(config?.mcp_servers ?? {}).map((name) => [name, { enabled: false }]));
+  }
+
   limits(): Promise<CodexLimits> {
     return this.rpc.request<CodexLimits>("account/rateLimits/read", null, OPEN_MS);
   }
@@ -89,7 +98,8 @@ export class CodexSession extends OtherSession {
     const { opts, talk } = this;
     this.model = model;
     await talk.hello();
-    const how = { cwd: opts.cwd, model, approvalPolicy: "untrusted", sandbox: "danger-full-access" };
+    const tools = await this.openTools();
+    const how = { cwd: opts.cwd, model, approvalPolicy: "untrusted", sandbox: "danger-full-access", config: { mcp_servers: { ...(await talk.othersOff(opts.cwd)), ...(tools === null ? {} : { [OWN_SERVER]: { url: tools, enabled: true, default_tools_approval_mode: "approve", tool_timeout_sec: WAITS_S } }) } } };
     if (opts.resume) {
       try {
         const { thread } = await talk.rpc.request<{ thread?: { id?: string } }>("thread/resume", { ...how, threadId: opts.nativeSessionId }, OPEN_MS);
@@ -164,6 +174,8 @@ export class CodexSession extends OtherSession {
       });
       return { decision: yes ? "accept" : this.turn?.stopping ? "cancel" : "decline" };
     }
+    // Before a tool of the app. The check comes when the call gets here.
+    if (method === "mcpServer/elicitation/request") return params.serverName === OWN_SERVER && this.ownNames.length > 0 && params.mode !== "url" ? { action: "accept", content: {}, _meta: null } : { action: "decline", content: null, _meta: null };
     if (method === "item/permissions/requestApproval") return { permissions: {}, scope: "turn" };
     throw new RpcError(-32601, "The app doesn't do this.");
   }
@@ -182,6 +194,9 @@ export class CodexSession extends OtherSession {
       }
       case "webSearch":
         return [{ tool: "WebSearch", input: { query: item.query ?? "" }, cwd }];
+      case "mcpToolCall":
+        if (item.server === OWN_SERVER && this.ownNames.includes(item.tool ?? "")) return this.ownStep(item.tool!);
+      // falls through
       default:
         return [{ tool: item.tool ?? item.type ?? "an unknown tool", input: {}, cwd }];
     }

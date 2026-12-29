@@ -1,5 +1,6 @@
 import type { AgentProcess } from "../claude/spawn.ts";
 import type { SessionOptions, TurnFailure, TurnInput } from "../types.ts";
+import { OWN_SERVER, ownCall } from "./ownTools.ts";
 import type { OtherProgram } from "./programs.ts";
 import { Ended, type Heard, NoAnswer, Rpc, RpcError } from "./rpc.ts";
 import { type GateDeps, OtherSession, plainFailure } from "./session.ts";
@@ -35,7 +36,11 @@ interface SessionMade {
   modes?: { currentModeId?: string; availableModes?: { id: string }[] } | null;
 }
 
+/** A server of tools, as the protocol takes it. */
+const serversAt = (url: string | null) => (url === null ? [] : [{ type: "http", name: OWN_SERVER, url, headers: [] }]);
+
 interface Can {
+  mcpCapabilities?: { http?: boolean };
   loadSession?: boolean;
   sessionCapabilities?: { resume?: unknown };
 }
@@ -48,6 +53,8 @@ export class AcpTalk {
   readonly rpc: Rpc;
   version: string | null = null;
   takesImages = false;
+  /** Tools that are somewhere else, by their address. */
+  takesTools = false;
   sessionId = "";
   private can: Can = {};
   private made: SessionMade = {};
@@ -66,6 +73,7 @@ export class AcpTalk {
     );
     this.version = said.agentInfo?.version ?? null;
     this.can = said.agentCapabilities ?? {};
+    this.takesTools = this.can.mcpCapabilities?.http === true;
     this.takesImages = said.agentCapabilities?.promptCapabilities?.image === true;
   }
 
@@ -74,17 +82,17 @@ export class AcpTalk {
     await this.rpc.request("authenticate", { methodId }, timeoutMs);
   }
 
-  async begin(cwd: string): Promise<void> {
-    this.made = await this.rpc.request<SessionMade>("session/new", { cwd, mcpServers: [] }, OPEN_MS);
+  async begin(cwd: string, tools: string | null = null): Promise<void> {
+    this.made = await this.rpc.request<SessionMade>("session/new", { cwd, mcpServers: serversAt(tools) }, OPEN_MS);
     if (typeof this.made.sessionId !== "string") throw new Error("it began no conversation");
     this.sessionId = this.made.sessionId;
   }
 
-  async goOn(sessionId: string, cwd: string): Promise<void> {
+  async goOn(sessionId: string, cwd: string, tools: string | null = null): Promise<void> {
     const method = this.can.sessionCapabilities?.resume != null ? "session/resume" : this.can.loadSession ? "session/load" : null;
     if (method === null) throw new TalkGone("it can't go on with a conversation");
     try {
-      this.made = (await this.rpc.request<SessionMade | null>(method, { sessionId, cwd, mcpServers: [] }, OPEN_MS)) ?? {};
+      this.made = (await this.rpc.request<SessionMade | null>(method, { sessionId, cwd, mcpServers: serversAt(tools) }, OPEN_MS)) ?? {};
     } catch (err) {
       throw err instanceof RpcError && err.code !== -32000 ? new TalkGone(err.message) : err;
     }
@@ -164,7 +172,8 @@ export class AcpSession extends OtherSession {
     const { opts, talk } = this;
     await talk.hello();
     if (this.program.authMethod !== undefined) await talk.signedInWith(this.program.authMethod);
-    await (opts.resume ? talk.goOn(opts.nativeSessionId, opts.cwd) : talk.begin(opts.cwd));
+    const tools = talk.takesTools ? await this.openTools() : null;
+    await (opts.resume ? talk.goOn(opts.nativeSessionId, opts.cwd, tools) : talk.begin(opts.cwd, tools));
     await talk.setModel(model);
     if (opts.model.effort !== null) await talk.setEffort(opts.model.effort);
     if (opts.interactionMode === "plan" && this.program.lookMode) await talk.setMode(this.program.lookMode);
@@ -229,6 +238,8 @@ export class AcpSession extends OtherSession {
 
   private read(id: string) {
     const call = this.calls.get(id) ?? {};
+    const own = ownCall(call, this.ownNames);
+    if (own !== null) return this.ownStep(own);
     return stepsOf(call, { cwd: this.opts.cwd, name: this.program.toolName?.(call) ?? call.name ?? null, titled: this.program.titled === true });
   }
 

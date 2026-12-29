@@ -83,7 +83,7 @@ export function WritingCards() {
         <span className="block truncate font-medium">{w.title}</span>
         <span className="flex items-center gap-2 text-sm text-quiet">
           <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-good" />
-          Claude is {w.id === null ? "writing" : "changing"} it, {sizeText(w.text.length)} so far
+          It is being {w.id === null ? "written" : "changed"}, {sizeText(w.text.length)} so far
         </span>
       </span>
     </button>

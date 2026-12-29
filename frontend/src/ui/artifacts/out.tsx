@@ -43,7 +43,7 @@ const ALONE = `(()=>{const q=matchMedia("(prefers-color-scheme: dark)"),r=docume
 export async function pageOf({ client, artifact, version, text }: Omit<Taken, "files">): Promise<string> {
   if (artifact.kind !== "component") return text;
   const { html } = await client.request("artifacts.page", { id: artifact.id, version });
-  if (html === null) throw new Told("This page has a mistake in it, so it can't be put together. Let Claude fix it first.");
+  if (html === null) throw new Told("This page has a mistake in it, so it can't be put together. Ask in the chat to fix it first.");
   return html;
 }
 

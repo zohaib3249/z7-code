@@ -78,6 +78,44 @@ async function use(kind, what, quietly) {
   return true;
 }
 
+let tools = null;
+let others = {};
+let mcpCalls = 0;
+/** As real ones talk to a server of tools: the answer comes at once or as a stream. */
+async function mcp(method, params, url = tools) {
+  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", ...(method.startsWith("notifications/") ? {} : { id: ++mcpCalls }), method, params }) });
+  if (!res.ok) return { status: res.status };
+  const text = await res.text();
+  if (text === "") return null;
+  const said = JSON.parse(text.startsWith("event:") ? text.split("\n").findLast((l) => l.startsWith("data: ")).slice(6) : text);
+  return said.result;
+}
+async function connect(url, servers = {}) {
+  others = servers;
+  tools = url ?? null;
+  if (tools === null || is("lists-nothing")) return;
+  await mcp("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake", version: "1" } });
+  if (is("lists-late")) return mcp("notifications/initialized");
+  await mcp("tools/list");
+}
+/** Calls a tool of the app the way the program shows it. */
+async function useTool([name, args]) {
+  const id = `call_${++calls}`;
+  const item = { type: "mcpToolCall", id, server: "z7", tool: name, arguments: args, status: "inProgress" };
+  if (codex) {
+    tell("item/started", { threadId: session.id, turnId: "t1", item });
+    const { action } = await ask("mcpServer/elicitation/request", { threadId: session.id, turnId: "t1", serverName: "z7", mode: "form", message: "May it?", requestedSchema: {} });
+    if (action !== "accept") return say(`not allowed: ${action}`);
+  } else {
+    update({ sessionUpdate: "tool_call", toolCallId: id, title: `z7_${name}`, kind: "other", status: "pending", rawInput: {} });
+    update({ sessionUpdate: "tool_call_update", toolCallId: id, status: "in_progress", rawInput: args });
+  }
+  const said = await mcp("tools/call", { name, arguments: args });
+  if (codex) tell("item/completed", { threadId: session.id, turnId: "t1", item: { ...item, status: said.isError ? "failed" : "completed" } });
+  else update({ sessionUpdate: "tool_call_update", toolCallId: id, status: said.isError ? "failed" : "completed", content: [] });
+  say(JSON.stringify(said));
+}
+
 /** What is in view, as real ones tell it: ten for each letter that was said. */
 const tellUsed = (used = session.said.join("").length * 10) => (codex ? tell("thread/tokenUsage/updated", { threadId: session.id, turnId: "t1", tokenUsage: { last: { totalTokens: used }, total: { totalTokens: used * 3 }, modelContextWindow: 272000 } }) : is("tells") && update({ sessionUpdate: "usage_update", used, size: 200000 }));
 
@@ -103,6 +141,10 @@ async function answer(text) {
     if (what === "say") say(value);
     if (what === "said") say(JSON.stringify(session.said));
     if (what === "with") say(`${model} ${effort}`);
+    if (what === "tools") say(JSON.stringify(tools === null ? null : await mcp("tools/list")));
+    if (what === "others") say(JSON.stringify(others.theirs ?? null));
+    if (what === "address") say(String(tools));
+    if (what === "tool") await useTool(value);
     if (what === "env") say(JSON.stringify(process.env[value] ?? null));
     if (what === "wait") await Promise.race([wait(value), stopping]);
     if (what === "crash") process.exit(3);
@@ -135,13 +177,14 @@ const METHODS = {
     writeFileSync(join(kept, "authenticated"), JSON.stringify({ args: process.argv.slice(3), home: process.env.GEMINI_HOME, key: process.env.GEMINI_API_KEY ?? null }));
     return {};
   },
-  "session/new": ({ cwd }) => {
+  "session/new": async ({ cwd, mcpServers }) => {
     if (is("signed-out")) throw fail(-32000, "Authentication required");
     const sessionId = begin(null, cwd);
+    await connect(mcpServers[0]?.url);
     if (is("tells")) update({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "compact", description: "" }] });
     return { sessionId, configOptions: options() };
   },
-  "session/resume": ({ sessionId, cwd }) => (begin(sessionId, cwd), { configOptions: options() }),
+  "session/resume": async ({ sessionId, cwd, mcpServers }) => (begin(sessionId, cwd), await connect(mcpServers[0]?.url), { configOptions: options() }),
   "session/set_config_option": ({ configId, value }) => {
     if (configId === "model") model = value;
     else effort = value;
@@ -150,9 +193,10 @@ const METHODS = {
   "session/prompt": async ({ prompt }) => ({ stopReason: (await answer(prompt.map((p) => p.text ?? "").join(""))) === "done" ? "end_turn" : "cancelled" }),
   // Codex
   "account/read": () => ({ account: is("signed-out") ? null : { type: "chatgpt" }, requiresOpenaiAuth: true }),
+  "config/read": () => ({ config: { mcp_servers: { theirs: { command: "x" } } } }),
   "model/list": () => ({ data: [{ id: "small", model: "small", displayName: "Small", supportedReasoningEfforts: [] }, { id: "big", model: "big", displayName: "Big", supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "high" }] }, { id: "old", model: "old", displayName: "Old", hidden: true }], nextCursor: null }),
-  "thread/start": ({ cwd, model: m }) => ((model = m), { thread: { id: begin(null, cwd) } }),
-  "thread/resume": ({ threadId, cwd, model: m }) => ((model = m), { thread: { id: begin(threadId, cwd) } }),
+  "thread/start": async ({ cwd, model: m, config }) => ((model = m), await connect(config?.mcp_servers.z7?.url, config?.mcp_servers), { thread: { id: begin(null, cwd) } }),
+  "thread/resume": async ({ threadId, cwd, model: m, config }) => ((model = m), await connect(config?.mcp_servers.z7?.url, config?.mcp_servers), { thread: { id: begin(threadId, cwd) } }),
   "turn/start": ({ input, effort: e, approvalPolicy }) => {
     if (approvalPolicy !== "untrusted") throw fail(-32602, "this one has to ask");
     effort = e ?? "none";
@@ -177,7 +221,7 @@ const METHODS = {
   },
   "account/rateLimits/read": () => ({ rateLimits: { limitId: "codex", planType: "plus", primary: { usedPercent: 12, windowDurationMins: 300, resetsAt: 1900000000 }, secondary: { usedPercent: 40, windowDurationMins: 10080, resetsAt: 1900300000 } } }),
   "turn/interrupt": () => (stop?.(), {}),
-  initialize: () => (codex ? { userAgent: "codex_cli/1.2.3 (Mac)" } : { protocolVersion: 1, agentInfo: { name: "fake", version: "1.2.3" }, agentCapabilities: { sessionCapabilities: { resume: {} } } }),
+  initialize: () => (codex ? { userAgent: "codex_cli/1.2.3 (Mac)" } : { protocolVersion: 1, agentInfo: { name: "fake", version: "1.2.3" }, agentCapabilities: { mcpCapabilities: { http: !is("takes-no-tools") }, sessionCapabilities: { resume: {} } } }),
 };
 
 if (is("log")) appendFileSync(join(kept, "log"), "start\n");

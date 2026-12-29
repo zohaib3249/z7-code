@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import type { ToolCall } from "../types.ts";
 
 /** One thing a program wants to do, in the words our checks know: Claude Code's names for tools. */
-export type Step = Pick<ToolCall, "tool" | "input" | "cwd">;
+export type Step = Pick<ToolCall, "tool" | "input" | "cwd"> & { /** A tool of the app: it was checked, or will be, when it gets here (`OtherSession.own`). */ own?: true };
 /** Why it can't be known what the program wants. It is refused then. */
 export class Unclear extends Error {}
 

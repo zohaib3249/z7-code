@@ -17,6 +17,7 @@ export const program = (id: "opencode" | "codex" | "grok", more: Partial<OtherPr
   env: () => ({}),
   keeps: ({ home }) => [join(home, ".fake")],
   asks: true,
+  shows: (tool) => (id === "codex" ? `mcp__z7__${tool}` : `z7_${tool}`),
   ...more,
 });
 

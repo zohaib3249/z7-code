@@ -11,18 +11,25 @@ import { MemorySecrets } from "../../lib/keychain.ts";
 import { fakePrograms } from "../../test/fakePrograms.ts";
 import { fakeService } from "../../test/fakeService.ts";
 import { withInstalled } from "../install.ts";
+import { givenFrom } from "../others/ownTools.ts";
 import { OTHER_PROGRAMS } from "../others/programs.ts";
+import type { OwnTool } from "../../tools/ownServer.ts";
 import type { ProviderEvent, SessionOptions } from "../types.ts";
 import { ApiConnections, KEY_VAR } from "./connections.ts";
 
 const command = withInstalled(process.env, homedir()).split(":").map((d) => join(d, "opencode")).find((p) => existsSync(p));
 const KEY = "sk-made-up-5678";
+const JPEG = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==";
+
+const ran: string[] = [];
+const look: OwnTool = { name: "look", about: "A picture of a page", takes: { page: "Which" }, run: async ({ page }) => ({ text: `Saw ${page}`, jpeg: JPEG }) };
+const change: OwnTool = { name: "workflows", about: "Runs one", changes: true, takes: { run: "Which" }, run: async ({ run }) => (ran.push(run!), `Ran ${run}`) };
 
 test("with the real OpenCode: every kind of service answers, tools ask first, commands don't see the key, and failures end", { timeout: 180_000, skip: command === undefined && "OpenCode is not installed" }, async (t) => {
   const service = await fakeService(t);
   const api = new ApiConnections(openDb(":memory:"), new MemorySecrets());
   const real = OTHER_PROGRAMS.find((p) => p.id === "api")!;
-  const s = fakePrograms(t, { api, programs: [{ ...real, command: command! }], env: { PATH: process.env.PATH, OPENAI_API_KEY: "sk-of-the-user" }, check: () => ({ decision: "ask" }), asksWithinMs: 5_000 });
+  const s = fakePrograms(t, { api, programs: [{ ...real, command: command! }], env: { PATH: process.env.PATH, OPENAI_API_KEY: "sk-of-the-user" }, check: (_, { tool }) => ({ decision: tool.startsWith("mcp__") ? "allow" : "ask" }), tools: () => givenFrom("user", [look, change]), asksWithinMs: 5_000 });
   const make = async (name: string, kind: ApiKind, url = service.url, key: string | null = KEY) => (await api.save(null, { name, service: "other", kind, url, key }, [{ id: "small", context: 64_000 }, { id: "org/big" }])).id;
   const open = async (model: string, more: Partial<SessionOptions> = {}) => {
     const session = await s.others.openSession({ threadId: randomUUID(), nativeSessionId: "none", resume: false, cwd: s.work, title: "A chat", model: { model: `api:${model}`, effort: null }, mode: "auto-accept-edits", interactionMode: "default", repoSettings: false, ...more });
@@ -50,6 +57,14 @@ test("with the real OpenCode: every kind of service answers, tools ask first, co
   assert.match(r.text, /It said: key=\[\]/);
   assert.ok(service.heard.every((h) => h.headers.authorization === `Bearer ${KEY}`));
   assert.ok(service.heard.every((h) => h.body.model === "org/big"));
+
+  const seen = await say(one, 'CALL: z7_look {"page":"/a"}');
+  assert.deepEqual([seen.done.status, seen.asked], ["completed", 0]);
+  assert.match(JSON.stringify(service.heard.at(-1)!.body.messages), /Saw \/a[^]*data:image\/jpeg;base64,/, "the model gets the picture");
+  assert.ok(service.heard.some((h) => ["z7_look", "z7_workflows"].every((n) => h.body.tools?.some((x) => x.function?.name === n))));
+  assert.match(JSON.stringify(service.heard.at(-1)!.body.messages), /# Tools of Z7 Code/);
+  const changed = await say(one, 'CALL: z7_workflows {"run":"build"}');
+  assert.deepEqual([changed.done.status, changed.asked, ran], ["completed", 1, ["build"]]);
   await one.close();
   const back = await say(await open(`${work}/org/big`, { resume: true, nativeSessionId: r.id }), "And now?");
   assert.equal(back.text, "Hello from the service");

@@ -35,7 +35,7 @@ export async function fakeService(t: TestContext, lists: (heard: Heard) => Answe
   return { heard, fails, port: (server.address() as AddressInfo).port, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1` };
 }
 
-/** "RUN: …" in the last message = it wants to run that, then says what came out. */
+/** "RUN: …" in the last message = it wants to run that, then says what came out. "CALL: name {…}" = the same with any tool. */
 function answer({ path, body }: Heard): Record<string, unknown>[] {
   if (path.endsWith("/messages")) return [{ type: "message_start", message: { id: "m", type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, usage: { input_tokens: 5, output_tokens: 1 } } }, { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }, { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Hello like Anthropic" } }, { type: "content_block_stop", index: 0 }, { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 3 } }, { type: "message_stop" }];
   if (path.includes("GenerateContent")) return [{ candidates: [{ content: { role: "model", parts: [{ text: "Hello like Google" }] }, finishReason: "STOP", index: 0 }], usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 2, totalTokenCount: 6 } }];
@@ -48,6 +48,10 @@ function answer({ path, body }: Heard): Record<string, unknown>[] {
   const last = body.messages?.at(-1);
   const wants = last?.role === "user" ? /RUN: ([^"\\]+)/.exec(JSON.stringify(last.content))?.[1] : undefined;
   const shell = body.tools?.find((x) => /^(shell|bash)$/.test(x.function?.name ?? ""))?.function?.name;
-  if (wants && shell) return [part({ role: "assistant", tool_calls: [{ index: 0, id: `call_${body.messages!.length}`, type: "function", function: { name: shell, arguments: JSON.stringify({ command: wants, description: "Try it" }) } }] }), part({}, "tool_calls")];
+  const uses = (name: string, args: string) => [part({ role: "assistant", tool_calls: [{ index: 0, id: `call_${body.messages!.length}`, type: "function", function: { name, arguments: args } }] }), part({}, "tool_calls")];
+  if (wants && shell) return uses(shell, JSON.stringify({ command: wants, description: "Try it" }));
+  const text = typeof last?.content === "string" ? last.content : ((last?.content ?? []) as { text?: string }[]).map((p) => p.text ?? "").join("\n");
+  const [, tool, args] = (last?.role === "user" && /CALL: (\S+) (\{.*\})/.exec(text)) || [];
+  if (tool && args) return uses(tool, args);
   return [part({ role: "assistant", content: last?.role === "tool" ? `It said: ${typeof last.content === "string" ? last.content : JSON.stringify(last.content)}` : "Hello from the service" }), part({}, "stop"), { ...part({}), choices: [], usage: { prompt_tokens: 11, completion_tokens: 3, total_tokens: 14 } }];
 }

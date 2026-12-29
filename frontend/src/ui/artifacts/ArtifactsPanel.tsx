@@ -78,7 +78,7 @@ export function ArtifactsPanel({ client, data, connected, place, show, draft, to
   if (all.length === 0 && !writing?.length) {
     return (
       <Blank title="Nothing made yet">
-        <p className="text-quiet">Pages, diagrams, designs and tables that Claude makes in this chat show here. Pick one and say what it is about, or ask for anything else in the chat.</p>
+        <p className="text-quiet">Pages, diagrams, designs and tables that are made in this chat show here. Pick one and say what it is about, or ask for anything else in the chat.</p>
         <div className="flex max-w-md flex-wrap justify-center gap-2">
           {STARTS.map((b) => (
             <Button key={b.text} onClick={() => begin(b.words)}>
@@ -107,7 +107,7 @@ export function ArtifactsPanel({ client, data, connected, place, show, draft, to
               <KindMark kind={w.kind} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{w.title}</span>
-                <span className="text-sm text-good">Claude is writing it</span>
+                <span className="text-sm text-good">It is being written</span>
               </span>
             </button>
           </li>

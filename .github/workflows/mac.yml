@@ -73,5 +73,8 @@ jobs:
       - name: Put it into the release
         run: |
           # The Android app comes from its own workflow, so the release may be there already.
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Z7 Code $GITHUB_REF_NAME" --generate-notes || gh release view "$GITHUB_REF_NAME" >/dev/null
+          # What is new in this version, from CHANGELOG.md.
+          news="$(gh api -H 'Accept: application/vnd.github.raw' "repos/$GH_REPO/contents/CHANGELOG.md?ref=$GITHUB_REF_NAME" | awk -v head="## ${GITHUB_REF_NAME#v} " 'index($0, head) == 1 { on = 1; next } /^## / { on = 0 } on')"
+          [ -n "$news" ] || { echo "::error::CHANGELOG.md says nothing about ${GITHUB_REF_NAME#v}. Write what is new, then make the tag again."; exit 1; }
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Z7 Code $GITHUB_REF_NAME" --notes "$news" || gh release view "$GITHUB_REF_NAME" >/dev/null
           gh release upload "$GITHUB_REF_NAME" z7-code-mac.dmg --clobber

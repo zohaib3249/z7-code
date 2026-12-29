@@ -354,7 +354,7 @@ function within(places: readonly MemoryPlace[]): { where: string; values: string
 
 /** Words that say nothing about what a text is about. */
 const EMPTY = new Set("a about after all also an and any are as at back be been before but by can change changes could did do does done each every for from get had has have here how i if in into is it its just know like list look make me more much my need new next no not now of on once only open or other our out over please same should show so some such than that the them then there these they this those time to under until up use used want was we well were what when where which while who why will with work would yes you your".split(" "));
-/** "daap-rewards" and "src/a.ts" stay one: they are looked for as they are written. */
+/** "web-app" and "src/a.ts" stay one: they are looked for as they are written. */
 export function wordsOf(text: string): string[] {
   const all = [...new Set((text.toLowerCase().match(/[\p{L}\p{N}](?:[\p{L}\p{N}_./:-]*[\p{L}\p{N}])?/gu) ?? []))];
   return all.filter((w) => w.length > 1 && !EMPTY.has(w)).slice(0, 60);

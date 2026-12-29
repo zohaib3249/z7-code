@@ -34,3 +34,9 @@ test("it asks as the owner of the repo and as nobody else", async () => {
   assert.equal(await version(release("v0.3.0"), { github: github("someone") }).look(), true);
   assert.deepEqual(asked, ["zohaib3249"]);
 });
+
+test("only the Mac app is updated with a line for Terminal", () => {
+  const line = (runs: "app" | "folder", platform: NodeJS.Platform) => version("{}", { runs, platform }).view().install;
+  assert.match(line("app", "darwin")!, /^gh api .*install-mac\.sh \| bash$/);
+  assert.deepEqual([line("app", "linux"), line("folder", "darwin")], [null, null]);
+});

@@ -21,8 +21,11 @@ try {
   copyFileSync(await getNode("linux-x64", work), join(linux, "node"));
   for (const name of ["start.sh", "run.sh"]) copyFileSync(join(HERE, "linux", name), join(linux, name));
   writeFileSync(join(linux, "version"), about.version);
-  const packed = join(work, "linux.tar.gz");
-  run("tar", ["--owner=0", "--group=0", "-czf", packed, "-C", linux, "."]);
+  // Unpacked by the window (src/wsl.ts), so Linux needs no program for it. The installer can't make it any smaller.
+  const packed = join(work, "linux.tar.zst");
+  const tar = join(work, "linux.tar");
+  run("tar", ["--owner=0", "--group=0", "-cf", tar, "-C", linux, "."]);
+  run("zstd", ["-q", "-T0", "-19", "--long=27", "--rm", tar, "-o", packed]);
   const hash = createHash("sha256");
   for await (const part of createReadStream(packed)) hash.update(part as Buffer);
 
@@ -39,7 +42,7 @@ try {
     win32metadata: { CompanyName: NAME, FileDescription: NAME, ProductName: NAME },
   });
   const resources = join(app!, "resources");
-  renameSync(packed, join(resources, "linux.tar.gz"));
+  renameSync(packed, join(resources, "linux.tar.zst"));
   writeFileSync(join(resources, "linux.json"), JSON.stringify({ id: `${about.version}-${hash.digest("hex").slice(0, 12)}` }));
   // The words of the browser in other languages. The app speaks English.
   for (const name of readdirSync(join(app!, "locales"))) if (name !== "en-US.pak") rmSync(join(app!, "locales", name));

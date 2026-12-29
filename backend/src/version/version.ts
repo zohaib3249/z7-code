@@ -11,6 +11,9 @@ const REPO = `${OWNER}/z7-code`;
 export const RELEASES = `https://api.github.com/repos/${REPO}/releases/latest`;
 const PAGE = `https://github.com/${REPO}/releases/`;
 
+/** Not with a browser: it marks what it gets, and macOS then refuses to open an app that nobody signed. See desktop/README.md. */
+const INSTALL = `gh api -H "Accept: application/vnd.github.raw" repos/${REPO}/contents/desktop/install-mac.sh | bash`;
+
 const FIRST_MS = 30_000;
 const LOOK_MS = 60 * 60_000;
 const EVERY_MS = 12 * 60 * 60_000;
@@ -39,6 +42,7 @@ export function versionHere(given = process.env.Z7_VERSION): string | null {
 export interface VersionDeps {
   now: string | null;
   runs: "app" | "folder";
+  platform?: NodeJS.Platform;
   changes: Changes;
   github: Pick<GitHub, "accounts" | "as">;
   offline: () => boolean;
@@ -78,7 +82,7 @@ export class Version {
 
   view(): VersionView {
     const { now, runs } = this.deps;
-    return { now, runs, newer: now !== null && this.newest !== null && isNewer(this.newest.version, now) ? this.newest : null, checkedAt: this.checkedAt };
+    return { now, runs, install: runs === "app" && (this.deps.platform ?? process.platform) === "darwin" ? INSTALL : null, newer: now !== null && this.newest !== null && isNewer(this.newest.version, now) ? this.newest : null, checkedAt: this.checkedAt };
   }
 
   /** False = nobody answered. That is no reason to bother the user. */

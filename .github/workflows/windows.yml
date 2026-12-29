@@ -33,7 +33,7 @@ jobs:
         with:
           node-version: 26.0.0
           cache: pnpm
-      - run: sudo apt-get update -q && sudo apt-get install -yq bubblewrap lsof nsis
+      - run: sudo apt-get update -q && sudo apt-get install -yq bubblewrap lsof nsis zstd
       - run: pnpm install --frozen-lockfile
       - name: The app's registration at Google, for "Sign in with Google"
         env:

@@ -89,7 +89,8 @@ export function copyPackages(inside: string): void {
   const seen = new Set<string>();
   const follow = (link: string): void => {
     const id = relative(store, realpathSync(link)).split("/")[0]!;
-    if (seen.has(id)) return;
+    // For a Linux without glibc, like Alpine: our Node does not run there either. Claude Code alone would be there twice, 300 MB each.
+    if (seen.has(id) || /-musl@/.test(id)) return;
     seen.add(id);
     const beside = join(store, id, "node_modules");
     for (const name of namesIn(beside)) {

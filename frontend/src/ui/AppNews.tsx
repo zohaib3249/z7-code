@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { settingsHref } from "../logic/settingsPages.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { ErrorText, IconButton } from "./bits.tsx";
 import { useAction, useAnswer } from "./hooks.ts";
@@ -29,9 +30,15 @@ export function AppNews({ client }: { client: WsClient }) {
       }}
     >
       Z7 Code {newer.version} is out.{" "}
-      <a href={newer.url} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2">
-        {version.runs === "app" ? "Download" : "What is new"}
-      </a>
+      {version.install !== null ? (
+        <a href={settingsHref("general")} className="text-accent underline underline-offset-2">
+          How to get it
+        </a>
+      ) : (
+        <a href={newer.url} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2">
+          {version.runs === "app" ? "Download" : "What is new"}
+        </a>
+      )}
     </News>
   );
 }

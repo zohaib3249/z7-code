@@ -1,6 +1,6 @@
-// Makes "Z7 Code.app" for this kind of Mac: `pnpm app:build`, with `--dmg` also a disk image. See README.md here.
+// Makes "Z7 Code.app" for this kind of Mac: `pnpm app:build`, with `--pack` also packed for other Macs. See README.md here.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { packager } from "@electron/packager";
@@ -28,7 +28,7 @@ const REASONS = {
 const NOT_USED = ["NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSBluetoothAlwaysUsageDescription", "NSBluetoothPeripheralUsageDescription", "NSAudioCaptureUsageDescription"];
 
 /** `--data` = the folder with the chats, `--port`: both only when not the usual ones. */
-const { values: asked } = parseArgs({ args: process.argv.slice(2).filter((a) => a !== "--"), options: { dmg: { type: "boolean" }, data: { type: "string" }, port: { type: "string" } } });
+const { values: asked } = parseArgs({ args: process.argv.slice(2).filter((a) => a !== "--"), options: { pack: { type: "boolean" }, data: { type: "string" }, port: { type: "string" } } });
 
 if (process.platform !== "darwin" || process.arch !== "arm64") stop("The app can only be built on a Mac with Apple silicon.");
 if (asked.data !== undefined && !existsSync(dbFile(asked.data))) stop(`There are no chats in ${asked.data}. Give the folder that has z7.db in it.`);
@@ -81,7 +81,7 @@ try {
   rmSync(APP, { recursive: true, force: true });
   renameSync(app, APP);
   say(`\n${APP}  (${size(APP)})`);
-  if (asked.dmg) makeDmg();
+  if (asked.pack) pack();
 } finally {
   rmSync(work, { recursive: true, force: true, maxRetries: 5 });
 }
@@ -93,15 +93,12 @@ function onlyEnglish(app: string): void {
   }
 }
 
-function makeDmg(): void {
-  const dmg = join(OUT, `${NAME} ${about.version}.dmg`);
-  const box = join(work, "dmg");
-  mkdirSync(box);
-  symlinkSync("/Applications", join(box, "Applications"));
-  copy(APP, join(box, `${NAME}.app`));
-  rmSync(dmg, { force: true });
-  run("/usr/bin/hdiutil", ["create", "-quiet", "-volname", NAME, "-srcfolder", box, "-format", "ULFO", dmg]);
-  say(`${dmg}  (${Math.round(statSync(dmg).size / 1e6)} MB)`);
+/** As one piece: a disk image packs block by block and is over 90 MB larger. `install-mac.sh` puts it in its place. */
+function pack(): void {
+  const packed = join(OUT, "z7-code-mac.tar.xz");
+  rmSync(packed, { force: true });
+  run("/usr/bin/tar", ["--no-xattrs", "--no-mac-metadata", "--options", "xz:compression-level=9", "-cJf", packed, "-C", OUT, `${NAME}.app`]);
+  say(`${packed}  (${Math.round(statSync(packed).size / 1e6)} MB)`);
 }
 
 function size(path: string): string {

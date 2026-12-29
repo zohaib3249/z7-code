@@ -5,6 +5,8 @@ export interface VersionView {
   newer: { version: string; url: string } | null;
   /** `app` = the Mac app, `folder` = started from its folder. */
   runs: "app" | "folder";
+  /** The Mac app: one line for Terminal that gets the newest and puts it in its place. */
+  install: string | null;
   /** When GitHub last said which one is the newest. */
   checkedAt: string | null;
 }

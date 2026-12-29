@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { createReadStream, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { createZstdDecompress } from "node:zlib";
 
 // On Windows only the window is a program of Windows. The backend, its agents and the user's repos are in Linux inside of it (WSL 2), where the
 // lock around agents can be made (backend/src/lib/lockLinux.ts). See README.md, "Windows".
@@ -143,11 +144,11 @@ export async function prepare(resources: string, say: (text: string) => void, lo
   if (!at.unpacked.includes(id)) {
     say("Putting Z7 Code into Linux… This takes a minute or two after an update.");
     const made = await sh(name, `rm -rf "${folder}/.new" && mkdir -p "${folder}/.new" && echo z7-made`);
-    const unpack = start(["-d", name, "--exec", "tar", "-xzf", "-", "-C", `${folder}/.new`]);
+    const unpack = start(["-d", name, "--exec", "tar", "-xf", "-", "-C", `${folder}/.new`]);
     let said = "";
     for (const from of [unpack.stdout!, unpack.stderr!]) from.setEncoding("utf8").on("data", (text: string) => (said += text));
     const ended = new Promise<number | null>((done) => unpack.once("close", done).once("error", () => done(null)));
-    await pipeline(createReadStream(join(resources, "linux.tar.gz")), unpack.stdin!).catch(() => {});
+    await pipeline(createReadStream(join(resources, "linux.tar.zst")), createZstdDecompress(), unpack.stdin!).catch(() => {});
     const code = await ended;
     // Only now is it called by its name, so one that is there is whole. Those of before are not needed any more.
     const kept = code === 0 && made.out.includes("z7-made") ? await sh(name, `cd "${folder}" && mv .new "${id}" && for old in *; do [ "$old" = "${id}" ] || rm -rf "$old"; done; echo z7-kept`) : null;

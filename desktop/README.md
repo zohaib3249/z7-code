@@ -4,18 +4,22 @@ What both are made of is in `parts.ts`. First the Mac; [Windows](#windows) is be
 
 ```
 pnpm app:build             makes desktop/dist/Z7 Code.app; quit the app first
-pnpm app:build --dmg       also a disk image, to take it to another Mac
+pnpm app:build --pack      also z7-code-mac.tar.xz, to take it to another Mac
 pnpm app:build --data /a/folder --port 4410   the app opens the chats in that folder, for this Mac only
 ```
 
 Only on a Mac with Apple silicon. The first time it downloads Electron and Node (150 MB, kept in `node_modules/.cache`), after that it
-takes 15 seconds. The app is as large as it is (880 MB) because Claude Code (310), Electron (245) and Node (135) are inside.
+takes 15 seconds. The app is as large as it is (880 MB) because Claude Code (310), Electron (245) and Node (135) are inside. Packed it is 240 MB.
 
 ## Opening it
 
 - **On the Mac it was built on** it opens like any other app. Drag it to Applications if you like.
-- **On another Mac** macOS says it can't check who made it: it is signed by nobody. Drag it to Applications, open it once, then System
-  Settings › Privacy & Security › **Open Anyway**. That Mac needs macOS 13, Apple silicon, git and `gh`.
+- **On another Mac, and for each update,** run this in Terminal. It puts the newest release into Applications and opens it:
+  `gh api -H "Accept: application/vnd.github.raw" repos/zohaib3249/z7-code/contents/desktop/install-mac.sh | bash`
+  That Mac needs macOS 13, Apple silicon, git and `gh`, signed in.
+- **Downloaded with a browser** macOS says “Apple could not verify…”: browsers mark what they get, and the app is signed by nobody. `gh` sets no
+  mark. Without the command it is System Settings › Privacy & Security › **Open Anyway**, once per version. For everybody, however they
+  download it, only a certificate of Apple's Developer Program (99 dollars a year) and a check by Apple take the warning away.
 - It has the chats of `pnpm start` (`~/.z7-code`). Only one of the two runs at a time; the second says so. It also needs port 4310,
   so stop `pnpm try` before.
 - Closing the window lets agents go on. Quit (Cmd+Q) ends them, and asks first when one is at work.
@@ -53,7 +57,7 @@ built on Linux and then installed, opened and closed on a Windows there (`window
 | | |
 |---|---|
 | The window | a program of Windows, installed for one user without an administrator. Nobody signs it: SmartScreen says so at the first time, then More info › Run anyway |
-| The backend, agents, repos | in Linux inside of Windows (WSL 2), because the lock around agents can be made there (docs/design.md). `src/wsl.ts` looks for it, offers to install Ubuntu, gets `bubblewrap`, `lsof`, `git` and `gh`, and unpacks `resources/linux.tar.gz` to `~/.z7-code-app/<version>` |
+| The backend, agents, repos | in Linux inside of Windows (WSL 2), because the lock around agents can be made there (docs/design.md). `src/wsl.ts` looks for it, offers to install Ubuntu, gets `bubblewrap`, `lsof`, `git` and `gh`, and unpacks `resources/linux.tar.zst` to `~/.z7-code-app/<version>` |
 | How the two talk | in lines over the input and output of `wsl.exe` (`shared/desktop.ts`). When the window is gone the backend closes too |
 | Chats | in Linux, `~/.z7-code`. They stay when the app is removed |
 | What it says while it runs | `%APPDATA%\Z7 Code\app.log`, and `linux.log` for getting Linux ready |

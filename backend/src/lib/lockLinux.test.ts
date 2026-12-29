@@ -6,7 +6,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTestServer } from "../test/wsHarness.ts";
 import { lockAround, locked, lockProblem, SAVED_SIGN_INS, SIGN_IN_KEY } from "./lock.ts";
-import { bwrapArgs, childHolds, makeStartFiles, pinned, socketsAt } from "./lockLinux.ts";
+import { bwrapArgs, childHolds, isOver, makeStartFiles, pinned, socketsAt } from "./lockLinux.ts";
 
 const onLinux = { skip: process.platform !== "linux" };
 const top = realpathSync(mkdtempSync(join(tmpdir(), "z7-linux-")));
@@ -78,6 +78,10 @@ test("start-up files that are not there are made, and what is there stays", () =
   assert.ok(existsSync(join(home, ".config/systemd")) && !existsSync(join(home, ".zshrc")));
 });
 
+test("a program that ended is no reason to refuse the page", () => {
+  assert.deepEqual(["7 (ps) Z 1 7 7 0", "7 (a) S (b) S 1 7 7 0", "7 (x) Z) S 1 7", ""].map(isOver), [true, false, false, true]);
+});
+
 const inside = (command: string, open = [copy]) => {
   const { stdout, stderr } = spawnSync(...locked("sh", ["-c", command], { open, cwd: copy }), { cwd: copy, encoding: "utf8" });
   return stdout + stderr;
@@ -107,6 +111,7 @@ const ws = new WebSocket("ws://127.0.0.1:${port}/ws?v=${PROTOCOL_VERSION}", { he
 const end = (what) => { writeFileSync(process.argv[2], what); setInterval(() => {}, 1000); };
 ws.onerror = () => end("refused");
 ws.onmessage = (e) => JSON.parse(e.data).t === "hello" && end("let in");
+await fetch("http://127.0.0.1:${port}/api/health").then((r) => r.status === 200 && end("read"), () => {});
 `);
   const until = async (there: () => boolean) => {
     for (let i = 0; i < 100 && !there(); i++) await new Promise((r) => setTimeout(r, 100));

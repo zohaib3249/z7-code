@@ -1,5 +1,8 @@
-import type { MiddlewareHandler } from "hono";
+import type { IncomingMessage } from "node:http";
+import type { Socket } from "node:net";
+import type { Context, MiddlewareHandler } from "hono";
 import { deviceOf } from "../link/fromDevice.ts";
+import { isOwnChild } from "./peer.ts";
 
 /** Vite dev server (frontend/vite.config.ts). */
 export const VITE_DEV_PORT = 5310;
@@ -49,6 +52,18 @@ export function originGuard(port: () => number): MiddlewareHandler {
     if (!isOriginAllowed(c.req.header("origin"), allowedOrigins(port()))) {
       return c.text("This page is not allowed to talk to Z7 Code. Open the app from its own address.", 403);
     }
+    // On a Mac the lock closes this port to agents. On Linux it can't, so none of them gets in here, not even to read.
+    if (process.platform === "linux" && (await comesFromUs(c))) return c.text("A program that was started inside of Z7 Code can't use Z7 Code itself. Open it in the browser or in its own window.", 403);
     await next();
   };
+}
+
+/** Per connection: a page asks for many things over one. */
+const looked = new WeakMap<Socket, Promise<boolean>>();
+function comesFromUs(c: Context): Promise<boolean> {
+  const socket = (c.env as { incoming?: IncomingMessage } | undefined)?.incoming?.socket;
+  if (!socket) return Promise.resolve(false);
+  const known = looked.get(socket) ?? isOwnChild(socket.remotePort);
+  looked.set(socket, known);
+  return known;
 }

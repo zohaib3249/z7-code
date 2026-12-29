@@ -131,11 +131,13 @@ export function childHolds(port: number, isChild: (pid: number) => boolean, pids
     try {
       for (const fd of readdirSync(folder)) if (inodes.has(link(join(folder, fd)))) return true;
     } catch (err) {
-      if (["EACCES", "EPERM"].includes((err as NodeJS.ErrnoException).code ?? "")) return true;
+      if (["EACCES", "EPERM"].includes((err as NodeJS.ErrnoException).code ?? "") && !isOver(read(join(proc, String(pid), "stat")))) return true;
     }
   }
   return false;
 }
+/** It ended, and only its number is still there: nobody may look into that one, but it holds nothing. `7 (name) Z …` */
+export const isOver = (stat: string): boolean => stat === "" || /\) [ZX] [^)]*$/.test(stat);
 const read = (path: string) => {
   try {
     return readFileSync(path, "utf8");

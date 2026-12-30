@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { effortText, PROVIDERS, providerOf, type ModelOption, type ProviderId, type ProviderView } from "../../../shared/providers.ts";
 import type { ChatMode } from "../../../shared/protocol.ts";
-import { bestEffort, modelName, offered, type OnlyClaude } from "../logic/models.ts";
+import { bestEffort, modelName, modelWords, offered, type OnlyClaude } from "../logic/models.ts";
 import { short } from "../logic/tokens.ts";
 import { settingsHref } from "../logic/settingsPages.ts";
 import { Link } from "./bits.tsx";
@@ -16,6 +16,15 @@ const NONE: readonly ProviderView[] = [];
 
 /** The programs a chat can work with. Empty until they are known. */
 export const useProviders = (client: WsClient): readonly ProviderView[] => useAnswer(client, "providers.list", {}, ["providers"]).data?.providers ?? NONE;
+
+/** Whose model does it, and which. */
+export const ModelMark = ({ providers, model, className = "" }: { providers: readonly ProviderView[]; model: string | null; className?: string }) =>
+  model !== null && (
+    <span className={`flex min-w-0 items-center gap-1.5 text-xs text-quiet ${className}`}>
+      <ProviderIcon provider={providerOf(model)} size={12} />
+      <span className="truncate">{modelWords(providers, model)}</span>
+    </span>
+  );
 
 /** Which model answers, and how hard it thinks. The programs stand at the left once there is more than one. */
 export function ModelPicker({ client, account, onAccount, providers, model, effort, onPick, only = null, side = "down", disabled = false }: { client: WsClient; /** Null = the usual one of the program. */ account: string | null; /** Left out = it can't be changed here. */ onAccount?: ((account: string | null) => void) | undefined; providers: readonly ProviderView[]; model: string; effort: string | null; onPick: (model: string, effort: string | null, /** The way of working has to change with it. */ mode?: ChatMode) => void; only?: OnlyClaude | null; side?: "up" | "down"; disabled?: boolean }) {

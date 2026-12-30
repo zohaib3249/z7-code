@@ -14,6 +14,8 @@ export interface HelperLine {
   /** "Coder", or "Coder 2" when the chat had more of them. */
   title: string;
   task: string;
+  /** Which model does it, as a chat keeps it. Null: not known. */
+  model: string | null;
   /** It was done before, and the main agent woke it for this. */
   woken: boolean;
   /** Then: the time before, one of this list too. */
@@ -55,6 +57,8 @@ export interface AskLine extends Pick<HelperLine, "state" | "startedAt" | "ended
   id: string;
   source: RunSource;
   text: string;
+  /** Which model answered last. */
+  model: string | null;
 }
 export interface HelperNote {
   id: string;

@@ -1,6 +1,6 @@
 import type { ChatMode } from "../../../shared/work.ts";
 import { MODE_NAMES } from "../../../shared/modes.ts";
-import { bareModel, type ModelOption, type ProviderId, providerOf, type ProviderView, whoAnswers } from "../../../shared/providers.ts";
+import { bareModel, type ModelOption, type ProviderId, providerOf, PROVIDERS, type ProviderView, whoAnswers } from "../../../shared/providers.ts";
 
 /** Every word is somewhere in its name. What the user hid is left out, unless it is the one in use. */
 export function offered(models: readonly ModelOption[], query: string, now?: string): readonly ModelOption[] {
@@ -10,6 +10,15 @@ export function offered(models: readonly ModelOption[], query: string, now?: str
 
 /** "Opus (latest)" is "Opus" where there is little room. One that is not in the list any more keeps its own name. */
 export const modelName = (model: ModelOption | undefined, id: string): string => model?.label.replace(/ \(latest\)$/, "") ?? (providerOf(id) === "api" ? whoAnswers(id) : bareModel(id));
+
+/** "Claude · Opus": who does it, and with which model. */
+export function modelWords(providers: readonly ProviderView[], id: string): string {
+  // What Claude Code counts with has the day of the model behind it, or how much it can have in view.
+  const bare = id.replace(/\[1m\]$/, "");
+  const at = providers.find((p) => p.id === providerOf(id))?.models;
+  const name = modelName(at?.find((m) => m.id === bare) ?? at?.find((m) => bare.startsWith(`${m.id}-20`)), bare);
+  return providerOf(id) === "api" ? name : `${PROVIDERS[providerOf(id)]} · ${name}`;
+}
 
 /** What was picked for the last model, when this one can do it too. */
 export const bestEffort = (model: ModelOption, effort: string | null): string | null => (effort !== null && model.efforts.includes(effort) ? effort : null);

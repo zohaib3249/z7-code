@@ -6,10 +6,13 @@ import { type AgentNode, anyWorks, count, layoutTree, nextTo, type NodeSpot, typ
 import { lastWord } from "../../logic/letters.ts";
 import { HELPER_STATE, mainAgent, taskText, worksAlone, usedText } from "../../logic/helpers.ts";
 import { partAgent } from "../../logic/parts.ts";
+import { modelWords } from "../../logic/models.ts";
 import { chatMark } from "../../logic/sidebar.ts";
+import type { ProviderView } from "../../../../shared/providers.ts";
 import { useWho } from "../../logic/who.ts";
 import { Past, useMarkText, useNow } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
+import { ModelMark } from "../ModelPicker.tsx";
 
 type State = HelperLine["state"];
 export const TONE: Record<State, string> = { working: "text-good", needs: "text-ask", failed: "text-bad", done: "text-quiet", stopped: "text-quiet" };
@@ -43,7 +46,7 @@ function when(ms: number): string {
 }
 
 /** Who started whom. The newest message is on top and open; those before it can be opened. */
-export function AgentGraph({ thread, repo, list, onOpen, toChat, tools }: { thread: Thread; /** Its own repo; null = it has none. */ repo: string | null; list: MethodResult<"helpers.list">; onOpen: (id: string) => void; toChat: () => void; /** The bar above, with room for the button of the picture. */ tools: (more: ReactNode) => ReactNode }) {
+export function AgentGraph({ thread, repo, list, providers, onOpen, toChat, tools }: { providers: readonly ProviderView[]; thread: Thread; /** Its own repo; null = it has none. */ repo: string | null; list: MethodResult<"helpers.list">; onOpen: (id: string) => void; toChat: () => void; /** The bar above, with room for the button of the picture. */ tools: (more: ReactNode) => ReactNode }) {
   const who = useWho();
   const mine = leftAt(thread.id);
   const box = useRef<HTMLDivElement>(null);
@@ -119,7 +122,7 @@ export function AgentGraph({ thread, repo, list, onOpen, toChat, tools }: { thre
               const fold = trees.length > 1 ? { open: picture !== undefined, toggle: () => toggle(t.id) } : null;
               return (
                 <section key={t.id} aria-label={`Message from ${when(t.start)}`} className={i > 0 ? "border-t border-line pt-4" : ""}>
-                  {picture ? <Tree root={t} picture={picture} k={k} now={now} waits={Boolean(thread.waitsFor?.length)} main={mainAgent(thread)} repo={repo} fold={fold} open={open} toChat={toChat} /> : <Closed root={t} toggle={() => toggle(t.id)} />}
+                  {picture ? <Tree root={t} picture={picture} k={k} now={now} waits={Boolean(thread.waitsFor?.length)} main={mainAgent(thread)} model={thread.model} providers={providers} repo={repo} fold={fold} open={open} toChat={toChat} /> : <Closed root={t} toggle={() => toggle(t.id)} />}
                 </section>
               );
             })}
@@ -135,6 +138,9 @@ interface TreeProps {
   waits: boolean;
   now: number | null;
   main: string;
+  /** The one the chat has now. */
+  model: string;
+  providers: readonly ProviderView[];
   repo: string | null;
   /** Null: the only message, always open. */
   fold: { open: boolean; toggle: () => void } | null;
@@ -198,7 +204,7 @@ function line({ x1, y1, turn, x2, y2 }: TreePicture["wires"][number]): string {
 const BOX = "absolute flex flex-col rounded-lg border border-edge bg-card px-2.5 py-2 text-left";
 const PRESS = "hover:border-quiet hover:bg-hover";
 
-function Node({ spot: { node: n, x, y, w, h }, now, waits, main, repo, fold, open, toChat }: TreeProps & { spot: NodeSpot }) {
+function Node({ spot: { node: n, x, y, w, h }, now, waits, main, model, providers, repo, fold, open, toChat }: TreeProps & { spot: NodeSpot }) {
   const place = { left: x, top: y, width: w, height: h };
   switch (n.is) {
     case "you":
@@ -216,6 +222,7 @@ function Node({ spot: { node: n, x, y, w, h }, now, waits, main, repo, fold, ope
         <button type="button" data-node={n.id} title="Go to the chat" onClick={toChat} className={`${BOX} ${PRESS}`} style={place}>
           <Top name={main} state={n.ask.state} words={waits && n.ask.state === "working" ? STATE.waiting : undefined} />
           {n.repos.length > 0 && <span className="truncate text-xs">{[repo, ...n.repos].filter(Boolean).join(" + ")}</span>}
+          <ModelMark providers={providers} model={n.ask.model ?? model} />
           <span className="truncate text-xs text-quiet tabular-nums">{["Main agent", usedText({ ...n.ask, tokens: null }, now)].filter(Boolean).join(", ")}</span>
         </button>
       );
@@ -226,13 +233,14 @@ function Node({ spot: { node: n, x, y, w, h }, now, waits, main, repo, fold, ope
           <span className="truncate text-sm font-medium">{n.helper.title}</span>
           <span className={`${word === null ? "line-clamp-2" : "line-clamp-1"} text-xs [overflow-wrap:anywhere]`}>{taskText(n.helper)}</span>
           {word !== null && <span className="truncate text-xs text-quiet">{word}</span>}
-          <span className="mt-auto flex w-full items-center gap-2">
+          <ModelMark providers={providers} model={n.helper.model} className="mt-auto" />
+          <span className={`flex w-full items-center gap-2 ${n.helper.model === null ? "mt-auto" : ""}`}>
             <span className="min-w-0 flex-1 truncate text-xs text-quiet tabular-nums">{n.earlier ? when(Date.parse(n.helper.startedAt)) : usedText(n.helper, now)}</span>
             <StateMark state={n.helper.state} words={n.helper.waits ? STATE.waiting : undefined} />
           </span>
         </>
       );
-      const all = { "data-node": n.id, title: [`${n.helper.title}: ${taskText(n.helper)}`, word, n.earlier && "Open what it did before"].filter(Boolean).join("\n"), className: `${BOX} ${n.earlier ? "border-dashed" : ""} ${PRESS}`, style: place };
+      const all = { "data-node": n.id, title: [`${n.helper.title}: ${taskText(n.helper)}`, word, n.helper.model !== null && modelWords(providers, n.helper.model), n.earlier && "Open what it did before"].filter(Boolean).join("\n"), className: `${BOX} ${n.earlier ? "border-dashed" : ""} ${PRESS}`, style: place };
       return (
         <button type="button" {...all} onClick={() => open(n.id, n.threadId === null ? n.helper.id : partAgent(n.threadId, n.helper.id))}>
           {inside}

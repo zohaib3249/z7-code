@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bareModel, modelId, providerOf, type ModelOption } from "../../../shared/providers.ts";
-import { bestEffort, modelName, offered, onlyClaude } from "./models.ts";
+import { bestEffort, modelName, modelWords, offered, onlyClaude } from "./models.ts";
 
 const model = (id: string, label: string, efforts: string[] = []): ModelOption => ({ id, label, provider: providerOf(id), efforts });
 
@@ -36,4 +36,13 @@ test("where only Claude can work, the picker says why", () => {
   assert.equal(onlyClaude(null, null), null);
   assert.match(onlyClaude(null, "plan")!.why, /Only Claude works in Detail/);
   assert.equal(onlyClaude("Steps run", "auto")!.why, "Steps run");
+});
+
+test("who does it and with which model, also from the names Claude Code counts with", () => {
+  const providers = [{ id: "claude", models: [{ id: "opus", label: "Opus (latest)" }, { id: "claude-opus-5-5", label: "Opus 5.5" }] }, { id: "codex", models: [{ id: "codex:gpt-5.5", label: "GPT-5.5" }] }] as unknown as Parameters<typeof modelWords>[0];
+  assert.equal(modelWords(providers, "opus"), "Claude · Opus");
+  assert.equal(modelWords(providers, "claude-opus-5-5-20260901[1m]"), "Claude · Opus 5.5");
+  assert.equal(modelWords(providers, "codex:gpt-5.5"), "Codex · GPT-5.5");
+  assert.equal(modelWords([], "cursor:auto"), "Cursor · auto");
+  assert.equal(modelWords([], "api:mine/llama"), "llama");
 });

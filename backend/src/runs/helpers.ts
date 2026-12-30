@@ -591,15 +591,15 @@ export class HelperDesk {
   /** The messages of a chat, and for each of its runs which one it is for. */
   private asks(threadId: string): { asks: AskLine[]; askOf: Map<string, string> } {
     const runs = this.deps.db
-      .prepare("SELECT r.id, r.source, CASE WHEN r.status = 'failed' AND r.error_class = 'usage_limit' THEN 'interrupted' ELSE r.status END AS status, COALESCE(r.started_at, r.requested_at) AS began, r.completed_at AS ended, i.text, EXISTS (SELECT 1 FROM repo_work w WHERE w.run_id = r.id) AS given FROM runs r LEFT JOIN items i ON i.id = r.user_item_id WHERE r.thread_id = ? AND r.status <> 'queued' ORDER BY r.ordinal")
-      .all(threadId) as { id: string; source: RunSource; status: RunStatus; began: string; ended: string | null; text: string | null; given: number }[];
+      .prepare("SELECT r.id, r.source, r.model, CASE WHEN r.status = 'failed' AND r.error_class = 'usage_limit' THEN 'interrupted' ELSE r.status END AS status, COALESCE(r.started_at, r.requested_at) AS began, r.completed_at AS ended, i.text, EXISTS (SELECT 1 FROM repo_work w WHERE w.run_id = r.id) AS given FROM runs r LEFT JOIN items i ON i.id = r.user_item_id WHERE r.thread_id = ? AND r.status <> 'queued' ORDER BY r.ordinal")
+      .all(threadId) as { id: string; source: RunSource; model: string | null; status: RunStatus; began: string; ended: string | null; text: string | null; given: number }[];
     const asks: AskLine[] = [];
     const askOf = new Map<string, string>();
     for (const r of runs) {
       const state = r.status === "waiting" ? "needs" : r.status === "completed" ? "done" : r.status === "failed" ? "failed" : r.status === "starting" || r.status === "running" ? "working" : "stopped";
       const last = asks.at(-1);
-      if (last && GOES_ON.has(r.source) && r.given === 0) Object.assign(last, { state, endedAt: r.ended });
-      else asks.push({ id: r.id, source: r.source, text: (r.text ?? "").trim().slice(0, 300), state, startedAt: r.began, endedAt: r.ended });
+      if (last && GOES_ON.has(r.source) && r.given === 0) Object.assign(last, { state, endedAt: r.ended, model: r.model ?? last.model });
+      else asks.push({ id: r.id, source: r.source, text: (r.text ?? "").trim().slice(0, 300), model: r.model, state, startedAt: r.began, endedAt: r.ended });
       askOf.set(r.id, asks.at(-1)!.id);
     }
     return { asks, askOf };
@@ -622,7 +622,7 @@ export class HelperDesk {
     for (const { payload } of items) if (!payload.woken) kinds.set(payload.title, (kinds.get(payload.title) ?? 0) + 1);
     const seen = new Map<string, number>();
     return items.map((h): HelperLine => {
-      const { name, title, who, task, dollars, tokens, endedAt, agentId, woken } = h.payload;
+      const { name, title, who, task, model, dollars, tokens, endedAt, agentId, woken } = h.payload;
       const n = (woken && agentId !== undefined && names.get(agentId)) || (seen.get(title) ?? 0) + 1;
       if (!woken) seen.set(title, n);
       if (agentId !== undefined) names.set(agentId, n);
@@ -634,7 +634,7 @@ export class HelperDesk {
       const told = agentId === undefined ? [] : this.messages(threadId, agentId).filter((m) => m.type === "tool_call" && m.status !== "failed" && m.position > h.position && (next === undefined || m.position < next.position) && !answers.has(m.id)).map((m) => ({ text: m.said, read: m.read }));
       const running = h.status === "running";
       const state = running ? ([h.id, title, name].some((x) => asking.has(x)) ? "needs" : "working") : h.status === "cancelled" ? "stopped" : h.status === "failed" ? "failed" : "done";
-      return { id: h.id, parentId: h.parentItemId !== null && known.has(h.parentItemId) ? h.parentItemId : null, askId: askOf.get(h.runId ?? "") ?? "", name, woken: woken === true, before: before?.id ?? null, asked, told, title: who ? fullName(h.payload) : (kinds.get(title) ?? 0) > 1 ? `${title} ${n}` : title, task, state, ...(state === "working" && h.payload.lastAction?.startsWith(WAITS) ? { waits: true as const } : {}), startedAt: h.createdAt, endedAt: running ? null : (endedAt ?? null), tokens: tokens?.reduce((all, t) => all + t.input + t.output + t.cacheWritten + t.cacheRead, 0) ?? null, dollars, files: [...(files.get(h.id) ?? [])] };
+      return { id: h.id, parentId: h.parentItemId !== null && known.has(h.parentItemId) ? h.parentItemId : null, askId: askOf.get(h.runId ?? "") ?? "", name, woken: woken === true, before: before?.id ?? null, asked, told, title: who ? fullName(h.payload) : (kinds.get(title) ?? 0) > 1 ? `${title} ${n}` : title, task, model: model ?? tokens?.[0]?.model ?? null, state, ...(state === "working" && h.payload.lastAction?.startsWith(WAITS) ? { waits: true as const } : {}), startedAt: h.createdAt, endedAt: running ? null : (endedAt ?? null), tokens: tokens?.reduce((all, t) => all + t.input + t.output + t.cacheWritten + t.cacheRead, 0) ?? null, dollars, files: [...(files.get(h.id) ?? [])] };
     });
   }
 

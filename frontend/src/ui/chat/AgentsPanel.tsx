@@ -16,6 +16,7 @@ import { OfChat } from "../artifacts/Card.tsx";
 import { Button, ErrorText } from "../bits.tsx";
 import { Past, useAction, useAnswer, useMarkText, useNow, useOnce } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
+import { ModelMark, useProviders } from "../ModelPicker.tsx";
 import { AgentGraph, PART, TONE } from "./AgentGraph.tsx";
 import { OfPart, PartView, showIn } from "./Parts.tsx";
 import { Reply, Rows } from "./Rows.tsx";
@@ -50,6 +51,7 @@ export function AgentsPanel({ agent, list, error, repo, draftOf, ...p }: Shared 
   const { thread, runs } = p.data;
   const who = useWho();
   const textOf = useMarkText();
+  const providers = useProviders(p.client);
   const clockNow = useNow(1000);
   const now = use(Past) ? null : clockNow;
   /** The keyboard goes on in what was opened; a reload leaves it alone. */
@@ -88,7 +90,7 @@ export function AgentsPanel({ agent, list, error, repo, draftOf, ...p }: Shared 
       {more}
     </div>
   );
-  if (look === "graph" && list) return <AgentGraph key={thread.id} thread={thread} repo={repo} list={list} onOpen={open} toChat={p.toChat} tools={tools} />;
+  if (look === "graph" && list) return <AgentGraph key={thread.id} thread={thread} repo={repo} list={list} providers={providers} onOpen={open} toChat={p.toChat} tools={tools} />;
   if (look === "graph")
     return (
       <>
@@ -108,6 +110,7 @@ export function AgentsPanel({ agent, list, error, repo, draftOf, ...p }: Shared 
             {mark && <span className={`shrink-0 text-sm ${TONE[PART[mark.tone]]}`}>{textOf(mark)}</span>}
           </span>
           {parts.length > 0 && <span className="text-sm">{[repo, ...new Set(parts.map((x) => x.repo))].filter(Boolean).join(" + ")}</span>}
+          <ModelMark providers={providers} model={thread.model} />
           <span className="text-sm text-quiet">The main agent. You talk to it in the chat.</span>
         </button>
         <section className={parts.length > 0 && list?.helpers.length === 0 ? "hidden" : "flex flex-col"}>
@@ -131,7 +134,10 @@ export function AgentsPanel({ agent, list, error, repo, draftOf, ...p }: Shared 
                     <Said key={i} words={`The main agent wrote: ${m.text}`} state={messageState(m.read, isWorking(h))} />
                   ))}
                   {by && <span className="text-xs text-quiet">Started by {by.title}</span>}
-                  {usedText(h, now) && <span className="text-xs text-quiet tabular-nums">{usedText(h, now)}</span>}
+                  <span className="flex w-full flex-wrap gap-x-3">
+                    <ModelMark providers={providers} model={h.model} />
+                    {usedText(h, now) && <span className="text-xs text-quiet tabular-nums">{usedText(h, now)}</span>}
+                  </span>
                 </button>
               </li>
             ))}
@@ -159,6 +165,7 @@ export function AgentsPanel({ agent, list, error, repo, draftOf, ...p }: Shared 
                         <HelperState helper={h} />
                       </span>
                       <span className="w-full truncate text-sm text-quiet">{taskText(h)}</span>
+                      <ModelMark providers={providers} model={h.model} />
                     </button>
                   ))}
                 </li>
@@ -227,12 +234,14 @@ function Title({ h, client, threadId, connected }: { h: HelperView; client: WsCl
   const clockNow = useNow(1000);
   const now = use(Past) ? null : clockNow;
   const stop = useAction({ again: true });
+  const providers = useProviders(client);
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {h.title.includes(": ") && <Face name={h.title} />}
         <h2 className="text-lg font-medium">{h.title}</h2>
         <HelperState helper={h} />
+        <ModelMark providers={providers} model={h.model} className="text-sm!" />
         <span className="text-sm text-quiet tabular-nums">{usedText(h, now)}</span>
         {isWorking(h) && (
           <Button className="ml-auto" title="Only this agent stops. The main agent goes on." disabled={h.stopping || stop.phase !== "ready" || !connected} onClick={() => void stop.run(() => client.request("helpers.stop", { threadId, helperId: h.id }))}>

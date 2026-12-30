@@ -293,7 +293,7 @@ async function answer(begun: Run, handle: RunHandle, timeline: Timeline, { store
 
   const alone = (store.startedBy(thread.id) ?? "user") !== "user";
   const skills = inMode(skillsFor?.(thread), thread, alone);
-  timeline.names(skills, (path) => pageOf?.(thread, path) ?? null, rulesGiven);
+  timeline.names(skills, thread.model, (path) => pageOf?.(thread, path) ?? null, rulesGiven);
   // Before Claude can change anything, and while its process starts.
   const kept = thread.projectId === WITHOUT_REPO ? null : timeline.filesFrom(folder);
   let opened = await openSession(run, thread, folder, sessions, store, ended, skills, flagged);
@@ -597,10 +597,10 @@ class Timeline {
   }
 
   /** Before the first event: what helpers and pages are called, and the steps the chat had. */
-  names(skills: SessionSkills | undefined, pageOf: (path: string) => string | null, givenWith: (callId: string) => RulesGiven | null = () => null): void {
+  names(skills: SessionSkills | undefined, model: string, pageOf: (path: string) => string | null, givenWith: (callId: string) => RulesGiven | null = () => null): void {
     const titles = new Map(skills?.agent?.helpers.map((h) => [h.name, h.title]) ?? []);
     const steps = (this.store.latestOfType(this.run.threadId, "todo_list")?.payload as TodoListPayload | undefined)?.todos ?? [];
-    this.items = new ProviderItems(this.run, { titleOf: (name) => titles.get(name) ?? name, pageOf, givenWith, steps, people: this.store.allOfType(this.run.threadId, "subagent").map((i) => i.payload as HelperPayload) });
+    this.items = new ProviderItems(this.run, { titleOf: (name) => titles.get(name) ?? name, pageOf, givenWith, modelOf: (name) => skills?.agent?.helpers.find((h) => h.name === name)?.model ?? model, steps, people: this.store.allOfType(this.run.threadId, "subagent").map((i) => i.payload as HelperPayload) });
   }
 
   apply(e: ProviderEvent): void {

@@ -203,6 +203,8 @@ export interface HelperPayload {
   /** Its own name in this chat, "Maya". The same each time it is woken. Missing: from before they had one. */
   who?: string;
   task: string;
+  /** Which model does it, as a chat keeps it: "opus", "codex:gpt-5.5". Missing: from before that was kept. */
+  model?: string;
   /** What it was told, in full. */
   prompt: string;
   /** Its answer; null until it is done. */

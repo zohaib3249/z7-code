@@ -4,9 +4,9 @@ import type { AskLine, HelperLine, PartLine } from "../../../shared/protocol.ts"
 import { type AgentNode, count, layoutTree, nextTo, together, type TreePicture, treesOf } from "./agentGraph.ts";
 
 const at = (s: number) => new Date(Date.UTC(2026, 11, 23, 10) + s * 1000).toISOString();
-const ask = (id: string, from = 0): AskLine => ({ id, source: "user", text: "Do it", state: "working", startedAt: at(from), endedAt: null });
+const ask = (id: string, from = 0): AskLine => ({ id, source: "user", text: "Do it", model: "opus", state: "working", startedAt: at(from), endedAt: null });
 /** `to` = null: it still works. */
-const agent = (id: string, from: number, to: number | null, parentId: string | null = null, askId = "m"): HelperLine => ({ id, parentId, askId, name: "coder", title: id, task: "", woken: false, before: null, asked: [], told: [], state: to === null ? "working" : "done", startedAt: at(from), endedAt: to === null ? null : at(to), tokens: null, dollars: null, files: [] });
+const agent = (id: string, from: number, to: number | null, parentId: string | null = null, askId = "m"): HelperLine => ({ id, parentId, askId, name: "coder", title: id, task: "", model: null, woken: false, before: null, asked: [], told: [], state: to === null ? "working" : "done", startedAt: at(from), endedAt: to === null ? null : at(to), tokens: null, dollars: null, files: [] });
 const draw = (helpers: HelperLine[], room = 520, parts: PartLine[] = []) => layoutTree(treesOf({ asks: [ask("m")], helpers, parts })[0]!, room);
 const overlaps = ({ spots }: TreePicture) => spots.flatMap((a, i) => spots.slice(i + 1).filter((b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).map((b) => `${a.node.id} on ${b.node.id}`));
 const spot = (p: TreePicture, id: string) => p.spots.find((s) => s.node.id === id)!;
@@ -55,7 +55,7 @@ test("60 agents, some deep, at every width: nothing lies on something else and i
     assert.deepEqual(overlaps(p), []);
     assert.ok(inside(p) && p.width <= room, `${p.width} in ${room}`);
   }
-  assert.ok(draw(Array.from({ length: 60 }, (_, i) => agent(`n${i}`, i, null)), 520).height < 2600);
+  assert.ok(draw(Array.from({ length: 60 }, (_, i) => agent(`n${i}`, i, null)), 520).height < 3000);
 });
 
 test("a connected repo has its own agents under it, each time it got something to do", () => {

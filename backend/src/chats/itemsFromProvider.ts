@@ -47,19 +47,21 @@ export class ProviderItems {
   private readonly pageOf: (path: string) => string | null;
   private readonly givenWith: (callId: string) => RulesGiven | null;
   /** Those the chat had before. */
-  private readonly people: readonly Pick<HelperPayload, "who" | "agentId">[];
+  private readonly people: readonly Pick<HelperPayload, "who" | "agentId" | "model">[];
+  private readonly modelOf: (helper: string) => string | null;
   private steps: TodoListPayload["todos"];
   private stepsShown = false;
   /** The main agent had its say and does nothing for now. */
   private rests = false;
 
   /** `steps` = the chat's list so far; Claude goes on with it. */
-  constructor(run: { id: string; threadId: string }, { titleOf = (name) => name, pageOf = () => null, givenWith = () => null, steps = [], people = [] }: { titleOf?: (helper: string) => string; pageOf?: (path: string) => string | null; givenWith?: (callId: string) => RulesGiven | null; steps?: TodoListPayload["todos"]; people?: readonly Pick<HelperPayload, "who" | "agentId">[] } = {}) {
+  constructor(run: { id: string; threadId: string }, { titleOf = (name) => name, pageOf = () => null, givenWith = () => null, modelOf = () => null, steps = [], people = [] }: { titleOf?: (helper: string) => string; pageOf?: (path: string) => string | null; givenWith?: (callId: string) => RulesGiven | null; /** The model a helper of this name works with. */ modelOf?: (helper: string) => string | null; steps?: TodoListPayload["todos"]; people?: readonly Pick<HelperPayload, "who" | "agentId" | "model">[] } = {}) {
     this.run = run;
     this.titleOf = titleOf;
     this.pageOf = pageOf;
     this.givenWith = givenWith;
     this.people = people;
+    this.modelOf = modelOf;
     this.steps = steps.filter((s) => s.id !== undefined).map(({ id, text, status }) => ({ id: id!, text, status }));
   }
 
@@ -290,7 +292,10 @@ export class ProviderItems {
     const said = str(input.description) ?? "";
     const { who: ofWork, task } = woken ? { who: "", task: said } : nameFromWork(said);
     const others = [...this.people, ...[...this.helpers.values()].map((h) => h.payload)];
-    const who = woken ? others.findLast((p) => p.agentId === input.wakes)?.who : ofWork === "" ? undefined : freeName(ofWork, new Set(others.flatMap((p) => p.who ?? [])));
+    const before = woken ? others.findLast((p) => p.agentId === input.wakes) : undefined;
+    // A start can name a model of its own.
+    const model = before?.model ?? str(input.model) ?? this.modelOf(name);
+    const who = woken ? before?.who : ofWork === "" ? undefined : freeName(ofWork, new Set(others.flatMap((p) => p.who ?? [])));
     const item = {
       id: this.idOf(toolUseId),
       threadId: this.run.threadId,
@@ -300,7 +305,7 @@ export class ProviderItems {
       nativeId: toolUseId,
       ...(parent === null ? {} : { parentItemId: this.idOf(parent) }),
       text: task,
-      payload: { name, title: BUILT_IN_HELPERS[name] ?? this.titleOf(name), ...(who === undefined ? {} : { who }), task, prompt: str(input.prompt) ?? "", result: null, lastAction: null, actions: 0, dollars: null, ...(typeof input.wakes === "string" ? { agentId: input.wakes, woken: true as const } : {}) } satisfies HelperPayload as HelperPayload,
+      payload: { name, title: BUILT_IN_HELPERS[name] ?? this.titleOf(name), ...(who === undefined ? {} : { who }), ...(model === null ? {} : { model }), task, prompt: str(input.prompt) ?? "", result: null, lastAction: null, actions: 0, dollars: null, ...(typeof input.wakes === "string" ? { agentId: input.wakes, woken: true as const } : {}) } satisfies HelperPayload as HelperPayload,
     };
     this.helpers.set(toolUseId, item);
     return [{ op: "save", item }];

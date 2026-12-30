@@ -95,7 +95,7 @@ export interface TreePicture {
   height: number;
 }
 
-const TALL = { you: 70, main: 70, short: 54, agent: 86, repo: 86 } as const;
+const TALL = { you: 70, main: 88, only: 72, short: 54, agent: 104, repo: 86 } as const;
 /** About how wide a letter is, for whether a message needs its second line. */
 const LETTER = 5.7;
 const GAP = 10;
@@ -123,7 +123,7 @@ export function layoutTree(root: AgentNode, room: number): TreePicture {
   /** Gives back how much room it took. */
   const put = (node: AgentNode, x: number, y: number, room: number): { w: number; h: number } => {
     const wide = node.is === "you" ? Math.max(w, Math.min(room, 2 * w + GAP)) : node.is === "main" ? Math.max(w, Math.min(room, MAIN)) : w;
-    const own: NodeSpot = { node, x, y, w: wide, h: (node.is === "you" && node.ask.text.length * LETTER < wide - 22 && !node.ask.text.includes("\n")) || (node.is === "main" && node.repos.length === 0) ? TALL.short : TALL[node.is] };
+    const own: NodeSpot = { node, x, y, w: wide, h: node.is === "you" && node.ask.text.length * LETTER < wide - 22 && !node.ask.text.includes("\n") ? TALL.short : node.is === "main" && node.repos.length === 0 ? TALL.only : TALL[node.is] };
     out.spots.push(own);
     let [right, at] = [wide, own.h];
     const wire = (to: AgentNode, x2: number, y2: number) => out.wires.push({ id: to.id, works: to.works, x1: x + LINE, y1: y + own.h, turn: y2 - TURN, x2, y2 });

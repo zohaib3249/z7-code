@@ -7,6 +7,8 @@ What is new in each version of Z7 Code, the newest first.
 ### New
 
 - **Any program can start agents of any other.** The agent of a chat can start others that work with Codex, Cursor, OpenCode, Grok, your own API models or Claude, several at once. Say it in the chat (“let Codex review this”), or give an agent its model on the Agents page. They show in the list and the graph like all others, ask you with the same cards, keep to the same guardrails, and can go on later with what they knew. Before, only Claude could start agents, and only with Claude's models.
+- **Code opens nearly every file.** Excel and other tables with their sheets, formulas and search, CSV, PDF, Word, slides, Markdown, web pages, notebooks, video, sound and more kinds of pictures. What is text as well has “View” and “Text”, and View shows what you are typing. Files it can't show can be saved as a copy.
+- **Look into zip, rar, 7z and other archives.** Click one to go through its folders and open the files in it. “Unpack” puts it into a folder of its own, “Unpack here” right beside it; both are in the right-click menu too. Nothing you have is replaced.
 
 ### Better
 

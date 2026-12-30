@@ -2,11 +2,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import type { ChangedFile, FileRow, WorkFile } from "../../../../shared/protocol.ts";
 import { plainError } from "../../logic/errors.ts";
 import { folderOf, movedTo, nameOf, onScreen, pathIn, treeLines, type FileTree, type Naming } from "../../logic/tree.ts";
+import { isArchive, rawHref, unpackedName } from "../../logic/viewer.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, Dialog, IconButton, Popover, type MenuItem } from "../bits.tsx";
 import { useConnection } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { FileKind } from "./FileKind.tsx";
+import { unpackedText } from "./view/Archive.tsx";
 
 /** A finger needs more room than a pointer. */
 const ROW = matchMedia("(pointer: coarse)").matches ? 36 : 24;
@@ -168,9 +170,32 @@ export function Tree({ client, threadId, tree, git, kinds, unsaved, file, locked
       () => say("The path is copied."),
       () => say("The browser did not let the path be copied. Allow it for this page, then try again.", true),
     );
+  const unpack = (path: string, own: boolean) => {
+    say(`Unpacking “${nameOf(path)}”…`);
+    void act(async () => {
+      const made = await client.request("code.unpack", { threadId, path, own });
+      tree.refresh();
+      tree.reveal(made.folder ? pathIn(made.path, "x") : made.path);
+      setPicked(made.path);
+      toShow.current = made.path;
+      say(unpackedText(made));
+    });
+  };
+  const saveCopy = (path: string) => {
+    const link = document.createElement("a");
+    link.href = rawHref(threadId, path);
+    link.download = nameOf(path);
+    link.click();
+  };
   const itemsFor = (row: FileRow | null): MenuItem[] => {
     const into = row === null ? "" : row.kind === "folder" ? row.path : folderOf(row.path);
     return [
+      ...(row?.kind === "file" && canChange && isArchive(row.path)
+        ? [
+            { text: `Unpack into “${unpackedName(row.path)}”`, onPick: () => unpack(row.path, true) },
+            { text: "Unpack here", onPick: () => unpack(row.path, false) },
+          ]
+        : []),
       ...(canChange
         ? [
             { text: "New file", onPick: () => startNew("file", into) },
@@ -192,6 +217,7 @@ export function Tree({ client, threadId, tree, git, kinds, unsaved, file, locked
             },
           ]
         : []),
+      ...(row?.kind === "file" && !row.secret ? [{ text: "Save a copy", onPick: () => saveCopy(row.path) }] : []),
       ...(row ? [{ text: "Copy path", onPick: () => void copyPath(row.path) }] : []),
       ...(row && canChange ? [{ text: "Move to the Trash", tone: "bad" as const, onPick: () => toTrash(row.path) }] : []),
     ];

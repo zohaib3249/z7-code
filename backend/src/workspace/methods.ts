@@ -383,6 +383,7 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
     return {};
   }, ours);
   registry.register("code.duplicate", (params) => editing.duplicate(used(text(fields(params).threadId)), text(fields(params).path)), ours);
+  registry.register("code.unpack", (params) => editing.unpack(used(text(fields(params).threadId)), text(fields(params).path), fields(params).own === true), ours);
   registry.register("code.trash", async (params) => {
     await editing.trash(used(text(fields(params).threadId)), text(fields(params).path));
     return {};
@@ -511,6 +512,7 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
     return work.textSearch.replace(used(text(threadId)), text(by), textQuery(query), words, wanted);
   }, ours);
   registry.register("code.replaceBack", (params) => work.textSearch.takeBack(text(fields(params).threadId), text(fields(params).back)), ours);
+  registry.register("files.archive", (params) => work.files.archive(looked(text(fields(params).threadId)), text(fields(params).path)));
   registry.register("files.read", (params) => {
     const { threadId, path } = fields(params);
     return work.files.read(looked(text(threadId)), text(path));

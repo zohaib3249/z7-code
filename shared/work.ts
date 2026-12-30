@@ -412,19 +412,31 @@ export interface FolderView {
 export type FileView =
   | { state: "text"; text: string; version: string; sizeBytes: number; /** It is not UTF-8, so some letters may look wrong. */ guessed: boolean; /** Only the beginning is shown. */ cut: boolean }
   | { state: "image"; url: string; version: string; sizeBytes: number }
-  | { state: "binary" | "secret" | "outside" | "gone" | "folder"; sizeBytes: number };
+  /** No text. The page may still know how to show it: its bytes are at `/api/raw-file`. */
+  | { state: "binary"; version: string; sizeBytes: number }
+  | { state: "secret" | "outside" | "gone" | "folder"; sizeBytes: number };
 /** As on Mac and Linux, or as on Windows. */
 export type LineEnds = "lf" | "crlf";
 /** A file in the editor. Lines end with "\n" here, however they do in the file. */
 export type OpenedFile =
   | { state: "text"; text: string; version: string; sizeBytes: number; /** It is not UTF-8; it is saved as it was. */ older: boolean; /** How most lines end in the file. */ ends: LineEnds; /** Why it can't be changed. `cut` = only its beginning is here. */ readOnly: "cut" | "rights" | "archived" | null; secret: boolean }
   | { state: "image"; url: string; version: string; sizeBytes: number }
-  | { state: "binary" | "secret" | "outside" | "gone" | "folder"; sizeBytes: number };
+  /** No text. The page may still know how to show it: its bytes are at `/api/raw-file`. */
+  | { state: "binary"; version: string; sizeBytes: number }
+  | { state: "secret" | "outside" | "gone" | "folder"; sizeBytes: number };
 export type SavedFile =
   | { state: "saved"; version: string }
   /** Somebody else changed it since: what is in it now. */
   | { state: "changed"; version: string; text: string }
   | { state: "gone" };
+
+/** One file or folder in a zip, rar, 7z or the like. */
+export interface ArchiveEntry {
+  path: string;
+  folder: boolean;
+  /** Null = the archive doesn't say. */
+  sizeBytes: number | null;
+}
 
 export interface FileHit {
   path: string;
@@ -684,6 +696,8 @@ export interface WorkMethods {
   "comments.remove": { params: { threadId: string; id: string }; result: Record<string, never> };
   /** One folder of the chat's copy; "" = the top. */
   "files.list": { params: { threadId: string; path: string; ignored: boolean; /** Else a very long one is cut. */ all?: boolean }; result: FolderView };
+  /** What is in an archive. `more` = how many are not in `entries`. */
+  "files.archive": { params: { threadId: string; path: string }; result: { entries: ArchiveEntry[]; more: number } };
   "files.read": { params: { threadId: string; path: string }; result: FileView };
   /** Files and folders for an `@name` in a message, best first; without a query what lies at the top. Before a chat is there it goes by its repo. */
   "files.find": { params: { of: { threadId: string } | { projectId: string }; query: string }; result: { found: { path: string; folder: boolean }[] } };
@@ -698,6 +712,8 @@ export interface WorkMethods {
   "code.create": { params: { threadId: string; path: string; kind: "file" | "folder" }; result: Record<string, never> };
   "code.move": { params: { threadId: string; from: string; to: string }; result: Record<string, never> };
   "code.duplicate": { params: { threadId: string; path: string }; result: { path: string } };
+  /** `own` = into a new folder with its name; else beside it. `path` = where it is now. `skipped` = left out, as it was not safe. */
+  "code.unpack": { params: { threadId: string; path: string; own: boolean }; result: { path: string; folder: boolean; skipped: number } };
   "code.trash": { params: { threadId: string; path: string }; result: Record<string, never> };
   "code.state": { params: { threadId: string }; result: CommitState };
   "code.stage": { params: { threadId: string; paths: string[]; on: boolean }; result: Record<string, never> };

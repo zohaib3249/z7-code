@@ -13,7 +13,7 @@ const NOT_THESE = /^(docker-desktop|rancher-desktop|podman)/i;
 const COMMANDS = ["bwrap", "lsof", "git", "ps", "tar"];
 /** What the Node of the app is linked to. A fresh Ubuntu does not have all of it. */
 const LIBRARIES = { "libatomic.so.1": "libatomic1", "libstdc++.so.6": "libstdc++6" };
-const PACKAGES = `bubblewrap lsof git procps tar ca-certificates zip ${Object.values(LIBRARIES).join(" ")}`;
+const PACKAGES = `bubblewrap lsof git procps tar libarchive-tools ca-certificates zip ${Object.values(LIBRARIES).join(" ")}`;
 
 /** For the user: what is wrong, what to do, and what this app can do about it. */
 export class Missing extends Error {

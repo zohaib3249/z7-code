@@ -4,6 +4,8 @@ import type { LineEnds, WorkFile } from "../../../../shared/protocol.ts";
 import { sizeText } from "../../logic/artifacts.ts";
 import type { Desk, Doc } from "../../logic/desk.ts";
 import { editorLook, onEditorLook } from "../../logic/editorLook.ts";
+import { nameOf } from "../../logic/tree.ts";
+import { firstShown, hasText, keepShown, rawHref, viewerOf, type Shown } from "../../logic/viewer.ts";
 import { useWho } from "../../logic/who.ts";
 import { Button, Menu } from "../bits.tsx";
 import { useAnswer, useWidth } from "../hooks.ts";
@@ -12,6 +14,7 @@ import { CHANGE_MARK, useChangeMarks, useSymbols } from "./marks.ts";
 import { languageName, LOOK, ModelBuffer, monaco, pickedLook, placeIn, uriOf } from "./monaco.ts";
 import { keyName, PathLine, type PaneTools } from "./Panes.tsx";
 import { Palette } from "./QuickOpen.tsx";
+import { ViewFile } from "./view/View.tsx";
 
 const READ_ONLY = {
   cut: "This file is very big. Only its beginning is shown, and it can't be changed here.",
@@ -106,6 +109,22 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
   useEffect(() => mayAsk.current?.set(forChat), [editor, forChat]);
 
   const mine = desk.getState().focus === at;
+  const kind = viewerOf(path);
+  const viewer = kind !== null && hasText(kind) ? kind : null;
+  const [asked, setAsked] = useState<{ path: string; shown: Shown } | null>(null);
+  const [jumped, setJumped] = useState<object | null>(null);
+  // A line can only be gone to in the text.
+  if (mine && jump?.path === path && jump !== jumped && !went.has(jump)) {
+    setJumped(jump);
+    if (viewer) setAsked({ path, shown: "text" });
+  }
+  const viewing = viewer !== null && !doc.theirs && (asked?.path === path ? asked.shown : firstShown(viewer)) === "view";
+  const text = useText(viewing && view.readOnly !== "cut" ? model : undefined);
+  const show = (shown: Shown) => {
+    keepShown(viewer!, shown);
+    setAsked({ path, shown });
+    if (shown === "text") requestAnimationFrame(() => editor?.focus());
+  };
   useEffect(() => {
     if (!editor || !mine || jump?.path !== path || !model || went.has(jump)) return;
     went.add(jump);
@@ -139,9 +158,18 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
       <PathLine
         path={path}
         reveal={tools.reveal}
-        symbols={symbols.slice(-2).map((s) => ({ name: s.name, go: () => goTo(s.selectionRange.startLineNumber) }))}
+        symbols={viewing ? [] : symbols.slice(-2).map((s) => ({ name: s.name, go: () => goTo(s.selectionRange.startLineNumber) }))}
         end={
           <>
+            {viewer && !doc.theirs && (
+              <span role="group" aria-label="How this file is shown" className="mr-1 flex h-full items-center">
+                {(["view", "text"] as const).map((s) => (
+                  <button key={s} type="button" aria-pressed={viewing === (s === "view")} title={s === "view" ? "Look at it as it is meant to be seen" : "Read and change its text"} onClick={() => show(s)} className={`${ITEM} ${viewing === (s === "view") ? "text-ink underline decoration-accent decoration-2 underline-offset-4" : ""}`}>
+                    {s === "view" ? "View" : "Text"}
+                  </button>
+                ))}
+              </span>
+            )}
             {forChat && roomy && (
               <>
                 <button type="button" title={`Puts ${marked ? linesText(marked) : "this file"} into your message`} onClick={() => say.current.ask()} className={ITEM}>
@@ -186,7 +214,13 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
       {readOnly && <Note>{READ_ONLY[readOnly]}</Note>}
       {view.older && !readOnly && <Note>This file is written in an older way of storing letters. It is saved the same way.</Note>}
       <div className={`relative min-h-0 flex-1 ${doc.theirs ? "hidden" : ""}`}>
-        <div ref={setBox} className="absolute inset-0" />
+        {/* It keeps its size, and unseen it takes no letters. */}
+        <div ref={setBox} className={`absolute inset-0 ${viewing ? "invisible" : ""}`} />
+        {viewing && (view.readOnly === "cut" || text !== null) && (
+          <div className="absolute inset-0 flex flex-col bg-page">
+            <ViewFile key={path} client={tools.client} threadId={threadId} path={path} source={{ name: nameOf(path), href: rawHref(threadId, path, view.version), sizeBytes: view.sizeBytes, ...(text === null ? {} : { text }) }} open={(to) => desk.open(to, { group: at })} />
+          </div>
+        )}
       </div>
       {doc.theirs && model && <TwoTexts desk={desk} path={path} mine={model} theirs={doc.theirs.text} saving={doc.saving === "now"} />}
       {tools.status &&
@@ -199,7 +233,7 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
               </button>
             )}
             <span className="flex-1" />
-            <button type="button" title={`Go to a line (${keyName("⌃G", "Ctrl+G")})`} onClick={() => act("editor.action.gotoLine")} className={`${ITEM} tabular-nums`}>
+            {!viewing && <><button type="button" title={`Go to a line (${keyName("⌃G", "Ctrl+G")})`} onClick={() => act("editor.action.gotoLine")} className={`${ITEM} tabular-nums`}>
               Ln {mark.line}, Col {mark.column}
               {mark.count > 0 && ` (${mark.count} marked)`}
             </button>
@@ -227,7 +261,7 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
             )}
             <button type="button" title="Pick another language for the colours" onClick={() => setPicking(true)} className={ITEM}>
               {languageName(languageId)}
-            </button>
+            </button></>}
             <span className="flex h-full items-center px-1.5 max-md:hidden">{sizeText(view.sizeBytes)}</span>
           </>,
           tools.status,
@@ -235,6 +269,20 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
       {picking && model && <Palette label="Pick a language" hint="Name of a language" rows={languages().map((l) => ({ id: l.id, text: l.name, end: l.id === languageId ? "Now" : undefined }))} pick={(id) => (monaco.editor.setModelLanguage(model, id), setLanguage({ model, id }))} onClose={() => setPicking(false)} />}
     </>
   );
+}
+
+/** What is in the editor now, a moment after the last letter. */
+function useText(model: monaco.editor.ITextModel | undefined): string | null {
+  const [got, setGot] = useState<{ model: monaco.editor.ITextModel; text: string } | null>(null);
+  useLayoutEffect(() => {
+    if (!model) return setGot(null);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = () => !model.isDisposed() && setGot({ model, text: model.getValue() });
+    read();
+    const off = model.onDidChangeContent(() => (clearTimeout(timer), (timer = setTimeout(read, 250))));
+    return () => (off.dispose(), clearTimeout(timer));
+  }, [model]);
+  return got !== null && got.model === model ? got.text : null;
 }
 
 const languages = () => [...new Map(monaco.languages.getLanguages().map((l) => [l.id, { id: l.id, name: languageName(l.id) }])).values()].sort((a, b) => a.name.localeCompare(b.name));

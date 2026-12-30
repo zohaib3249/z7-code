@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, openSync, readdirSync, readSync, realpathSync, statSync, type Stats } from "node:fs";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { closeSync, createReadStream, existsSync, openSync, readdirSync, readSync, realpathSync, statSync, type Stats } from "node:fs";
+import { basename, dirname, extname, join, relative, sep } from "node:path";
+import { Readable } from "node:stream";
 import type { Hono } from "hono";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
-import type { FileHit, FileRow, FileView, FolderView } from "../../../shared/work.ts";
+import type { ArchiveEntry, FileHit, FileRow, FileView, FolderView } from "../../../shared/work.ts";
 import { imageType } from "../chats/attachments.ts";
 import { type ChatStore, threadNotFound } from "../chats/store.ts";
 import type { Copy } from "../git/branches.ts";
@@ -13,6 +14,7 @@ import { NO_SECRETS } from "../git/snapshots.ts";
 import { AppError } from "../lib/errors.ts";
 import { isPlainFolder } from "../lib/folders.ts";
 import { isSecretPath } from "../tools/guards.ts";
+import { entriesOf, readEntry } from "./archives.ts";
 
 const MAX_ROWS = 2000;
 const MAX_TEXT = 1024 * 1024;
@@ -67,13 +69,13 @@ export class ChatFiles {
     if (at.stat.isDirectory()) return { state: "folder", sizeBytes: 0 };
     if (isSecretPath(path) || isSecretPath(at.real)) return { state: "secret", sizeBytes };
     // A pipe or a device would never end.
-    if (!at.stat.isFile()) return { state: "binary", sizeBytes: 0 };
+    if (!at.stat.isFile()) return { state: "binary", version: "", sizeBytes: 0 };
     const bytes = readStart(at.real, MAX_TEXT);
     if (bytes === null) return { state: "gone", sizeBytes: 0 };
     const version = createHash("sha256").update(bytes).update(`${at.stat.size} ${at.stat.mtimeMs}`).digest("hex").slice(0, 24);
     if (imageType(bytes) !== null && sizeBytes <= MAX_IMAGE) return { state: "image", url: `/api/chat-file?${new URLSearchParams({ chat: threadId, path, v: version }).toString()}`, version, sizeBytes };
     const text = decode(bytes, sizeBytes > bytes.length);
-    if (text === null) return { state: "binary", sizeBytes };
+    if (text === null) return { state: "binary", version, sizeBytes };
     return { state: "text", ...text, version, sizeBytes, cut: sizeBytes > bytes.length };
   }
 
@@ -84,6 +86,21 @@ export class ChatFiles {
     const bytes = at === null || at === "outside" ? null : readStart(at.real, MAX_IMAGE);
     const type = bytes && imageType(bytes);
     return bytes && type ? { bytes, type } : null;
+  }
+
+  /** Any file but one with secrets, where it really is. Null = there is none to give. */
+  raw(threadId: string, path: string): { real: string; sizeBytes: number } | null {
+    const found = this.root(threadId);
+    const at = found.state === "ready" ? this.locate(found.root, path) : null;
+    if (at === null || at === "outside" || !at.stat.isFile() || isSecretPath(path) || isSecretPath(at.real)) return null;
+    return { real: at.real, sizeBytes: at.stat.size };
+  }
+
+  async archive(threadId: string, path: string): Promise<{ entries: ArchiveEntry[]; more: number }> {
+    const at = this.raw(threadId, path);
+    if (at === null) throw new AppError("not_found", "This file is no longer there.");
+    const { entries, more } = await entriesOf(at.real);
+    return { entries, more };
   }
 
   async search(threadId: string, query: string, where: "name" | "text"): Promise<{ hits: FileHit[]; more: boolean }> {
@@ -307,7 +324,39 @@ function decode(bytes: Buffer, cut: boolean): { text: string; guessed: boolean }
   }
 }
 
+const PLAYS: Record<string, string> = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/mp4", webm: "video/webm", ogv: "video/ogg", mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg", flac: "audio/flac" };
+const MAX_INSIDE = 60 * 1024 * 1024;
+
 export function registerFileRoutes(app: Hono, files: ChatFiles): void {
+  // The bytes of any file, for the viewers of the page and for saving a copy. Never as a page of its own: it could be anybody's.
+  app.get("/api/raw-file", async (c) => {
+    const [path, entry] = [c.req.query("path") ?? "", c.req.query("entry")];
+    const name = basename(entry ?? path);
+    const headers: Record<string, string> = {
+      "content-type": PLAYS[extname(name).slice(1).toLowerCase()] ?? "application/octet-stream",
+      "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (s) => `%${s.charCodeAt(0).toString(16).toUpperCase()}`)}`,
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+      "cache-control": "private, no-cache",
+    };
+    try {
+      const found = files.raw(c.req.query("chat") ?? "", path);
+      if (!found || (entry !== undefined && isSecretPath(entry))) return c.text("This file is no longer there, or it is kept closed because it may hold passwords.", 404);
+      if (entry !== undefined) return c.body(new Uint8Array(await readEntry(found.real, entry, MAX_INSIDE)), 200, headers);
+      const size = found.sizeBytes;
+      const range = /^bytes=(\d*)-(\d*)$/.exec(c.req.header("range") ?? "");
+      const from = !range || (range[1] === "" && range[2] === "") ? 0 : range[1] === "" ? Math.max(0, size - Number(range[2])) : Number(range[1]);
+      const to = !range || range[1] === "" || range[2] === "" ? size - 1 : Math.min(size - 1, Number(range[2]));
+      if (range && (from >= size || from > to)) return c.body(null, 416, { "content-range": `bytes */${size}` });
+      const all = { ...headers, "accept-ranges": "bytes", "content-length": String(size === 0 ? 0 : to - from + 1), ...(range ? { "content-range": `bytes ${from}-${to}/${size}` } : {}) };
+      if (size === 0) return c.body(null, 200, all);
+      return c.body(Readable.toWeb(createReadStream(found.real, { start: from, end: to })) as ReadableStream, range ? 206 : 200, all);
+    } catch (err) {
+      if (err instanceof AppError) return c.text(err.message, 409);
+      console.error("a file could not be given to the page", err);
+      return c.text("This file could not be read. Try again.", 500);
+    }
+  });
   app.get("/api/chat-file", (c) => {
     let found: ReturnType<ChatFiles["image"]> = null;
     try {

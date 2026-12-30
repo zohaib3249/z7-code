@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { accessSync, chmodSync, closeSync, constants, fsyncSync, lstatSync, mkdirSync, openSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync, type Stats } from "node:fs";
+import { accessSync, chmodSync, closeSync, constants, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync, type Stats } from "node:fs";
 import { cp } from "node:fs/promises";
 import { basename, dirname, extname, join, sep } from "node:path";
 import type { LineEnds, OpenedFile, SavedFile } from "../../../shared/work.ts";
@@ -9,6 +9,7 @@ import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import { exec } from "../lib/exec.ts";
 import { isSecretPath } from "../tools/guards.ts";
+import { unpackInto } from "./archives.ts";
 import { type ChatFiles, partsOf, readStart } from "./files.ts";
 import { endsOf, MAX_TEXT, plainLines, readText, versionOf, withLineEnds, writeText } from "./textFile.ts";
 
@@ -45,7 +46,7 @@ export class Editing {
     if (seen.state === "secret" ? !secret : seen.state !== "text") return seen as OpenedFile;
     const at = this.at(files.folderOf(threadId), path);
     const { text, encoding, version, cut } = this.textOf(at.real) ?? {};
-    if (text === undefined) return { state: "binary", sizeBytes: at.stat.size };
+    if (text === undefined) return { state: "binary", version: "", sizeBytes: at.stat.size };
     return { state: "text", text: plainLines(text), version: version!, sizeBytes: at.stat.size, older: encoding === "windows-1252", ends: endsOf(text), readOnly: cut ? "cut" : this.isArchived(threadId) ? "archived" : mayWrite(at.real) ? null : "rights", secret: seen.state === "secret" };
   }
 
@@ -139,6 +140,41 @@ export class Editing {
       this.changed(threadId, folder + copy);
     }
     return { path: folder + copy };
+  }
+
+  /** A zip, rar, 7z or the like. It is unpacked out of sight first, so what fails half way leaves nothing, and nothing that is there is replaced. */
+  async unpack(threadId: string, path: string, own: boolean): Promise<{ path: string; folder: boolean; skipped: number }> {
+    const root = this.writable(threadId);
+    const at = this.at(root, path);
+    if (!at.stat.isFile()) throw new AppError("not_found", GONE);
+    if (isSecretPath(path)) throw new AppError("conflict", "This file is kept closed because it may hold passwords. Unpack it with another program.");
+    const name = basename(path);
+    const folder = path.slice(0, path.length - name.length);
+    const base = name.replace(/(\.(tar|cpio))?\.[a-z0-9]+$/i, "") || "Unpacked";
+    const beside = dirname(this.there(root, path).full);
+    const stage = join(beside, `.z7-${randomUUID()}.unpacking`);
+    attempt(() => mkdirSync(stage), base);
+    try {
+      const { skipped } = await unpackInto(at.real, stage);
+      const names = readdirSync(stage);
+      if (names.length === 0) throw new AppError("conflict", skipped > 0 ? "Nothing in this archive was safe to unpack, so nothing was made." : "This archive is empty.");
+      if (!own) {
+        const there = names.find((n) => this.spot(root, folder + n, false).taken);
+        if (there !== undefined) throw new AppError("conflict", `There is already something called “${there}” here. Unpack it into its own folder instead.`);
+        for (const n of names) attempt(() => renameSync(join(stage, n), join(beside, n)), n);
+        this.changed(threadId, ...names.map((n) => folder + n));
+        return { path: folder + names[0]!, folder: statSync(join(beside, names[0]!)).isDirectory(), skipped };
+      }
+      let made = base;
+      for (let n = 2; this.spot(root, folder + made, false).taken; n++) made = `${base} ${n}`;
+      // One folder of the same name in it: that one is meant.
+      const inner = names.length === 1 && names[0] === base && statSync(join(stage, base)).isDirectory() ? join(stage, base) : stage;
+      attempt(() => renameSync(inner, join(beside, made)), made);
+      this.changed(threadId, folder + made);
+      return { path: folder + made, folder: true, skipped };
+    } finally {
+      rmSync(stage, { recursive: true, force: true });
+    }
   }
 
   async trash(threadId: string, ...paths: string[]): Promise<void> {

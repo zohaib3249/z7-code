@@ -3,6 +3,7 @@ import type { WorkFile } from "../../../../shared/protocol.ts";
 import { sizeText } from "../../logic/artifacts.ts";
 import { tabNames, type Desk, type Doc, type Group } from "../../logic/desk.ts";
 import { nameOf } from "../../logic/tree.ts";
+import { rawHref, viewerOf } from "../../logic/viewer.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Blank, Button, Dialog, ErrorText, IconButton, Popover, type MenuItem } from "../bits.tsx";
 import { Icon } from "../icons.tsx";
@@ -12,6 +13,9 @@ import { TextFile } from "./editor.ts";
 import { FileKind } from "./FileKind.tsx";
 import { gitKind, KIND, TONE } from "./Tree.tsx";
 import type { monaco } from "./monaco.ts";
+import { SaveCopy } from "./view/parts.tsx";
+import { ViewFile } from "./view/View.tsx";
+import Archive from "./view/Archive.tsx";
 
 const CLOSED = {
   binary: ["This file has no text", "It is made for a program, not for reading."],
@@ -273,6 +277,39 @@ function Shown({ desk, threadId, at, doc, git, archived, waiting, tools }: { des
         <Button onClick={() => desk.showSecret(path)}>Show it</Button>
       </Blank>
     );
+  const viewer = viewerOf(path);
+  // Some PDFs are nothing but letters. Nobody wants to read those.
+  if (view.state === "binary" || (view.state === "text" && viewer === "pdf" && view.text.startsWith("%PDF"))) {
+    const source = { name: nameOf(path), href: rawHref(threadId, path, view.version), sizeBytes: view.sizeBytes };
+    return (
+      <>
+        <PathLine
+          path={path}
+          reveal={tools.reveal}
+          end={
+            <>
+              <span className="px-1.5">{sizeText(view.sizeBytes)}</span>
+              {viewer !== null && (
+                <a href={source.href} download={source.name} className="flex h-full items-center px-1.5 hover:bg-hover hover:text-ink">
+                  Save a copy
+                </a>
+              )}
+            </>
+          }
+        />
+        {viewer === "archive" ? (
+          <Archive key={path} client={tools.client} threadId={threadId} path={path} version={view.version} source={source} locked={archived} reveal={tools.reveal} />
+        ) : viewer !== null ? (
+          <ViewFile key={path} client={tools.client} threadId={threadId} path={path} source={source} />
+        ) : (
+          <Blank title={CLOSED.binary[0]!}>
+            <p className="text-quiet">{CLOSED.binary[1]}</p>
+            <SaveCopy href={source.href} name={source.name} />
+          </Blank>
+        )}
+      </>
+    );
+  }
   if (view.state !== "text")
     return (
       <Blank title={CLOSED[view.state][0]!}>

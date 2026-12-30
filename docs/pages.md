@@ -399,6 +399,13 @@ Built with Monaco (the editor inside VS Code, MIT) in our own look; no whole VS 
   the user only, never sent to the chat; read-only files; names that differ in case only; folder of 50,000 files; server
   away with unsaved text (kept in the browser); chat archived or its copy gone; quit with a program running in the terminal;
   only our own page may open the terminal or write files (origin check, and test it).
+- **Files that are not just text** (30 Dec, asked for by the user; `logic/viewer.ts` picks by the ending, `ui/code/view/` shows): tables (xlsx, xls, ods, csv …),
+  PDF, Word, slides (words and pictures only), Markdown, HTML, SVG, notebooks, video, sound, pictures. Each viewer is loaded with the first file of its kind.
+  - What is text too has "View | Text", kept per kind; HTML begins with Text, the others with View. View shows unsaved text; going to a line opens Text.
+  - Nothing in a file runs and nothing is loaded from the web. The bytes come from `/api/raw-file`, never for files with passwords or keys.
+  - Tables show values as formatted and formulas, no colours or charts, up to 100,000 rows; in a CSV "007" stays "007". Old .doc and .ppt can't be shown: "Save a copy".
+  - **Archives** (`workspace/archives.ts`, by `bsdtar`, there on every Mac, on Linux from `libarchive-tools`): click to look inside, unpack with the buttons or a right click.
+    Never replaces anything; links that lead out and `.git` folders are left out and counted. Edge: with a password, damaged, no room, tool missing.
 - Phone width: tree and editor one at a time; the terminal takes the place of all else until it is hidden.
 - Quick to open: the page and then the editor are loaded in the background once the chat is shown. The tree and the terminal wait neither
   for the editor nor for what git says is different.

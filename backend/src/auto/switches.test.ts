@@ -22,7 +22,7 @@ function home(t: TestContext, agent = "lead", askMs = 5_000, make?: (s: () => Sw
   let runs: RunManager;
   let switches: Switches;
   const chats = new Chats({ store: h.store, team: h.team, runs: () => runs } as never);
-  const open = () => (switches = new Switches({ askMs, changes: h.team.changes, db: h.db, store: h.store, bus: h.bus, agents: h.team.agents, chats: () => chats, runs: () => runs }));
+  const open = () => (switches = new Switches({ askMs, quiet: () => h.team.settings.get().noQuestions, changes: h.team.changes, db: h.db, store: h.store, bus: h.bus, agents: h.team.agents, chats: () => chats, runs: () => runs }));
   open();
   runs = new RunManager({ db: h.db, store: h.store, stream: h.stream, skillsFor: (th) => h.team.skillsFor(th), folderFor: async () => ({ path: folder, notes: [] }), provider: make?.(() => switches, h) ?? fake });
   t.after(() => runs.shutdown());
@@ -44,6 +44,15 @@ function home(t: TestContext, agent = "lead", askMs = 5_000, make?: (s: () => Sw
   };
 }
 const answering = (h: ReturnType<typeof home>, text: RegExp) => until(() => h.fake.sessions.some((s) => !s.closed && text.test(s.current?.text ?? "")), String(text)).then(() => h.fake.sessions.find((s) => !s.closed && text.test(s.current?.text ?? ""))!);
+
+test("with questions switched off nobody is asked and nothing switches", async (t) => {
+  const h = home(t);
+  h.team.settings.update({ noQuestions: true });
+  await h.send("Plan it");
+  await answering(h, /Plan it/);
+  assert.match(await h.to("planner", { say: null }), /switched questions off/);
+  assert.deepEqual([h.switches().view(h.id), h.switches().waits(h.id), h.agent()], [null, false, ["lead", "Team"]]);
+});
 
 test("with a yes the other one takes over when the answer ends, goes on by itself, and a message that waits comes after it", async (t) => {
   const h = home(t);

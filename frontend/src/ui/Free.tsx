@@ -9,15 +9,16 @@ export function useFree(client: WsClient): "all" | "passwords" | null {
   return s?.allowAll ? "all" : s?.seeSecrets ? "passwords" : null;
 }
 
-/** In sight wherever something is written to an agent, as long as they are held back less than usual. */
+/** In sight wherever something is written to an agent, as long as they are held back less than usual or don't ask. */
 export function FreeMark({ client }: { client: WsClient }) {
   const free = useFree(client);
-  if (free === null) return null;
-  return (
-    <Link href={settingsHref("general")} title="Change it in Settings" className="text-ask underline underline-offset-2">
-      {free === "all" ? "Agents may do everything" : "Agents may see passwords"}
+  const quiet = useAnswer(client, "settings.get", {}, ["settings"]).data?.settings.noQuestions === true;
+  const words = [free === "all" ? "Agents may do everything" : free === "passwords" ? "Agents may see passwords" : null, quiet ? "Agents don’t ask questions" : null].filter((w) => w !== null);
+  return words.map((w) => (
+    <Link key={w} href={settingsHref("general")} title="Change it in Settings" className="text-ask underline underline-offset-2">
+      {w}
     </Link>
-  );
+  ));
 }
 
 /** On a page about what agents may do, when that does not count now. */

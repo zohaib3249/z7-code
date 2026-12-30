@@ -8,6 +8,7 @@ import { CheckRow, Section, useSave } from "./bits.tsx";
 export function FreeSection({ client, settings }: { client: WsClient; settings: Settings }) {
   const passwords = useSave(client);
   const all = useSave(client);
+  const quiet = useSave(client);
   const [asks, setAsks] = useState<"seeSecrets" | "allowAll" | null>(null);
   const turn = (key: "seeSecrets" | "allowAll", on: boolean) => (on ? setAsks(key) : void (key === "allowAll" ? all : passwords).save({ [key]: false }));
   return (
@@ -26,6 +27,13 @@ export function FreeSection({ client, settings }: { client: WsClient; settings: 
         on={settings.allowAll}
         saver={all}
         onChange={(on) => turn("allowAll", on)}
+      />
+      <CheckRow
+        title="Agents don’t ask questions"
+        about={settings.noQuestions ? `They decide everything themselves, get help from another agent when it is hard, and tell you at the end what they decided. ${settings.allowAll ? "" : "What needs your OK is left out. "}Your limits and “Stop for me” still count.` : "Off: they ask you when something is open that only you know, and wait for your answer"}
+        on={settings.noQuestions}
+        saver={quiet}
+        onChange={(on) => void quiet.save({ noQuestions: on })}
       />
       {asks === "seeSecrets" && (
         <Confirm title="Let agents see passwords?" yes="Let them see passwords" work={() => client.request("settings.update", { patch: { seeSecrets: true } })} onClose={() => setAsks(null)}>

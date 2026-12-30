@@ -107,10 +107,10 @@ test("not for ever: so many times in an answer, so many questions; not one that 
 });
 
 /** As `home`, with all it takes to write while one works. */
-async function working(t: TestContext, answerMs?: number) {
+async function working(t: TestContext, answerMs?: number, quiet = () => false) {
   const h = await home(t);
   h.helpers.close();
-  const desk = new HelperDesk({ db: h.db, store: h.store, bus: h.bus, changes: h.team.changes, rulesOf: () => 0, runs: () => h.runs, ...(answerMs === undefined ? {} : { answerMs }) });
+  const desk = new HelperDesk({ quiet, db: h.db, store: h.store, bus: h.bus, changes: h.team.changes, rulesOf: () => 0, runs: () => h.runs, ...(answerMs === undefined ? {} : { answerMs }) });
   desk.start();
   t.after(() => desk.close());
   h.a.busy = true;
@@ -177,7 +177,8 @@ test("a word of the user or their Stop lets one go on that waits for the main ag
 });
 
 test("two may overlap when one only reads; else the user says so; where nobody is there it waits", async (t) => {
-  const h = await working(t);
+  let quiet = false;
+  const h = await working(t, undefined, () => quiet);
   const uses = { planner: ["read"], reviewer: ["read"], coder: ["read", "change", "commands"], "ui-designer": ["read", "change"], tester: ["read", "commands"] };
   h.db.prepare("UPDATE threads SET agent_snapshot_json = ? WHERE id = ?").run(JSON.stringify({ name: "lead", title: "Team", helpers: Object.entries(uses).map(([name, u]) => ({ name, title: name[0]!.toUpperCase() + name.slice(1), uses: u })) }), h.threadId);
   const call = (name: string, helper: string | null = null) => ({ tool: "Agent", input: { subagent_type: name, description: "Refund tests: run them" }, cwd: "/", helper, callId: `try-${name}` });
@@ -192,6 +193,9 @@ test("two may overlap when one only reads; else the user says so; where nobody i
   assert.match(asked.reason, /^coder: [\w -]+ still works\. Tester: Refund tests may see work that is only half done\./i);
   assert.equal(h.desk.asksFirst(h.threadId, call("tester", "coder")), null, "one that another agent starts waits for nobody");
   assert.equal(blocked("tester"), null, "it is asked, not refused");
+  quiet = true;
+  assert.match(blocked("tester")!, /^Blocked: coder: [\w -]+ still works/i, "with questions switched off it waits too");
+  quiet = false;
   h.db.prepare("UPDATE runs SET source = 'schedule' WHERE thread_id = ?").run(h.threadId);
   assert.match(blocked("tester")!, /^Blocked: coder: [\w -]+ still works/i);
   assert.equal(blocked("reviewer"), null);

@@ -48,6 +48,8 @@ export interface Settings {
   seeSecrets: boolean;
   /** Nothing is asked or refused any more: every guardrail, card and level is off. It includes `seeSecrets`. */
   allowAll: boolean;
+  /** Agents never ask and never wait: they decide alone, see `runs/noQuestions.ts`. */
+  noQuestions: boolean;
   /** Other programs than Claude that chats may work with. */
   otherPrograms: ProviderId[];
   /** Models that are not offered in chats, and those the user added; both by the id a chat keeps. */

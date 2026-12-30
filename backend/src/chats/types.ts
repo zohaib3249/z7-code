@@ -198,6 +198,8 @@ export interface QuestionPayload {
   /** What was picked, by question. Null until answered. */
   answers: Record<string, string[]> | null;
   text: string | null;
+  /** The user switched questions off, so nobody was asked: `text` says so. */
+  notAsked?: true;
 }
 
 /** Payload of `subagent` items: a helper Claude called. What it says and does are the items with it as their parent. */

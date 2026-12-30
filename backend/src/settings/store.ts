@@ -134,6 +134,7 @@ const CHECKS: { [K in Key]: Check<Settings[K]> } = {
   rawContext: yesNo,
   seeSecrets: yesNo,
   allowAll: yesNo,
+  noQuestions: yesNo,
   otherPrograms: (value) => {
     if (!Array.isArray(value) || value.some((v) => v === "claude" || !PROVIDER_IDS.includes(v as ProviderId))) throw bad("Pick one of the programs in the list.");
     return [...new Set(value as ProviderId[])];
@@ -189,6 +190,7 @@ export class SettingsStore {
       rawContext: false,
       seeSecrets: false,
       allowAll: false,
+      noQuestions: false,
       otherPrograms: [],
       hiddenModels: [],
       ownModels: [],

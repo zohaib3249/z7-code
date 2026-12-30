@@ -34,6 +34,8 @@ export class Agreements {
     const leftOut: string[] = [];
     for (const item of this.deps.store.notedItems(threadId, [AGREE, LEAVE_OUT])) {
       if (item.type === "user_input_request") {
+        // What the agent made of it, it notes itself.
+        if ((item.payload as QuestionPayload).notAsked) continue;
         for (const row of answersOf(item as Item<QuestionPayload>)) rows.set(keyOf(row.question), row);
         continue;
       }

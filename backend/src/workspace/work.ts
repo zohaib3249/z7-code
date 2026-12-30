@@ -142,6 +142,7 @@ export function createWork({ db, store, team, dataDir, ghPath, claudePath, trash
   const asks = new Asks({ db, store, team });
   const elsewhere = new Elsewhere({ store, github, access, branches, settings, dataDir, map: team.repoMap, beside: () => team.beside() });
   // The folder with its long texts can be new since its process began.
+  asks.quiet = () => settings.get().noQuestions;
   asks.readable = (threadId, path) => elsewhere.readable(threadId, path) || realPath(path).startsWith(realPath(longTextsOf(dataDir, threadId)) + sep);
   // The guardrails of a repo inside hold for its files, wherever the chat has them.
   team.guard.rootsOf = (path) => {

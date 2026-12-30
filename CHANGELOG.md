@@ -14,6 +14,8 @@ What is new in each version of Z7 Code, the newest first.
 - **See whole files in changes and pull requests.** Press “lines not changed” to open them, 20 at a time or all, or show the whole file with one button. Pull requests can stand before and after side by side.
 - **Changes in the editor.** The path line says how many changes a file has. Press it, or a mark beside the lines, to see the old lines right above the new ones, go from change to change, undo one, or compare the whole file.
 
+- **Agents don’t ask questions.** A new switch in Settings › General. With it on, agents decide what is open themselves, get help from another agent when it is hard, and work on without waiting for you. One that asks anyway is told to decide, and at the end they say what they decided. What needs your OK is left out, unless agents may do everything. It counts from your next message in each chat.
+
 ### Better
 
 - **Chats can work at the same time in one folder.** Two chats on the same branch share a folder, so the second one waits. Now you are asked if both may work there, and told that you then can’t tell which agent made which change.

@@ -166,17 +166,18 @@ you allow.
 An agent also stops and asks you after 30 minutes of work in one chat. On the page Limits you can change that, and set a percent of
 Claude's 5-hour or weekly limit where all agents stop once.
 
-### Three switches in Settings › General
+### Four switches in Settings › General
 
 | Switch | Off (as it comes) | On |
 |---|---|---|
 | Agents may see passwords | Files like `.env` are closed. Passwords the app knows show to agents as `(hidden)`, also in what a command prints | Agents can open those files and see what is in them |
 | Agents may do everything | Everything above holds | Nothing is asked or stopped, passwords included. Still held: chats that only look, your limits, and the saved sign-ins and data of Z7 Code itself |
+| Agents don’t ask questions | Agents ask when something is open that only you know, and wait | They decide themselves, get a second view from another agent when it is hard, and say at the end what they decided. What needs your OK is left out, unless agents may do everything. Your limits, and what you picked under “Stop for me”, still stop them |
 | Show the raw context in chats | Below a chat you see what it was given at the start | Below a chat you can open all the model has in view, word for word |
 
 With everything allowed, a chat without a repo can change files and run commands too, unless its mode only looks.
 
-While one of the first two is on, it says so below every chat. They can only be turned on at the computer, not from a phone.
+While one of the first three is on, it says so below every chat. The first two can only be turned on at the computer, not from a phone.
 The app knows the passwords in the secret files of the chat's repos, in its own environment, and those that look like a known kind
 of key. Any other password in what an agent reads is not hidden.
 

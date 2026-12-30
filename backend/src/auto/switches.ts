@@ -11,6 +11,7 @@ import type { ChatEvent, Thread } from "../chats/types.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import type { RunManager } from "../runs/RunManager.ts";
+import { NO_SWITCH } from "../runs/noQuestions.ts";
 import { APP_SAYS } from "../runs/userWrites.ts";
 import type { Agents } from "../skills/agents.ts";
 import { LEAD } from "../skills/builtin.ts";
@@ -49,7 +50,7 @@ interface Open {
  * if the user had picked it, and goes on by itself in the same conversation.
  */
 export class Switches {
-  private readonly deps: { db: DatabaseSync; store: ChatStore; bus: ChatBus; changes: Changes; agents: Pick<Agents, "list">; chats: () => Pick<Chats, "set">; runs: () => Pick<RunManager, "dispatch">; askMs?: number };
+  private readonly deps: { db: DatabaseSync; store: ChatStore; bus: ChatBus; changes: Changes; agents: Pick<Agents, "list">; chats: () => Pick<Chats, "set">; runs: () => Pick<RunManager, "dispatch">; askMs?: number; /** The user switched questions off. */ quiet?: () => boolean };
   private readonly open = new Map<string, Open>();
 
   constructor(deps: Switches["deps"]) {
@@ -129,6 +130,8 @@ export class Switches {
     if (kept.no) throw new OwnToolError("The user was asked and it stays as it is. Go on with the work, and don't suggest it again before their next message.");
     if (kept.used >= MOST_SWITCHES) throw new OwnToolError("This chat switched often enough for one message. Finish it yourself, or say what is open and end your answer.");
     if (kept.next !== null || this.open.has(threadId)) throw new OwnToolError("One switch at a time. End your answer now if the user agreed to one.");
+
+    if (this.deps.quiet?.() === true) return NO_SWITCH;
 
     const now = titleOf(thread);
     const yes = await this.asks(threadId, { id: randomUUID(), agent: agent?.title ?? null, mode, now, why: given.why.trim().slice(0, 300) }, signal);

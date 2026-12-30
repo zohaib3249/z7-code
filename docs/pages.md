@@ -234,6 +234,11 @@ chat / No, Stop.
     and the same for an agent that waits for its own (asked for by the user on 30 Dec; `main.rests`, `threads.waits_json`).
   At most 3 wakes, 3 questions and 6 messages per agent in one answer; an answer to a question always gets through. Not between two helpers, and
   not to other chats. The main agent doesn't write to one that the user stopped. What an agent writes is never the user's yes.
+- **Agents don't ask questions** (asked for by the user on 30 Dec; `runs/noQuestions.ts`; switch in Settings, General): each message then says to decide
+  alone, with a second view from another agent where it is hard, and to work to the end. A question that is asked anyway is answered at once with
+  "decide yourself" and stands in the chat as not asked. What needs an OK is refused (guardrails don't open by it), no switch of agent is
+  suggested, no card for the app's buttons comes, and an answer that ends with a question goes on once, but not in a brainstorm. Still asked:
+  limits, "Stop for me" of a chat, and whether two chats may work in one folder.
 - **Checklist** (tab on the right, in every chat, also without a repo; asked for by the user on 23 Dec; `checklist/checklist.ts`): one list
   per chat over all its answers. It is Claude Code's own list, seen by the app; the points of helpers are left out, the steps of a plan are the
   first points. The user adds, rewords, moves, ticks, leaves out, deletes and comments. Claude gets each change once: before its next step,

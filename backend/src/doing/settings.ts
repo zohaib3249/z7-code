@@ -48,6 +48,7 @@ export const BY_HAND_ONLY = {
   teamRepo: "gives agents more",
   seeSecrets: "gives agents more",
   allowAll: "gives agents more",
+  noQuestions: "gives agents more",
   rawContext: "only for the user to look at",
   dropFlagged: "hides what Claude's safety check said",
   workingFolder: "a folder is picked on its page",

@@ -1,3 +1,4 @@
+import { NOT_ASKED } from "../runs/noQuestions.ts";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { DoStep, DoView, FoundChat } from "../../../shared/doing.ts";
@@ -33,6 +34,8 @@ export interface DoingDeps {
   runs: () => Pick<RunManager, "dispatch">;
   /** The user lets agents do everything, so nothing is asked. */
   free?: () => boolean;
+  /** The user switched questions off: no card. */
+  quiet?: () => boolean;
   /** For tests. */
   list?: readonly (typeof LIST)[number][];
   waits?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -122,6 +125,7 @@ export class Doing {
       return end.state === "done" ? `Done, and the user sees it as a line in the chat: ${end.steps.map((s) => s.said).join(" ")}` : `It did not work: ${end.steps.find((s) => s.state === "failed")?.said}`;
     }
     if (this.deps.free?.() === true) return this.atOnce(view, before);
+    if (this.deps.quiet?.() === true) throw wrong(NOT_ASKED);
     // Two cards at once would let a yes to the first change what the second one shows.
     for (const old of this.views("'asked'", threadId)) {
       this.deps.decisions.close(old.id, OTHER);

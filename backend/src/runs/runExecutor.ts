@@ -1,3 +1,4 @@
+import { DECIDE, DECIDED_TEXT, NO_QUESTIONS, NOT_ASKED } from "./noQuestions.ts";
 import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -330,7 +331,7 @@ async function answer(begun: Run, handle: RunHandle, timeline: Timeline, { store
   if (!started) plans?.began(run);
   // What belongs to tools of the app that only Claude has.
   const withTools = providerOf(run.model) === "claude";
-  const notes = [cutOffNote(run, store), snapshots?.undoneNote(run), await snapshots?.changedNote(run, folder), ...(withTools ? [await plans?.note(run, started, folder)] : []), autoNote?.(run, started !== undefined), ...(withTools ? [shorten ? null : skillsNamed?.(run.threadId, text, skills?.openSkill), shorten ? null : decided?.(run.threadId, text)] : []), shorten ? null : remembered?.(run.threadId, text)].flatMap((n) => (n ? [`${n}\n\n`] : [])).join("");
+  const notes = [cutOffNote(run, store), snapshots?.undoneNote(run), await snapshots?.changedNote(run, folder), ...(withTools ? [await plans?.note(run, started, folder)] : []), autoNote?.(run, started !== undefined), asks?.quiet() && !shorten ? NO_QUESTIONS : null, ...(withTools ? [shorten ? null : skillsNamed?.(run.threadId, text, skills?.openSkill), shorten ? null : decided?.(run.threadId, text)] : []), shorten ? null : remembered?.(run.threadId, text)].flatMap((n) => (n ? [`${n}\n\n`] : [])).join("");
   if (signal.aborted) return null;
   if (handle.stopped.aborted) return STOPPED;
   if (handle.paused) return "again";
@@ -383,6 +384,10 @@ async function answer(begun: Run, handle: RunHandle, timeline: Timeline, { store
       const questions = questionsOf(e.tool, e.input);
       if (questions !== null && asks) {
         if (questions.length === 0) return void session.answer(e.requestId, false, "There was no question in it.");
+        if (asks.quiet()) {
+          timeline.notAsked(e, questions, e.helper === null ? null : (skills?.agent?.helpers.find((h) => h.name === e.helper)?.title ?? e.helper));
+          return void session.answer(e.requestId, true, undefined, answeredInput(e.tool, e.input, questions, {}, DECIDE));
+        }
         timeline.question(e, questions, e.helper === null ? null : (skills?.agent?.helpers.find((h) => h.name === e.helper)?.title ?? e.helper), asks);
         asking.set(e.requestId, e);
         return status("waiting");
@@ -390,6 +395,8 @@ async function answer(begun: Run, handle: RunHandle, timeline: Timeline, { store
       const about = asks?.look(run.threadId, e, skills?.agent ?? null);
       if (about === null) return void session.answer(e.requestId, true);
       if (about && "refuse" in about) return void session.answer(e.requestId, false, about.refuse);
+      // A limit is the user's own stop, so that is still asked.
+      if (about && !about.limit && asks?.quiet()) return void session.answer(e.requestId, false, NOT_ASKED);
       timeline.asked(e, again, about, asks);
       asking.set(e.requestId, e);
       status("waiting");
@@ -679,6 +686,11 @@ class Timeline {
     } catch (err) {
       console.error(`could not store that run ${this.run.id} asks something`, err);
     }
+  }
+
+  /** It only stands in the chat, and waits for nobody. */
+  notAsked({ requestId }: AskEvent, questions: Question[], helper: string | null): void {
+    this.writeAll([...this.items.question(requestId, { questions, helper, decisionId: "", answers: null, text: null, notAsked: true }), ...this.items.questionAnswered(requestId, {}, DECIDED_TEXT)]);
   }
 
   questionAnswered(requestId: string, answers: Record<string, string[]>, text: string | null): void {

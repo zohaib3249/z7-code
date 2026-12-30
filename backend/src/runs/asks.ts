@@ -47,6 +47,8 @@ export class Asks {
   private readonly team: Pick<Team, "guard" | "decisions" | "changes">;
   /** Where a chat may read without a card, outside of its own folder. */
   readable: (threadId: string, path: string) => boolean = () => false;
+  /** The user switched questions off. */
+  quiet: () => boolean = () => false;
   /** What a yes for good would be kept as. Open cards don't outlive the app. */
   private readonly keys = new Map<string, string>();
 

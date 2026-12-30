@@ -11,6 +11,7 @@ import { startTestServer } from "../test/wsHarness.ts";
 import { seedThread } from "../test/fixtures.ts";
 import { RunManager } from "./RunManager.ts";
 import { kindOf } from "./kinds.ts";
+import { asksAtEnd, DECIDE, DECIDED_TEXT, NOT_ASKED } from "./noQuestions.ts";
 
 async function setup(t: TestContext, runtimeMode: RuntimeMode = "auto-accept-edits") {
   const s = await startTestServer();
@@ -193,4 +194,40 @@ test("questions of Claude and of a helper: a card in the chat and in the Inbox, 
   assert.equal(store.getThread(threadId)!.runState, "running");
   session.complete("ok");
   await ended(runId);
+});
+
+test("questions switched off: every one is answered at once, what needs an OK is refused, nothing waits; a limit still asks", async (t) => {
+  const { ask, cards, team, store, threadId, ended } = await setup(t);
+  team.settings.update({ noQuestions: true });
+  const { runId, session } = await ask("go");
+  const first = session.current!.text;
+  session.askFor("q1", "AskUserQuestion", { questions: [{ question: "Which rows?", header: "Rows", options: [{ label: "All", description: "" }, { label: "Some", description: "" }], multiSelect: false }] });
+  session.askFor("q2", "mcp__user__ask", { question: "Delete the old table?", choices: "- Yes\n- No" }, { helper: "tester" });
+  assert.deepEqual([session.inputs[0]!.answers, session.inputs[1]!.answer], [{ "Which rows?": DECIDE }, DECIDE]);
+  session.askFor("t1", "Bash", { command: "pnpm add papaparse" });
+  session.askFor("t2", "Bash", { command: "pnpm test" });
+  assert.deepEqual(session.answers.slice(2), [["t1", false, NOT_ASKED], ["t2", true]]);
+  assert.deepEqual([cards(), team.decisions.listOpen(), store.getThread(threadId)!.runState], [[], [], "running"]);
+  const asked = store.getSnapshot(threadId, { window: false })!.items.filter((i) => i.type === "user_input_request") as Item<QuestionPayload>[];
+  assert.deepEqual(asked.map((i) => [i.status, i.payload.text, i.payload.notAsked]), [["resolved", DECIDED_TEXT, true], ["resolved", DECIDED_TEXT, true]], "the chat shows what it wanted to know");
+  team.guard.limits.reached = () => ({ what: "time", limit: 30, used: 30 });
+  session.askFor("t9", "Bash", { command: "pnpm test" });
+  assert.equal(cards()[0]!.payload.title, "This chat used its time. Go on?", "a limit is the user's own stop");
+  session.complete("ok");
+  await ended(runId);
+  team.guard.limits.reached = () => null;
+
+  // Switched in the middle of a chat: each message says how it is.
+  assert.match(first, /switched questions off/);
+  team.settings.update({ noQuestions: false });
+  const next = await ask("and now");
+  assert.doesNotMatch(next.session.current!.text, /switched questions off/);
+  next.session.askFor("t3", "Bash", { command: "pnpm add papaparse" });
+  assert.equal(cards().at(-1)!.payload.title, "Install papaparse?");
+});
+
+test("an answer that ends with a question goes on, but not in a brainstorm", () => {
+  for (const text of ["Done.\n\nShall I push it?", "**Which one do you want?**", "Is this right? \n"]) assert.match(asksAtEnd(text, "auto")!, /Decide it yourself/);
+  for (const text of ["Done.", "Is it slow? No.", "Why?\nBecause of the index.", ""]) assert.equal(asksAtEnd(text, "auto"), null);
+  assert.equal(asksAtEnd("What is it for?", "brainstorm"), null);
 });

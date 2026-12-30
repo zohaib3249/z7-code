@@ -63,6 +63,8 @@ export interface HelperDeps {
   orderOf?: (projectId: string, repo: string) => PartLine["order"];
   runs: () => Pick<RunManager, "dispatch"> & Partial<Pick<RunManager, "tellMain">>;
   answerMs?: number;
+  /** The user switched questions off: one that would be asked about waits instead. */
+  quiet?: () => boolean;
 }
 /** A question that is with the main agent, or on the way. */
 interface Open {
@@ -238,7 +240,7 @@ export class HelperDesk {
 
   /** Nobody is there to be asked. Null = yes. */
   private mayStart(threadId: string, name: string, callId: string | undefined): string | null {
-    const other = (this.deps.store.startedBy(threadId) ?? "user") === "user" ? null : this.unfinished(threadId, name, callId);
+    const other = (this.deps.store.startedBy(threadId) ?? "user") === "user" && this.deps.quiet?.() !== true ? null : this.unfinished(threadId, name, callId);
     return other && `Blocked: ${fullName(other.payload)} still works, and one of the two needs the result of the other. Start this when it is done; you are told then. Until then do something else, or end your turn.`;
   }
 

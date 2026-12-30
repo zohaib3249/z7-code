@@ -27,12 +27,12 @@ test("an agent is named after its work: by the one who starts it, else from what
 });
 
 test("no two in a chat have the same name, and one that is woken keeps its own", () => {
-  const items = new ProviderItems({ id: "r", threadId: "t" }, { titleOf: () => "Coder", people: [{ who: "Refund fix", agentId: "ag1" }, { agentId: "old" }] });
+  const items = new ProviderItems({ id: "r", threadId: "t" }, { titleOf: () => "Coder", people: [{ who: "Refund fix", agentId: "ag1" }, { agentId: "old", task: "Part refund keeps the sale going" }, { agentId: "old", task: "Resume it" }] });
   const say = (id: string, input: object) => fullName(started(items, id, input));
   assert.equal(say("1", { description: "Refund fix: once more" }), "Coder: Refund fix 2");
   assert.equal(say("2", { description: "refund fix: and again" }), "Coder: Refund fix 3");
   assert.equal(say("3", { description: "Parcels: now the tests", wakes: "ag1" }), "Coder: Refund fix");
-  assert.equal(say("4", { description: "Go on", wakes: "old" }), "Coder", "one from before has none");
+  assert.equal(say("4", { description: "Go on", wakes: "old" }), "Coder: Part refund", "one that began without a name gets it from what it began with");
   assert.equal(say("5", { description: "" }), "Coder");
   assert.equal(freeName("A", new Set(["a", "A 2"])), "A 3");
 });

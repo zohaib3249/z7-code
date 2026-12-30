@@ -5,7 +5,7 @@ const MOST_LETTERS = 28;
 /** "Agent 2: ", "Steps 4, 5: ": which one it is, not what it does. */
 const COUNTED = /^(?:agent|step|part|phase|task|helper|round|wave)s?\s*[\d#][\d\s,&.–-]*(?:and\s*\d+\s*)?(?:[:.)–-]\s*|$)/i;
 /** What its kind says already ("Reviewer: …"), or what is true of any work. */
-const DOING = /^(?:please|re-?run|re-?check|re-?view|review|check|test|verify|investigate|look (?:at|into|for|up)|find(?: out)?|fix|finish|implement|build|write|make|do|run|add|update|create|explore|search(?: for)?|analy[sz]e|continue|complete|prove and fix|and|the|an?|all|whole|latest|remaining|how|where|why|what|if|whether)\s+/i;
+const DOING = /^(?:please|resume|go on with|re-?run|re-?check|re-?view|review|check|test|verify|investigate|look (?:at|into|for|up)|find(?: out)?|fix|finish|implement|build|write|make|do|run|add|update|create|explore|search(?: for)?|analy[sz]e|continue|complete|prove and fix|and|the|an?|all|whole|latest|remaining|how|where|why|what|if|whether)\s+/i;
 /** A name doesn't end in one of these. */
 const LOOSE = /\s+(?:and|or|of|for|in|on|at|to|via|with|the|an?|from|by|per|is|are|keeps?|as|into|its?|no|not|&)$/i;
 

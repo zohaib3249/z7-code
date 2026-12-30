@@ -80,7 +80,7 @@ const KEPT = { name: "Rewards", kind: "postgres", stage: "dev", may: "ask", encr
 for (const encrypted of ["only", "never", "offered"] as const) {
   test(`one that was kept before the update connects, to a database that is encrypted ${encrypted}`, { skip }, async () => {
     const db = new DatabaseSync(":memory:");
-    migrate(db, migrations.slice(0, migrations.findIndex((m) => m.includes("local_port"))));
+    migrate(db, migrations.slice(0, migrations.findIndex((m) => String(m).includes("local_port"))));
     db.prepare("INSERT INTO db_connections (id, fields_json, has_password, created_at) VALUES ('a', ?, 0, '')").run(JSON.stringify(KEPT));
     migrate(db);
     const { fields_json } = db.prepare("SELECT fields_json FROM db_connections").get() as { fields_json: string };

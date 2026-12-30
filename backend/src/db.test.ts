@@ -89,7 +89,7 @@ test("a database newer than this build is refused", () => {
 });
 
 test("what waited because of money ends when the limits on it go, and a percent that was reached is empty", () => {
-  const at = migrations.findIndex((m) => m.includes("CREATE TABLE limit_last"));
+  const at = migrations.findIndex((m) => String(m).includes("CREATE TABLE limit_last"));
   const db = new DatabaseSync(":memory:");
   migrate(db, migrations.slice(0, at));
   const now = "2026-12-23T10:00:00.000Z";
@@ -111,5 +111,22 @@ test("what waited because of money ends when the limits on it go, and a percent 
   assert.deepEqual(all("SELECT id, status FROM items ORDER BY id"), ["i pending", "r:money cancelled"]);
   assert.deepEqual(all("SELECT id, status, answered_at IS NULL FROM decisions ORDER BY id"), ["m gone 0", "t open 1"]);
   assert.deepEqual(all("SELECT id, until_json FROM laters ORDER BY id"), ['k {"kind":"times","n":5}', 'l {"kind":"times","n":13}']);
+  db.close();
+});
+
+test("agents from before they had names get one after their work, the same each time they went on", () => {
+  const db = new DatabaseSync(":memory:");
+  const at = migrations.findIndex((m) => typeof m !== "string");
+  migrate(db, migrations.slice(0, at));
+  db.exec("PRAGMA foreign_keys = OFF");
+  const put = (id: number, payload: object) => db.prepare("INSERT INTO items (id, thread_id, run_id, position, type, status, payload_json, created_at, updated_at) VALUES (?, 't', 'r', ?, 'subagent', 'completed', ?, '', '')").run(String(id), id, JSON.stringify(payload));
+  put(1, { agentId: "a", task: "Part refund keeps the sale going" });
+  put(2, { agentId: "a", task: "Resume it" });
+  put(3, { agentId: "b", who: "Silas", task: "Review part refund" });
+  put(4, { agentId: "c", who: "Parcels", task: "Shows them" });
+  put(5, { task: "" });
+  migrate(db, migrations.slice(0, at + 1));
+  const names = db.prepare("SELECT json_extract(payload_json, '$.who') AS who FROM items ORDER BY position").all().map((r) => r.who);
+  assert.deepEqual(names, ["Part refund", "Part refund", "Part refund 2", "Parcels", null]);
   db.close();
 });

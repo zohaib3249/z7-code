@@ -1,11 +1,15 @@
 import type { DatabaseSync } from "node:sqlite";
+import { freeName, nameFromWork } from "../../../shared/agentNames.ts";
 import { AppError } from "../lib/errors.ts";
+
+/** SQL, or what SQL can't say. */
+type Step = string | ((db: DatabaseSync) => void);
 
 /**
  * Ordered schema changes. Entry N (0-based) moves the DB to `PRAGMA user_version = N + 1`.
  * Never edit an entry that has shipped; append a new one. Other areas append their own tables here.
  */
-export const migrations: readonly string[] = [
+export const migrations: readonly Step[] = [
   // 1 — chats: projects, threads, runs (shared with background), items, checkpoints, events, receipts
   `
   CREATE TABLE IF NOT EXISTS meta (
@@ -1039,7 +1043,40 @@ export const migrations: readonly string[] = [
   `,
   // The agents its main agent only waits for now, by name.
   `ALTER TABLE threads ADD COLUMN waits_json TEXT;`,
+  nameAgents,
 ];
+
+/** Those of a time when agents had no names, or first names that said nothing. */
+const SAID_NOTHING = /^(Maya|Leo|Nora|Omar|Ivy|Sami|Zara|Finn|Lina|Hugo|Aisha|Theo|Mila|Idris|Ruby|Kai|Elena|Bilal|Juno|Oscar|Sana|Felix|Tara|Yusuf|Clara|Jonas|Hana|Marco|Layla|Rafi|Stella|Adam|Vera|Tariq|Nina|Otis|Yara|Emil|Dina|Silas)( \d+)?$/;
+
+/** All agents are named after their work, each time they went on with the same name. */
+function nameAgents(db: DatabaseSync): void {
+  const rows = db.prepare("SELECT id, thread_id AS chat, json_extract(payload_json, '$.agentId') AS agent, json_extract(payload_json, '$.who') AS who, json_extract(payload_json, '$.task') AS task FROM items WHERE type = 'subagent' AND json_valid(payload_json) ORDER BY thread_id, position").all() as { id: string; chat: string; agent: string | null; who: string | null; task: string | null }[];
+  const isGood = (who: string | null): who is string => who !== null && !SAID_NOTHING.test(who);
+  const taken = new Map<string, Set<string>>();
+  const names = new Map<string, string>();
+  const keyOf = (r: (typeof rows)[number]) => `${r.chat}\n${r.agent ?? r.id}`;
+  for (const r of rows) {
+    const mine = taken.get(r.chat) ?? new Set();
+    taken.set(r.chat, mine);
+    if (!isGood(r.who)) continue;
+    mine.add(r.who);
+    names.set(keyOf(r), r.who);
+  }
+  const save = db.prepare("UPDATE items SET payload_json = json_set(payload_json, '$.who', ?) WHERE id = ?");
+  for (const r of rows) {
+    if (isGood(r.who)) continue;
+    let name = names.get(keyOf(r));
+    if (name === undefined) {
+      const { who } = nameFromWork(String(r.task ?? ""));
+      if (who === "") continue;
+      name = freeName(who, taken.get(r.chat)!);
+      taken.get(r.chat)!.add(name);
+      names.set(keyOf(r), name);
+    }
+    save.run(name, r.id);
+  }
+}
 
 /** What this app writes. */
 export const schemaVersion = migrations.length;
@@ -1050,7 +1087,7 @@ function userVersion(db: DatabaseSync): number {
 }
 
 /** Apply every migration above the DB's `user_version`, each in its own transaction. Returns the new version. */
-export function migrate(db: DatabaseSync, list: readonly string[] = migrations): number {
+export function migrate(db: DatabaseSync, list: readonly Step[] = migrations): number {
   const current = userVersion(db);
   if (current > list.length) {
     // Detail for the log; the thrown text is for the user.
@@ -1063,7 +1100,9 @@ export function migrate(db: DatabaseSync, list: readonly string[] = migrations):
   for (let i = current; i < list.length; i++) {
     db.exec("BEGIN IMMEDIATE");
     try {
-      db.exec(list[i]!);
+      const step = list[i]!;
+      if (typeof step === "string") db.exec(step);
+      else step(db);
       db.exec(`PRAGMA user_version = ${i + 1}`);
       db.exec("COMMIT");
     } catch (err) {

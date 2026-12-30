@@ -16,7 +16,7 @@ What is new in each version of Z7 Code, the newest first.
 - **See which model works.** Each agent shows its program and model: on its card in the graph, in the list and when you open it.
 - **Scripts are kept.** Each repo has one folder for the scripts agents write, shared by all its chats and copies. Before, each chat put them into a temporary folder that was empty after a restart, and the next one wrote them again.
 - **You see who is waited for.** While Claude only waits for its agents, the chat, the left bar and the graph say so.
-- **Agents are named after their work,** like “Coder: Refund fix”, so you can tell several of the same kind apart.
+- **Agents are named after their work,** like “Coder: Refund fix”, so you can tell several of the same kind apart. Agents from before get such a name too.
 - **See agents talk.** What they write to each other stands together in the chat: who wrote to whom, when, and each answer under its question.
 - **Changes are easier to read.** The changed files are a tree with folders you can fold, in each repo. Press a file and its before and after opens in Code, where Accept goes on to the next one.
 - **See all changes on one page.** It fills the window: the files on the left, all changes with coloured code on the right. Fold a file, a folder or a whole repo. Back, Close or Esc brings you back.

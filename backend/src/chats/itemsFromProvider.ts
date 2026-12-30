@@ -47,7 +47,7 @@ export class ProviderItems {
   private readonly pageOf: (path: string) => string | null;
   private readonly givenWith: (callId: string) => RulesGiven | null;
   /** Those the chat had before. */
-  private readonly people: readonly Pick<HelperPayload, "who" | "agentId" | "model">[];
+  private readonly people: readonly (Pick<HelperPayload, "who" | "agentId" | "model"> & { task?: string })[];
   private readonly modelOf: (helper: string) => string | null;
   private steps: TodoListPayload["todos"];
   private stepsShown = false;
@@ -55,7 +55,7 @@ export class ProviderItems {
   private rests = false;
 
   /** `steps` = the chat's list so far; Claude goes on with it. */
-  constructor(run: { id: string; threadId: string }, { titleOf = (name) => name, pageOf = () => null, givenWith = () => null, modelOf = () => null, steps = [], people = [] }: { titleOf?: (helper: string) => string; pageOf?: (path: string) => string | null; givenWith?: (callId: string) => RulesGiven | null; /** The model a helper of this name works with. */ modelOf?: (helper: string) => string | null; steps?: TodoListPayload["todos"]; people?: readonly Pick<HelperPayload, "who" | "agentId" | "model">[] } = {}) {
+  constructor(run: { id: string; threadId: string }, { titleOf = (name) => name, pageOf = () => null, givenWith = () => null, modelOf = () => null, steps = [], people = [] }: { titleOf?: (helper: string) => string; pageOf?: (path: string) => string | null; givenWith?: (callId: string) => RulesGiven | null; /** The model a helper of this name works with. */ modelOf?: (helper: string) => string | null; steps?: TodoListPayload["todos"]; people?: readonly (Pick<HelperPayload, "who" | "agentId" | "model"> & { task?: string })[] } = {}) {
     this.run = run;
     this.titleOf = titleOf;
     this.pageOf = pageOf;
@@ -295,7 +295,9 @@ export class ProviderItems {
     const before = woken ? others.findLast((p) => p.agentId === input.wakes) : undefined;
     // A start can name a model of its own.
     const model = before?.model ?? str(input.model) ?? this.modelOf(name);
-    const who = woken ? before?.who : ofWork === "" ? undefined : freeName(ofWork, new Set(others.flatMap((p) => p.who ?? [])));
+    // One that got no name when it began gets it now, after what it began with.
+    const its = woken ? nameFromWork(others.find((p) => p.agentId === input.wakes)?.task ?? said).who : ofWork;
+    const who = before?.who ?? (its === "" ? undefined : freeName(its, new Set(others.flatMap((p) => p.who ?? []))));
     const item = {
       id: this.idOf(toolUseId),
       threadId: this.run.threadId,

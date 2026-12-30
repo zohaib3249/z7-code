@@ -11,7 +11,7 @@ import { runGit } from "../test/fakeGitHub.ts";
 import type { FakeSession } from "../test/fakeProvider.ts";
 
 /** "coder: Maya" -> "coder": which name one gets is not looked at here. */
-const noName = (title: string) => title.replace(/: \w+$/, "");
+const noName = (title: string) => title.replace(/: .+$/, "");
 
 const TESTS = "node --test";
 let n = 0;
@@ -403,7 +403,7 @@ test("two agents on one file: the second reads it again first; a failed one is s
   const { start, end, call, begin } = helpers(h, a);
   for (const id of ["one", "two"]) [start(id), begin(id)];
   assert.equal(call("one", "csv.ts"), null);
-  assert.match((call("two", "csv.ts") as { block: string }).block, /another agent \(coder: \w+, “Turn rows into CSV”\) just changed this file\. Read it/);
+  assert.match((call("two", "csv.ts") as { block: string }).block, /another agent \(coder: Turn rows, “Turn rows into CSV”\) just changed this file\. Read it/);
   assert.equal(call("two", "button.ts"), null);
   end("one", true);
   assert.equal(call("two", "csv.ts"), null);

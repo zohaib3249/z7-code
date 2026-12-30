@@ -130,7 +130,7 @@ export function startServer(deps: ServerDeps, opts: ServerOptions): Promise<Runn
     const row = deps.db.prepare("SELECT value FROM meta WHERE key = 'created_at'").get() as { value: string } | undefined;
     return c.json({ ok: true, dataDir: opts.dataDir ?? null, createdAt: row?.value ?? null });
   });
-  registerAttachmentRoutes(app, deps.work.attachments);
+  registerAttachmentRoutes(app, deps.work.attachments, deps.store);
   registerFileRoutes(app, deps.work.files);
   if (deps.workflows) registerWorkflowRoutes(app, deps.workflows);
   if (deps.servers) registerServerRoutes(app, deps.servers);

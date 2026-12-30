@@ -16,7 +16,7 @@ import { AppError } from "../lib/errors.ts";
 import { isPlainFolder } from "../lib/folders.ts";
 import { dropItems, droppedIn, dropTurn } from "../chats/flagged.ts";
 import { ProviderStartError } from "../providers/errors.ts";
-import type { Addition, ProviderEvent, ProviderSession, SessionSkills, TurnFailure, TurnInput } from "../providers/types.ts";
+import type { Addition, ProviderEvent, ProviderSession, SessionSkills, ToolPicture, TurnFailure, TurnInput } from "../providers/types.ts";
 import { answeredInput, questionsOf } from "../tools/questions.ts";
 import { mayUseRepoSettings } from "../tools/repoSettings.ts";
 import type { RulesGiven } from "../rules/notes.ts";
@@ -65,6 +65,8 @@ export class RunHandle {
   add: ((what: Addition) => boolean) | null = null;
   /** The same for a message of the user. */
   join: ((message: Pick<DispatchInput, "text" | "attachments" | "comments">, id: string) => boolean) | null = null;
+  /** Something was done, so its helpers may work by now and it may be free for what waits. */
+  onStep: (() => void) | null = null;
   /** The one it answers with; the model stands with the run. */
   effort: string | null = null;
   agent: string | null = null;
@@ -167,6 +169,8 @@ export interface ExecutorDeps {
   /** What Claude's safety check flagged. Left out = it stays in the chat. */
   flagged?: FlaggedDeps | undefined;
   /** What Claude gets of the files added to a message. */
+  /** A picture a tool gave the agent, for the page. */
+  keepPicture?: ((threadId: string, name: string, bytes: Buffer) => Attachment | null) | undefined;
   filesFor?: ((files: Attachment[]) => { text: string; images: NonNullable<TurnInput["images"]> }) | undefined;
 }
 
@@ -447,6 +451,7 @@ async function answer(begun: Run, handle: RunHandle, timeline: Timeline, { store
     const planning = new Map<string, Record<string, unknown>>();
     const onEvent = (e: ProviderEvent) => {
       if (e.type === "reply.flagged") for (const id of e.itemIds) open.delete(id);
+      if (e.type === "tool.done") queueMicrotask(() => handle.onStep?.());
       if (e.type === "tool.started") open.set(e.toolUseId, e.name);
       else if (e.type === "tool.done" && open.delete(e.toolUseId) && handle.paused) queueMicrotask(() => pauseNow());
       if (e.type === "tool.started" && e.name === WAY && !e.parent && (e.input.way === "code" || e.input.way === "ui")) plans?.began(run, true);
@@ -586,7 +591,10 @@ class Timeline {
   private readonly store: ChatStore;
   private readonly stream: StreamBuffer;
 
-  constructor(run: Run, { store, stream, snapshots, checklist, flagged }: ExecutorDeps) {
+  private readonly keepPicture: ((picture: ToolPicture, name: string) => Attachment | null) | null;
+
+  constructor(run: Run, { store, stream, snapshots, checklist, flagged, keepPicture }: ExecutorDeps) {
+    this.keepPicture = keepPicture ? ({ data }, name) => keepPicture(run.threadId, name, Buffer.from(data, "base64")) : null;
     this.drops = flagged?.drops ?? (() => false);
     this.checklist = checklist;
     this.run = run;
@@ -600,7 +608,7 @@ class Timeline {
   names(skills: SessionSkills | undefined, model: string, pageOf: (path: string) => string | null, givenWith: (callId: string) => RulesGiven | null = () => null): void {
     const titles = new Map(skills?.agent?.helpers.map((h) => [h.name, h.title]) ?? []);
     const steps = (this.store.latestOfType(this.run.threadId, "todo_list")?.payload as TodoListPayload | undefined)?.todos ?? [];
-    this.items = new ProviderItems(this.run, { titleOf: (name) => titles.get(name) ?? name, pageOf, givenWith, modelOf: (name) => skills?.agent?.helpers.find((h) => h.name === name)?.model ?? model, steps, people: this.store.allOfType(this.run.threadId, "subagent").map((i) => i.payload as HelperPayload) });
+    this.items = new ProviderItems(this.run, { ...(this.keepPicture ? { keepPicture: this.keepPicture } : {}), titleOf: (name) => titles.get(name) ?? name, pageOf, givenWith, modelOf: (name) => skills?.agent?.helpers.find((h) => h.name === name)?.model ?? model, steps, people: this.store.allOfType(this.run.threadId, "subagent").map((i) => i.payload as HelperPayload) });
   }
 
   apply(e: ProviderEvent): void {

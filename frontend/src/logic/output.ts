@@ -13,6 +13,7 @@ export interface PlaceLine {
   head?: true;
 }
 export type Block =
+  | { kind: "pictures"; pictures: { src: string; name: string }[] }
   /** Tools an agent got ready. `source` = whose it is. */
   | { kind: "tools"; tools: { name: string; source: string | null; full: string }[] }
   | { kind: "code"; path: string; lines: { n: number; text: string }[] }
@@ -131,14 +132,31 @@ function filesIn(text: string): Block[] | null {
 /** Written as Markdown by the app itself. */
 const PAGES = new Set(["mcp__user__chat_notes", "mcp__user__memory", "mcp__user__way", "mcp__user__connections", "mcp__user__ask", "mcp__user__agree", "WebFetch"]);
 
-export function blocksOf({ tool, input, output }: Pick<ToolPayload, "tool" | "input" | "output">, failed: boolean, folder: string | null): Block[] {
+type Said = Pick<ToolPayload, "tool" | "input" | "output" | "pictures">;
+const PICTURE = "[image]";
+
+/** `id` = the step's: a picture from before they were kept with the chat is asked for by it. */
+export function blocksOf(step: Said, failed: boolean, folder: string | null, id = ""): Block[] {
+  const { tool, input, output, pictures = [] } = step;
+  const lines = output?.split("\n") ?? [];
+  const count = tool === "Read" || tool.startsWith("mcp__") || pictures.length > 0 ? lines.filter((l) => l === PICTURE).length : 0;
+  if (count === 0) return textBlocks(step, failed, folder);
+  const shown = pictures.length > 0 ? pictures.map((p) => ({ src: `/api/attachments/${p.id}`, name: p.name })) : tool === "Read" && output === PICTURE && id !== "" ? [{ src: `/api/step-picture/${id}`, name: String(input.file_path ?? "").split("/").at(-1) || "Picture" }] : [];
+  const missing = count - shown.length;
+  const rest = lines.filter((l) => l !== PICTURE).join("\n").trim();
+  return [
+    ...(shown.length > 0 ? [{ kind: "pictures" as const, pictures: shown }] : []),
+    ...(missing > 0 ? [{ kind: "plain" as const, text: missing === 1 ? "The agent got a picture here. It was not kept." : `The agent got ${missing} pictures here. They were not kept.` }] : []),
+    ...(rest === "" ? [] : textBlocks({ tool, input, output: rest }, failed, folder)),
+  ];
+}
+
+function textBlocks({ tool, input, output }: Said, failed: boolean, folder: string | null): Block[] {
   if (!output) return [];
   // From the chat's folder on, as in the line of the step.
   const text = folder === null ? output : output.replaceAll(`${folder}/`, "");
   const plain: Block[] = [{ kind: "plain", text: visible(output) }];
   if (failed) return plain;
-  const pictures = output.split("\n").filter((l) => l === "[image]").length;
-  if (pictures > 0 && output.split("\n").every((l) => l === "[image]")) return [{ kind: "plain", text: pictures === 1 ? "The agent looked at this picture." : `The agent looked at ${pictures} pictures.` }];
   if (tool === "ToolSearch") {
     const tools = toolsIn(input, output);
     return tools.length === 0 ? (/^(\[tool_reference\]\n?)+$/.test(output) ? [{ kind: "plain", text: "The tools are ready." }] : plain) : [{ kind: "tools", tools: tools.map(toolWords) }];

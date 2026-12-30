@@ -52,7 +52,7 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
   const waiting = runs.filter((r) => r.status === "queued").sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
   const running = runs.some(isActive);
   /** Then the main agent is free, and what the user writes goes into this answer. */
-  const atWork = waiting.length === 0 ? items.filter((i) => i.type === "subagent" && i.status === "running" && i.parentItemId === null) : [];
+  const atWork = running ? items.filter((i) => i.type === "subagent" && i.status === "running" && i.parentItemId === null) : [];
   const agentsWork = atWork.length > 0;
   // Whoever starts one with a model of another program waits for it, and reads nothing meanwhile.
   const waits = atWork.some((i) => (i.payload as HelperPayload).agentId?.startsWith("own-"));
@@ -104,7 +104,7 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
     );
   };
   const archived = thread.archivedAt !== null;
-  const last = runs.findLast((r) => r.status !== "queued");
+  const last = runs.findLast((r) => r.status !== "queued" && r.status !== "cancelled");
   const hold = useAnswer(client, "limits.chat", { threadId: thread.id }, ["limits", "settings"]).data?.hold ?? null;
   const isShort = useAnswer(client, "computer.get", {}, ["computer"]).data?.line?.past === "memory";
   const limited = last?.errorClass === "usage_limit" && last.usageLimitResetAt !== null && Date.parse(last.usageLimitResetAt) > Date.now();
@@ -112,9 +112,16 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
     <div className="mx-auto flex w-full max-w-(--chat-width) flex-col gap-2 px-5 pt-2 pb-3">
       <LaterRows client={client} threadId={thread.id} connected={connected} />
       <ProgramRows client={client} threadId={thread.id} connected={connected} />
-      {waiting.map((r) => (
-        <Waiting key={r.id} client={client} run={r} text={items.find((i) => i.id === r.userItemId)?.text ?? ""} why={r.queueHeld ? "held" : running ? "answer" : hold ? "stopped" : limited ? "limit" : openIn ? "elsewhere" : isShort ? "memory" : "others"} connected={connected} />
-      ))}
+      {waiting.length > 0 && (
+        <section aria-label="Waiting messages" className="rounded-md border border-line text-sm">
+          <h2 className="px-3 pt-2 text-xs text-quiet">{waiting.length === 1 ? "1 message waits" : `${waiting.length} messages wait. They go in this order`}</h2>
+          <ol className="max-h-[35vh] divide-y divide-line overflow-y-auto">
+            {waiting.map((r) => (
+              <Waiting key={r.id} client={client} run={r} text={items.find((i) => i.id === r.userItemId)?.text ?? ""} why={r.queueHeld ? "held" : running ? "answer" : hold ? "stopped" : limited ? "limit" : openIn ? "elsewhere" : isShort ? "memory" : "others"} connected={connected} />
+            ))}
+          </ol>
+        </section>
+      )}
       {hold && !archived && <Held client={client} threadId={thread.id} hold={hold} doing={question ? "asks" : running ? "works" : "still"} told={!running && last?.errorClass === "usage_limit"} connected={connected} />}
       {openIn && !archived && <OpenElsewhere client={client} threadId={thread.id} openIn={openIn} connected={connected} onDone={refresh} />}
       <ErrorText>{s.error ?? way.error}</ErrorText>
@@ -232,7 +239,7 @@ function Held({ client, threadId, hold, doing, told, connected }: { client: WsCl
 
 const WHY = {
   held: "Not sent: the chat was stopped. Send it when you want.",
-  answer: "Waits for this answer to end",
+  answer: "Goes when this answer ends, or as soon as only its agents work",
   limit: "Waits until you can use Claude again",
   stopped: "Waits until the agents go on",
   others: "Starts by itself when another chat is done or waits for you",
@@ -252,10 +259,10 @@ function Waiting({ client, run, text, why, connected }: { client: WsClient; run:
       setEdited(null);
     });
   return (
-    <section aria-label="Waiting message" className="flex flex-col gap-1.5 rounded-md border border-line px-3 py-1.5">
+    <li className="flex flex-col gap-1.5 px-3 py-1.5">
       {edited === null ? (
-        <div className="flex items-start gap-2">
-          <div className="min-w-0 flex-1 py-1">
+        <div className="flex flex-wrap items-center justify-end gap-x-1">
+          <div className="min-w-48 flex-1 py-1">
             <p className="line-clamp-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{text || "Files and comments only"}</p>
             <p className="text-xs text-quiet">{WHY[why]}</p>
           </div>
@@ -263,11 +270,11 @@ function Waiting({ client, run, text, why, connected }: { client: WsClient; run:
             Edit
           </Button>
           {why !== "others" && why !== "memory" && why !== "elsewhere" && why !== "stopped" && (
-            <Button className="px-2.5!" disabled={off} title={why === "answer" ? "Stops the answer in progress" : undefined} onClick={() => void action.run(() => client.request("waiting.now", at))}>
+            <Button className="px-2.5!" disabled={off} title={why === "answer" ? "Stops what is being answered, unless only its agents work" : undefined} onClick={() => void action.run(() => client.request("waiting.now", at))}>
               Send now
             </Button>
           )}
-          <IconButton icon="close" label="Remove this message" disabled={off} onClick={() => void action.run(() => client.request("waiting.remove", at))} />
+          <IconButton icon="close" label="Delete this message" disabled={off} onClick={() => void action.run(() => client.request("waiting.remove", at))} />
         </div>
       ) : (
         <>
@@ -283,7 +290,7 @@ function Waiting({ client, run, text, why, connected }: { client: WsClient; run:
         </>
       )}
       <ErrorText>{action.error}</ErrorText>
-    </section>
+    </li>
   );
 }
 

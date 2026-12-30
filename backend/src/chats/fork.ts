@@ -83,8 +83,9 @@ export function copyHistory(store: ChatStore, { runs, to, session, file, notice 
   }
   function payloadOf(item: Row, run: Row): string {
     const text = String(item.payload_json);
-    const payload = JSON.parse(text) as { attachments?: Attachment[]; flagged?: boolean; also?: string[] } | null;
+    const payload = JSON.parse(text) as { attachments?: Attachment[]; pictures?: Attachment[]; flagged?: boolean; also?: string[] } | null;
     if (item.type === "user_message" && payload?.attachments?.length) return JSON.stringify({ ...payload, attachments: payload.attachments.map(file) });
+    if (payload?.pictures?.length) return JSON.stringify({ ...payload, pictures: payload.pictures.map(file) });
     // Claude's history still has what was taken out of the chat; it is cut there by these names.
     if (payload?.flagged === true) return JSON.stringify({ ...payload, also: [String(run.id), ...(payload.also ?? [])].map(inSession) });
     return text;

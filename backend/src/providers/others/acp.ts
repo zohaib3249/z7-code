@@ -4,7 +4,7 @@ import { OWN_SERVER, ownCall } from "./ownTools.ts";
 import type { OtherProgram } from "./programs.ts";
 import { Ended, type Heard, NoAnswer, Rpc, RpcError } from "./rpc.ts";
 import { type GateDeps, OtherSession, plainFailure } from "./session.ts";
-import { type AcpCall, outputOf, stepsOf } from "./steps.ts";
+import { type AcpCall, outputOf, picturesOf, stepsOf } from "./steps.ts";
 
 /** An answer of the program can take as long as it takes; these don't. */
 const HELLO_MS = 30_000;
@@ -263,7 +263,7 @@ export class AcpSession extends OtherSession {
         this.merge(call);
         const now = this.calls.get(id)!;
         if (call.status === "in_progress") this.began(id, () => this.read(id));
-        if (call.status === "completed") this.did(id, () => this.read(id), outputOf(now));
+        if (call.status === "completed") this.did(id, () => this.read(id), outputOf(now), picturesOf(now));
         // It didn't happen.
         if (call.status === "failed") this.done(id, outputOf(now) || "It didn't work.", true);
         return;

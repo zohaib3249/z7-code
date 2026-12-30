@@ -1,5 +1,7 @@
+import { basename } from "node:path";
 import { agentsText, freeName, fullName, nameFromWork } from "../../../shared/agentNames.ts";
-import type { ModelTokens, ProviderEvent } from "../providers/types.ts";
+import type { Attachment } from "../../../shared/work.ts";
+import type { ModelTokens, ProviderEvent, ToolPicture } from "../providers/types.ts";
 import type { RulesGiven } from "../rules/notes.ts";
 import type { ItemInput } from "./store.ts";
 import type { ApprovalChoice, ApprovalPayload, HelperPayload, QuestionPayload, ItemStatus, ItemType, RunErrorClass, TodoListPayload, ToolPayload } from "./types.ts";
@@ -49,18 +51,20 @@ export class ProviderItems {
   /** Those the chat had before. */
   private readonly people: readonly (Pick<HelperPayload, "who" | "agentId" | "model"> & { task?: string })[];
   private readonly modelOf: (helper: string) => string | null;
+  private readonly keepPicture: (picture: ToolPicture, name: string) => Attachment | null;
   private steps: TodoListPayload["todos"];
   private stepsShown = false;
   /** The main agent had its say and does nothing for now. */
   private rests = false;
 
   /** `steps` = the chat's list so far; Claude goes on with it. */
-  constructor(run: { id: string; threadId: string }, { titleOf = (name) => name, pageOf = () => null, givenWith = () => null, modelOf = () => null, steps = [], people = [] }: { titleOf?: (helper: string) => string; pageOf?: (path: string) => string | null; givenWith?: (callId: string) => RulesGiven | null; /** The model a helper of this name works with. */ modelOf?: (helper: string) => string | null; steps?: TodoListPayload["todos"]; people?: readonly (Pick<HelperPayload, "who" | "agentId" | "model"> & { task?: string })[] } = {}) {
+  constructor(run: { id: string; threadId: string }, { titleOf = (name) => name, pageOf = () => null, givenWith = () => null, modelOf = () => null, steps = [], people = [], keepPicture = () => null }: { titleOf?: (helper: string) => string; pageOf?: (path: string) => string | null; givenWith?: (callId: string) => RulesGiven | null; /** The model a helper of this name works with. */ modelOf?: (helper: string) => string | null; steps?: TodoListPayload["todos"]; /** Null = it can't be kept. */ keepPicture?: (picture: ToolPicture, name: string) => Attachment | null; people?: readonly (Pick<HelperPayload, "who" | "agentId" | "model"> & { task?: string })[] } = {}) {
     this.run = run;
     this.titleOf = titleOf;
     this.pageOf = pageOf;
     this.givenWith = givenWith;
     this.people = people;
+    this.keepPicture = keepPicture;
     this.modelOf = modelOf;
     this.steps = steps.filter((s) => s.id !== undefined).map(({ id, text, status }) => ({ id: id!, text, status }));
   }
@@ -158,7 +162,9 @@ export class ProviderItems {
           const { tool, input } = item.payload as ToolPayload;
           return [{ op: "save", item: { ...item, type: "tool_call", status: "completed", text: null, payload: { tool: "Read", input: tool === "Bash" ? input : { file_path: input.file_path }, output: e.output.slice(0, MAX_TOOL_OUTPUT), truncated: false, page: given.titles.join(", ") } satisfies ToolPayload } }];
         }
-        const payload = { ...(item.payload as ToolPayload), ...(given ? { rules: given.titles } : {}), output: e.output.slice(0, MAX_TOOL_OUTPUT), truncated: e.output.length > MAX_TOOL_OUTPUT } satisfies ToolPayload;
+        const { file_path: file } = (item.payload as ToolPayload).input;
+        const pictures = (e.pictures ?? []).flatMap((p, i) => this.keepPicture(p, typeof file === "string" ? basename(file) : `Picture ${i + 1}`) ?? []);
+        const payload = { ...(item.payload as ToolPayload), ...(given ? { rules: given.titles } : {}), ...(pictures.length === 0 ? {} : { pictures }), output: e.output.slice(0, MAX_TOOL_OUTPUT), truncated: e.output.length > MAX_TOOL_OUTPUT } satisfies ToolPayload;
         const done = { ...item, status: e.isError || (payload.tool === MESSAGE && NOT_WOKEN.test(e.output)) ? ("failed" as const) : ("completed" as const), payload };
         if (payload.tool === MESSAGE && done.status === "completed") this.messages.set(e.toolUseId, done);
         return [{ op: "save", item: done }];

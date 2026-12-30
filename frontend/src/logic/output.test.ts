@@ -33,6 +33,10 @@ test("what servers and the app answer is a list of names and values; errors and 
   assert.deepEqual(of("mcp__docs__get", '{"a":1}', {}, true), [{ kind: "plain", text: '{"a":1}' }]);
   assert.deepEqual(of("Bash", "[no json"), [{ kind: "plain", text: "[no json" }]);
   assert.deepEqual(of("WebSearch", 'Web search results for query: "x"\n\nLinks: [{"title":"A","url":"https://a.example"},{"title":"B","url":"javascript:1"}]\n\nMore'), [{ kind: "links", links: [{ title: "A", url: "https://a.example" }] }, { kind: "page", text: "More" }]);
-  assert.deepEqual(of("Read", "[image]", { file_path: "a.png" }), [{ kind: "plain", text: "The agent looked at this picture." }]);
+  assert.deepEqual(blocksOf({ tool: "Read", input: { file_path: "/x/a.png" }, output: "[image]" }, false, null, "i1"), [{ kind: "pictures", pictures: [{ src: "/api/step-picture/i1", name: "a.png" }] }]);
+  const kept = { id: "p1", name: "Picture 1", kind: "image" as const, mimeType: "image/png", sizeBytes: 1 };
+  assert.deepEqual(blocksOf({ tool: "mcp__web__shot", input: {}, output: "Taken\n[image]", pictures: [kept] }, false, null), [{ kind: "pictures", pictures: [{ src: "/api/attachments/p1", name: "Picture 1" }] }, { kind: "plain", text: "Taken" }]);
+  assert.deepEqual(of("mcp__web__shot", "[image]", {}), [{ kind: "plain", text: "The agent got a picture here. It was not kept." }]);
+  assert.deepEqual(of("Bash", "[image]", {}), [{ kind: "plain", text: "[image]" }]);
   assert.equal(of("mcp__user__chat_notes", "Decisions:\n1. A")[0]!.kind, "page");
 });

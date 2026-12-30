@@ -626,6 +626,18 @@ export class ChatStore {
     }, commandId);
   }
 
+  /** The same for one that waited: it moves there, and its own answer is never given. */
+  joinQueued(queuedId: string, runId: string, nativeId: string): void {
+    this.tx(() => {
+      const at = now();
+      const run = runFromRow(this.db.prepare("UPDATE runs SET status = 'cancelled', queue_position = NULL, queue_held = 0, completed_at = ? WHERE id = ? RETURNING *").get(at, queuedId) as Row);
+      const { p } = this.db.prepare("SELECT MAX(position) + 1 AS p FROM items WHERE run_id = ?").get(runId) as { p: number };
+      const item = itemFromRow(this.db.prepare("UPDATE items SET run_id = ?, position = ?, native_id = ?, created_at = ?, updated_at = ? WHERE id = ? RETURNING *").get(runId, p, nativeId, at, at, run.userItemId) as Row);
+      this.db.prepare("UPDATE command_receipts SET result_json = ? WHERE thread_id = ? AND json_extract(result_json, '$.runId') = ?").run(JSON.stringify({ runId, userItemId: item.id }), run.threadId, queuedId);
+      return { result: undefined, events: [{ type: "item.upserted", threadId: run.threadId, payload: item }, { type: "run.upserted", threadId: run.threadId, payload: run }] };
+    });
+  }
+
   /** The chat reads in the order Claude got the messages: one that starts now stands before those that still wait. */
   private beforeWaiting(threadId: string, runId: string): NewChatEvent[] {
     const rows = this.db.prepare("SELECT id, ordinal FROM runs WHERE thread_id = ? AND (status = 'queued' OR id = ?) ORDER BY ordinal").all(threadId, runId) as { id: string; ordinal: number }[];

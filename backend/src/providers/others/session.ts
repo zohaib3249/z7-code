@@ -11,7 +11,7 @@ import { ASK_USER } from "../../tools/askUser.ts";
 import type { Door, Way } from "../../tools/door.ts";
 import { OwnToolError, type Said } from "../../tools/ownServer.ts";
 import type { AgentProcess } from "../claude/spawn.ts";
-import type { ProviderEvent, ProviderSession, SessionOptions, ToolCheck, TurnFailure, TurnInput } from "../types.ts";
+import type { ProviderEvent, ProviderSession, SessionOptions, ToolCheck, ToolPicture, TurnFailure, TurnInput } from "../types.ts";
 import { type Given, OWN_SERVER, shortName, toolsFor, toolsText } from "./ownTools.ts";
 import { type Step, Unclear } from "./steps.ts";
 
@@ -380,11 +380,11 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
   }
 
   /** The call is over. */
-  protected done(callId: string, output: string, isError: boolean): void {
+  protected done(callId: string, output: string, isError: boolean, pictures: ToolPicture[] = []): void {
     const { turn } = this;
     if (!turn || turn.over.has(callId) || !turn.shown.has(callId)) return;
     turn.over.add(callId);
-    for (let i = 0; i < turn.shown.get(callId)!; i++) this.tell({ type: "tool.done", toolUseId: idOf(callId, i), output: i === 0 ? output : "", isError });
+    for (let i = 0; i < turn.shown.get(callId)!; i++) this.tell({ type: "tool.done", toolUseId: idOf(callId, i), output: i === 0 ? output : "", isError, ...(i === 0 && pictures.length > 0 ? { pictures } : {}) });
   }
 
   /** It began something. When it doesn't ask for it soon, it is looked at like something that was done without asking. */
@@ -399,11 +399,11 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
   }
 
   /** It did something. When it was never asked for, or refused, that ends the answer. */
-  protected did(callId: string, read: () => Step[], output: string): void {
+  protected did(callId: string, read: () => Step[], output: string, pictures: ToolPicture[] = []): void {
     const { turn } = this;
     if (!turn || (turn.over.has(callId) && !turn.refused.has(callId))) return;
     const look = async () => {
-      if (turn.allowed.has(callId) || (await this.unasked(turn, callId, read))) this.done(callId, output, false);
+      if (turn.allowed.has(callId) || (await this.unasked(turn, callId, read))) this.done(callId, output, false, pictures);
     };
     const looked = look().finally(() => turn.looking.delete(looked));
     turn.looking.add(looked);

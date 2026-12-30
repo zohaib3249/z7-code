@@ -66,7 +66,7 @@ test("messages sent during an answer wait and are answered one after another, in
   assert.equal(provider.sessions.length, 1);
 });
 
-test("while helpers work a message goes into the answer at once, and twice is once; without helpers, or with others in line, it waits", async (t) => {
+test("while helpers work a message goes into the answer at once, and twice is once; without helpers it waits, and goes in before the next one", async (t) => {
   const { provider, manager, newThread, send, ended, texts } = setup(t);
   const id = newThread();
   const one = await send(id, "one");
@@ -81,11 +81,64 @@ test("while helpers work a message goes into the answer at once, and twice is on
   s.busy = false;
   assert.equal((await send(id, "three")).kind, "queued");
   s.busy = true;
-  assert.equal((await send(id, "four")).kind, "queued", "not past the one that waits");
+  assert.equal((await send(id, "four")).kind, "started");
+  assert.deepEqual(s.added.slice(2).map((a) => a.text.split("\n\n").at(-1)), ["three", "four"]);
   s.complete("1");
   await ended(one.runId);
-  assert.deepEqual(texts(id).slice(0, 3).map((x) => x[2]), ["one", "two", "1"]);
-  await provider.answering("three");
+  assert.deepEqual(texts(id).map((x) => x[2]), ["one", "two", "three", "four", "1"]);
+});
+
+test("what waits goes in by itself, in order, once helpers work; changed, removed and stopped ones count as they are then", async (t) => {
+  const { store, provider, manager, newThread, send, status, ended, texts } = setup(t);
+  const id = newThread();
+  const one = await send(id, "one");
+  const s = await provider.answering("one");
+  const [two, three, four] = [await send(id, "two", "c-two"), await send(id, "three"), await send(id, "four")];
+  await manager.changeWaiting(id, two.runId, "two, better");
+  await manager.changeWaiting(id, three.runId, null);
+  s.emit("event", { type: "tool.started", toolUseId: "t1", name: "Agent", input: {} });
+  s.busy = true;
+  s.emit("event", { type: "tool.done", toolUseId: "t1", output: "launched", isError: false });
+  await until(() => s.added.length === 2, "both to go in");
+  assert.deepEqual(s.added.map((a) => [a.from, a.text.split("\n\n").at(-1)]), [["user", "two, better"], ["user", "four"]]);
+  assert.deepEqual([status(two.runId), status(four.runId), status(one.runId)], ["cancelled", "cancelled", "running"]);
+  assert.deepEqual(await send(id, "two", "c-two"), { kind: "replayed", runId: one.runId });
+  s.complete("1");
+  await ended(one.runId);
+  assert.deepEqual(texts(id).filter((x) => x[0] === "user_message" && x[1] === "completed").map((x) => x[2]), ["one", "two, better", "four"]);
+  assert.equal(store.getThread(id)!.runState, "finished");
+});
+
+test("Send now goes into the answer while helpers work, and nothing is stopped; without them it stops the answer", async (t) => {
+  const { store, provider, manager, newThread, send, status } = setup(t);
+  const id = newThread();
+  const one = await send(id, "one");
+  const s = await provider.answering("one");
+  const [two, three] = [await send(id, "two"), await send(id, "three")];
+  store.holdQueued(id);
+  s.busy = true;
+  await manager.sendWaitingNow(id, three.runId);
+  assert.deepEqual([s.added.length, s.interrupts, status(one.runId), status(two.runId)], [1, 0, "running", "queued"]);
+  s.busy = false;
+  await manager.sendWaitingNow(id, two.runId);
+  assert.equal(s.interrupts, 1);
+  await provider.answering("two");
+});
+
+test("a picture a tool gave is handed over to be kept, and stands in the step", async (t) => {
+  const seen: [string, string][] = [];
+  const kept = { id: "p1", name: "a.png", kind: "image" as const, mimeType: "image/png", sizeBytes: 3 };
+  const { store, provider, newThread, send, ended } = setup(t, { keepPicture: (_, name, bytes) => (seen.push([name, bytes.toString()]), kept) });
+  const id = newThread();
+  const one = await send(id, "one");
+  const s = await provider.answering("one");
+  s.emit("event", { type: "tool.started", toolUseId: "t1", name: "Read", input: { file_path: "/x/a.png" } });
+  s.emit("event", { type: "tool.done", toolUseId: "t1", output: "[image]", isError: false, pictures: [{ data: Buffer.from("pic").toString("base64") }] });
+  s.complete("1");
+  await ended(one.runId);
+  assert.deepEqual(seen, [["a.png", "pic"]]);
+  const step = store.getSnapshot(id, { window: false })!.items.find((i) => i.type === "tool_call")!;
+  assert.deepEqual((step.payload as { pictures?: unknown }).pictures, [kept]);
 });
 
 test("the model or its effort was switched while helpers work: the message waits for its own answer", async (t) => {

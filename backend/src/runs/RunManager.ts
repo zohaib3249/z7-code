@@ -66,6 +66,7 @@ export interface RunManagerDeps {
   pageOf?: ExecutorDeps["pageOf"];
   folderFor?: ExecutorDeps["folderFor"];
   filesFor?: ExecutorDeps["filesFor"];
+  keepPicture?: ExecutorDeps["keepPicture"];
   asks?: Asks;
   snapshots?: ExecutorDeps["snapshots"];
   plans?: ExecutorDeps["plans"];
@@ -311,10 +312,11 @@ export class RunManager {
     });
   }
 
-  /** Don't wait: stop the answer in progress and send this one. */
+  /** Don't wait: into the answer in progress when its agents work, else that is stopped for this one. */
   sendWaitingNow(threadId: string, runId: string): Promise<void> {
     return this.lock.run(threadId, () => {
       if (this.deps.limits?.hold(threadId)) throw new AppError("conflict", HELD_MESSAGE);
+      if (this.joinsQueued(threadId, runId)) return;
       if (!this.deps.store.changeQueued(threadId, runId, { first: true })) throw new AppError("conflict", STARTED_MESSAGE);
       const running = this.active.get(threadId)?.handle;
       if (running) running.stop();
@@ -433,6 +435,8 @@ export class RunManager {
       if (!this.runs.hasReceipt(input.commandId) && store.getThread(threadId)?.archivedAt) {
         throw new AppError("conflict", "This chat is archived. Bring it back from the archive, then send your message.");
       }
+      // What was written before goes in before it.
+      this.joinWaiting(threadId);
       if (this.joins(input)) return { kind: "started", runId: this.active.get(threadId)!.handle.runId };
       // Waiting messages go first, even when nothing is running.
       const wait = this.isBusy(threadId) || (!input.first && this.runs.nextQueued(threadId) !== null) || !this.hasRoom(threadId);
@@ -456,13 +460,47 @@ export class RunManager {
     const { store } = this.deps;
     const handle = this.active.get(threadId)?.handle;
     if (!handle?.join || source !== "user" || input.plan || input.later || input.first || text.trim() === "" || this.runs.hasReceipt(commandId) || this.runs.nextQueued(threadId) !== null) return false;
-    const [run, thread] = [store.getRun(handle.runId), store.getThread(threadId)];
-    // Switched since: that counts from the next answer on.
-    if (!run || !thread || run.mode !== thread.mode || run.model !== thread.model || handle.effort !== thread.effort || handle.agent !== thread.agentType) return false;
+    const run = this.sameWay(handle);
+    if (!run) return false;
     // With it a message that was read back from Claude's own history is known as this one.
     const id = randomUUID();
     if (!handle.join({ text, ...input }, id)) return false;
     store.joinRun({ commandId, threadId, text, ...input }, run.id, id);
+    return true;
+  }
+
+  /** Switched since: that counts from the next answer on, so then nothing more goes into this one. */
+  private sameWay(handle: RunHandle): Run | null {
+    const run = this.deps.store.getRun(handle.runId);
+    const thread = run && this.deps.store.getThread(run.threadId);
+    return !run || !thread || run.mode !== thread.mode || run.model !== thread.model || handle.effort !== thread.effort || handle.agent !== thread.agentType ? null : run;
+  }
+
+  /** Helpers may have begun: what waits goes to the main agent now, not only when all of them are done. */
+  private letIn(threadId: string): void {
+    if (this.stopping.signal.aborted || this.runs.nextQueued(threadId) === null) return;
+    this.lock.run(threadId, () => this.joinWaiting(threadId)).catch((err: unknown) => console.error(`could not give chat ${threadId} what waits`, err));
+  }
+
+  /** Under the lock. In order: one that can't go in holds up those after it. */
+  private joinWaiting(threadId: string): void {
+    for (let next = this.runs.nextQueued(threadId); next !== null && this.joinsQueued(threadId, next); ) next = this.runs.nextQueued(threadId);
+  }
+
+  /** Under the lock. The same as `joins`, for a message that waits. False = it waits on. */
+  private joinsQueued(threadId: string, runId: string): boolean {
+    const { store } = this.deps;
+    const handle = this.active.get(threadId)?.handle;
+    const waits = store.getRun(runId);
+    if (!handle?.join || waits?.status !== "queued" || waits.threadId !== threadId || waits.source !== "user") return false;
+    const run = this.sameWay(handle);
+    const item = store.getItem(waits.userItemId);
+    const { attachments, comments, plan, later } = (item?.payload ?? {}) as Pick<DispatchInput, "attachments" | "comments" | "plan" | "later">;
+    const text = item?.text ?? "";
+    if (!run || plan || later || text.trim() === "") return false;
+    const id = randomUUID();
+    if (!handle.join({ text, ...(attachments ? { attachments } : {}), ...(comments ? { comments } : {}) }, id)) return false;
+    store.joinQueued(runId, run.id, id);
     return true;
   }
 
@@ -550,9 +588,10 @@ export class RunManager {
   private launch(run: Run): void {
     clearTimeout(this.idleTimers.get(run.threadId));
     this.idleTimers.delete(run.threadId);
-    const { store, stream, retryMs, stopGraceMs, skillsFor, pageOf, skillsNamed, decided, remembered, rulesGiven, folderFor, filesFor, asks, snapshots, plans, checklist, autoNote, catchUp, flagged, tooLong } = this.deps;
+    const { store, stream, retryMs, stopGraceMs, skillsFor, pageOf, skillsNamed, decided, remembered, rulesGiven, folderFor, filesFor, keepPicture, asks, snapshots, plans, checklist, autoNote, catchUp, flagged, tooLong } = this.deps;
     const handle = new RunHandle(run.id, () => this.startWaiting());
-    const ended = executeRun(run, handle, { store, stream, sessions: this.sessions, signal: this.stopping.signal, skillsFor, pageOf, skillsNamed, decided, remembered, rulesGiven, folderFor, filesFor, asks, snapshots, plans, checklist, autoNote, catchUp, flagged, tooLong, unreachable: (r) => this.unreachable(r), ...(retryMs === undefined ? {} : { retryMs }), ...(stopGraceMs === undefined ? {} : { stopGraceMs }), ...(this.deps.stepMs === undefined ? {} : { stepMs: this.deps.stepMs }) });
+    handle.onStep = () => this.letIn(run.threadId);
+    const ended = executeRun(run, handle, { store, stream, sessions: this.sessions, signal: this.stopping.signal, skillsFor, pageOf, skillsNamed, decided, remembered, rulesGiven, folderFor, filesFor, keepPicture, asks, snapshots, plans, checklist, autoNote, catchUp, flagged, tooLong, unreachable: (r) => this.unreachable(r), ...(retryMs === undefined ? {} : { retryMs }), ...(stopGraceMs === undefined ? {} : { stopGraceMs }), ...(this.deps.stepMs === undefined ? {} : { stepMs: this.deps.stepMs }) });
     const done = ended.then((over) => {
       if (!over && !this.stopping.signal.aborted) this.waitForSession(run.threadId);
     });

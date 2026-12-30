@@ -1,7 +1,7 @@
 // Chats & sessions domain types. Types only: imported by the backend and, through
 // shared/protocol.ts, by the frontend. Keep this file free of runtime imports.
 
-import type { ChatMode, Question } from "../../../shared/work.ts";
+import type { Attachment, ChatMode, Question } from "../../../shared/work.ts";
 import type { InteractionMode, ModelTokens, RuntimeMode } from "../providers/types.ts";
 export type { InteractionMode, RuntimeMode };
 
@@ -150,6 +150,8 @@ export interface ToolPayload {
   rules?: string[];
   /** What was written to another agent (`SendMessage`) is with that one. */
   arrived?: true;
+  /** Pictures that came back. In `output` each is a line "[image]". */
+  pictures?: Attachment[];
 }
 
 /** Payload of `approval_request` items. The item is `pending` until answered, `cancelled` when no longer needed. */

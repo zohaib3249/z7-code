@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { ToolCall } from "../types.ts";
+import type { ToolCall, ToolPicture } from "../types.ts";
 
 /** One thing a program wants to do, in the words our checks know: Claude Code's names for tools. */
 export type Step = Pick<ToolCall, "tool" | "input" | "cwd"> & { /** A tool of the app: it was checked, or will be, when it gets here (`OtherSession.own`). */ own?: true };
@@ -23,7 +23,7 @@ interface AcpContent {
   path?: string;
   oldText?: string | null;
   newText?: string;
-  content?: { type?: string; text?: string };
+  content?: { type?: string; text?: string; data?: string };
 }
 
 type Sort = "command" | "edit" | "read" | "grep" | "glob" | "fetch" | "search" | "list";
@@ -119,9 +119,11 @@ export function stepsOf(call: AcpCall, { cwd, name, titled }: { cwd: string; nam
 
 /** What came back, as text. */
 export function outputOf(call: AcpCall): string {
-  const said = (call.content ?? []).flatMap((c) => (c.type === "content" && typeof c.content?.text === "string" ? [c.content.text] : [])).join("\n");
+  const said = (call.content ?? []).flatMap((c) => (c.type !== "content" ? [] : typeof c.content?.text === "string" ? [c.content.text] : c.content?.type === "image" ? ["[image]"] : [])).join("\n");
   if (said !== "") return said;
   const raw = call.rawOutput as { output?: unknown; error?: unknown } | string | null | undefined;
   if (typeof raw === "string") return raw;
   return str(raw?.output) ?? str(raw?.error) ?? "";
 }
+
+export const picturesOf = (call: AcpCall): ToolPicture[] => (call.content ?? []).flatMap((c) => (c.type === "content" && c.content?.type === "image" && c.content.data ? [{ data: c.content.data }] : []));

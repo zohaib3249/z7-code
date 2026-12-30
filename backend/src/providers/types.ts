@@ -179,6 +179,12 @@ export interface TurnFailure {
   resetAt?: string;
 }
 
+/** One that a tool gave back. */
+export interface ToolPicture {
+  /** As base64. */
+  data: string;
+}
+
 /** `itemId` is stable within the turn; `*.done` carries the full text and ends the item. */
 export type ProviderEvent =
   | { type: "session.ready"; nativeSessionId: string; model: string; permissionMode: string }
@@ -197,7 +203,7 @@ export type ProviderEvent =
   | { type: "tool.writing"; toolUseId: string; name: string; json: string | null }
   | { type: "tool.started"; toolUseId: string; name: string; input: Record<string, unknown>; parent?: string | null }
   /** `data` = the result in parts, for the tools that have one. */
-  | { type: "tool.done"; toolUseId: string; output: string; isError: boolean; data?: unknown; /** A helper that was ended before it was done. */ stopped?: true }
+  | { type: "tool.done"; toolUseId: string; output: string; isError: boolean; data?: unknown; /** In `output` each is a line "[image]". */ pictures?: ToolPicture[]; /** A helper that was ended before it was done. */ stopped?: true }
   /** What the main agent wrote with this call to a helper that works (`SendMessage`) is with that one now. */
   | { type: "message.arrived"; toolUseId: string }
   /** The main agent had its say. Until it says or does something again, only the helpers it started work. */

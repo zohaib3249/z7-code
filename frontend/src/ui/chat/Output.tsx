@@ -5,6 +5,7 @@ import { type Block, blocksOf } from "../../logic/output.ts";
 import { OpenPath, pathInText } from "../../logic/paths.ts";
 import { inputParts, outputNote, visible } from "../../logic/tools.ts";
 import { Exact } from "../bits.tsx";
+import { type Picture, Pictures } from "../Pictures.tsx";
 import { Coloured } from "./Coloured.tsx";
 
 const BOX = "max-h-96 overflow-auto rounded-md bg-raised p-3";
@@ -12,10 +13,11 @@ const BOX = "max-h-96 overflow-auto rounded-md bg-raised p-3";
 /** What a step was asked and what came back, laid out for reading, or exactly as it was. */
 export function InAndOut({ item, folder, page }: { item: Item<ToolPayload>; folder: string | null; /** Shows Markdown. */ page: (text: string) => ReactNode }) {
   const { payload, status } = item;
-  const { tool, input, output } = payload;
+  const { tool, input, output, pictures } = payload;
   const [asItCame, setAsItCame] = useState(false);
-  const blocks = useMemo(() => blocksOf({ tool, input, output }, status === "failed", folder), [tool, input, output, status, folder]);
+  const blocks = useMemo(() => blocksOf({ tool, input, output, ...(pictures ? { pictures } : {}) }, status === "failed", folder, item.id), [tool, input, output, pictures, status, folder, item.id]);
   const same = blocks.every((b) => b.kind === "plain" && b.text === visible(output ?? ""));
+  const onlyPictures = blocks.length > 0 && blocks.every((b) => b.kind === "pictures");
   // The names of the tools say it all.
   const parts = !asItCame && blocks[0]?.kind === "tools" ? [] : inputParts(input);
   return (
@@ -32,7 +34,7 @@ export function InAndOut({ item, folder, page }: { item: Item<ToolPayload>; fold
         <div className="flex min-w-0 flex-col gap-1">
           <p className="flex items-center justify-between gap-3 text-xs text-quiet">
             <span>{blocks[0]?.kind === "tools" ? "Ready to use now" : "Output"}</span>
-            {!same && (
+            {!same && !onlyPictures && (
               <button type="button" onClick={() => setAsItCame(!asItCame)} className="rounded-sm underline-offset-2 hover:text-ink hover:underline pointer-coarse:py-2">
                 {asItCame ? "Show it easy to read" : "Show exactly as it came"}
               </button>
@@ -68,6 +70,8 @@ function Blocks({ blocks, page }: { blocks: readonly Block[]; page: (text: strin
 
 function One({ block: b, page }: { block: Block; page: (text: string) => ReactNode }) {
   switch (b.kind) {
+    case "pictures":
+      return <Seen pictures={b.pictures} />;
     case "tools":
       return (
         <ul className="flex flex-wrap gap-1.5">
@@ -131,6 +135,26 @@ function One({ block: b, page }: { block: Block; page: (text: string) => ReactNo
     default:
       return b.kind === "plain" ? <Exact className="max-h-96 overflow-y-auto">{b.text}</Exact> : null;
   }
+}
+
+/** What the agent looked at. A press shows it large. */
+function Seen({ pictures }: { pictures: readonly Picture[] }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  return (
+    <div className="flex flex-wrap gap-2">
+      {pictures.map((p, i) =>
+        gone.has(p.src) ? (
+          <p key={i} className="text-quiet">{p.name} is no longer on this computer.</p>
+        ) : (
+          <button key={i} type="button" title={p.name} aria-label={`Show the picture ${p.name}`} onClick={() => setOpen(i)} className="max-w-full">
+            <img src={p.src} alt={p.name} loading="lazy" onError={() => setGone((all) => new Set([...all, p.src]))} className="max-h-80 min-h-10 max-w-full rounded-md border border-line object-contain" />
+          </button>
+        ),
+      )}
+      {open !== null && <Pictures list={pictures} first={open} onClose={() => setOpen(null)} />}
+    </div>
+  );
 }
 
 /** A file, which opens in Code when it is one of the chat. */

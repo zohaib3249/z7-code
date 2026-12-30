@@ -221,6 +221,8 @@ chat / No, Stop.
     own interrupt reached an agent, so Stop ends the process instead, and the mark is taken off agents stopped before (`providers/claude/resume.ts`).
     With each message the main agent is told which agents the chat has, so it goes on with one of them instead of starting a new one.
   - In the graph a woken one hangs under what it did before, also when that was for an earlier message: then that one is there again, dashed.
+  - What the user writes while they work goes into the answer at once, and so do messages that waited, in order (`joinsQueued` in `runs/RunManager.ts`).
+    One that waits on: the chat was stopped, or its model, mode or agent was switched since. "Send now" goes in too, and only stops the answer when no agent works beside it.
   - While the main agent does nothing but wait for them, the chat, the left bar, the graph and the inbox say so ("Claude is waiting for Coder: Refund fix"),
     and the same for an agent that waits for its own (asked for by the user on 30 Dec; `main.rests`, `threads.waits_json`).
   At most 3 wakes, 3 questions and 6 messages per agent in one answer; an answer to a question always gets through. Not between two helpers, and

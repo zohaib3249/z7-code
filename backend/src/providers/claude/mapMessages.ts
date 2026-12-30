@@ -1,7 +1,7 @@
 import type { SDKAssistantMessage, SDKMessage, SDKPartialAssistantMessage, SDKResultMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { IS_ARTIFACT_TOOL } from "../../artifacts/tool.ts";
 import { shortenedText } from "../shortened.ts";
-import type { ModelTokens, ProviderEvent, Tokens, TurnFailure } from "../types.ts";
+import type { ModelTokens, ProviderEvent, Tokens, ToolPicture, TurnFailure } from "../types.ts";
 import { HELPER_FLAGGED_MESSAGE, resultFailure, type FailureHints } from "./errors.ts";
 import { CLAUDE_MODELS } from "./models.ts";
 
@@ -246,7 +246,8 @@ export class MessageMapper {
       if (block.is_error === true) this.failedCalls.add(block.tool_use_id);
       // Only the new step of a list is of use in parts; the rest is text already.
       const data = (msg.tool_use_result as { task?: unknown } | null | undefined)?.task === undefined ? undefined : msg.tool_use_result;
-      out.push({ type: "tool.done", toolUseId: block.tool_use_id, output: block.is_error === true ? resultText(block.content).replace(BY_HOOK, "") : resultText(block.content), isError: block.is_error === true, ...(data === undefined ? {} : { data }) });
+      const pictures = picturesIn(block.content);
+      out.push({ type: "tool.done", toolUseId: block.tool_use_id, output: block.is_error === true ? resultText(block.content).replace(BY_HOOK, "") : resultText(block.content), isError: block.is_error === true, ...(data === undefined ? {} : { data }), ...(pictures.length === 0 ? {} : { pictures }) });
     }
     return out;
   }
@@ -416,8 +417,28 @@ function resultText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   // What a search for tools found comes as references: only for the page, Claude has them as they are.
-  return content.map((b: { type?: string; text?: string; tool_name?: string }) => (b.type === "text" ? (b.text ?? "") : b.type === "tool_reference" && b.tool_name ? b.tool_name : `[${b.type ?? "content"}]`)).join("\n");
+  return content.map(partText).join("\n");
 }
+
+interface ResultPart {
+  type?: string;
+  text?: string;
+  tool_name?: string;
+  title?: string | null;
+  name?: string;
+  uri?: string;
+  resource?: { uri?: string; text?: string };
+  source?: { type?: string; data?: string };
+}
+function partText(b: ResultPart): string {
+  if (b.type === "text") return b.text ?? "";
+  if (b.type === "tool_reference" && b.tool_name) return b.tool_name;
+  if (b.type === "resource") return b.resource?.text ?? b.resource?.uri ?? "[resource]";
+  if (b.type === "resource_link" && b.uri) return [b.title ?? b.name, b.uri].filter(Boolean).join("\n");
+  if (b.type === "document") return b.source?.type === "text" && b.source.data ? b.source.data : b.title ? `[document] ${b.title}` : "[document]";
+  return `[${b.type ?? "content"}]`;
+}
+const picturesIn = (content: unknown): ToolPicture[] => (Array.isArray(content) ? (content as ResultPart[]).flatMap((b) => (b.type === "image" && b.source?.type === "base64" && b.source.data ? [{ data: b.source.data }] : [])) : []);
 
 function names(msg: { user_message_uuid?: string; user_message_uuids?: string[] }, turnId: string): boolean {
   return msg.user_message_uuids?.includes(turnId) ?? msg.user_message_uuid === turnId;

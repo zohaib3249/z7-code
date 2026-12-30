@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Hono } from "hono";
@@ -9,8 +9,10 @@ import type { ContextAbout } from "../context/types.ts";
 import { quoted } from "../jira/tools.ts";
 import { AppError } from "../lib/errors.ts";
 import type { ChatStore } from "./store.ts";
+import type { ToolPayload } from "./types.ts";
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_SEEN_BYTES = 10 * 1024 * 1024;
 export const MAX_TEXT_BYTES = 256 * 1024;
 export const MAX_FILES = 10;
 /** This much of a Slack thread or a meeting goes along; Claude reads the rest when it needs it. */
@@ -58,6 +60,18 @@ export class Attachments {
     if (text.length > MAX_CONTEXT) throw new AppError("bad_request", "This is too long to go along with a message. Pick a part of it.");
     const bytes = Buffer.from(text, "utf8");
     return this.keep({ id: randomUUID(), name: name.slice(0, MAX_NAME), kind: "text", mimeType: "text/plain", sizeBytes: bytes.length, context }, bytes);
+  }
+
+  /** What a tool gave an agent to look at. The same picture is kept once. Null = it is none, or far too big. */
+  addSeen(name: string, bytes: Buffer, threadId: string): Attachment | null {
+    const type = imageType(bytes);
+    if (!type || bytes.length > MAX_SEEN_BYTES) return null;
+    const id = createHash("sha256").update(threadId).update(bytes).digest("hex").slice(0, 40);
+    if (this.row(id) === null) {
+      this.keep({ id, name: name.slice(-MAX_NAME), kind: "image", mimeType: type, sizeBytes: bytes.length }, bytes);
+      this.db.prepare("UPDATE attachments SET thread_id = ? WHERE id = ?").run(threadId, id);
+    }
+    return { id, name: name.slice(-MAX_NAME), kind: "image", mimeType: type, sizeBytes: bytes.length };
   }
 
   private keep(file: Attachment, bytes: Buffer): Attachment {
@@ -243,7 +257,7 @@ export function isText(b: Buffer): boolean {
 }
 
 /** Files go over plain requests: a socket message would have to hold all of one at once. */
-export function registerAttachmentRoutes(app: Hono, attachments: Attachments): void {
+export function registerAttachmentRoutes(app: Hono, attachments: Attachments, store: ChatStore): void {
   app.post("/api/attachments", bodyLimit({ maxSize: MAX_IMAGE_BYTES + 1024, onError: (c) => c.json({ message: "This file is too big. Images can be up to 5 MB, text files up to 256 KB." }, 413) }), async (c) => {
     // A form on another website can't set this header.
     const name = c.req.header("x-file-name");
@@ -255,6 +269,20 @@ export function registerAttachmentRoutes(app: Hono, attachments: Attachments): v
       console.error("could not keep an added file", err);
       return c.json({ message: "The file could not be saved. Check that this computer has room left, then add it again." }, 500);
     }
+  });
+  // A picture an agent read before pictures were kept with the chat: as the file is now. Only the very file that step read.
+  app.get("/api/step-picture/:id", (c) => {
+    const item = store.getItem(c.req.param("id"));
+    const { tool, input, output } = (item?.payload ?? {}) as Partial<ToolPayload>;
+    let bytes: Buffer | null = null;
+    try {
+      if (tool === "Read" && output === "[image]" && typeof input?.file_path === "string" && statSync(input.file_path).size <= MAX_SEEN_BYTES) bytes = readFileSync(input.file_path);
+    } catch {
+      // moved or deleted since
+    }
+    const type = bytes && imageType(bytes);
+    if (!bytes || !type) return c.text("This picture is no longer there.", 404);
+    return c.body(new Uint8Array(bytes), 200, { "content-type": type, "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox", "cache-control": "private, no-cache" });
   });
   app.get("/api/attachments/:id", (c) => {
     const found = attachments.read(c.req.param("id"));

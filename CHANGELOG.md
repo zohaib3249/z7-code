@@ -17,6 +17,9 @@ What is new in each version of Z7 Code, the newest first.
 - **Agents look in the code map first.** All agents and the agents they start are told to find code with it before they search through files, and are reminded when they don't. They begin knowing what is in the repo.
 - **The code map works in every folder.** An agent that works in another worktree or repo gets the map of that folder, and each answer says which folder it is about. A map that is not ready yet is waited for.
 - **What tools answer is easy to read.** Code has its colours and line numbers, what a search found stands by file, files open in Code with a press, and data from your servers is a list of names and values. “Show exactly as it came” gives you the original. Agents still get the original.
+- **Pictures show in the chat.** What a tool gave an agent to look at, like a screenshot or an image file, stands in its step. Press it to see it large. For steps from before, it shows as long as the file is still there.
+- **Write while agents work.** Messages that wait go to Claude as soon as its agents work beside it, in order, and nobody has to wait for all of them to end. “Send now” then no longer stops the agents.
+- **Messages that wait stand together** above the message box, in the order they go. Change, send or delete each one.
 - **See which model works.** Each agent shows its program and model: on its card in the graph, in the list and when you open it.
 - **Scripts are kept.** Each repo has one folder for the scripts agents write, shared by all its chats and copies. Before, each chat put them into a temporary folder that was empty after a restart, and the next one wrote them again.
 - **You see who is waited for.** While Claude only waits for its agents, the chat, the left bar and the graph say so.

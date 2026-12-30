@@ -5,6 +5,8 @@ import type { DatabaseSync } from "node:sqlite";
 import type { ChatStore } from "../chats/store.ts";
 import type { Thread } from "../chats/types.ts";
 import type { Changes } from "../lib/changes.ts";
+import { realPath } from "../lib/realPath.ts";
+import { scriptsAt } from "../workspace/scripts.ts";
 import { AppError } from "../lib/errors.ts";
 import type { SessionAgent, ToolCall, ToolVerdict } from "../providers/types.ts";
 import type { Closed } from "../lib/lock.ts";
@@ -69,8 +71,9 @@ export class Guard {
    */
   check(threadId: string, call: ToolCall, agent: SessionAgent | null, { again = false } = {}): GuardVerdict {
     const thread = this.deps.store.getThread(threadId);
-    const root = thread ? (this.deps.store.getProject(thread.projectId)?.rootPath ?? null) : null;
-    const verdict = this.decide(call, agent, [...new Set([root, thread?.worktreePath ?? null].filter((r) => r !== null))], this.deps.store.foldersOf(threadId));
+    const project = thread ? this.deps.store.getProject(thread.projectId) : null;
+    const root = project?.rootPath ?? null;
+    const verdict = this.decide(call, agent, [...new Set([root, thread?.worktreePath ?? null].filter((r) => r !== null))], this.deps.store.foldersOf(threadId), this.scriptsOf(threadId));
     if (verdict.decision === "block") {
       if (!again) this.stopped(threadId, thread?.projectId ?? null, call.helper ? (agent?.helpers.find((h) => h.name === call.helper)?.title ?? titleOf(call.helper)) : (agent?.title ?? whoAnswers(thread?.model ?? "")), verdict);
       return verdict;
@@ -118,6 +121,13 @@ export class Guard {
           else rules.push(...[path, ...(path.includes("/") ? [] : [`**/${path}`])].map((p) => ({ how, path: `${rel}/${p}` })));
         }
     return { roots: root === null ? [] : [root], rules: [...new Map(rules.map((r) => [JSON.stringify(r), r])).values()] };
+  }
+
+  /** Where the scripts of the chat's repo lie: its agents write and run them without asking. */
+  scriptsOf(threadId: string): string[] {
+    const thread = this.deps.store.getThread(threadId);
+    const project = thread ? this.deps.store.getProject(thread.projectId) : null;
+    return project ? [scriptsAt(this.deps.dataDir, project)].flatMap((f) => [f, realPath(f)]) : [];
   }
 
   /** The user lets the chat go on past its limit. */
@@ -191,7 +201,7 @@ export class Guard {
     return rows.map((r) => ({ id: Number(r.id), at: String(r.at), agent: String(r.agent), words: String(r.words), guardrail: String(r.guardrail), repo: r.repo === null ? null : String(r.repo), chat: r.chat === null ? null : { id: String(r.thread_id), title: String(r.chat) }, times: Number(r.times) }));
   }
 
-  private decide(call: ToolCall, given: SessionAgent | null, roots: readonly string[], folders: readonly string[] = []): GuardVerdict {
+  private decide(call: ToolCall, given: SessionAgent | null, roots: readonly string[], folders: readonly string[] = [], scripts: readonly string[] = []): GuardVerdict {
     const { agent, above } = asStarted(given, call);
     const { db, dataDir, settings } = this.deps;
     const helper = agent?.helpers.find((h) => h.name === call.helper);
@@ -211,7 +221,7 @@ export class Guard {
       jiraHost: jira ? (URL.parse(jira.site)?.hostname ?? null) : null,
       mainBranches: all.flatMap(mainBranch),
       free: this.free,
-      own: { folder: dataDir, copies: settings.get().copiesFolder, open: folders },
+      own: { folder: dataDir, copies: settings.get().copiesFolder, open: folders, scripts },
     });
   }
 

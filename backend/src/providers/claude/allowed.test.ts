@@ -10,6 +10,9 @@ import { fileURLToPath } from "node:url";
 import { withAuto } from "../../auto/auto.ts";
 import type { ApprovalPayload, Item, RuntimeMode } from "../../chats/types.ts";
 import { RunManager } from "../../runs/RunManager.ts";
+import { readConfig } from "../../config.ts";
+import type { NewThread } from "../../chats/store.ts";
+import { lockAround } from "../../lib/lock.ts";
 import { until } from "../../test/fakeClaude.ts";
 import { fakeClaudeApi, wordsOf, type ApiBlock, type ApiRequest } from "../../test/fakeClaudeApi.ts";
 import { runGit } from "../../test/fakeGitHub.ts";
@@ -281,3 +284,29 @@ for (const mode of MODES) {
     assert.equal(cards.filter((c) => c.guardrail === "What Looker may do").length, 2);
   });
 }
+
+test("scripts of a repo lie in one folder that stays: written there without a question, by a helper too, and run from there; the rest of the app's folder stays closed", { timeout: 120_000 }, async (t) => {
+  const p = plays();
+  let folder = "";
+  const { repo, cards, say, start, team, store, project } = await chat(t, "auto-accept-edits", "boss", (r, who) => {
+    folder = /goes into (\S+)\. All agents/.exec(wordsOf(r.system))?.[1] ?? folder;
+    return p.next(r, who);
+  });
+  const { port, dataDir, devicesPort } = readConfig();
+  const data = team.settings.get().copiesFolder.replace(/\/worktrees$/, "");
+  lockAround(data, port, devicesPort);
+  t.after(() => lockAround(dataDir, port, devicesPort));
+  p.set("boss", []);
+  await say("Hello");
+  assert.ok(folder.includes("/scripts/demo-rewards-"), folder);
+  p.set("maker", [only("done", { tool: "Write", input: { file_path: join(folder, "tests.sh"), content: "# Says which folder. Call: sh tests.sh FOLDER\necho TESTS-OF $1\n" } }), only("done", py(`${data}/other.txt`))]);
+  p.set("boss", [only("done", start("maker")), only("done", sh(`ls ${folder}; sh ${folder}/tests.sh here`)), only("done", sh(`echo '# more' >> ${folder}/tests.sh`))]);
+  await say("Go");
+  assert.match(p.came.get("boss")![1]!, /tests\.sh[^]*TESTS-OF here/);
+  assert.match(readFileSync(join(folder, "tests.sh"), "utf8"), /# more/);
+  assert.match(p.came.get("maker")![1]!, /not permitted/);
+  assert.deepEqual([cards.length, existsSync(join(data, "other.txt")), existsSync(join(repo, "tests.sh"))], [0, false, false]);
+  // The next chat of the repo gets the same one, also with another program. One that only plans gets none.
+  const next = (more: Partial<NewThread>) => team.skillsFor(store.createThread({ projectId: project.id, model: "sonnet", runtimeMode: "auto-accept-edits", workspaceKind: "existing", worktreePath: repo, agentType: "maker", agentSnapshot: team.agents.snapshot(project.id, "maker"), ...more })).scripts;
+  assert.deepEqual([next({}), next({ model: "codex:gpt-5.5" }), next({ interactionMode: "plan" })], [folder, folder, undefined]);
+});

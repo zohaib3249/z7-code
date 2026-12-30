@@ -35,7 +35,7 @@ export interface GuardContext {
   /** The user lets agents see passwords, or do everything. */
   free?: { secrets: boolean; all: boolean };
   /** The app's own data; `open` = the chat's folders. In `copies` lie those of all chats. */
-  own: { folder: string; copies: string; open: readonly string[] };
+  own: { folder: string; copies: string; open: readonly string[]; /** Where the scripts of the chat's repo lie: in the app's folder, but the agents' own. */ scripts?: readonly string[] };
 }
 
 export const active = (rule: Rule, rest: Pick<Guardrail, "id" | "level" | "scope" | "where">): Active => ({ ...rest, title: rule.title, note: rule.note, rule: rule.text, matches: rule.matches, ...(rule.closes ? { closes: rule.closes } : {}) });
@@ -103,7 +103,7 @@ export function decide(call: ToolCall, ctx: GuardContext): GuardVerdict {
 const place = (g: Pick<Guardrail, "scope" | "where">) => (g.scope === "global" ? "a guardrail for every repo" : g.scope === "repo" ? `a guardrail of ${g.where}` : `a guardrail of the agent ${g.where}`);
 
 const inside = (path: string, folder: string) => path === folder || path.startsWith(folder + sep);
-const isOwnData = (path: string, { folder, copies, open }: GuardContext["own"]): boolean => inside(path, folder) && ![copies, ...open].some((f) => inside(path, f));
+const isOwnData = (path: string, { folder, copies, open, scripts = [] }: GuardContext["own"]): boolean => inside(path, folder) && ![copies, ...open, ...scripts].some((f) => inside(path, f));
 
 /** "Test an action": a command, or words like `open https://…`, `read .env`, `change src/a.ts`. */
 export function actionFromText(text: string): { tool: string; input: Record<string, unknown> } {

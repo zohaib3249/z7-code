@@ -73,6 +73,8 @@ export interface SessionSkills {
   plugin: string | null;
   /** Folders outside the repo it may read without asking. */
   readFolders: string[];
+  /** Where scripts of this repo lie that stay. It writes there without asking. */
+  scripts?: string;
   /** How each skill is opened, by the name the user knows: for a `/name` in a message. */
   openSkill?: Record<string, string>;
   /** The chat's way of working: which of our own tools it gets. */

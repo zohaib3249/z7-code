@@ -173,10 +173,10 @@ export class Asks {
     return { ...e, blockedPath: typeof file === "string" ? dirname(full) : typeof path === "string" ? resolve(e.cwd, path) : full };
   }
 
-  /** The chat's folder and those on its list, where it works without asking. */
+  /** The chat's folder, those on its list and the one for scripts, where it works without asking. */
   private own(threadId: string, cwd: string): string[] {
     const all = this.store.foldersOf(threadId);
-    return all.length === 0 ? [cwd] : all;
+    return [...(all.length === 0 ? [cwd] : all), ...this.team.guard.scriptsOf(threadId)];
   }
 
   /** It reads in the user's repos and their copies, and does nothing else. */

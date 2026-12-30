@@ -83,6 +83,7 @@ import { mayUseRepoSettings } from "./tools/repoSettings.ts";
 import { ToolServers } from "./tools/servers/servers.ts";
 import type { SessionTool } from "./tools/servers/types.ts";
 import { closedFor, INSTALLS_PYTHON, PACKAGES_LINE, PACKAGES_TEXT } from "./workspace/packages.ts";
+import { scriptsOf, scriptsText } from "./workspace/scripts.ts";
 import { foldersText } from "./workspace/folders.ts";
 import { registerTerminalMethods } from "./terminal/methods.ts";
 import { TerminalSetup } from "./terminal/setup.ts";
@@ -423,19 +424,20 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       const own = thread.workspaceKind === "new" ? (store.getProject(thread.projectId)?.rootPath ?? null) : null;
       const theirs = own === null ? [] : closedFor(own);
       const program = providerOf(thread.model);
+      const scripts = project !== null && !noRepo && thread.interactionMode !== "plan" && snapshot.uses.includes("commands") ? scriptsOf(dataDir, project) : null;
       const mapText = noRepo || !snapshot.uses.includes("read") ? "" : codeMapText(codeMap.startText(thread.id, folder, project?.rootPath ?? null));
       if (program !== "claude") {
         // It has no tool that lists skills, and does not load `.claude` for us: it reads the copies.
         const copies = byItself ? pluginFor(projectId, false) : plugin;
         const pages = copyPages(snapshot, join(dataDir, "agent-copies"));
-        const solo = soloAgent(snapshot, soloMode(thread.mode), [OWN_LIST_TEXT, told.text, noRepo ? soloNoRepoText(opens) : "", known ? soloReposText(team.root) : "", soloSkills(copies, usable), folder === null ? "" : innerText(folder), theirs.length > 0 ? PACKAGES_LINE : "", !noRepo && thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "", mapText, memory.startText(thread), tickets.textFor(thread.id)], pages);
+        const solo = soloAgent(snapshot, soloMode(thread.mode), [OWN_LIST_TEXT, told.text, scripts === null ? "" : scriptsText(scripts), noRepo ? soloNoRepoText(opens) : "", known ? soloReposText(team.root) : "", soloSkills(copies, usable), folder === null ? "" : innerText(folder), theirs.length > 0 ? PACKAGES_LINE : "", !noRepo && thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "", mapText, memory.startText(thread), tickets.textFor(thread.id)], pages);
         const held = guard.closed(thread, solo.agent, [], OTHER_PROGRAMS.find((p) => p.id === program)?.asks === true);
         const folders = [...(copies === null ? [] : [copies]), ...(pages === null ? [] : [pages]), ...pluginFolders, ...told.readFolders, ...(team ? [team.root, ...team.code] : []), ...theirs.flatMap((c) => (c.how === "run" ? [] : [c.path])), ...added];
-        return { ...solo, plugin: null, readFolders: [...new Set(folders.flatMap((f) => (existsSync(f) ? [f, realpathSync(f)] : [f])))], ownSettings: false, tools: [], jira: false, ...(known || neighbours.length > 0 ? { map: true } : {}), openSkill: copies === null ? {} : Object.fromEntries(usable.map((s) => [s.name, `read ${join(copies, "skills", s.name, "SKILL.md")}`])), closed: { ...held, rules: [...held.rules, ...theirs] }, ...freeOf(guard.free), ...(noRepo ? { noRepo } : {}), ...(opens ? { opens } : {}) };
+        return { ...solo, plugin: null, ...(scripts === null ? {} : { scripts }), readFolders: [...new Set(folders.flatMap((f) => (existsSync(f) ? [f, realpathSync(f)] : [f])))], ownSettings: false, tools: [], jira: false, ...(known || neighbours.length > 0 ? { map: true } : {}), openSkill: copies === null ? {} : Object.fromEntries(usable.map((s) => [s.name, `read ${join(copies, "skills", s.name, "SKILL.md")}`])), closed: { ...held, rules: [...held.rules, ...theirs] }, ...freeOf(guard.free), ...(noRepo ? { noRepo } : {}), ...(opens ? { opens } : {}) };
       }
       const agent = agentForSession(snapshot, {
         copies: join(dataDir, "agent-copies"),
-        rules: [told.text, theirs.length > 0 ? PACKAGES_LINE : "", folder === null ? "" : innerText(folder)].filter(Boolean).join("\n\n"),
+        rules: [told.text, scripts === null ? "" : scriptsText(scripts), theirs.length > 0 ? PACKAGES_LINE : "", folder === null ? "" : innerText(folder)].filter(Boolean).join("\n\n"),
         connected: known ? reposText(team.root) : neighbours.length > 0 ? connectedText(neighbours) : "",
         ticket: tickets.textFor(thread.id),
         mode: modeText(thread.mode, !watched, noRepo && !opens),
@@ -458,6 +460,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       const closed = { ...held, rules: [...held.rules, ...theirs] };
       return {
         ...agent,
+        ...(scripts === null ? {} : { scripts }),
         agent: { ...agent.agent!, ...(noRepo ? { servers: true } : {}), ...(known ? { repos: team.code } : {}), ...(changingOf(extras).length > 0 ? { changing: changingOf(extras) } : {}) },
         ...(extras.length > 0 ? { plugins: extras } : {}),
         plugin,

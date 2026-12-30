@@ -100,7 +100,7 @@ export class OtherPrograms implements Provider {
       signal?.throwIfAborted();
       const agent = opts.skills?.agent ?? null;
       const mayChange = opts.interactionMode !== "plan" && (agent === null || agent.uses.includes("change"));
-      const reach = reachOf(opts.cwd, { mayChange, tmp, reads: opts.skills?.readFolders ?? [] });
+      const reach = reachOf(opts.cwd, { mayChange, tmp, reads: opts.skills?.readFolders ?? [], scripts: opts.skills?.scripts });
       if (program.id === "api" && this.deps.api) place.api = await this.deps.api.access(bareModel(opts.model.model));
       proc = this.start(program, place, tmp, opts.cwd, reach, opts);
       const deps: GateDeps = {
@@ -308,9 +308,9 @@ export class OtherPrograms implements Provider {
 }
 
 /** Where a chat may read and write. In a repo that is its folder and git's data for it, but not what git runs. */
-export function reachOf(cwd: string, { mayChange, tmp, reads }: { mayChange: boolean; tmp: string; reads: readonly string[] }): Fence {
+export function reachOf(cwd: string, { mayChange, tmp, reads, scripts }: { mayChange: boolean; tmp: string; reads: readonly string[]; scripts?: string | undefined }): Fence {
   const git = existsSync(join(cwd, ".git")) ? gitDataOf(cwd) : null;
-  const writes = [realPath(tmp), ...(mayChange ? [cwd, ...(git === null ? [] : [git])] : [])];
+  const writes = [realPath(tmp), ...(scripts === undefined ? [] : [scripts]), ...(mayChange ? [cwd, ...(git === null ? [] : [git])] : [])];
   return { writes, but: git === null ? [] : ["hooks", "config", "config.worktree"].map((f) => join(git, f)), reads: [cwd, ...(git === null ? [] : [git]), ...reads] };
 }
 

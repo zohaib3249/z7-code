@@ -155,7 +155,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
       ...(deps.resumeAt === undefined ? {} : { resumeAt: deps.resumeAt }),
       spawn: (o) => {
         const { closed } = opts.skills ?? {};
-        this.process = spawnClaude(o, closed && { ...closed, roots: [opts.cwd, ...closed.roots] }, deps.open);
+        this.process = spawnClaude(o, closed && { ...closed, roots: [opts.cwd, ...closed.roots] }, [...(deps.open ?? []), ...(opts.skills?.scripts === undefined ? [] : [opts.skills.scripts])]);
         if (this.process.pid !== undefined) deps.onSpawn?.(this.process.pid);
         return this.process.child;
       },

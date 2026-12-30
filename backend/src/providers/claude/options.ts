@@ -102,6 +102,7 @@ export function buildQueryOptions(opts: SessionOptions, deps: QueryDeps): Option
   const policy = permissionPolicy(free === "all" ? "full-access" : opts.mode, opts.interactionMode);
   const { agent = null, instructions = "", plugin = null, ownSettings = false, noRepo = false } = opts.skills ?? {};
   const readFolders = [...(opts.skills?.readFolders ?? []), ...(plugin === null ? [] : [plugin])];
+  const scripts = opts.skills?.scripts === undefined ? [] : [opts.skills.scripts];
   const looks = opts.interactionMode === "plan";
   const prompt = [instructions, GROUND, "# What is open to you", looks && (!noRepo || free === "all") ? ONLY_LOOK : "", free === "all" ? (looks ? "" : ALL_OPEN) : deps.locked ? CLOSED_OFF : "", free === undefined ? KEPT : PASSWORDS_OPEN, USER_MAY_WRITE].filter(Boolean).join("\n\n");
   return {
@@ -145,7 +146,7 @@ export function buildQueryOptions(opts: SessionOptions, deps: QueryDeps): Option
       ...(deps.locked ? { sandbox: { enabled: false } } : {}),
       // Claude Code's own skills and the ones of the user's account only come with the user's own settings.
       ...(ownSettings ? {} : { disableBundledSkills: true, syncClaudeAiSkills: false, skillOverrides: { "plugin-authoring": "off" as const } }),
-      permissions: { deny: free === undefined ? [...SECRET_READ_RULES] : [], ...(readFolders.length === 0 ? {} : { allow: readFolders.map((f) => `Read(/${f}/**)`) }) },
+      permissions: { deny: free === undefined ? [...SECRET_READ_RULES] : [], ...(readFolders.length + scripts.length === 0 ? {} : { allow: [...readFolders.map((f) => `Read(/${f}/**)`), ...scripts.flatMap((f) => [`Read(/${f}/**)`, `Edit(/${f}/**)`])] }) },
     },
     spawnClaudeCodeProcess: deps.spawn,
   };

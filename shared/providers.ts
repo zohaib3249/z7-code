@@ -69,6 +69,8 @@ export function providerOf(model: string): ProviderId {
 export const whoAnswers = (model: string): string => (providerOf(model) === "api" ? model.slice(model.indexOf("/") + 1) : PROVIDERS[providerOf(model)]);
 /** The model by the name its own program knows it by. */
 export const bareModel = (model: string): string => (providerOf(model) === "claude" ? model : model.slice(model.indexOf(":") + 1));
+/** A model for what only Claude does. One of another program is left out. */
+export const claudes = (model: string | null | undefined): string | null => (model != null && providerOf(model) === "claude" ? model : null);
 export const modelId = (provider: ProviderId, model: string): string => (provider === "claude" ? model : `${provider}:${model}`);
 
 const EFFORTS: Record<string, string> = { none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Very high", max: "Most" };

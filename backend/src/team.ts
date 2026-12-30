@@ -57,7 +57,8 @@ import { touchesOf, type ChangedFile } from "./rules/touches.ts";
 import type { Given, Touch } from "./rules/types.ts";
 import { registerSettingsMethods } from "./settings/methods.ts";
 import { SettingsStore } from "./settings/store.ts";
-import type { SessionOptions, SessionSkills, ToolCall, ToolVerdict } from "./providers/types.ts";
+import { startLine, STARTED_TEXT } from "./providers/agents/tool.ts";
+import type { SessionAgent, SessionHelper, SessionOptions, SessionSkills, ToolCall, ToolVerdict } from "./providers/types.ts";
 import { Agents } from "./skills/agents.ts";
 import { agentForSession, copyPages } from "./skills/forClaude.ts";
 import { AgentDrafts } from "./skills/draft.ts";
@@ -162,6 +163,10 @@ export interface Team {
   notices(): Notice[];
   /** What the agent, the rules and the settings add to this chat's next message. */
   skillsFor(thread: Thread): SessionSkills;
+  /** Its agent may start others with a model of another program than Claude. */
+  startsElsewhere(skills: SessionSkills | undefined): boolean;
+  /** The same for an agent of the chat that works as a process of its own, with a model of any program. */
+  skillsOfHelper(thread: Thread, name: string, model: string): { /** Checked as one of this one's list. */ main: SessionAgent; helper: SessionHelper; skills: SessionSkills };
   /** What this chat was given, by name: rules, pages, skills, helpers and connected repos. */
   given(threadId: string): Given;
   /** The same for a chat that doesn't exist yet. `agent` null = the team, as in `skillsFor`. */
@@ -311,7 +316,10 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
   const updates = new RepoUpdates({ jobs, copy: rulesCopy, map: repoMap, notes: repoNotes, folderOf: (repo) => otherRepos.folderOf(repo) });
   agents.draftOf = (id) => agentDrafts.jobResult(id);
   const has: Team["has"] = { workflows: () => false, servers: () => false };
-  return {
+  /** Agents that the user gave a model of another program. */
+  const elsewhere = (agent: { helpers: readonly Pick<SessionHelper, "name" | "model">[] }) => agent.helpers.filter((h) => h.model !== null && providerOf(h.model) !== "claude");
+  const startsElsewhere = (agent: { helpers: readonly Pick<SessionHelper, "name" | "model">[] }) => agent.helpers.length > 0 && (settings.get().otherPrograms.length > 0 || elsewhere(agent).length > 0);
+  const me: Team = {
     jobs,
     agentDrafts,
     ruleWriter,
@@ -382,6 +390,24 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
     agents,
     guard,
     rules,
+    startsElsewhere: (skills) => skills?.agent != null && startsElsewhere(skills.agent),
+    skillsOfHelper: (chat, name, model) => {
+      const snapshot = chat.projectId === WITHOUT_REPO ? withoutRepo(agentOf(null, chat.agentSnapshot), opensIn(chat)) : agentOf(store.getProject(chat.projectId) ? chat.projectId : null, chat.agentSnapshot);
+      const one = snapshot.helpers.find((h) => h.name === name);
+      if (!one) throw new AppError("not_found", `There is no agent “${name}” in this chat.`);
+      const whole = me.skillsFor({ ...chat, model });
+      const main = whole.agent!;
+      const helper = main.helpers.find((h) => h.name === name);
+      if (providerOf(model) === "claude" && helper) {
+        // What Claude Code tells one that it starts itself.
+        const { uses, tools: own, never, ask } = helper;
+        const agent: SessionAgent = { name, title: helper.title, uses, tools: own, never, ask, helpers: [], ...(main.servers ? { servers: true } : {}) };
+        return { main, helper, skills: { ...whole, agent, instructions: helper.startsText === undefined ? helper.prompt : helper.prompt.replace(helper.startsText, "You start no other agents."), notes: whole.notes === true && uses.includes("change") && uses.includes("commands"), worksIn: main.addsFolders === true } };
+      }
+      if (!helper) throw new AppError("conflict", `“${one.title}” looks in another repo, and only Claude's models can do that here.`);
+      const { agent, ...skills } = me.skillsFor({ ...chat, model, mode: null, agentType: name, agentSnapshot: { ...one, helpers: [], alone: true } });
+      return { main, helper, skills: { ...skills, agent: { ...agent!, helpers: [] }, instructions: `${skills.instructions}\n\n${STARTED_TEXT}` } };
+    },
     skillsFor: (chat) => {
       const opens = opensIn(chat);
       const thread: Thread = opens ? { ...chat, interactionMode: "default" } : chat;
@@ -448,7 +474,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         lead: [mapText, DECISIONS_TEXT, MEMORY_TEXT, memory.startText(thread), noRepo && !opens ? "" : CHECKLIST_TEXT, known ? lookItUpText(team.root, team.start, fetches) : ""].filter(Boolean).join("\n\n"),
         // In a repo it stands with the folders already.
         readTools: [...(codeMap.isOn() ? [CODE_MAP_LINE] : []), ...(fetches && noRepo ? [GET_REPO_LINE] : [])],
-        leadTools: [...(thread.mode !== null && watched ? [SWITCH_LINE] : []), ...((store.startedBy(thread.id) ?? "user") === "user" ? [APP_LINE, LATER_LINE, ...(!noRepo && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [PROGRAMS_LINE] : [])] : [APP_LOOK_LINE]), ...(!noRepo && (thread.mode === "debug" || thread.mode === "auto") && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [USE_PAGE_LINE] : []), ...(noRepo ? [OFFER_REPO_LINE] : snapshot.uses.includes("commands") && has.workflows(thread.projectId) ? [WORKFLOWS_LINE] : []), ...((noRepo || snapshot.uses.includes("commands")) && has.servers() ? [SERVERS_LINE] : [])],
+        leadTools: [...(startsElsewhere(snapshot) ? [startLine(elsewhere(snapshot))] : []), ...(thread.mode !== null && watched ? [SWITCH_LINE] : []), ...((store.startedBy(thread.id) ?? "user") === "user" ? [APP_LINE, LATER_LINE, ...(!noRepo && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [PROGRAMS_LINE] : [])] : [APP_LOOK_LINE]), ...(!noRepo && (thread.mode === "debug" || thread.mode === "auto") && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [USE_PAGE_LINE] : []), ...(noRepo ? [OFFER_REPO_LINE] : snapshot.uses.includes("commands") && has.workflows(thread.projectId) ? [WORKFLOWS_LINE] : []), ...((noRepo || snapshot.uses.includes("commands")) && has.servers() ? [SERVERS_LINE] : [])],
         helperTools: (uses) => (noRepo ? [] : [...(uses.includes("read") ? [APP_LOOK_LINE] : []), ...(uses.includes("commands") && thread.interactionMode !== "plan" && has.workflows(thread.projectId) ? [WORKFLOWS_LINE] : []), ...(uses.includes("commands") && has.servers() ? [SERVERS_LINE] : [])]),
         notes: takesNotes,
         toolLines: (name) => [...toolsOf(name).map(toolLine), ...scriptLines(extras, usesOf(name))],
@@ -517,6 +543,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       jobs.close();
     },
   };
+  return me;
 }
 
 export function registerTeamMethods(registry: MethodRegistry, team: Team): void {

@@ -17,6 +17,7 @@ import { ADD_FOLDER } from "../workspace/folders.ts";
 import { WORKFLOWS } from "../workflows/tool.ts";
 import { SERVERS } from "../servers/agents.ts";
 import { CHAT_TOOLS } from "../tools/chatTools.ts";
+import { START_AGENTS } from "../providers/agents/tool.ts";
 import { HELPER, LEAD } from "./builtin.ts";
 import { DOES_WHOLE_JOBS, WHOLE_JOB } from "./wholeJob.ts";
 import { versionOf, writeText } from "./files.ts";
@@ -191,7 +192,8 @@ export function agentForSession(snapshot: AgentSnapshot, { copies, rules, connec
     helpers: snapshot.helpers.map((h) => {
       const { prompt, folder } = promptOf(h, copies, h.uses, true);
       folders.push(folder, ...(h.of?.folders ?? []));
-      return { name: h.name, title: h.title, description: h.description, prompt: [prompt, HELPER_NOTES_TEXT, startsText(h.starts, h.starts?.length === snapshot.helpers.filter((o) => o !== h && !o.of).length, h.name), ...(h.of ? [h.of.text, ticket] : [told(h, [], true)])].filter(Boolean).join("\n\n"), model: h.model, uses: h.uses, tools: toolsOf(h.name), never: h.never ?? [], ask: h.ask ?? [], skills: (h.skills ?? []).filter((n) => skills.some((s) => s.name === n)), ...(h.starts?.length ? { starts: [...new Set([...h.starts, h.name])] } : {}), ...(h.of === undefined ? {} : { repo: h.of.repo }), ...(h.of?.root === undefined ? {} : { root: h.of.root }) };
+      const starts = startsText(h.starts, h.starts?.length === snapshot.helpers.filter((o) => o !== h && !o.of).length, h.name);
+      return { name: h.name, title: h.title, description: h.description, prompt: [prompt, HELPER_NOTES_TEXT, starts, ...(h.of ? [h.of.text, ticket] : [told(h, [], true)])].filter(Boolean).join("\n\n"), model: h.model, uses: h.uses, tools: toolsOf(h.name), never: h.never ?? [], ask: h.ask ?? [], skills: (h.skills ?? []).filter((n) => skills.some((s) => s.name === n)), ...(starts === "" ? {} : { startsText: starts }), ...(h.starts?.length ? { starts: [...new Set([...h.starts, h.name])] } : {}), ...(h.of === undefined ? {} : { repo: h.of.repo }), ...(h.of?.root === undefined ? {} : { root: h.of.root }) };
     }),
   };
   const others = [...new Set(snapshot.helpers.flatMap((h) => h.uses))].filter((u) => !snapshot.uses.includes(u));
@@ -253,6 +255,7 @@ export function agentRefusal(agent: SessionAgent | null, call: Pick<ToolCall, "t
   const who = call.helper === null ? agent : agent.helpers.find((h) => h.name === call.helper);
   if (!who) return "Blocked: this helper is not one the user set up.";
   if (call.tool === ASK_USER || call.tool === ASK_MAIN || (call.tool === "SendMessage" && call.helper === null) || call.tool === NOTE || call.tool === LOOK || call.tool === CONNECTIONS || call.tool === CHAT_NOTES || call.tool === MEMORY || IS_ARTIFACT_TOOL.test(call.tool)) return null;
+  if (call.tool === START_AGENTS) return call.helper === null ? null : "Blocked: only the main agent of the chat starts agents with this. Do it yourself, or say in your answer what is missing.";
   if (call.tool === USE_PAGE) return who.uses.includes("commands") ? null : `Blocked: ${who.title} may not ${WORDS.commands}. Look at the page with ${LOOK}, and say in your answer what has to be tried there.`;
   if (call.tool === WORKFLOWS) return who.uses.includes("commands") ? null : `Blocked: ${who.title} may not ${WORDS.commands}. Say in your answer which workflow should be run.`;
   if (call.tool === SERVERS) return who.uses.includes("commands") || (call.helper === null && agent.servers) ? null : `Blocked: ${who.title} may not ${WORDS.commands}. Say in your answer what has to be looked up on which server.`;

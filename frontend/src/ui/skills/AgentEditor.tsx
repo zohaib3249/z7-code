@@ -1,11 +1,14 @@
 import { useId, useState, type ReactNode } from "react";
+import { providerOf } from "../../../../shared/providers.ts";
 import type { AgentFields, AgentList, AgentRef, ContextFile, SkillList } from "../../../../shared/protocol.ts";
 import { changedMeanwhile, differences, fieldsOf, sameFields, USES } from "../../logic/agentForm.ts";
 import { plainError } from "../../logic/errors.ts";
+import { modelChoices } from "../../logic/models.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Blank, Button, Dialog, ErrorText, IconButton, TextField } from "../bits.tsx";
 import { Select } from "../Select.tsx";
 import { useAnswer } from "../hooks.ts";
+import { useProviders } from "../ModelPicker.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { AREA, Hint, Label, Says, useEdits, type SkillsRepo } from "./frame.tsx";
 import { TryDialog } from "./TryDialog.tsx";
@@ -25,7 +28,7 @@ export interface AgentEditorProps {
 export function AgentEditor({ client, repo, at, list, onMoved, firstNotes }: AgentEditorProps) {
   const { projectId } = repo;
   const opened = useAnswer(client, "agents.get", { projectId, agent: at }, ["agents", "settings"]);
-  const models = useAnswer(client, "models.list", {}, []).data;
+  const providers = useProviders(client);
   const skills = useAnswer(client, "skills.list", { projectId }, ["agents", "settings"]).data;
   const [edits, setEdits] = useEdits<AgentFields>(`agent:${projectId}/${at.place}/${at.name}`);
   const [busy, setBusy] = useState(false);
@@ -188,7 +191,8 @@ export function AgentEditor({ client, repo, at, list, onMoved, firstNotes }: Age
           <SkillChecks skills={skills} picked={f.skills} onChange={(next) => set({ skills: next })} />
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}model`}>Model</Label>
-            <Select id={`${id}model`} value={f.model ?? ""} onPick={(v) => set({ model: v || null })} options={[{ value: "", label: "The one picked in the chat" }, ...(models ?? []).map((m) => ({ value: m.id, label: m.label })), ...(f.model !== null && !models?.some((m) => m.id === f.model) ? [{ value: f.model, label: f.model }] : [])]} className="text-sm" />
+            <Select id={`${id}model`} value={f.model ?? ""} onPick={(v) => set({ model: v || null })} options={[{ value: "", label: "The one picked in the chat" }, ...modelChoices(providers, f.model)]} className="text-sm" />
+            {f.model !== null && providerOf(f.model) !== "claude" && <Hint>Chats with any program can start it. It works with this model, and its answer comes back to the chat.</Hint>}
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}stop`}>When it stops for your OK</Label>

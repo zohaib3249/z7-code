@@ -7,7 +7,8 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 const codex = process.argv[2] === "codex";
-const kept = join(homedir(), ".fake");
+// Elsewhere when the whole app runs it: there it may only write where the real one does.
+const kept = process.env.FAKE_KEPT ?? join(homedir(), ".fake");
 const is = (what) => existsSync(join(kept, what));
 let last = 0;
 const waiting = new Map();

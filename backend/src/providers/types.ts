@@ -33,6 +33,8 @@ export interface SessionHelper {
   tools: string[];
   /** Names of the helpers it may start itself. None = it starts nobody. */
   starts?: string[];
+  /** The part of `prompt` about those: one that is a process of its own starts nobody. */
+  startsText?: string;
   /** Only while another helper started it: it may run tests, also when it changes no files. */
   tests?: boolean;
   /** Its own guardrails. */
@@ -106,6 +108,20 @@ export interface SessionSkills {
   opens?: boolean;
   /** Nobody waits for it: an automation or another chat started it. */
   alone?: boolean;
+  /** Another agent started it: none of the tools for the chat's own agent. */
+  started?: true;
+}
+
+/** An agent that the one of a chat started, as a process of its own (`providers/agents/`). */
+export interface StartedAs {
+  name: string;
+  title: string;
+  /** Our name for it, the same each time it goes on. */
+  id: string;
+  /** The call that started it. */
+  call: string;
+  /** The chat's own agent, with this one on its list: what may be done hangs on both. */
+  main: SessionAgent;
 }
 
 export interface SessionOptions {
@@ -127,6 +143,8 @@ export interface SessionOptions {
   /** The user lets Claude use this repo's own `.claude` settings (or it has none). */
   repoSettings: boolean;
   skills?: SessionSkills;
+  /** It is not the chat itself but an agent it started. */
+  as?: StartedAs;
 }
 
 export interface TurnInput {
@@ -185,7 +203,7 @@ export type ProviderEvent =
   /** The main agent had its say. Until it says or does something again, only the helpers it started work. */
   | { type: "main.rests" }
   /** Claude Code's name for the helper that this call started. */
-  | { type: "helper.named"; toolUseId: string; agentId: string }
+  | { type: "helper.named"; toolUseId: string; agentId: string; /** Its conversation, for one that is a process of its own. */ session?: string }
   /** What a helper cost, an estimate from what Claude Code counted. Comes when the whole turn is over. */
   | { type: "helper.cost"; toolUseId: string; dollars: number; tokens?: ModelTokens[] }
   /** Claude waits for a yes or no before it does this. `blockedPath` = it is about something outside the chat's folder. */
@@ -246,6 +264,8 @@ export interface ToolCall {
   before?: { mine: number; inAnswer: number };
   /** Claude's id of this call. */
   callId?: string;
+  /** Its program doesn't always tell what it reads. */
+  readsUnseen?: true;
 }
 export interface ToolVerdict {
   decision: "allow" | "ask" | "block";

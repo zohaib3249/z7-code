@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bareModel, modelId, providerOf, type ModelOption } from "../../../shared/providers.ts";
-import { bestEffort, modelName, modelWords, offered, onlyClaude } from "./models.ts";
+import { bareModel, modelId, providerOf, type ModelOption, type ProviderView } from "../../../shared/providers.ts";
+import { bestEffort, modelChoices, modelName, modelWords, offered, onlyClaude, usualModel } from "./models.ts";
 
 const model = (id: string, label: string, efforts: string[] = []): ModelOption => ({ id, label, provider: providerOf(id), efforts });
 
@@ -23,6 +23,16 @@ test("models are found by every word, and an effort goes along only where it exi
   assert.equal(modelName(all[0], "opus"), "Opus");
   assert.equal(modelName(undefined, "cursor:old"), "old");
   assert.equal(modelName(undefined, "api:ollama-1f9372/org/big"), "org/big");
+});
+
+test("an agent can have a model of any program that is on; where it can't work, Claude answers", () => {
+  const view = (id: string, on: boolean, models: ModelOption[], more = {}) => ({ id, on, state: "ready", models, ...more }) as unknown as ProviderView;
+  const all = [view("claude", true, [model("opus", "Opus (latest)")]), view("codex", true, [model("codex:big", "Big"), { ...model("codex:old", "Old"), hidden: true as const }], { modes: ["auto"] }), view("cursor", false, [model("cursor:x", "X")])];
+  assert.deepEqual(modelChoices(all, null).map((o) => o.label), ["Opus (latest)", "Codex · Big"]);
+  assert.deepEqual(modelChoices(all, "codex:old").at(-1), { value: "codex:old", label: "Codex · Old" });
+  assert.equal(modelChoices(all, "cursor:x").at(-1)!.label, "Cursor · X (can’t be used now)");
+  assert.equal(modelChoices([], "codex:big")[0]!.label, "Codex · big", "not known yet");
+  assert.deepEqual([usualModel(all, "codex:big", "auto"), usualModel(all, "codex:big", "plan"), usualModel(all, "cursor:x", "auto"), usualModel(all, "sonnet", "plan"), usualModel(all, null, "auto")], ["codex:big", "opus", "opus", "sonnet", "opus"]);
 });
 
 test("a hidden model can't be picked, but the one a chat has stays in the list", () => {

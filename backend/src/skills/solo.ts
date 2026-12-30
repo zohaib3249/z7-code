@@ -5,10 +5,10 @@ import type { SessionAgent } from "../providers/types.ts";
 import { LEAD } from "./builtin.ts";
 import { pageLine } from "./know.ts";
 import { DOES_WHOLE_JOBS, WHOLE_JOB } from "./wholeJob.ts";
-import type { AgentSnapshot } from "./types.ts";
+import type { AgentSnapshot, AgentUse } from "./types.ts";
 
-// In a chat with another program than Claude one agent does everything: it has no helpers and none of the app's tools,
-// so nothing here may name them.
+// With another program than Claude one agent does the whole work by itself. It may start others with a tool of the app,
+// that tells of itself (`providers/agents/tool.ts`); not every program takes tools, so nothing here may name one.
 
 const TEAM_OF_ONE = `You do the whole piece of work yourself. It is good when the user has what they asked for, and you saw proof of every claim in your answer.
 1. Look at the code before you change it: follow the flow from start to end and find who else uses what you change. If something is wrong, list where its data comes from and check each hop from there to the result until you find the first that is not right.
@@ -17,16 +17,20 @@ const TEAM_OF_ONE = `You do the whole piece of work yourself. It is good when th
 If something only the user knows changes the result, ask at the end of your answer, with the choices and your pick.
 End with what changed, how it was checked, and what is still open. A test that was not run has not passed.`;
 
-/** The chat's agent for a program that works alone. `mode` stands right behind who it is. */
+/** What such a program can be given. */
+const ONLY: readonly AgentUse[] = ["read", "change", "commands", "web"];
+
+/** The chat's agent for another program than Claude. `mode` stands right behind who it is. */
 export function soloAgent(snapshot: AgentSnapshot, mode: string, parts: readonly string[], /** Where its pages were copied to. */ pages: string | null = null): { agent: SessionAgent; instructions: string } {
   const team = snapshot.name === LEAD;
   // Alone it does what the team would have done.
   const all = team ? [snapshot, ...snapshot.helpers].flatMap((a) => a.uses) : snapshot.uses;
-  const uses = (["read", "change", "commands", "web"] as const).filter((u) => all.includes(u));
+  const uses = ONLY.filter((u) => all.includes(u));
   const files = snapshot.context.filter((c) => c.always).map((c) => `<context name="${c.name}">\n${c.text.trimEnd()}\n</context>`);
   const others = snapshot.context.filter((c) => !c.always);
+  const plain = (a: { uses: AgentUse[] }) => ONLY.filter((u) => a.uses.includes(u));
   return {
-    agent: { name: snapshot.name, title: snapshot.title, uses, tools: [], never: snapshot.never ?? [], ask: snapshot.ask ?? [], helpers: [] },
+    agent: { name: snapshot.name, title: snapshot.title, uses, tools: [], never: snapshot.never ?? [], ask: snapshot.ask ?? [], helpers: snapshot.helpers.filter((h) => !h.of).map((h) => ({ name: h.name, title: h.title, description: h.description, prompt: "", model: h.model, uses: plain(h), tools: [], never: h.never ?? [], ask: h.ask ?? [], skills: [] })) },
     instructions: [
       `# Agent: ${snapshot.title}\n${team ? TEAM_OF_ONE : `You are "${snapshot.title}": ${snapshot.description}\n\n${snapshot.instructions}`}`,
       mode,

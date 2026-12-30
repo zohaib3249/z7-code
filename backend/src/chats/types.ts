@@ -215,6 +215,8 @@ export interface HelperPayload {
   endedAt?: string;
   /** Claude Code's name for it, to wake it with. The same for each time it was woken. Missing: from before that was kept. */
   agentId?: string;
+  /** Its conversation by its program's own name, when it is a process of its own (`providers/agents/`). */
+  session?: string;
   /** It was done, and the main agent woke it with `prompt`. */
   woken?: true;
   /** How many things it did. */

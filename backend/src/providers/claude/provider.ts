@@ -55,7 +55,11 @@ export class ClaudeProvider implements Provider {
   }
 
   async openSession(opts: SessionOptions, signal?: AbortSignal): Promise<ProviderSession> {
-    const { foldersOf, dataDir, env = process.env, executable, check, open: mayGet, sent, helperBack, helperOf, reminder, ending, pluginHook, usage, reached, tools, toolsTimeoutMs } = this.options;
+    const { foldersOf, dataDir, env = process.env, executable, check, open: mayGet, pluginHook, usage, reached, tools: all, toolsTimeoutMs } = this.options;
+    // These are about the chat itself, not about an agent it started.
+    const { sent, helperBack, helperOf, reminder, ending } = opts.as === undefined ? this.options : {};
+    // What the chat's tools still do must not end with an agent.
+    const tools = all && opts.as !== undefined ? { open: all.open, failed: all.failed } : all;
     const resumeAt = opts.resumeAt !== undefined ? opts.resumeAt : opts.resume || opts.copyOf ? await findResumePoint(opts.copyOf ?? opts.nativeSessionId, env) : undefined;
     if (opts.resume) await mayGoOn(opts.nativeSessionId, env);
     const account = this.accountOf(opts);

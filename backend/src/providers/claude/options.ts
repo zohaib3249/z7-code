@@ -21,6 +21,8 @@ import { ASK_MAIN, USER_SERVER } from "../../tools/askUser.ts";
 import { guardToolUse, SECRET_READ_RULES } from "../../tools/guards.ts";
 import { hiddenIn, hider } from "../../tools/hide.ts";
 import { permissionPolicy } from "../../tools/permissions.ts";
+import { providerOf } from "../../../../shared/providers.ts";
+import { START_AGENTS } from "../agents/tool.ts";
 import type { Ending, HelperBack, SessionHelper, SessionOptions, Reminder, ToolCheck } from "../types.ts";
 import { compileModel } from "./models.ts";
 
@@ -117,7 +119,7 @@ export function buildQueryOptions(opts: SessionOptions, deps: QueryDeps): Option
     canUseTool: deps.canUseTool,
     // A helper only gets what the process has. What the chat's own agent may not use of it is refused at the call.
     tools: agent ? toolsFor([...new Set([agent, ...agent.helpers].flatMap((a) => a.uses))], agent.helpers.length > 0, agent.helpers.length > 0) : { type: "preset", preset: "claude_code" },
-    ...(agent && agent.helpers.length > 0 ? { agents: Object.fromEntries(agent.helpers.map((h) => [h.name, helperDefinition(h, opts)])) } : {}),
+    ...(agent && agent.helpers.length > 0 ? { agents: Object.fromEntries(agent.helpers.filter((h) => h.model === null || providerOf(h.model) === "claude").map((h) => [h.name, helperDefinition(h, opts)])) } : {}),
     // "web-fetch" in every chat: while it may be started, Claude Code leaves out the tool that opens a page.
     disallowedTools: [...DISALLOWED_TOOLS, ...(agent && agent.helpers.length > 0 ? claudesOwn(agent.helpers) : ["Agent(web-fetch)"])],
     // `snapshot`: with it a chat keeps the first one, whatever rule or setting the user changes later.
@@ -181,7 +183,7 @@ function checkHook(opts: SessionOptions, check: ToolCheck): HookCallback {
     const checked = await check(opts, { tool: input.tool_name, input: (input.tool_input ?? {}) as Record<string, unknown>, cwd: input.cwd || opts.cwd, helper, callId: input.tool_use_id, ...(input.agent_id === undefined ? {} : { helperId: input.agent_id }) });
     const { decision, reason, note } = looks !== null && checked.decision !== "block" ? { ...checked, ...looks } : checked;
     // It changes nothing of the user's, so nobody is asked, in no mode.
-    if (decision === "allow" && (script?.changes === false || input.tool_name === CHAT_NOTES || input.tool_name === SWITCH || input.tool_name === MEMORY || input.tool_name === CODE_MAP || input.tool_name === ASK_MAIN || input.tool_name === LATER || input.tool_name === PROGRAM || input.tool_name === APP_LOOK || input.tool_name === APP_DO || input.tool_name === WORKFLOWS || input.tool_name === SERVERS || IS_ARTIFACT_TOOL.test(input.tool_name))) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...(note === undefined ? {} : { additionalContext: note }) } };
+    if (decision === "allow" && (script?.changes === false || input.tool_name === CHAT_NOTES || input.tool_name === SWITCH || input.tool_name === MEMORY || input.tool_name === CODE_MAP || input.tool_name === ASK_MAIN || input.tool_name === START_AGENTS || input.tool_name === LATER || input.tool_name === PROGRAM || input.tool_name === APP_LOOK || input.tool_name === APP_DO || input.tool_name === WORKFLOWS || input.tool_name === SERVERS || IS_ARTIFACT_TOOL.test(input.tool_name))) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...(note === undefined ? {} : { additionalContext: note }) } };
     // The main agent never waits inside a call for one it started, or it could not answer it.
     const beside = decision !== "block" && helper === null && /^(Agent|Task)$/.test(input.tool_name) && given.run_in_background === false ? { updatedInput: { ...given, run_in_background: true } } : {};
     if (decision === "allow" && note === undefined && !("updatedInput" in beside)) return {};

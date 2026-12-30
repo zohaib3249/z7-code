@@ -4,7 +4,7 @@ import { clock } from "../../../../shared/clock.ts";
 import type { HelperLine, MethodResult, Thread } from "../../../../shared/protocol.ts";
 import { type AgentNode, anyWorks, count, layoutTree, nextTo, type NodeSpot, type TreePicture, treesOf } from "../../logic/agentGraph.ts";
 import { lastWord } from "../../logic/letters.ts";
-import { HELPER_STATE, mainAgent, taskText, worksAlone, usedText } from "../../logic/helpers.ts";
+import { HELPER_STATE, mainAgent, taskText, usedText } from "../../logic/helpers.ts";
 import { partAgent } from "../../logic/parts.ts";
 import { modelWords } from "../../logic/models.ts";
 import { chatMark } from "../../logic/sidebar.ts";
@@ -126,7 +126,7 @@ export function AgentGraph({ thread, repo, list, providers, onOpen, toChat, tool
                 </section>
               );
             })}
-          {empty && <p className="ml-9 max-w-[46ch] rounded-lg border border-dashed border-edge px-3 py-2.5 text-sm text-quiet">{worksAlone(who) ? `${who} works alone here, it starts no other agents.` : "No other agents yet. When the main agent starts one, it shows up here with a line from the one that started it. You can open it, see what it does and write to it."}</p>}
+          {empty && <p className="ml-9 max-w-[46ch] rounded-lg border border-dashed border-edge px-3 py-2.5 text-sm text-quiet">No other agents yet. When the main agent starts one, it shows up here with a line from the one that started it. You can open it, see what it does and write to it.</p>}
         </div>
       </div>
     </>

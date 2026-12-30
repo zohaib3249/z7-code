@@ -28,13 +28,13 @@ export function createToolbox(tools: ToolServers, { jira, tickets }: { jira: Jir
   return {
     async open(opts) {
       const { skills, threadId } = opts;
-      const ask = (skills?.agent?.helpers.length ?? 0) > 0;
-      const more = [...chatTools(skills?.mode ?? null, skills?.alone, took && ((way, send) => took(threadId, way, send)), skills?.noRepo === true && !skills.opens), ...moreFor(threadId, skills)];
+      const ask = (skills?.agent?.helpers.length ?? 0) > 0 || skills?.started === true;
+      const more = [...(skills?.started ? [] : chatTools(skills?.mode ?? null, skills?.alone, took && ((way, send) => took(threadId, way, send)), skills?.noRepo === true && !skills.opens)), ...moreFor(threadId, skills)];
       const servers: Record<string, McpServerConfig> = {
         ...(skills?.jira ? { jira: jiraTools(jira, (key) => tickets.look(threadId, key)) } : {}),
         ...(notes && skills?.notes ? { [NOTES_SERVER]: notesServer(notes, threadId) } : {}),
         ...(maker ? { [ARTIFACTS_SERVER]: artifactsServer(maker, threadId) } : {}),
-        [USER_SERVER]: userServer({ ask, more, askMain: askMain?.(threadId) }),
+        [USER_SERVER]: userServer({ ask, more, askMain: skills?.started ? undefined : askMain?.(threadId) }),
       };
       for (const p of scripts ? (skills?.plugins ?? []) : []) if (p.scripts.length > 0) servers[serverOf(p.id)] = scripts!.of(opts, p);
       const failed: { name: string; why: string }[] = [];

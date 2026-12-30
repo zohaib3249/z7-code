@@ -8,9 +8,11 @@ import type { ChatEvent, HelperPayload, Item, RunSource, RunStatus, ToolPayload 
 import { pathOf } from "../guardrails/rules.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
-import type { SessionAgent, ToolCall } from "../providers/types.ts";
+import type { ModelTokens, SessionAgent, ToolCall } from "../providers/types.ts";
 import { ASK_MAIN, KEPT, USER_SERVER } from "../tools/askUser.ts";
 import { type OwnTool, OwnToolError } from "../tools/ownServer.ts";
+import { isOurs, START_AGENTS } from "../providers/agents/tool.ts";
+import type { Earlier } from "../providers/agents/withAgents.ts";
 import type { RunManager } from "./RunManager.ts";
 import { APP_SAYS, USER_WRITES } from "./userWrites.ts";
 
@@ -46,6 +48,7 @@ const DECIDE = "Decide it yourself, and say in your answer what you took and why
 /** What a chat's own agent goes on with after a message, without a new one of the user. */
 const GOES_ON: ReadonlySet<RunSource> = new Set(["restart_continue", "limit_resume", "idle_compact", "delegated_result", "auto"]);
 const GONE = "This agent is not there any more. Reload the page.";
+const wakeWith = (agentId: string | null) => (agentId !== null && isOurs(agentId) ? `${START_AGENTS}, agentId ${agentId}` : `SendMessage, \`to\` = ${agentId}`);
 /** It was to be woken, but that never began. */
 const wasRefused = ({ payload: { result } }: { payload: HelperPayload }) => /^(Blocked: |\{"success":false)/.test(result ?? "");
 const STOP = `${APP_SAYS} the user stopped you. Do nothing more. Say in two sentences what is done and what is not.`;
@@ -90,6 +93,8 @@ export class HelperDesk {
   private readonly changedLast = new Map<string, Changed>();
   /** What one is told at its next step about files it changed, by chat and agent, then by path. */
   private readonly news = new Map<string, Map<string, string>>();
+  /** Who was told once that somebody else changed a file. */
+  private readonly warned = new Set<string>();
   /** How a helper was when the pages were told last. */
   private readonly told = new Map<string, string>();
   private off: (() => void) | undefined;
@@ -126,6 +131,7 @@ export class HelperDesk {
       if (block !== null) return { block };
     }
     if (call.tool === MESSAGE && typeof call.input.to === "string") {
+      if (isOurs(call.input.to)) return { block: `Blocked: this one is not Claude Code's. Go on with it with ${START_AGENTS}, and give its agentId there.` };
       const block = this.mayWrite(threadId, call.input.to, call.callId);
       return block === null ? null : { block };
     }
@@ -180,7 +186,12 @@ export class HelperDesk {
     }
     if (!CHANGES_FILES.has(call.tool)) return told();
     const other = last !== undefined && last.id !== me && this.works(threadId, last) ? last : null;
-    if (other && !other.seen.has(me)) return { block: `Blocked, only until you read it again: ${this.whoIs(other)} just changed this file. Read it with Read, then make your change beside theirs: change only your own part with Edit, and leave what they wrote. If both of you need the same lines, leave theirs and say so in your answer.` };
+    const again = `${mine}\n${path}\n${other?.id}`;
+    // Of one whose program doesn't tell what it reads nobody would ever know: it hears it once.
+    if (other && !other.seen.has(me) && !(call.readsUnseen && this.warned.delete(again))) {
+      if (call.readsUnseen) this.warned.add(again);
+      return { block: `Blocked, only until you read it again: ${this.whoIs(other)} just changed this file. Read it with Read, then make your change beside theirs: change only your own part with Edit, and leave what they wrote. If both of you need the same lines, leave theirs and say so in your answer.` };
+    }
     const run = this.runNow(threadId);
     const now = { id: me, name: call.helper, run, seen: new Set([me]) };
     this.changedLast.set(key, now);
@@ -349,7 +360,7 @@ export class HelperDesk {
     if (run === null) return null;
     const all = this.running(threadId, "completed").filter((i) => i.runId === run && i.payload.agentId !== undefined);
     const open = all.filter((i) => this.times(threadId, i.payload.agentId!).findLast((o) => !o.payload.result?.startsWith("Blocked: "))?.id === i.id).flatMap((i) => this.questions(threadId, i.id, i.payload.agentId).filter((q) => q.answer === null).map((q) => `- ${fullName(i.payload)} (${i.payload.agentId}): ${q.question}`));
-    return open.length === 0 ? null : `${APP_SAYS} an agent you started asked you something and got no answer:\n${open.join("\n")}\nIf its work is not done without that, wake it with the answer (SendMessage, \`to\` = what stands in brackets). If it is settled another way, end your answer.`;
+    return open.length === 0 ? null : `${APP_SAYS} an agent you started asked you something and got no answer:\n${open.join("\n")}\nIf its work is not done without that, wake it with the answer (SendMessage, \`to\` = what stands in brackets; ${START_AGENTS} with it as agentId when it begins with “own-”). If it is settled another way, end your answer.`;
   }
 
   /** For the agent that started it, once one is back: what it asks, and which words in between were the user's. */
@@ -360,7 +371,7 @@ export class HelperDesk {
     const said = read.flatMap((n) => n.text ?? []);
     const asks = item.agentId === null ? [] : this.questions(threadId, item.id, item.agentId).filter((q) => q.answer === null);
     const who = `${fullName(item)}${item.agentId === null ? "" : ` (${item.agentId})`}`;
-    return [asks.length === 0 ? "" : `${APP_SAYS} ${who} is done and asks you:\n${asks.map((q) => `- ${q.question}`).join("\n")}\nAnswer from what you know. What only the user can decide, ask them first. Then wake it with the answer (SendMessage, \`to\` = ${item.agentId}).`, said.length === 0 ? "" : `${APP_SAYS} while ${who} worked, the user wrote to it: ${said.join("\n\n")}`, read.some((n) => n.text === null) ? `${APP_SAYS} the user stopped ${who} before it was done. Don't start its work again unless they ask for it.` : "", item.who === null ? "" : `The user sees this agent as “${fullName(item)}”.`].filter(Boolean).join("\n\n") || null;
+    return [asks.length === 0 ? "" : `${APP_SAYS} ${who} is done and asks you:\n${asks.map((q) => `- ${q.question}`).join("\n")}\nAnswer from what you know. What only the user can decide, ask them first. Then wake it with the answer (${wakeWith(item.agentId)}).`, said.length === 0 ? "" : `${APP_SAYS} while ${who} worked, the user wrote to it: ${said.join("\n\n")}`, read.some((n) => n.text === null) ? `${APP_SAYS} the user stopped ${who} before it was done. Don't start its work again unless they ask for it.` : "", item.who === null ? "" : `The user sees this agent as “${fullName(item)}”.`].filter(Boolean).join("\n\n") || null;
   }
 
   /** For the main agent, to look how far they are. */
@@ -398,17 +409,33 @@ export class HelperDesk {
   }
 
   /** Those from earlier answers, with the next message: each goes on where it was, so nobody new has to begin with a short story. */
-  earlier(threadId: string): string | null {
+  earlier(threadId: string, /** The chat's agent has Claude Code's own. */ claude = true): string | null {
     const last = new Map<string, HelperItem>();
     for (const h of (this.deps.db.prepare("SELECT * FROM items WHERE thread_id = ? AND type = 'subagent' AND parent_item_id IS NULL AND json_extract(payload_json, '$.agentId') IS NOT NULL ORDER BY position").all(threadId) as Row[]).map(itemFromRow) as HelperItem[]) {
-      if (h.status === "running" || wasRefused(h)) continue;
+      if (h.status === "running" || wasRefused(h) || (!claude && !isOurs(h.payload.agentId!))) continue;
       last.delete(h.payload.agentId!);
       last.set(h.payload.agentId!, h);
     }
     if (last.size === 0) return null;
+    const ids = [...last.keys()].slice(-MOST_NAMED);
+    const ways = [ids.some((id) => !isOurs(id)) ? "SendMessage (`to` = its id)" : "", ids.some(isOurs) ? `${START_AGENTS} (agentId = its id${ids.every(isOurs) ? "" : ", for ids that begin with “own-”"})` : ""].filter(Boolean).join(" or ");
     const how = (h: HelperItem) => (h.status === "completed" ? "done" : h.status === "cancelled" ? "stopped in the middle" : "broke off");
     const lines = [...last].slice(-MOST_NAMED).map(([agentId, h]) => `- ${fullName(h.payload)} (${agentId}), ${how(h)}: “${h.payload.task}”`);
-    return `${APP_SAYS} these agents are from before, and each still knows all it read and did:\n${lines.join("\n")}\nWhen the work now goes on with what one of them did, or repeats it, or the user wants it to go on, write to that one with SendMessage (\`to\` = its id) instead of starting a new one. Start a new one only for other work, or when somebody else should look at it.`;
+    return `${APP_SAYS} these agents are from before, and each still knows all it read and did:\n${lines.join("\n")}\nWhen the work now goes on with what one of them did, or repeats it, or the user wants it to go on, write to that one with ${ways} instead of starting a new one. Start a new one only for other work, or when somebody else should look at it.`;
+  }
+
+  /** One that is a process of its own, to go on with. Null = it never got so far. */
+  conversation(threadId: string, agentId: string): Earlier | null {
+    const all = this.times(threadId, agentId).map((i) => i.payload);
+    const last = all.findLast((p) => p.session !== undefined);
+    if (last?.session === undefined || last.model === undefined) return null;
+    const counted = all.filter((p) => p.session === last.session);
+    const tokens = new Map<string, ModelTokens>();
+    for (const t of counted.flatMap((p) => p.tokens ?? [])) {
+      const have = tokens.get(t.model);
+      tokens.set(t.model, have ? { model: t.model, input: have.input + t.input, output: have.output + t.output, cacheWritten: have.cacheWritten + t.cacheWritten, cacheRead: have.cacheRead + t.cacheRead, dollars: have.dollars + t.dollars } : t);
+    }
+    return { name: last.name, model: last.model, session: last.session, dollars: counted.reduce((sum, p) => sum + (p.dollars ?? 0), 0), tokens: [...tokens.values()] };
   }
 
   private works(threadId: string, { id: helperId, name, run }: Changed): boolean {

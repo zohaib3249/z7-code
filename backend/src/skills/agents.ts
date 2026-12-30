@@ -5,6 +5,7 @@ import { readNotHere } from "../../../shared/notHere.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import { readRule, RuleError } from "../guardrails/rules.ts";
+import { providerOf } from "../../../shared/providers.ts";
 import { CLAUDE_MODELS } from "../providers/claude/models.ts";
 import { BUILTIN_AGENTS, EVERY, LEAD, OF_REPO, RULE_WRITER, SPECIALIST } from "./builtin.ts";
 import { namesIn, isFolder, pagesBelow, pathInside, readText, secretNote, UnreadableFile, versionOf, writeText } from "./files.ts";
@@ -12,6 +13,8 @@ import { FrontMatterError, readFrontMatter, writeFrontMatter } from "./frontMatt
 import { tilde, type Place, type Places } from "./places.ts";
 import type { Agent, AgentDraft, AgentFields, AgentList, AgentRef, AgentRow, AgentSaved, AgentSnapshot, AgentUse, ContextFile, HelperSnapshot } from "./types.ts";
 
+/** Of another program it is known only there, so a wrong name shows when one is started. */
+const isModel = (id: string) => CLAUDE_MODELS.some((m) => m.id === id) || (providerOf(id) !== "claude" && /^\S{3,200}$/.test(id));
 const NAME = /^[a-z0-9][a-z0-9-]{0,49}$/;
 const CONTEXT_NAME = /^[A-Za-z0-9][\w.-]{0,60}\.md$/;
 export const AGENT_FILE = "agent.md";
@@ -279,7 +282,7 @@ export class Agents {
     }
     const wantedModel = one("model") ?? null;
     const model = wantedModel === null || wantedModel === "inherit" ? null : wantedModel;
-    const knownModel = model === null || CLAUDE_MODELS.some((m) => m.id === model);
+    const knownModel = model === null || isModel(model);
     if (!knownModel) problems.push(`The model "${model}" is not known, so the chat's model is used.`);
 
     const guards = (key: "never" | "ask") => {
@@ -398,7 +401,7 @@ export function checkFields(given: unknown): AgentFields {
   if (uses.some((u) => !USES.includes(u as AgentUse))) throw unreadable;
   const helpers = texts(f.helpers);
   if (helpers.some((h) => !NAME.test(h))) throw unreadable;
-  if (f.model !== null && !CLAUDE_MODELS.some((m) => m.id === f.model)) throw bad("Pick a model from the list.");
+  if (f.model !== null && !isModel(f.model)) throw bad("Pick a model from the list.");
   const context = (f.context as Record<string, unknown>[]).map((c) => {
     if (typeof c?.name !== "string" || typeof c.text !== "string" || typeof c.always !== "boolean") throw unreadable;
     if (!CONTEXT_NAME.test(c.name)) throw bad(`"${c.name.slice(0, 80)}" can't be the name of a file. Use letters, numbers and dashes and end with .md, for example examples.md.`);

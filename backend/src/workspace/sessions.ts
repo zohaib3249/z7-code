@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { basename } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { AGENT_OF } from "../../../shared/modes.ts";
+import { claudes } from "../../../shared/providers.ts";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import type { Attachment, Bringing, ClaudeSessionLine, ClaudeSessions, OpenIn, RepoName, SessionPlace } from "../../../shared/work.ts";
 import { OLD_NAME } from "../lib/oldName.ts";
@@ -243,7 +244,8 @@ export class Sessions {
       let thread = store.createThread({
         projectId: id,
         title: about.title.slice(0, 200),
-        model: agent?.model ?? store.getProject(id)?.defaultModel ?? CLAUDE_MODELS[0]!.id,
+        // The conversation is Claude's.
+        model: claudes(agent?.model) ?? store.getProject(id)?.defaultModel ?? CLAUDE_MODELS[0]!.id,
         // Whatever it was allowed in the terminal: here it asks first until the user picks another way.
         ...(plain ? PLAIN : { ...MODES.brainstorm, mode: "brainstorm" as const, agentType: AGENT_OF.brainstorm, agentSnapshot: agent }),
         workspaceKind: at.kind,

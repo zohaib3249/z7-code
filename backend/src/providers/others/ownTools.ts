@@ -7,6 +7,7 @@ import { ASK_USER, USER_SERVER } from "../../tools/askUser.ts";
 import { type OwnTool, OwnToolError, type Said } from "../../tools/ownServer.ts";
 import { MEMORY } from "../../memory/tool.ts";
 import { CHAT_NOTES } from "../../workspace/chatNotes.ts";
+import { START_AGENTS } from "../agents/tool.ts";
 import type { AcpCall } from "./steps.ts";
 
 /** What the app's tools are called together, for these programs. Short and without signs: they put it into the name of each tool. */
@@ -55,6 +56,7 @@ const LINES: Record<string, string> = {
   [MEMORY]: `${MEMORY}: short facts kept from earlier chats. Look something up before you ask or search for long; save what the user corrects and what the next chat would run into again.`,
   [CODE_MAP]: CODE_MAP_LINE,
   [LATER]: LATER_LINE,
+  [START_AGENTS]: `${START_AGENTS}: start other agents, each with the model that fits, and get their answers. For parts that don't need each other, or when finished work should be checked by somebody who didn't do it; and whenever the user asks for one. Small things do yourself.`,
 };
 
 export function toolsText(given: readonly Given[], shows: (tool: string) => string): string {

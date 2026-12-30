@@ -36,7 +36,7 @@ export function StartCard({ client, draft, projectId, placeholder, blocked, star
   const all = pickable(agents.data);
   const mode = s.mode ?? settings?.startMode ?? "auto";
   const agent = (all.find((a) => a.name === s.agent) ?? all.find((a) => a.name === AGENT_OF[mode]) ?? all[0])?.name ?? null;
-  const usual = usualModel(providers, all.find((a) => a.name === agent)?.model);
+  const usual = usualModel(providers, all.find((a) => a.name === agent)?.model, mode);
   const program = programOf(providers, s.model ?? usual);
   const who = whoAnswers(s.model ?? usual);
   const its = providerOf(s.model ?? usual);

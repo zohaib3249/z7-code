@@ -167,6 +167,7 @@ test("what the page sends is checked", async (t) => {
   await assert.rejects(save({ uses: ["everything"] }), refused("bad_request", /Reload/));
   await assert.rejects(save({ never: ["hm"] }), refused("bad_request", /guardrail "hm"/));
   await assert.rejects(save({ model: "gpt" }), refused("bad_request", /model from the list/));
+  await assert.rejects(save({ model: "codex:two words" }), refused("bad_request", /model from the list/));
   await assert.rejects(save({ context: [{ name: "a.md", always: true, text: "" }, { name: "A.md", always: true, text: "" }] }), refused("bad_request", /same name/));
   await assert.rejects(agents.save(null, { place: "repo", name: "x" }, fields(), null), refused("not_found", /Pick a repo/));
 });

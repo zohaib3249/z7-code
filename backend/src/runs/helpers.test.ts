@@ -111,6 +111,29 @@ test("only the page talks to them or stops them, and only to those of the chat",
   assert.equal(h.list()[1]!.state, "done");
 });
 
+test("one of another program: it can be gone on with, by its own conversation, and only with the tool that started it", async (t) => {
+  const h = await home(t);
+  const tokens = (n: number) => [{ model: "codex:big", input: n, output: 0, cacheWritten: 0, cacheRead: 0, dollars: n }];
+  const work = (call: string, more: Record<string, unknown>, session: string | null, dollars: number) => {
+    h.emit({ type: "tool.started", toolUseId: call, name: "Agent", input: { subagent_type: "tester", description: "Refunds: runs them", prompt: "x", model: "codex:big", ...more } });
+    h.emit({ type: "helper.named", toolUseId: call, agentId: "own-1", ...(session === null ? {} : { session }) });
+    h.emit({ type: "helper.cost", toolUseId: call, dollars, tokens: tokens(dollars) });
+    h.emit({ type: "tool.done", toolUseId: call, output: "Done", isError: false });
+  };
+  work("a", {}, null, 0);
+  assert.equal(h.helpers.conversation(h.threadId, "own-1"), null, "it never got to a conversation");
+  work("b", { wakes: "own-1" }, "s1", 2);
+  work("c", { wakes: "own-1" }, "s1", 3);
+  assert.deepEqual(h.helpers.conversation(h.threadId, "own-1"), { name: "tester", model: "codex:big", session: "s1", dollars: 5, tokens: tokens(5) });
+  assert.match(h.helpers.earlier(h.threadId)!, /own-1\), done[^]*start_agents \(agentId = its id\)/);
+  assert.match(h.helpers.earlier(h.threadId, false)!, /own-1/);
+  h.start("one");
+  h.emit({ type: "helper.named", toolUseId: "one", agentId: "claudes" });
+  h.end("one");
+  assert.match(h.helpers.earlier(h.threadId)!, /SendMessage[^]* or [^]*start_agents/);
+  assert.doesNotMatch(h.helpers.earlier(h.threadId, false)!, /claudes|SendMessage/);
+});
+
 test("who started whom: at any depth, for which message, and with those of a part from before", async (t) => {
   const h = await home(t);
   h.start("one");

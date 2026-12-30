@@ -56,6 +56,8 @@ export function toolTitle(tool: string, input: Record<string, unknown>, folder: 
         return about("Add to the to-do list:", "subject");
       case "mcp__user__ask_main":
         return about("Ask the main agent:", "question");
+      case "mcp__user__start_agents":
+        return "Start other agents";
       case "ToolSearch":
         return "Get a tool ready";
       case "SendMessage":

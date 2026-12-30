@@ -102,9 +102,9 @@ export async function startApp(env: Record<string, string> = {}) {
   };
   /** Everything in a chat so far: after a yes on a card it goes on in an answer of its own. */
   const all = (threadId: string) => (db.prepare("SELECT type, status, text, payload_json FROM items WHERE thread_id = ? ORDER BY rowid").all(threadId) as { type: string; status: string; text: string | null; payload_json: string }[]).map(({ payload_json, ...i }) => ({ ...i, payload: JSON.parse(payload_json) as Record<string, unknown> }));
-  const start = async ({ mode, agent, where }: ChatKind, text: string, attachments: string[] = []): Promise<string> => {
+  const start = async ({ mode, agent, where, model }: ChatKind & { model?: string }, text: string, attachments: string[] = []): Promise<string> => {
     const from: ChatFrom = where === "own" ? { here: true } : { new: null };
-    return (await call("chat.start", { commandId: crypto.randomUUID(), projectId: where === "none" ? WITHOUT_REPO : project.id, mode, agent, from, text, attachments })).threadId;
+    return (await call("chat.start", { commandId: crypto.randomUUID(), projectId: where === "none" ? WITHOUT_REPO : project.id, mode, agent, from, text, attachments, ...(model === undefined ? {} : { model }) })).threadId;
   };
   const say = (threadId: string, text: string, more: Pick<MethodParams<"thread.send">, "attachments" | "comments"> = {}) => call("thread.send", { commandId: crypto.randomUUID(), threadId, text, ...more });
   const given = async (kind: ChatKind): Promise<GivenChat> => {

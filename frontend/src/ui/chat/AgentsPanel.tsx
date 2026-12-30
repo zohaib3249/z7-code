@@ -2,7 +2,7 @@ import { STATE } from "../../../../shared/states.ts";
 import { use, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { HelperLine, HelperPayload, HelperView, Item, MethodResult, PartLine } from "../../../../shared/protocol.ts";
 import { useWho } from "../../logic/who.ts";
-import { boxText, HELPER_STATE, helperRows, inTree, isWorking, mainAgent, taskText, usedText, worksAlone } from "../../logic/helpers.ts";
+import { boxText, HELPER_STATE, helperRows, inTree, isWorking, mainAgent, taskText, usedText } from "../../logic/helpers.ts";
 import { messageState, questionState } from "../../logic/letters.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
 import { OpenPath } from "../../logic/paths.ts";
@@ -115,7 +115,7 @@ export function AgentsPanel({ agent, list, error, repo, draftOf, ...p }: Shared 
         </button>
         <section className={parts.length > 0 && list?.helpers.length === 0 ? "hidden" : "flex flex-col"}>
           <h2 className="mb-2 px-1 font-medium">Started by it</h2>
-          {error && !list ? <ErrorText>{error}</ErrorText> : !list ? <p className="px-1 text-quiet">Loading…</p> : list.helpers.length === 0 && <p className="px-1 text-sm text-quiet">{worksAlone(who) ? `None. ${who} works alone here.` : "None yet. When the main agent starts another agent, it shows up here. You can open it, see what it does and write to it."}</p>}
+          {error && !list ? <ErrorText>{error}</ErrorText> : !list ? <p className="px-1 text-quiet">Loading…</p> : list.helpers.length === 0 && <p className="px-1 text-sm text-quiet">None yet. When the main agent starts another agent, it shows up here. You can open it, see what it does and write to it.</p>}
           <ul className="rows empty:hidden">
             {inTree(list?.helpers ?? []).map(({ helper: h, by, depth }) => (
               <li key={h.id} className="px-0!">

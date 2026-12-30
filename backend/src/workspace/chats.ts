@@ -14,7 +14,7 @@ import { AppError } from "../lib/errors.ts";
 import { KeyedLock } from "../lib/keyedLock.ts";
 import { CLAUDE_MODELS } from "../providers/claude/models.ts";
 import { MODE_NAMES } from "../../../shared/modes.ts";
-import { providerOf, PROVIDERS, whoAnswers } from "../../../shared/providers.ts";
+import { claudes, providerOf, PROVIDERS, whoAnswers } from "../../../shared/providers.ts";
 import { SOLO_MODES } from "../skills/solo.ts";
 import type { AgentPrograms } from "../providers/programs.ts";
 import type { RunManager } from "../runs/RunManager.ts";
@@ -72,6 +72,17 @@ export class Chats {
     return { name: there, agent: agents.snapshot(projectId, there) };
   }
 
+  /** The agent's own model, where it can work: one of another program than Claude does not plan, start by itself or stay when it was switched off. */
+  private async ownModel(agent: { model?: string | null } | null, mode: ChatMode, byItself: boolean): Promise<string | null> {
+    const own = agent?.model ?? null;
+    if (own === null || providerOf(own) === "claude") return own;
+    if (byItself || !SOLO_MODES.includes(mode)) return null;
+    return this.deps.offered.check(own, null).then(
+      () => own,
+      () => null,
+    );
+  }
+
   /** Another way of working, or another agent, from the next message on. */
   set(threadId: string, mode: ChatMode, agentName: string | null): void {
     const { store, team } = this.deps;
@@ -80,7 +91,9 @@ export class Chats {
     const plain = thread.projectId === WITHOUT_REPO && thread.partOf === null;
     const same = agentName === thread.agentType;
     const agent = same ? thread.agentSnapshot : agentName === null ? null : team.agents.snapshot(plain ? null : thread.projectId, agentName);
-    const own = same ? null : ((agent as { model?: string | null } | null)?.model ?? null);
+    const its = same ? null : ((agent as { model?: string | null } | null)?.model ?? null);
+    // The conversation stays with the program that has it.
+    const own = its !== null && providerOf(its) === providerOf(thread.model) ? its : null;
     mayWork(own ?? thread.model, mode);
     store.setWay(threadId, { ...(plain ? PLAIN : MODES[mode]), mode, agentType: agentName, agentSnapshot: agent, ...(own === null ? { model: thread.model, effort: thread.effort } : { model: own, effort: null }) });
   }
@@ -127,7 +140,7 @@ export class Chats {
         const mode = (plain ? thread.mode : null) ?? "auto";
         const { name, agent } = this.agentIn(coming ? notHere(coming) : projectId, (plain ? thread.agentType : null) ?? AGENT_OF[mode]);
         const place = await branches.reserve(projectId, from);
-        const way = { ...MODES[mode], mode, agentType: name, agentSnapshot: agent, ...(isUsual(thread) ? { model: agent?.model ?? project.defaultModel ?? thread.model, effort: null } : { model: thread.model, effort: thread.effort }), projectId, workspaceKind: place.kind, branch: place.branch, worktreePath: place.path, baseRef: place.base };
+        const way = { ...MODES[mode], mode, agentType: name, agentSnapshot: agent, ...(isUsual(thread) ? { model: claudes(agent?.model) ?? project.defaultModel ?? thread.model, effort: null } : { model: thread.model, effort: thread.effort }), projectId, workspaceKind: place.kind, branch: place.branch, worktreePath: place.path, baseRef: place.base };
         const there = plain ? store.moveThread(threadId, way) : store.createThread({ ...way, title: project.title, partOf: threadId });
         return { id: there.id, there };
       };
@@ -261,7 +274,7 @@ export class Chats {
         const agent = team.agents.snapshot(coming ? notHere(coming) : projectId, AGENT_OF.auto);
         const own = coming ? null : (await branches.list(projectId)).own?.branch;
         const place = await branches.reserve(projectId, own === branch ? { here: true } : { branch });
-        return store.createThread({ projectId, title, model: agent?.model ?? store.getProject(projectId)?.defaultModel ?? CLAUDE_MODELS[0]!.id, ...MODES.auto, mode: "auto", agentType: AGENT_OF.auto, agentSnapshot: agent, workspaceKind: place.kind, branch: place.branch, worktreePath: place.path, baseRef: place.base });
+        return store.createThread({ projectId, title, model: claudes(agent?.model) ?? store.getProject(projectId)?.defaultModel ?? CLAUDE_MODELS[0]!.id, ...MODES.auto, mode: "auto", agentType: AGENT_OF.auto, agentSnapshot: agent, workspaceKind: place.kind, branch: place.branch, worktreePath: place.path, baseRef: place.base });
       }));
     try {
       return { threadId: thread.id, path: (await this.folderFor(thread, "", AbortSignal.timeout(15 * 60_000))).path };
@@ -318,11 +331,12 @@ export class Chats {
       const coming = clones.coming(c.projectId);
       const agentName = c.agent ?? AGENT_OF[c.mode];
       const agent = team.agents.snapshot(plain ? null : coming ? notHere(coming) : c.projectId, agentName);
+      const own = c.model === undefined ? await this.ownModel(agent, c.mode, c.source !== undefined) : null;
       const place = plain ? { kind: "existing" as const, branch: null, path: null, base: null } : await branches.reserve(c.projectId, c.from);
       const thread = store.createThread({
         projectId: c.projectId,
         ...(title === undefined ? {} : { title }),
-        model: c.model ?? agent?.model ?? project?.defaultModel ?? CLAUDE_MODELS[0]!.id,
+        model: c.model ?? own ?? project?.defaultModel ?? CLAUDE_MODELS[0]!.id,
         effort: c.model === undefined ? null : (c.effort ?? null),
         account: c.account ?? null,
         ...(plain ? PLAIN : MODES[c.mode]),

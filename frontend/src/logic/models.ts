@@ -23,8 +23,20 @@ export function modelWords(providers: readonly ProviderView[], id: string): stri
 /** What was picked for the last model, when this one can do it too. */
 export const bestEffort = (model: ModelOption, effort: string | null): string | null => (effort !== null && model.efforts.includes(effort) ? effort : null);
 
-/** What answers when nobody picked one: the agent's own, else the first of Claude. */
-export const usualModel = (providers: readonly ProviderView[], agents: string | null | undefined): string => agents ?? providers.find((p) => p.id === "claude")?.models[0]?.id ?? "opus";
+/** What answers when nobody picked one: the agent's own where that can work, else the first of Claude. */
+export function usualModel(providers: readonly ProviderView[], agents: string | null | undefined, mode: ChatMode): string {
+  const of = agents == null ? undefined : providers.find((p) => p.id === providerOf(agents));
+  if (agents != null && (providerOf(agents) === "claude" || (of?.on && of.models.some((m) => m.id === agents) && of.modes?.includes(mode) !== false))) return agents;
+  return providers.find((p) => p.id === "claude")?.models[0]?.id ?? "opus";
+}
+
+/** What an agent can be given, by name. The ones of other programs say whose they are. `now` = the one it has, also when it is gone. */
+export function modelChoices(providers: readonly ProviderView[], now: string | null): { value: string; label: string }[] {
+  const all = providers.filter((p) => p.on).flatMap((p) => p.models.filter((m) => !m.hidden || m.id === now).map((m) => ({ value: m.id, label: p.id === "claude" ? m.label : modelWords(providers, m.id) })));
+  if (now === null || all.some((o) => o.value === now)) return all;
+  const of = providers.find((p) => p.id === providerOf(now));
+  return [...all, { value: now, label: `${modelWords(providers, now)}${of === undefined || of.state === "looking" ? "" : " (can’t be used now)"}` }];
+}
 
 /** The program a model belongs to. `modes` undefined = not known yet. */
 export const programOf = (providers: readonly ProviderView[], model: string): { id: ProviderId; modes: readonly ChatMode[] | undefined } => ({ id: providerOf(model), modes: providers.find((p) => p.id === providerOf(model))?.modes });

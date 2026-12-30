@@ -6,7 +6,7 @@ import { SHORTEN } from "../../../../shared/context.ts";
 import { openQuestion } from "../../../../shared/openQuestion.ts";
 import { WITHOUT_REPO } from "../../../../shared/withoutRepo.ts";
 import { planOf } from "../../../../shared/plan.ts";
-import type { AgentSnapshot, Allowance, ChatMode, LineComment, PluginCommand, PluginRow, Run, When } from "../../../../shared/protocol.ts";
+import type { AgentSnapshot, Allowance, ChatMode, HelperPayload, LineComment, PluginCommand, PluginRow, Run, When } from "../../../../shared/protocol.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
 import { onlyClaude, programOf } from "../../logic/models.ts";
 import { type Doing, heldText } from "../../logic/limits.ts";
@@ -52,7 +52,10 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
   const waiting = runs.filter((r) => r.status === "queued").sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
   const running = runs.some(isActive);
   /** Then the main agent is free, and what the user writes goes into this answer. */
-  const agentsWork = waiting.length === 0 && items.some((i) => i.type === "subagent" && i.status === "running" && i.parentItemId === null);
+  const atWork = waiting.length === 0 ? items.filter((i) => i.type === "subagent" && i.status === "running" && i.parentItemId === null) : [];
+  const agentsWork = atWork.length > 0;
+  // Whoever starts one with a model of another program waits for it, and reads nothing meanwhile.
+  const waits = atWork.some((i) => (i.payload as HelperPayload).agentId?.startsWith("own-"));
   const { openIn, refresh } = useOpenIn(client, thread, running);
   const set = (patch: { mode?: typeof thread.mode; agent?: string | null }) => way.run(() => client.request("thread.set", { threadId: thread.id, mode: patch.mode ?? thread.mode ?? "auto", agent: patch.agent === undefined ? thread.agentType : patch.agent }));
   const findFiles = useCallback(async (query: string) => (await client.request("files.find", { of: { threadId: thread.id }, query })).found, [client, thread.id]);
@@ -129,7 +132,7 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
           atWork={running}
           text={s.text}
           onText={(text) => draft.change({ text })}
-          placeholder={question ? "Or answer in your own words" : byItself ? "Step in at any time" : running && agentsWork ? `Write any time. ${who} gets it now, its agents go on` : running ? `Write the next message. ${who} gets it after this answer` : thread.mode === "plan" && items.some((i) => i.type === "proposed_plan") ? "Ask for a change to the plan" : askFor(who)[thread.mode ?? "auto"]}
+          placeholder={question ? "Or answer in your own words" : byItself ? "Step in at any time" : running && waits ? `Write the next message. ${who} gets it when its agents are done` : running && agentsWork ? `Write any time. ${who} gets it now, its agents go on` : running ? `Write the next message. ${who} gets it after this answer` : thread.mode === "plan" && items.some((i) => i.type === "proposed_plan") ? "Ask for a change to the plan" : askFor(who)[thread.mode ?? "auto"]}
           sending={s.sending}
           files={s.files}
           adding={s.adding}

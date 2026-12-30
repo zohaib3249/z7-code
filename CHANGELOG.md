@@ -4,6 +4,10 @@ What is new in each version of Z7 Code, the newest first.
 
 ## Not released yet
 
+### New
+
+- **Any program can start agents of any other.** The agent of a chat can start others that work with Codex, Cursor, OpenCode, Grok, your own API models or Claude, several at once. Say it in the chat (“let Codex review this”), or give an agent its model on the Agents page. They show in the list and the graph like all others, ask you with the same cards, keep to the same guardrails, and can go on later with what they knew. Before, only Claude could start agents, and only with Claude's models.
+
 ### Better
 
 - **Stopped agents go on.** An agent that was stopped, or was done, goes on with everything it knew instead of a new one starting from nothing. This also works for agents you stopped before.

@@ -19,13 +19,13 @@ export function inTree(all: readonly HelperLine[]): { helper: HelperLine; by: He
   return under(null, 0);
 }
 
-/** Only Claude starts other agents here: every other program works alone. */
-export const worksAlone = (who: string): boolean => who !== PROVIDERS.claude;
+/** Another program than Claude: there the team is one agent that does the work itself, so it goes by its name. */
+export const isAnother = (who: string): boolean => who !== PROVIDERS.claude;
 
 /** What the chat's own agent is called in the list under the message box. */
 export function mainAgent({ agentType, agentSnapshot, model }: Pick<Thread, "agentType" | "agentSnapshot" | "model">): string {
   const who = whoAnswers(model);
-  if (agentType === "lead") return worksAlone(who) ? who : "Team";
+  if (agentType === "lead") return isAnother(who) ? who : "Team";
   return (agentSnapshot as { title?: string } | null)?.title ?? who;
 }
 

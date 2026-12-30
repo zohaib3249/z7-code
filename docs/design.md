@@ -236,7 +236,16 @@ Claude's hook runs before every tool. These programs only ask when they want to,
 So nothing can be pushed or fetched there: the user does it. Without the lock none of these programs starts.
 
 - OpenCode and Gemini were seen to ask before each tool. Nobody saw that of Cursor, Antigravity, Codex and Grok, so there "ask me first" counts as "never".
-- Helpers, steps on Auto and Detail are only for Claude. `ProviderView.modes` says what a program can do.
+- Steps on Auto and Detail are only for Claude. `ProviderView.modes` says what a program can do.
+- **Agents with a model of any program** (`providers/agents/`): the tool `mcp__user__start_agents`, for every chat whose agent has others on its
+  list. In a Claude chat only when another program is on or an agent has such a model: for Claude's own the Agent tool stays.
+  - `WithAgents` is around the router. Each started agent is a session of its own, opened like a chat's, with `SessionOptions.as`. Its events come as
+    events of the chat under a call “Agent”, so names, list, graph, cards, Stop and costs need nothing of their own.
+  - The checks see its calls as those of a helper of the chat (`asStartedBy`): the same guardrails, and never more than the main agent may.
+  - The tool waits until all are done; at most 6 at once, 12 in one answer. A started agent starts nobody and has only the tools to look things up.
+  - Its id begins with `own-`. Its conversation is kept with it (`HelperPayload.session`), so the same tool goes on with it (`agentId`), always with the model it had.
+  - A note of the app beside a step has no place in other programs: there it takes the place of the step once, and the step is done when it is asked for again.
+  - An agent's own model of another program counts in a new chat only where it can work: not in Detail, not in what starts by itself, not when it is off. Then Claude answers.
 - Another program can't go on with a conversation. It begins a new one with a summary, also when the chat comes back to one it had
   before: that one missed a part. Which one a session belongs to is known from the model of its last run.
 - Never run `opencode auth list` or `opencode models` from the app: they leave a service running that is not behind the lock. Never

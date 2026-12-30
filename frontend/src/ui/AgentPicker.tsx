@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { AgentList, AgentRow } from "../../../shared/protocol.ts";
-import { worksAlone } from "../logic/helpers.ts";
+import { isAnother } from "../logic/helpers.ts";
 import { HREF } from "../logic/route.ts";
 import { useWho } from "../logic/who.ts";
 import { Link } from "./bits.tsx";
 import { Icon } from "./icons.tsx";
 
 const LEAD = "lead";
-const shown = (a: AgentRow, who: string) => (a.name === LEAD && worksAlone(who) ? { title: who, about: "Does the whole work by itself" } : a.name === LEAD && a.place === "builtin" ? { title: a.title, about: "Starts the agents and skills the task needs, also of connected repos" } : { title: a.title, about: a.description });
+const shown = (a: AgentRow, who: string) => (a.name === LEAD && isAnother(who) ? { title: who, about: "Does the work itself, and starts other agents when that helps" } : a.name === LEAD && a.place === "builtin" ? { title: a.title, about: "Starts the agents and skills the task needs, also of connected repos" } : { title: a.title, about: a.description });
 
 /** Who to talk to. All others are started by the team when a task needs them; they are on the Agents page. */
 const MAIN = [LEAD, "planner", "coder", "debugger", "ui-designer", "reviewer"];

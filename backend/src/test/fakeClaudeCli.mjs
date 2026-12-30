@@ -286,11 +286,11 @@ async function doing(words) {
   await say([failed ? `The app says: ${text}` : look ? `\`\`\`\n${text}\n\`\`\`` : /^Done/.test(text) ? text : "Press the card when it is right."]);
 }
 
-/** Calls one of the app's own tools for real, over this same line. */
-async function own(server, name, args) {
+/** Calls one of the app's own tools for real, over this same line. `id` = of the call it belongs to: Claude Code says it along. */
+async function own(server, name, args, id) {
   const request_id = randomUUID();
   const reply = new Promise((r) => permissionReplies.set(request_id, r));
-  out({ type: "control_request", request_id, request: { subtype: "mcp_message", server_name: server, message: { jsonrpc: "2.0", id: request_id, method: "tools/call", params: { name, arguments: args } } } });
+  out({ type: "control_request", request_id, request: { subtype: "mcp_message", server_name: server, message: { jsonrpc: "2.0", id: request_id, method: "tools/call", params: { name, arguments: args, ...(id === undefined ? {} : { _meta: { "claudecode/toolUseId": id } }) } } } });
   const { result: r, error } = (await reply)?.mcp_response ?? {};
   return { text: r?.content?.map((c) => c.text).join("") ?? error?.message ?? "Stopped", failed: r?.isError === true || !r };
 }
@@ -521,21 +521,13 @@ async function answer(msg) {
   if (text === "info") await say([JSON.stringify({ pid: process.pid, turns, resumed: resumed ?? null, resumeAt: arg("resume-session-at") ?? null })]);
   else if (text.includes("what were you given")) await given(whole);
   else if (text.startsWith("may I: ")) await mayI(JSON.parse(text.slice(7)));
-  else if (text.startsWith("own: ")) {
-    // "own: agree {…}": one of the app's own tools (server "user"), for real.
-    const [, tool, args = "{}"] = /^(\S+)\s*([^]*)$/.exec(text.slice(5)) ?? [];
+  else if (/^own: /m.test(text)) {
+    // "own: agree {…}": one of the app's own tools (server "user"), for real. The app may have put notes in front.
+    const [, tool, args = "{}"] = /^own: (\S+)\s*([^]*)$/m.exec(text) ?? [];
     const id = `toolu_${randomUUID().slice(0, 12)}`;
     const input = JSON.parse(args || "{}");
     use(id, `mcp__user__${tool}`, input);
-    const said = await own("user", tool, input);
-    used(id, said.text, said.failed);
-    await say([said.text]);
-  } else if (text.startsWith("own: ")) {
-    // "own: suggest_switch {…}": calls a tool of the app itself for real.
-    const [, tool, args] = /^(\S+) ([^]*)$/.exec(text.slice(5));
-    const id = `toolu_${randomUUID().slice(0, 12)}`;
-    use(id, `mcp__user__${tool}`, JSON.parse(args));
-    const said = await own("user", tool, JSON.parse(args));
+    const said = await own("user", tool, input, id);
     used(id, said.text, said.failed);
     await say([said.text]);
   } else if (text.startsWith("mcp: ")) {

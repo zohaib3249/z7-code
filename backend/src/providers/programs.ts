@@ -91,6 +91,16 @@ export class AgentPrograms {
     return [view("claude", claude, { on: true }), ...ids.map((id) => view(id, this.look(id).found ?? LOOKING, { on: on.includes(id), modes: SOLO_MODES }))];
   }
 
+  /** What chats and agents can use right now, as far as it is known. Those that are on are looked at, for the next time. */
+  usable(): ModelOption[] {
+    const { otherPrograms: on, hiddenModels, ownModels } = this.deps.settings.get();
+    const ready = (this.deps.others?.ids() ?? []).filter((id) => on.includes(id)).flatMap((id) => {
+      const { found } = this.look(id);
+      return found?.state === "ready" ? [...found.models, ...own(id, ownModels, found.models)] : [];
+    });
+    return [...CLAUDES, ...own("claude", ownModels, CLAUDES), ...ready].map((m) => (hiddenModels.includes(m.id) ? { ...m, hidden: true } : m));
+  }
+
   turn(id: ProviderId, on: boolean): void {
     if (id === "claude") {
       if (!on) throw new AppError("conflict", "Claude stays on: automations and the agents of your team work with it. You can pick another program in each chat.");

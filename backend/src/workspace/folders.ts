@@ -55,6 +55,8 @@ export interface FoldersDeps {
   /** What agents are told about a repo before they work there. */
   rulesOf: (projectId: string, folder: string) => string;
   runs: () => Pick<RunManager, "isTaken">;
+  /** A folder is new on the list: its code map is made before somebody asks. */
+  added?: (folder: string) => void;
 }
 
 /** The folders a chat works in, besides its own. Its agents and the user put them on the list; who adds one works there itself. */
@@ -109,6 +111,7 @@ export class Folders {
           if (known.has(realPath(path)) || !existsSync(path) || branches.copyAt(path) !== null || statSync(path).birthtimeMs < Date.parse(since) - 1000) continue;
           known.add(realPath(path));
           await chats.addPlace(lead, projectId, realPath(path));
+          this.deps.added?.(realPath(path));
         }
       }
     });
@@ -227,6 +230,7 @@ export class Folders {
       const path = await chats.folderReady(id);
       if (runs().isTaken(path, threadId)) throw new AppError("busy", "Another chat works in this folder right now. Try again when it is done, or take a new branch.");
       const there = store.getThread(id)!;
+      if (isRepo(path)) this.deps.added?.(path);
       const own = there.workspaceKind === "existing";
       const said = [`${w.name} is on the list of this chat${there.branch === null ? "" : `, on the branch ${there.branch}`}. Its folder:\n${path}`, `Work there yourself with full paths.${!isRepo(path) ? " It has no git, so there is nothing to commit." : own ? " It is the user's own folder, and other work of theirs may be in it: make no commit and no branch there unless they ask." : " You are on the branch for this: commit there and make no other one."}${w.repo?.closed ? ` ${w.name} ${w.repo.closed}, so the change stays on this computer: tell the user.` : ""}`];
       const rules = w.known === null && there.projectId !== WITHOUT_REPO ? rulesOf(there.projectId, path) : "";

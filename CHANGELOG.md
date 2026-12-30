@@ -14,6 +14,9 @@ What is new in each version of Z7 Code, the newest first.
 - **The agent graph connects them.** An agent that goes on hangs under what it did before.
 - **Agents that only read start at once.** A planner or reviewer no longer fails because a coder is still at work. Where one agent could see half-finished work of another, you are asked, and a yes starts it.
 - **See what agents use.** The code map, memory, tickets and each of your MCP servers stand by name in the chat, with how often they were asked. Open a line to see what each was asked and what it found. When one did not work, the reason stands right there. “About this agent” counts all an agent used.
+- **Agents look in the code map first.** All agents and the agents they start are told to find code with it before they search through files, and are reminded when they don't. They begin knowing what is in the repo.
+- **The code map works in every folder.** An agent that works in another worktree or repo gets the map of that folder, and each answer says which folder it is about. A map that is not ready yet is waited for.
+- **What tools answer is easy to read.** Code has its colours and line numbers, what a search found stands by file, files open in Code with a press, and data from your servers is a list of names and values. “Show exactly as it came” gives you the original. Agents still get the original.
 - **See which model works.** Each agent shows its program and model: on its card in the graph, in the list and when you open it.
 - **Scripts are kept.** Each repo has one folder for the scripts agents write, shared by all its chats and copies. Before, each chat put them into a temporary folder that was empty after a restart, and the next one wrote them again.
 - **You see who is waited for.** While Claude only waits for its agents, the chat, the left bar and the graph say so.

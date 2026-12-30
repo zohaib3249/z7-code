@@ -187,7 +187,7 @@ export function createWork({ db, store, team, dataDir, ghPath, claudePath, trash
     if (!runs) throw new Error("connect() comes first");
     return runs;
   };
-  const folders = new Folders({ store, chats, elsewhere, branches, settings, repoMap: team.repoMap, dataDir, rulesOf: (projectId, base) => team.rules.forAgents(projectId, false, { byItself: false, base }).text, runs: connected });
+  const folders = new Folders({ store, chats, elsewhere, branches, settings, repoMap: team.repoMap, dataDir, rulesOf: (projectId, base) => team.rules.forAgents(projectId, false, { byItself: false, base }).text, runs: connected, added: (folder) => team.codeMap.soon(folder) });
   const sessions = new Sessions({ db, store, branches, clones, attachments, team, env, runs: connected, nameAt: (folder) => repos.nameAt(folder) });
   const agreed = new Agreements({ store, chats, runs: connected });
   const plans = new PlanBook({ store, chats, decisions: team.decisions, changes, snapshots, runs: connected });

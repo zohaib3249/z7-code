@@ -15,7 +15,7 @@ import { notHere } from "../../../shared/notHere.ts";
 import { messageHref, chatHref, chatViewHref, HREF, newChatHref, diffText, firstTab, readChatView, readDiff, readRoute } from "./route.ts";
 import { timeline, wentBy, workSummary } from "./timeline.ts";
 import { inputParts, toolTitle, visible } from "./tools.ts";
-import { outcomeOf, readable, sourcesOf, stepTitle, usedWords } from "./used.ts";
+import { outcomeOf, sourcesOf, stepTitle, usedWords } from "./used.ts";
 
 test("links: only web and mail addresses", () => {
   for (const good of ["https://a.b/c?d#e", "HTTP://a.b", "mailto:x@y.z"]) assert.equal(safeLink(good), good);
@@ -183,8 +183,6 @@ test("work in one line", () => {
   assert.equal(usedWords(all), "Code map 2 times (1 did not work), docs once, Ran commands once");
   assert.equal(stepTitle("mcp__docs__search_pages", { limit: 3, query: "refund" }, null), "Search pages: refund");
   assert.deepEqual(["find", "uses", "code", "apis", "tree"].map((d) => stepTitle("mcp__user__code_map", { do: d, words: "refund", name: "A.b" }, null)), ["Look for refund", "Who uses A.b", "Read the code of A.b", "Look for APIs: refund", "List the files"]);
-  assert.equal(readable('{"a":1}'), '{\n  "a": 1\n}');
-  assert.equal(readable("[no json"), "[no json");
   assert.equal(workSummary([step("Bash", null, "refused")]), "Did not get to do something");
   assert.equal(workSummary([{ item: item("r", "1", "reasoning"), asked: null }]), "Thought about it");
 });

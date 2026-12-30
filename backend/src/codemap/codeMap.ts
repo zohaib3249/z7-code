@@ -15,8 +15,8 @@ const MOST_FILES = 20_000;
 const MOST_BYTES = 1_000_000;
 const AT_ONCE = 48;
 const PER_WRITE = 24;
-/** So long an answer is waited for when a folder is read for the first time. */
-const PATIENCE_MS = 20_000;
+/** So long an answer is waited for when a folder is read for the first time. Codex gives up on a tool after a minute. */
+const PATIENCE_MS = 50_000;
 const MOST_VIEWS = 6;
 const IDLE_MS = 60_000;
 const CALM_MS = 60_000;
@@ -49,6 +49,8 @@ export interface CodeMapDeps {
   /** The user's repos, those used last first. */
   repos(): readonly { title: string; path: string }[];
   tell(): void;
+  /** Shorter in tests. */
+  patienceMs?: number;
 }
 
 /**
@@ -181,12 +183,12 @@ export class CodeMap {
     this.watch.look(folder);
     const reading = this.fresh(folder);
     let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<"late">((r) => (timer = setTimeout(() => r("late"), PATIENCE_MS)));
+    const late = new Promise<"late">((r) => (timer = setTimeout(() => r("late"), this.deps.patienceMs ?? PATIENCE_MS)));
     const first = await Promise.race([reading.then(() => "ready" as const), late]).finally(() => clearTimeout(timer));
     const state = this.known.get(folder)!;
     if (first === "late") {
       reading.catch(() => {});
-      throw new AppError("busy", `This code is being looked through for the first time: ${state.done} of ${state.total} files are done. Ask again in a minute, and search the usual way until then.`);
+      throw new AppError("busy", `This code is being looked through for the first time: ${state.done} of ${state.total} files are done. Ask the same again now: the call waits until it is ready.`);
     }
     const id = this.store.isRead(folder);
     if (id === null) throw new AppError("not_found", "This folder is not there any more.");

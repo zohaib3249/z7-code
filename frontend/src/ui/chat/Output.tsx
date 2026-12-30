@@ -1,0 +1,163 @@
+import { type ReactNode, use, useMemo, useState } from "react";
+import type { Item, ToolPayload } from "../../../../shared/protocol.ts";
+import { Highlighted } from "../../logic/highlight.ts";
+import { type Block, blocksOf } from "../../logic/output.ts";
+import { OpenPath, pathInText } from "../../logic/paths.ts";
+import { inputParts, outputNote, visible } from "../../logic/tools.ts";
+import { Exact } from "../bits.tsx";
+import { Coloured } from "./Coloured.tsx";
+
+const BOX = "max-h-96 overflow-auto rounded-md bg-raised p-3";
+
+/** What a step was asked and what came back, laid out for reading, or exactly as it was. */
+export function InAndOut({ item, folder, page }: { item: Item<ToolPayload>; folder: string | null; /** Shows Markdown. */ page: (text: string) => ReactNode }) {
+  const { payload, status } = item;
+  const { tool, input, output } = payload;
+  const [asItCame, setAsItCame] = useState(false);
+  const blocks = useMemo(() => blocksOf({ tool, input, output }, status === "failed", folder), [tool, input, output, status, folder]);
+  const same = blocks.every((b) => b.kind === "plain" && b.text === visible(output ?? ""));
+  // The names of the tools say it all.
+  const parts = !asItCame && blocks[0]?.kind === "tools" ? [] : inputParts(input);
+  return (
+    <>
+      {parts.map((p, i) => (
+        <div key={i}>
+          <p className="mb-1 text-xs text-quiet">{p.label}</p>
+          <Exact>{p.text}</Exact>
+        </div>
+      ))}
+      {output === null ? (
+        <p className="text-quiet">{status === "running" ? "No output yet." : "It ended before there was any output."}</p>
+      ) : (
+        <div className="flex min-w-0 flex-col gap-1">
+          <p className="flex items-center justify-between gap-3 text-xs text-quiet">
+            <span>{blocks[0]?.kind === "tools" ? "Ready to use now" : "Output"}</span>
+            {!same && (
+              <button type="button" onClick={() => setAsItCame(!asItCame)} className="rounded-sm underline-offset-2 hover:text-ink hover:underline pointer-coarse:py-2">
+                {asItCame ? "Show it easy to read" : "Show exactly as it came"}
+              </button>
+            )}
+          </p>
+          {output !== "" && (asItCame ? <Exact className="max-h-96 overflow-y-auto">{visible(output)}</Exact> : <Blocks blocks={blocks} page={page} />)}
+          {outputNote(payload) && <p className="text-quiet">{outputNote(payload)}</p>}
+        </div>
+      )}
+    </>
+  );
+}
+
+function Blocks({ blocks, page }: { blocks: readonly Block[]; page: (text: string) => ReactNode }) {
+  // Files that were found stand in one box.
+  const files = blocks.filter((b) => b.kind === "file");
+  return (
+    <>
+      {blocks.map((b, i) => (b.kind === "file" ? null : <One key={i} block={b} page={page} />))}
+      {files.length > 0 && (
+        <div className={`${BOX} flex flex-col gap-2`}>
+          {files.map((f) => (
+            <div key={f.path} className="min-w-0">
+              <Place path={f.path} line={f.lines[0]?.n ?? null} text={f.path} />
+              {f.lines.length > 0 && <Code path={f.path} lines={f.lines} />}
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function One({ block: b, page }: { block: Block; page: (text: string) => ReactNode }) {
+  switch (b.kind) {
+    case "tools":
+      return (
+        <ul className="flex flex-wrap gap-1.5">
+          {b.tools.map((t) => (
+            <li key={t.full} title={t.full} className="rounded-md bg-raised px-2 py-1">
+              {t.source && <span className="text-quiet">{t.source} · </span>}
+              {t.name}
+            </li>
+          ))}
+        </ul>
+      );
+    case "code":
+      return (
+        <div className={BOX}>
+          <Code path={b.path} lines={b.lines} />
+        </div>
+      );
+    case "lines":
+      return (
+        <div className={`${BOX} leading-relaxed`}>
+          {b.lines.map((l, i) => (
+            <p key={i} className={`min-h-[1lh] whitespace-pre-wrap [overflow-wrap:anywhere] ${l.head ? "mt-2 font-medium first:mt-0" : ""}`}>
+              {l.path !== null && (
+                <>
+                  <Place path={l.path} line={l.line} text={`${l.path}:${l.line}`} />{" "}
+                </>
+              )}
+              {l.text}
+            </p>
+          ))}
+        </div>
+      );
+    case "fields":
+      return (
+        <dl className={`${BOX} grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-1`}>
+          {b.rows.map((r, i) => (
+            <div key={i} className="contents">
+              <dt style={{ paddingLeft: `${Math.min(r.depth, 6) * 0.875}rem` }} className={r.value === null ? "col-span-2 font-medium" : "text-quiet"}>
+                {r.label}
+              </dt>
+              {r.value !== null && <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{r.value}</dd>}
+            </div>
+          ))}
+        </dl>
+      );
+    case "links":
+      return (
+        <ul className={`${BOX} flex flex-col gap-1.5`}>
+          {b.links.map((l, i) => (
+            <li key={i} className="min-w-0">
+              <a href={l.url} target="_blank" rel="noreferrer" className="block truncate text-accent hover:underline">
+                {l.title}
+              </a>
+              <span className="block truncate text-xs text-quiet">{l.url}</span>
+            </li>
+          ))}
+        </ul>
+      );
+    case "page":
+      return <div className={BOX}>{page(b.text)}</div>;
+    default:
+      return b.kind === "plain" ? <Exact className="max-h-96 overflow-y-auto">{b.text}</Exact> : null;
+  }
+}
+
+/** A file, which opens in Code when it is one of the chat. */
+function Place({ path, line, text }: { path: string; line: number | null; text: string }) {
+  const opener = use(OpenPath);
+  const at = pathInText(line === null ? path : `${path}:${line}`, opener?.folder ?? null);
+  if (!opener?.folder || !at) return <span className="font-mono text-quiet [overflow-wrap:anywhere]">{text}</span>;
+  return (
+    <button type="button" title={`Open ${at.path} in Code`} onClick={() => opener.open(at.path, at.line)} className="max-w-full rounded-sm text-left font-mono text-accent [overflow-wrap:anywhere] hover:underline">
+      {text}
+    </button>
+  );
+}
+
+function Code({ path, lines }: { path: string; lines: readonly { n: number | null; text: string }[] }) {
+  const code = useMemo(() => new Highlighted(lines.map((l) => l.text).join("\n"), path), [lines, path]);
+  const digits = String(lines.reduce((n, l) => Math.max(n, l.n ?? 0), 0)).length;
+  return (
+    <div className="font-mono text-sm leading-relaxed">
+      {lines.map((l, i) => (
+        <div key={i} className="flex gap-3">
+          <span style={{ width: `${digits}ch` }} className="shrink-0 text-right text-quiet select-none">
+            {l.n}
+          </span>
+          <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{l.text.length > 5000 ? l.text : <Coloured pieces={code.tokens(i)} />}</span>
+        </div>
+      ))}
+    </div>
+  );
+}

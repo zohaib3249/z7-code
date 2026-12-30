@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { realPath } from "../lib/realPath.ts";
 import { AppError } from "../lib/errors.ts";
 import { USER_SERVER } from "../tools/askUser.ts";
 import { OwnToolError, type OwnTool } from "../tools/ownServer.ts";
@@ -8,6 +9,7 @@ import { apiDetail, apiList, askedFrom, pageList, wasteText } from "./apiAnswers
 import type { CodeMap } from "./codeMap.ts";
 import { type Spot, type World, worldOf } from "./flow.ts";
 import { groupsOf } from "./groups.ts";
+import { repoRoot, topOf } from "./links.ts";
 import { search } from "./search.ts";
 import type { Sym } from "./store.ts";
 import { plainCode } from "./sole.ts";
@@ -17,7 +19,12 @@ import type { View } from "./view.ts";
 export const CODE_MAP = `mcp__${USER_SERVER}__code_map`;
 
 /** For every agent and helper that reads code. */
-export const CODE_MAP_LINE = `${CODE_MAP}: the map of this repo's code, always as the files are now: functions, classes, components, all APIs with what they take and give, pages with the APIs they ask for, and all files of a folder. Ask it first when you want to know what there is, where something is, who uses it, which code answers under an address, or what a change reaches; then open only the lines it names. Ask in your own words: it knows other words for the same thing. Search the text for what is no name in the code: messages, settings, other kinds of files.`;
+export const CODE_MAP_LINE = `${CODE_MAP}: the map of the code, always as the files are now: functions, classes, components, all APIs with what they take and give, pages with the APIs they ask for, and all files of a folder. Look for code with it first, and again each time you need the next thing, not only at the start: what there is and where ("find", "overview"), how something is written ("code"), who uses it ("uses"), what a change reaches ("reach"), which code answers under an address ("apis"). One call takes the place of several searches and whole files. Then open only the lines it names. Ask in your own words: it knows other words for the same thing. Search the text only for what has no name in the code (messages, settings, other kinds of files), or when the map doesn't have it.
+  Every folder has its own map: other repos and other worktrees too. Without \`repo\` it looks in the chat's own folder, so when you work or read in another one, give that folder's full path as \`repo\` in every call. A map that is not ready yet is made while your call waits.`;
+/** For all who read, whichever program they are. */
+export const CODE_MAP_TEXT = `# Finding code\n${CODE_MAP_LINE}\nIf you see only its name, get it with ToolSearch ("select:${CODE_MAP}") once.`;
+/** For an agent of another repo. */
+export const codeMapElsewhere = (folder: string): string => `${CODE_MAP_TEXT}\nYour repo is not the one of the chat: give \`repo\` "${folder}" in every call.`;
 /** With the start of a chat; `about` is made in answers.ts. */
 export const codeMapText = (about: string): string =>
   about === "" ? "" : `# The code here\n${about}\nThis was so when the chat began. For more, and as it is now: ${CODE_MAP}.\n- Before you write a new function, component or class, look with do "find" whether there is one already.\n- Before you change what others use, look with do "reach" what depends on it, and change those places too.`;
@@ -39,12 +46,15 @@ const isEmptyFolder = (path: string): boolean => {
 export interface MapPlace {
   title: string;
   folder: string;
+  branch?: string | null;
 }
 
 export interface MapFor {
   map: CodeMap;
   /** The repo of the chat; null = it has none. */
   here(): MapPlace | null;
+  /** The other folders the chat works in. */
+  beside?(): readonly MapPlace[];
   /** All others it may look into, by name. */
   others(): readonly MapPlace[];
   /** Those that belong to this one: the repo of the pages and the repo of the APIs they ask for. */
@@ -53,10 +63,10 @@ export interface MapFor {
   mayRead(path: string): boolean;
 }
 
-export function codeMapTool({ map, here, others, linked, mayRead }: MapFor): OwnTool {
+export function codeMapTool({ map, here, beside = () => [], others, linked, mayRead }: MapFor): OwnTool {
   const places = (): MapPlace[] => {
     const own = here();
-    return [...(own ? [own] : []), ...others()];
+    return [...(own ? [own] : []), ...beside(), ...others()];
   };
   const placeFor = (repo: string): MapPlace => {
     const own = here();
@@ -65,15 +75,25 @@ export function codeMapTool({ map, here, others, linked, mayRead }: MapFor): Own
     if (all.length === 0) throw new OwnToolError("There is no repo here to look into.");
     const names = () => [...new Set(all.map((p) => p.title))].join(", ");
     if (repo === "") throw new OwnToolError(`Say which repo with \`repo\`. There are: ${names()}.`);
-    const found = all.find((p) => p.title.toLowerCase() === repo.toLowerCase() || p.folder === repo.replace(/\/$/, ""));
+    const found = all.find((p) => p.title.toLowerCase() === repo.toLowerCase() || p.folder === repo.replace(/\/$/, "")) ?? [...(own ? [own] : []), ...beside()].find((p) => p.branch === repo);
     if (!found) throw new OwnToolError(`${JSON.stringify(repo)} is no repo here, and no folder with code in ${own ? own.title : "one"}. There are: ${names()}.${own ? ` Leave \`repo\` out for ${own.title}.` : ""}`);
     return found;
   };
   /** One repo can hold several projects, and an agent calls their folders repos too: "api" in shop, "shop/api", or the whole path. */
   const placeOrFolder = async (repo: string): Promise<{ place: MapPlace; inside: string }> => {
-    const asked = repo.replace(/^\.\//, "").replace(/\/+$/, "");
     const all = places();
-    if (asked === "" || all.some((p) => p.title.toLowerCase() === asked.toLowerCase() || p.folder === asked)) return { place: placeFor(asked), inside: "" };
+    let asked = repo.replace(/^\.\//, "").replace(/\/+$/, "");
+    if (asked.startsWith("/")) {
+      // By its path: any folder with git it may read, also a worktree nobody told the app about.
+      const top = topOf(realPath(asked));
+      const known = top === null ? undefined : all.find((p) => realPath(p.folder) === top);
+      if (known) asked = `${known.folder}${realPath(asked).slice(top!.length)}`;
+      else if (top !== null && (repoRoot(top) !== top || !all.some((p) => top.startsWith(`${realPath(p.folder)}/`))) && mayRead(join(top, "README.md"))) {
+        const title = all.find((p) => realPath(p.folder) === realPath(repoRoot(top)))?.title ?? top.split("/").at(-1)!;
+        return { place: { title, folder: top }, inside: realPath(asked).slice(top.length + 1) };
+      }
+    }
+    if (asked === "" || all.some((p) => p.title.toLowerCase() === asked.toLowerCase() || p.folder === asked || (p.branch != null && p.branch === asked))) return { place: placeFor(asked), inside: "" };
     for (const place of all) {
       const start = [`${place.folder}/`, `${place.title}/`].find((s) => asked.toLowerCase().startsWith(s.toLowerCase()));
       // By its bare name only in the repo of the chat.
@@ -137,97 +157,109 @@ export function codeMapTool({ map, here, others, linked, mayRead }: MapFor): Own
       group: "find: all of one kind from the overview, for example: database models",
       name: "show, code, uses, reach: its name (save), with its class (Orders.save), with its file (src/orders.py:save), or a line (src/orders.py:120)",
       path: "overview, tree: a folder or a file, from the top of the repo",
-      repo: "Another repo, by name or folder, or a folder in this one that is a project of its own. Left out: the one of this chat",
+      repo: "Another repo by its name, another worktree by its full path, or a folder in this repo that is a project of its own. Left out: the folder of this chat",
       with: "apis, pages, unused: the repo that belongs to this one, when pages and APIs are in two. Left out: those the user connected and those of this chat",
     },
     run: async (given) => {
-      const g = (key: string) => (typeof given[key] === "string" ? given[key].trim() : "");
-      try {
-        const { place, inside: within } = await placeOrFolder(g("repo"));
-        const { folder } = place;
-        const { view, named } = await map.view(folder);
-        const isIn = (s: Sym) => within === "" || s.path.startsWith(`${within}/`);
-        const isTop = g("path") === "" || g("path") === "." || g("path") === folder;
-        const given = isTop ? "" : g("path").startsWith(`${folder}/`) ? g("path").slice(folder.length + 1) : g("path").replace(/^\.\//, "");
-        const path = within === "" || `${given}/`.startsWith(`${within}/`) ? given : given === "" ? within : `${within}/${given}`;
-        /** Addresses are linked over the whole repo. */
-        const whole = (text: string) => (within === "" ? text : `This is for all of ${place.title}; ${within} is a folder in it.\n${text}`);
-        const about = g("words") || g("name").replace(`${folder}/`, "") || given;
-        const name = g("name").replace(`${folder}/`, "");
-        switch (g("do")) {
-          case "overview":
-            return overview(view, folder, named, path);
-          case "tree":
-            return treeText(folder, path);
-          case "apis":
-            return whole(apiList(await worldFor(place, view, g("with")), about, g("kind") === "pages" ? "pages" : "apis"));
-          case "pages":
-            return whole(pageList(await worldFor(place, view, g("with")), about));
-          case "unused":
-            return whole(wasteText(await worldFor(place, view, g("with")), about));
-          case "code": {
-            const { s, others } = one(view, name, isIn);
-            return [`${placeOf(s)}-${s.end} ${fullName(view, s)}`, withDoc(s, code(folder, s)), alsoCalled(view, others)].filter(Boolean).join("\n");
-          }
-          case "find": {
-            if (g("group") !== "") {
-              const groups = groupsOf(view);
-              const hit = groups.find((x) => x.name.toLowerCase() === g("group").toLowerCase());
-              if (!hit) throw new OwnToolError(`There is no such group here. There are: ${groups.map((x) => x.name.toLowerCase()).join(", ") || "none"}.`);
-              const all = hit.all.filter(isIn);
-              if (all.length === 0) return `None of them is in ${within}. Leave \`repo\` out to see those of all of ${place.title}.`;
-              return `${all.slice(0, MOST_IN_GROUP).map((s) => `${fullName(view, s)} (${placeOf(s)})`).join("\n")}${all.length > MOST_IN_GROUP ? `\n+${all.length - MOST_IN_GROUP} more` : ""}`;
-            }
-            const words = g("words") || name;
-            if (words === "") throw new OwnToolError("Give `words`: what you look for, in a few words.");
-            const found = search(view, words, within === "" ? MOST_FOUND : MOST_FOUND * 20).filter((f) => isIn(f.s)).slice(0, MOST_FOUND);
-            if (found.length === 0) return "There is nothing in this code the map could find by words. Search the text of the files.";
-            return `${found.some((f) => f.said) ? "" : "Nothing here is called or described like that. Closest in meaning:\n"}${byFile(view, found.map((f) => f.s))}`;
-          }
-          case "show": {
-            if (/^([A-Za-z]+ )?\//.test(name)) return apiList(await worldFor(place, view, g("with")), name, "");
-            const file = [name, `${within}/${name}`, name === "" ? path : ""].find((p) => p !== "" && view.files.has(p));
-            if (file !== undefined) return outline(view, file);
-            const { s, others } = one(view, name, isIn);
-            const inside = (view.byFile.get(s.path) ?? []).filter((c) => c.parent === s.id && c.kind !== "route");
-            const users = view.usersOf(s);
-            const world = await worldFor(place, view, g("with"));
-            const far = askedFrom(world, s);
-            const answers = view.apisOf(s);
-            return [
-              `${placeOf(s)}-${s.end} ${s.kind} ${fullName(view, s)}${s.note ? `\n${s.note}` : ""}`,
-              /^(class|widget|interface|enum|component|constant)$/.test(s.kind) && inside.length > 0 ? `${s.sign}${s.doc ? `\n${s.doc}` : ""}\n${block("In it", inside.slice(0, 60).map((c) => `${c.line} ${c.sign}`))}` : `${s.sign}${s.doc ? `\n${s.doc}` : ""}`,
-              block("It answers", answers.length <= 2 ? answers.map((api) => apiDetail(world, { spot: world.here, api, data: view.data.forApi(api) })) : answers.slice(0, 12).map(apiText)),
-              block("It uses from this repo", view.usedBy(s).slice(0, 25).map((u) => `${fullName(view, u)} (${placeOf(u)})`)),
-              users.length + far.length === 0 ? "Nothing in this code uses it by name." : block("Used here", [...userLines(view, users, 12), ...far.slice(0, 12)]),
-              alsoCalled(view, others),
-            ].filter(Boolean).join("\n");
-          }
-          case "uses": {
-            const { s, others } = one(view, name, isIn);
-            const users = view.usersOf(s);
-            const far = askedFrom(await worldFor(place, view, g("with")), s);
-            return [users.length + far.length === 0 ? `Nothing in this code uses ${fullName(view, s)} (${placeOf(s)}) by name. It may be started from outside, by a framework, or by a name put together while it runs.` : block(`${fullName(view, s)} (${placeOf(s)}) is used here`, [...userLines(view, users, MOST_LINES * 2), ...far.slice(0, MOST_LINES)]), alsoCalled(view, others)].filter(Boolean).join("\n");
-          }
-          case "reach": {
-            const { s, others } = one(view, name, isIn);
-            const { steps, files, tests, more } = await reach(view, s, 4);
-            const maybe = view.usersOf(s).filter((u) => !u.sure);
-            return [
-              steps.length === 0 && files.size === 0 ? `Nothing in this code depends on ${fullName(view, s)} (${placeOf(s)}) for certain.` : `${fullName(view, s)} (${placeOf(s)}) reaches ${files.size} other files${more ? " at least" : ""}.`,
-              ...steps.map((all, i) => `${block(i === 0 ? "Use it directly" : `${i + 1} steps away`, all.slice(0, MOST_LINES).map((u) => `${placeOf(u)} ${u.kind} ${fullName(view, u)}`))}${all.length > MOST_LINES ? `\n+${all.length - MOST_LINES} more` : ""}`),
-              block("Maybe too, called on something of an unknown kind", userLines(view, maybe, 10)),
-              tests.size === 0 ? "No test reaches it for certain." : block("Tests that reach it", [...tests].sort().slice(0, 20)),
-              alsoCalled(view, others),
-            ].filter(Boolean).join("\n");
-          }
-          default:
-            throw new OwnToolError('`do` is one of: "overview", "tree", "find", "apis", "pages", "unused", "show", "code", "uses", "reach".');
-        }
-      } catch (err) {
-        if (err instanceof AppError) throw new OwnToolError(err.message);
-        throw err;
-      }
+      /** With several folders in one chat an answer says which it is about, or one is taken for the other. */
+      const from: { place: MapPlace | null } = { place: null };
+      const said = await answer(given, from);
+      const p = from.place;
+      return p === null || (beside().length === 0 && p.folder === here()?.folder) ? said : `In ${p.folder}${p.branch ? `, branch ${p.branch}` : ""}:\n${said}`;
     },
   };
+  async function answer(given: Record<string, unknown>, from: { place: MapPlace | null }): Promise<string> {
+    const g = (key: string) => (typeof given[key] === "string" ? given[key].trim() : "");
+    try {
+      // A full path says itself where it is.
+      const full = [g("path"), g("name").replace(/:[^/]*$/, "")].find((p) => g("repo") === "" && p.startsWith("/") && topOf(realPath(p)) !== null);
+      const { place, inside } = await placeOrFolder(full ?? g("repo"));
+      const within = full === undefined ? inside : "";
+      from.place = place;
+      const { folder } = place;
+      const { view, named } = await map.view(folder);
+      const isIn = (s: Sym) => within === "" || s.path.startsWith(`${within}/`);
+      const short = (text: string) => (text.startsWith("/") && full !== undefined ? realPath(text) : text).replace(`${realPath(folder)}/`, "").replace(`${folder}/`, "");
+      const isTop = ["", ".", folder, realPath(folder)].includes(g("path"));
+      const given = isTop ? "" : short(g("path")).replace(/^\.\//, "");
+      const path = within === "" || `${given}/`.startsWith(`${within}/`) ? given : given === "" ? within : `${within}/${given}`;
+      /** Addresses are linked over the whole repo. */
+      const whole = (text: string) => (within === "" ? text : `This is for all of ${place.title}; ${within} is a folder in it.\n${text}`);
+      const about = g("words") || short(g("name")) || given;
+      const name = short(g("name"));
+      switch (g("do")) {
+        case "overview":
+          return overview(view, folder, named, path);
+        case "tree":
+          return treeText(folder, path);
+        case "apis":
+          return whole(apiList(await worldFor(place, view, g("with")), about, g("kind") === "pages" ? "pages" : "apis"));
+        case "pages":
+          return whole(pageList(await worldFor(place, view, g("with")), about));
+        case "unused":
+          return whole(wasteText(await worldFor(place, view, g("with")), about));
+        case "code": {
+          const { s, others } = one(view, name, isIn);
+          return [`${placeOf(s)}-${s.end} ${fullName(view, s)}`, withDoc(s, code(folder, s)), alsoCalled(view, others)].filter(Boolean).join("\n");
+        }
+        case "find": {
+          if (g("group") !== "") {
+            const groups = groupsOf(view);
+            const hit = groups.find((x) => x.name.toLowerCase() === g("group").toLowerCase());
+            if (!hit) throw new OwnToolError(`There is no such group here. There are: ${groups.map((x) => x.name.toLowerCase()).join(", ") || "none"}.`);
+            const all = hit.all.filter(isIn);
+            if (all.length === 0) return `None of them is in ${within}. Leave \`repo\` out to see those of all of ${place.title}.`;
+            return `${all.slice(0, MOST_IN_GROUP).map((s) => `${fullName(view, s)} (${placeOf(s)})`).join("\n")}${all.length > MOST_IN_GROUP ? `\n+${all.length - MOST_IN_GROUP} more` : ""}`;
+          }
+          const words = g("words") || name;
+          if (words === "") throw new OwnToolError("Give `words`: what you look for, in a few words.");
+          const found = search(view, words, within === "" ? MOST_FOUND : MOST_FOUND * 20).filter((f) => isIn(f.s)).slice(0, MOST_FOUND);
+          if (found.length === 0) return "There is nothing in this code the map could find by words. Search the text of the files.";
+          return `${found.some((f) => f.said) ? "" : "Nothing here is called or described like that. Closest in meaning:\n"}${byFile(view, found.map((f) => f.s))}`;
+        }
+        case "show": {
+          if (/^([A-Za-z]+ )?\//.test(name)) return apiList(await worldFor(place, view, g("with")), name, "");
+          const file = [name, `${within}/${name}`, name === "" ? path : ""].find((p) => p !== "" && view.files.has(p));
+          if (file !== undefined) return outline(view, file);
+          const { s, others } = one(view, name, isIn);
+          const inside = (view.byFile.get(s.path) ?? []).filter((c) => c.parent === s.id && c.kind !== "route");
+          const users = view.usersOf(s);
+          const world = await worldFor(place, view, g("with"));
+          const far = askedFrom(world, s);
+          const answers = view.apisOf(s);
+          return [
+            `${placeOf(s)}-${s.end} ${s.kind} ${fullName(view, s)}${s.note ? `\n${s.note}` : ""}`,
+            /^(class|widget|interface|enum|component|constant)$/.test(s.kind) && inside.length > 0 ? `${s.sign}${s.doc ? `\n${s.doc}` : ""}\n${block("In it", inside.slice(0, 60).map((c) => `${c.line} ${c.sign}`))}` : `${s.sign}${s.doc ? `\n${s.doc}` : ""}`,
+            block("It answers", answers.length <= 2 ? answers.map((api) => apiDetail(world, { spot: world.here, api, data: view.data.forApi(api) })) : answers.slice(0, 12).map(apiText)),
+            block("It uses from this repo", view.usedBy(s).slice(0, 25).map((u) => `${fullName(view, u)} (${placeOf(u)})`)),
+            users.length + far.length === 0 ? "Nothing in this code uses it by name." : block("Used here", [...userLines(view, users, 12), ...far.slice(0, 12)]),
+            alsoCalled(view, others),
+          ].filter(Boolean).join("\n");
+        }
+        case "uses": {
+          const { s, others } = one(view, name, isIn);
+          const users = view.usersOf(s);
+          const far = askedFrom(await worldFor(place, view, g("with")), s);
+          return [users.length + far.length === 0 ? `Nothing in this code uses ${fullName(view, s)} (${placeOf(s)}) by name. It may be started from outside, by a framework, or by a name put together while it runs.` : block(`${fullName(view, s)} (${placeOf(s)}) is used here`, [...userLines(view, users, MOST_LINES * 2), ...far.slice(0, MOST_LINES)]), alsoCalled(view, others)].filter(Boolean).join("\n");
+        }
+        case "reach": {
+          const { s, others } = one(view, name, isIn);
+          const { steps, files, tests, more } = await reach(view, s, 4);
+          const maybe = view.usersOf(s).filter((u) => !u.sure);
+          return [
+            steps.length === 0 && files.size === 0 ? `Nothing in this code depends on ${fullName(view, s)} (${placeOf(s)}) for certain.` : `${fullName(view, s)} (${placeOf(s)}) reaches ${files.size} other files${more ? " at least" : ""}.`,
+            ...steps.map((all, i) => `${block(i === 0 ? "Use it directly" : `${i + 1} steps away`, all.slice(0, MOST_LINES).map((u) => `${placeOf(u)} ${u.kind} ${fullName(view, u)}`))}${all.length > MOST_LINES ? `\n+${all.length - MOST_LINES} more` : ""}`),
+            block("Maybe too, called on something of an unknown kind", userLines(view, maybe, 10)),
+            tests.size === 0 ? "No test reaches it for certain." : block("Tests that reach it", [...tests].sort().slice(0, 20)),
+            alsoCalled(view, others),
+          ].filter(Boolean).join("\n");
+        }
+        default:
+          throw new OwnToolError('`do` is one of: "overview", "tree", "find", "apis", "pages", "unused", "show", "code", "uses", "reach".');
+      }
+    } catch (err) {
+      if (err instanceof AppError) throw new OwnToolError(err.message);
+      throw err;
+    }
+  }
 }

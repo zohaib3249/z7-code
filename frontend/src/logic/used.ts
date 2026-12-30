@@ -20,6 +20,7 @@ const OURS: Record<string, Source> = {
   connections: { name: "Connected repos", icon: "flows" },
   servers: { name: "Servers", icon: "server" },
   workflows: { name: "Workflows", icon: "flows" },
+  app_look: { name: "This app", icon: "gear" },
   look: { name: "Preview", icon: "eye" },
   use_page: { name: "Preview", icon: "eye" },
 };
@@ -81,14 +82,4 @@ export function usedWords(steps: readonly Step[]): string {
   const times = (n: number) => (n === 1 ? "once" : `${n} times`);
   const usual = [["Read files", count("Read")], ["Searched files", count("Grep", "Glob")], ["Ran commands", count("Bash")], ["Changed files", count("Edit", "Write", "NotebookEdit")], ["Looked on the web", count("WebFetch", "WebSearch")]] as const;
   return [...sourcesOf(steps).map((s) => `${s.name} ${times(s.times)}${s.failed === 0 ? "" : ` (${s.failed} did not work)`}`), ...usual.filter(([, n]) => n > 0).map(([what, n]) => `${what} ${times(n)}`)].join(", ");
-}
-
-/** What a server answers is often JSON on one line. */
-export function readable(output: string): string {
-  if (!/^\s*[[{]/.test(output)) return output;
-  try {
-    return JSON.stringify(JSON.parse(output), null, 2);
-  } catch {
-    return output;
-  }
 }

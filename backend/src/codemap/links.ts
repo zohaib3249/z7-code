@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { CodeLinkChoice, CodeMapPlace } from "../../../shared/codemap.ts";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import type { ChatStore } from "../chats/store.ts";
@@ -8,6 +8,14 @@ import type { MapPlace } from "./tool.ts";
 
 // Pages in one repo and the APIs they ask for in another one, or in another worktree: which folders belong together. Those a chat
 // works in at once do so by themselves; others are connected by the user, once for the repo.
+
+/** The folder with git that a path is in. */
+export function topOf(path: string): string | null {
+  for (let at = path; ; at = dirname(at)) {
+    if (existsSync(join(at, ".git"))) return at;
+    if (dirname(at) === at) return null;
+  }
+}
 
 /** Of a worktree: the folder of its repo. */
 export function repoRoot(folder: string): string {

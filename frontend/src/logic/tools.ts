@@ -59,7 +59,7 @@ export function toolTitle(tool: string, input: Record<string, unknown>, folder: 
       case "mcp__user__start_agents":
         return "Start other agents";
       case "ToolSearch":
-        return "Get a tool ready";
+        return String(input.query ?? "").startsWith("select:") ? `Get ready: ${String(input.query).slice(7).split(",").map((n) => n.trim().replace(/^mcp__.+?__/, "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ").toLowerCase()).join(", ")}` : (about("Look for a tool:", "query") ?? "Get a tool ready");
       case "SendMessage":
         return about("Write to another agent:", "message");
       case "mcp__user__agents":

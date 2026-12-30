@@ -296,6 +296,11 @@ chat / No, Stop.
     was closed are found at its next start.
   - A chat's own copy of a repo: the contents are kept once by what is in them, so a new copy only costs the list of its files. It is read
     when the chat gets its folder. A folder that is gone is forgotten.
+  - Agents are told to ask it before they search (`CODE_MAP_TEXT` in `tool.ts`: the chat's agent, its helpers, those of other repos and other programs), and helpers
+    start with the short text about the repo too. Who searches by text for the name of a function or class hears of the map beside the result, at the
+    first time and again after several (`nudge.ts`; the search itself goes on). Only Claude: other programs have no place for such a word.
+  - `repo` takes a name, a branch of this chat or the full path of any folder with git that the agent may read, so a worktree needs no entry anywhere. When a chat works in
+    several folders, or another one was asked for, the answer begins with the folder. Asked while a folder is read for the first time, the call waits up to 50 seconds.
   - One tool, `code_map`: overview, apis, find, show, code, uses, reach. Answers are short: the overview and long lists name no files, and code
     comes only when it is asked for. Of a few it says where to look next (`file:line`). A use that can't be told for certain
     from the text (a method called on something unknown) says "maybe". The start of a chat has a short overview, the same for the whole chat.

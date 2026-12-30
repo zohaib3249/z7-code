@@ -16,8 +16,8 @@ import { markdownOptions } from "../../logic/markdown.ts";
 import { isActive, wentBy, workSummary, type Step, type TimelineRow } from "../../logic/timeline.ts";
 import { FRESH_MS, nextShown, WRITE_MS } from "../../logic/written.ts";
 import { tokensText } from "../../logic/tokens.ts";
-import { inputParts, outputNote, visible } from "../../logic/tools.ts";
-import { outcomeOf, readable, sourceOf, sourcesOf, stepIcon, stepTitle } from "../../logic/used.ts";
+import { visible } from "../../logic/tools.ts";
+import { outcomeOf, sourceOf, sourcesOf, stepIcon, stepTitle } from "../../logic/used.ts";
 import { OpenPath } from "../../logic/paths.ts";
 import { readQuotes } from "../../logic/quoted.ts";
 import { useWho } from "../../logic/who.ts";
@@ -26,6 +26,7 @@ import type { ThreadData } from "../../rpc/threadStore.ts";
 import { AutoRow } from "../auto/InChat.tsx";
 import { ArtifactCard } from "../artifacts/Card.tsx";
 import { Files } from "../Attached.tsx";
+import { InAndOut } from "./Output.tsx";
 import { Button, ErrorText, Exact, IconButton } from "../bits.tsx";
 import { Past, useAction, useAnswer } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
@@ -452,27 +453,13 @@ function OpenStep({ item }: { item: Item }) {
 
 function Details({ item }: { item: Item<ToolPayload> }) {
   const who = useWho();
-  const { tool, input, output, rules = [] } = item.payload;
+  const { tool, rules = [] } = item.payload;
   const source = sourceOf(tool);
   return (
     <div className="flex flex-col gap-3 py-1 text-sm">
       {source?.from && <p className="text-quiet">{source.from === "server" ? "MCP server" : "Plugin"} {source.name}, tool {visible(tool.replace(/^mcp__.+?__/, ""))}</p>}
       {rules.length > 0 && <p className="text-quiet">{who} was shown what is written about this file: {rules.join(", ")}</p>}
-      {inputParts(input).map((p, i) => (
-        <div key={i}>
-          <p className="mb-1 text-xs text-quiet">{p.label}</p>
-          <Exact>{p.text}</Exact>
-        </div>
-      ))}
-      {output === null ? (
-        <p className="text-quiet">{item.status === "running" ? "No output yet." : "It ended before there was any output."}</p>
-      ) : (
-        <div>
-          <p className="mb-1 text-xs text-quiet">Output</p>
-          {output !== "" && <Exact className="max-h-96 overflow-y-auto">{visible(readable(output))}</Exact>}
-          {outputNote(item.payload) && <p className="mt-1 text-quiet">{outputNote(item.payload)}</p>}
-        </div>
-      )}
+      <InAndOut item={item} folder={use(Folder)} page={(text) => <Reply text={text} />} />
     </div>
   );
 }

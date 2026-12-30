@@ -87,6 +87,7 @@ import { Servers } from "./servers/servers.ts";
 import { Ssh } from "./servers/ssh.ts";
 import { serversTool } from "./servers/tool.ts";
 import { WITHOUT_REPO } from "../../shared/withoutRepo.ts";
+import { MapNudge } from "./codemap/nudge.ts";
 import { codeMapTool } from "./codemap/tool.ts";
 import { memoryTool, REVISIT } from "./memory/tool.ts";
 
@@ -187,11 +188,16 @@ try {
   team.has.servers = () => servers.docker.here || servers.list().length > 0 || servers.access.all().size > 0;
   const checklist: Checklist = new Checklist({ db, store, changes: team.changes, runs: () => runs, planOf: (threadId) => work.plans.newest(threadId)?.steps ?? [] });
   const saidOnce = new Set<string>();
+  const nudge = new MapNudge();
   /** Before every tool call of every chat, whichever program makes it. */
   const check = async (from: SessionOptions, made: ToolCall): Promise<ToolVerdict> => {
     const { opts, call } = asStartedBy(from, providerOf(from.model.model) === "claude" ? made : { ...made, readsUnseen: true });
     const verdict = await checked(opts, call);
     // Another program has no place for a word beside a step, so it gets it in place of the step, once.
+    if (verdict.decision === "allow" && !call.readsUnseen && !opts.skills?.noRepo && team.codeMap.isOn()) {
+      const said = nudge.note(opts.threadId, opts.cwd, call);
+      if (said !== null) return { ...verdict, note: [verdict.note, said].filter(Boolean).join("\n\n") };
+    }
     if (verdict.note === undefined || verdict.decision === "block" || !call.readsUnseen) return verdict;
     const said = `${opts.threadId}\n${call.helperId ?? ""}\n${verdict.note}`;
     if (saidOnce.has(said)) return verdict;
@@ -219,10 +225,10 @@ try {
     const placeOf = (id: string) => {
       const t = store.getThread(id);
       const p = t && t.projectId !== WITHOUT_REPO ? store.getProject(t.projectId) : null;
-      return p ? { title: p.title, folder: t!.worktreePath ?? p.rootPath } : null;
+      return p ? { title: p.title, folder: t!.worktreePath ?? p.rootPath, branch: t!.branch } : null;
     };
     const repos = () => store.listProjects().filter((p) => p.id !== WITHOUT_REPO).map((p) => ({ title: p.title, folder: p.rootPath }));
-    return [codeMapTool({ map: team.codeMap, here: () => placeOf(threadId), others: () => [...store.partsOf(threadId).flatMap((id) => placeOf(id) ?? []), ...repos()], linked: (folder) => team.codeFolders.linked(threadId, folder), mayRead: (path) => team.guard.check(threadId, { tool: "Read", input: { file_path: path }, cwd: dirname(path), helper: null }, null, { again: true }).decision === "allow" })];
+    return [codeMapTool({ map: team.codeMap, here: () => placeOf(threadId), beside: () => store.partsOf(threadId).flatMap((id) => placeOf(id) ?? []), others: repos, linked: (folder) => team.codeFolders.linked(threadId, folder), mayRead: (path) => team.guard.check(threadId, { tool: "Read", input: { file_path: path }, cwd: dirname(path), helper: null }, null, { again: true }).decision === "allow" })];
   };
   /** Other programs than Claude: tools that look, make something kept in the app, or ask the user. No helpers, nothing of the user's buttons. */
   const toolsForOthers = ({ threadId, skills }: SessionOptions): Given[] => [
@@ -244,7 +250,7 @@ try {
   const runs: RunManager = new RunManager({ answered: (threadId) => void contexts.keep(threadId).catch((err: unknown) => console.error(`could not keep how much of chat ${threadId} is in view`, err)), tooLong: (threadId) => contexts.isTooLong(threadId), limits: stops, db, store, stream, atOnce: () => computer.atOnce(team.settings.get().agentsAtOnce), unreachable: () => computer.network.lost(), skillsFor: (thread) => team.skillsFor(thread), pageOf: (thread, path) => team.pageTitle(thread.projectId, path), decided: (threadId, text) => work.agreed.note(threadId, text), remembered: (threadId, text) => team.memory.note(threadId, text), skillsNamed: (threadId, text, open) => team.skillsNamed(threadId, text, open), rulesGiven: (callId) => team.rulesGiven(callId), folderFor: async (thread, text, signal) => {
     await noNewCopy(thread, computer);
     const where = await work.chats.folderFor(thread, text, signal);
-    team.codeMap.soon(store.getThread(thread.id)?.worktreePath ?? store.getProject(thread.projectId)?.rootPath ?? "");
+    for (const t of [store.getThread(thread.id), ...store.partsOf(thread.id).map((id) => store.getThread(id))]) if (t && t.projectId !== WITHOUT_REPO) team.codeMap.soon(t.worktreePath ?? store.getProject(t.projectId)?.rootPath ?? "");
     return where;
   }, filesFor: (files) => work.attachments.forClaude(files), asks: work.asks, snapshots: work.snapshots, plans: work.plans, checklist, autoNote: (run, plan) => (providerOf(run.model) === "claude" ? [auto.note(run, plan), laters.note(run), doing.note(run), helpers.earlier(run.threadId)] : [laters.note(run), helpers.earlier(run.threadId, false)]).filter(Boolean).join("\n\n") || null, catchUp: (threadId) => work.sessions.beforeMessage(threadId), flagged: { drops: () => team.settings.get().dropFlagged, cut: (sessionId, turnIds) => cutBefore(sessionId, turnIds), dropFiles: (ids, threadId) => work.attachments.drop(ids, threadId) }, isOpenElsewhere: async (threadId) => (await work.sessions.openIn(threadId)) !== null, provider: agents = new WithAgents(new ProviderRouter(new ClaudeProvider({ sent: (opts, prompt) => prompts.sent(opts, prompt), dataDir: config.dataDir, foldersOf: (threadId) => store.allFoldersOf(threadId), usage: (info, account) => (accounts.keepSoon("claude", account), stops.heard(info, account)), accounts: { of: (threadId) => accounts.of(threadId), vars: (id) => accounts.vars("claude", id), ready: (id) => accounts.ready("claude", id), began: (threadId, id) => accounts.began(threadId, "claude", id) }, reached, env: { ...process.env, CLAUDE_ENV_FILE: work.pythons.envFile() }, ...(config.claudePath === undefined ? {} : { executable: config.claudePath }), check, open: () => [team.settings.get().copiesFolder], helperBack: (threadId, callId) => helpers.back(threadId, callId), helperOf: (threadId, agentId) => helpers.of(threadId, agentId), pluginHook: (opts, plugin, at, event) => team.plugins.hook(plugin, at, event, { folder: opts.cwd, closed: opts.skills?.closed }, opts.threadId), ending: (threadId, text, working) => (working ? helpers.ending(threadId, true) : [otherCode.ending(threadId, text) ?? helpers.ending(threadId) ?? checklist.ending(threadId), team.skillsUnread(threadId)].filter(Boolean).join("\n\n") || null), reminder: (threadId, why, helper) => {
     if (why === "shortened") team.shortened(threadId);

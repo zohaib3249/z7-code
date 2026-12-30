@@ -11,6 +11,7 @@ import { registerCodeMapMethods } from "./methods.ts";
 import { MethodRegistry } from "../ws/methods.ts";
 import { rulesHome } from "../test/rulesRepo.ts";
 import { MapStore, shapeOf } from "./store.ts";
+import { realPath } from "../lib/realPath.ts";
 import { CODE_MAP_LINE, codeMapTool } from "./tool.ts";
 
 const FILES = {
@@ -125,10 +126,10 @@ test("a copy of the repo is there at once, has its own changes, and goes when it
   const before = read();
   const copy = join(root, "copy");
   git("worktree", "add", "-q", copy, "-b", "work");
-  assert.match(await ask({ do: "show", name: "withTax", repo: "copy" }), /^src\/money\.ts:2/);
+  assert.match(await ask({ do: "show", name: "withTax", repo: "copy" }), /^In .*copy:\nsrc\/money\.ts:2/);
   assert.equal(read(), before, "the same files were read again");
   writeFileSync(join(copy, "src/new.ts"), "export function onlyHere() {}\n");
-  assert.match(await ask({ do: "show", name: "onlyHere", repo: "copy" }), /^src\/new\.ts/);
+  assert.match(await ask({ do: "show", name: "onlyHere", repo: "copy" }), /^In .*copy:\nsrc\/new\.ts/);
   await assert.rejects(ask({ do: "show", name: "onlyHere" }), /Nothing is called/);
   assert.equal(map.store.folders().length, 2);
   map.leave(copy);
@@ -175,7 +176,7 @@ test("every chat of a repo knows the map and starts with what is there; helpers 
   const told = h.team.skillsFor(chat());
   assert.match(told.instructions, /# The code here\n2 files of code: Python 2/);
   assert.ok(told.instructions.includes(CODE_MAP_LINE));
-  assert.ok(told.agent!.helpers.filter((a) => a.uses.includes("read") && !a.repo).every((a) => a.prompt.includes(CODE_MAP_LINE)));
+  assert.ok(told.agent!.helpers.filter((a) => a.uses.includes("read") && !a.repo).every((a) => a.prompt.includes(CODE_MAP_LINE) && a.prompt.includes("# The code here")));
   h.team.settings.update({ codeMap: false });
   assert.ok(!h.team.skillsFor(chat()).instructions.includes("code_map"));
 });
@@ -282,4 +283,38 @@ test("a project in a folder of the repo can be named like a repo", async (t) => 
   mkdirSync(join(repo, "shop-app"));
   await assert.rejects(ask({ do: "overview", repo: "shop-app" }), /shop-app in shop is empty here/);
   await assert.rejects(ask({ do: "overview", repo: "shop-x" }), /There are: shop, copy\. Leave `repo` out for shop/);
+});
+
+test("any worktree is known by its path, also one the app was never told of", async (t) => {
+  const { root, repo, git, map, closed, ask } = home(t);
+  const copy = join(realPath(root), "side", "work");
+  mkdirSync(dirname(copy));
+  git("worktree", "add", "-q", copy, "-b", "work");
+  writeFileSync(join(copy, "src/new.ts"), "export function onlyHere() {}\n");
+  for (const given of [{ name: "onlyHere", repo: copy }, { name: "onlyHere", repo: `${copy}/` }, { name: "onlyHere", repo: join(root, "side", "work", "src") }, { name: `${copy}/src/new.ts:onlyHere` }] as Record<string, string>[]) {
+    const said = await ask({ do: "show", ...given });
+    assert.ok(said.startsWith(`In ${copy}:\nsrc/new.ts:1`), `${JSON.stringify(given)} ${said}`);
+  }
+  assert.match(await ask({ do: "overview", path: join(copy, "src") }), /new\.ts: onlyHere/);
+  assert.match(await ask({ do: "show", name: "withTax", repo }), /^src\/money\.ts:2/, "its own by its path");
+  closed.add(join(copy, "README.md"));
+  await assert.rejects(ask({ do: "show", name: "onlyHere", repo: copy }), /is no repo here/, "only where it may read");
+
+  // Two folders of one repo in a chat: by path or branch, and each answer says which it is about.
+  closed.clear();
+  const both = codeMapTool({ map, here: () => ({ title: "shop", folder: repo, branch: "main" }), beside: () => [{ title: "shop", folder: copy, branch: "work" }], others: () => [], linked: () => [], mayRead: () => true });
+  const say = async (given: Record<string, string>) => String(await both.run(given));
+  assert.ok((await say({ do: "show", name: "withTax" })).startsWith(`In ${repo}, branch main:\n`));
+  for (const name of [copy, "work"]) assert.ok((await say({ do: "show", name: "onlyHere", repo: name })).startsWith(`In ${copy}, branch work:\nsrc/new.ts`), name);
+});
+
+test("who asks while the map is made waits for it, and may ask again", async (t) => {
+  const { root, repo } = home(t);
+  const map = new CodeMap({ file: join(root, "slow.db"), isOn: () => true, repos: () => [], tell: () => {}, patienceMs: 0 });
+  t.after(() => map.stop());
+  await assert.rejects(map.view(repo), /Ask the same again now: the call waits/);
+  await map.again(repo);
+  const patient = new CodeMap({ file: join(root, "new.db"), isOn: () => true, repos: () => [], tell: () => {} });
+  t.after(() => patient.stop());
+  assert.equal((await patient.view(repo)).view.files.size, 4);
 });

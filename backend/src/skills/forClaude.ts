@@ -10,7 +10,7 @@ import { PAGES } from "../rules/rules.ts";
 import { ARTIFACTS_LINE, IS_ARTIFACT_TOOL } from "../artifacts/tool.ts";
 import { APP_LOOK } from "../doing/names.ts";
 import { LOOK, USE_PAGE } from "../preview/look.ts";
-import { CODE_MAP } from "../codemap/tool.ts";
+import { CODE_MAP, CODE_MAP_TEXT, codeMapElsewhere } from "../codemap/tool.ts";
 import { MEMORY } from "../memory/tool.ts";
 import { CHAT_NOTES, HELPER_NOTES_TEXT } from "../workspace/chatNotes.ts";
 import { ADD_FOLDER } from "../workspace/folders.ts";
@@ -101,7 +101,9 @@ export interface SessionParts {
   leadTools?: readonly string[];
   /** The same for a helper, by what it may do. */
   helperTools?: (uses: readonly AgentUse[]) => readonly string[];
-  /** The same for everybody who may read. */
+  /** What stands where in the code, for everybody who may read. Null = the code map is off. */
+  codeMap?: string | null;
+  /** Tools for everybody who may read. */
   readTools?: readonly string[];
   /** It may write down what the next agent should know. */
   notes?: boolean;
@@ -135,7 +137,7 @@ A helper and a sub-agent are the same: another agent that you start with the Age
 - Split the work. When a job has parts that don't need each other, start one helper for each, all in one message, and they work at the same time: looking in several places, building parts in separate files, testing beside a review. Give each its own files. If two need one file, say which part is whose: whoever comes second reads it again and changes only its own part. Do one part yourself, or put the parts together when they are back.
 - Pick each by the kind of work, and give it a direction of its own: which part is its, where that ends and who has the rest, what to look for first, and what you want back. The same agent can be started several times, each with another part: three reviewers for three areas. Begin the description with a name of one to three words for its part and a colon, then what it does: “Refund fix: part refund keeps the sale going”. No numbers like “Agent 2” or “Step 3”, and not its kind, which the user sees anyway.
 - Also start one when you need only the conclusion of a lot of reading, or when finished work should be checked by somebody who didn't do it. What takes you a few steps, do yourself: starting one costs more than that, and you see only its report.
-- It knows only what you write: the goal, what was found (names, files, lines), what the user decided, the rules and the skill that fit, by name, what must stay as it is, and what you want back.
+- It knows only what you write: the goal, what was found (names, files, lines), what the user decided, the rules and the skill that fit, by name, what must stay as it is, and what you want back. When its work is in another folder than yours, another worktree or repo, give the full path.
 - Who only reads can start at any time. Who changes files or runs tests on what another one is still writing waits until that one is done; start it earlier only with a good reason, because then the user is asked.
 - It works beside you, and you are told when it is done. Until then do what doesn't depend on it, or end your turn with one short sentence. Don't poll, sleep or do its work yourself.
 - Write to one with SendMessage (\`to\` = its agentId): when it asks, before anything else, because it often waits; when something changes for it; and when it is done or was stopped and there is more to do on the same thing: fix it, finish it, run it again. It still knows all it read and did, and a new agent knows only what you write. So before you start one, look whether you already have the one for it. Your message is not an OK of the user.
@@ -171,12 +173,12 @@ const startsText = (starts: readonly string[] = [], /** Every agent of the chat.
 You may start ${all ? "any agent the Agent tool lists" : starts.join(", ")} with the Agent tool, at most ${MOST_STARTS}, all in one message so that they work at the same time: for a separate part, for what another knows better, or to check your finished work. When your own job is too big for one, split it and start another ${own} for each part, not an agent that is made for other work. Give each one part, with its borders, so that no two do the same. They know only what you write: the goal, what is known, where to look, the rules that fit, what you want back. They may do no more than you, and start nobody. When they change files, give each its own files and name them. If two need one file, say which part is whose: whoever comes second reads it again and changes only its own part. When they are back, look at all of it together: read the whole diff, see that the parts fit, run the checks once, and send back what is wrong. Say in your answer what they found and changed.`);
 
 /** The chat's agent as the provider needs it, and what it may read outside the repo. First who it is and the mode, as the user picked them; then what it can call on, each only by what it is for; then the rules and the place. */
-export function agentForSession(snapshot: AgentSnapshot, { copies, rules, connected = "", ticket = "", place = null, nowhere = "", mode = "", changing = "", gives, lead = "", leadTools = [], helperTools, readTools = [], notes = false, toolLines = () => [], toolsOf = () => [], skills = [], byItself = false }: SessionParts): Pick<SessionSkills, "agent" | "instructions" | "readFolders"> {
+export function agentForSession(snapshot: AgentSnapshot, { copies, rules, connected = "", ticket = "", place = null, nowhere = "", mode = "", changing = "", gives, lead = "", leadTools = [], helperTools, codeMap = null, readTools = [], notes = false, toolLines = () => [], toolsOf = () => [], skills = [], byItself = false }: SessionParts): Pick<SessionSkills, "agent" | "instructions" | "readFolders"> {
   const told = (who: HelperSnapshot | AgentSnapshot, helpers: readonly HelperSnapshot[], isHelper: boolean) => {
     const changes = who.uses.includes("change");
     const lines = [...(isHelper ? (helperTools?.(who.uses) ?? []) : leadTools), ...(who.uses.includes("read") ? readTools : []), ...(notes && changes && who.uses.includes("commands") ? [NOTES_LINE] : []), ...(isHelper ? [] : [ARTIFACTS_LINE]), ...toolLines(who.name)];
     const pages = rules.includes(PAGES) ? " Where a page and the code differ, the code is right: say so." : "";
-    return [toLookUp(lines), skillsText(who, skills, byItself), agentsText(helpers), rules, rules === "" ? "" : [rulesDuty(who), `${AGAINST}${pages}`].filter(Boolean).join("\n"), place === null ? nowhere : placeText(place, who.uses, gives !== undefined && (!isHelper || gives.helpers)), connected, connected === "" || who.name === LEAD ? "" : dutyText(who), changes ? changing : "", gives && (!isHelper || gives.helpers) ? gives.text : "", isHelper ? "" : lead, ticket].filter(Boolean).join("\n\n");
+    return [codeMap !== null && who.uses.includes("read") ? [CODE_MAP_TEXT, codeMap].filter(Boolean).join("\n\n") : "", toLookUp(lines), skillsText(who, skills, byItself), agentsText(helpers), rules, rules === "" ? "" : [rulesDuty(who), `${AGAINST}${pages}`].filter(Boolean).join("\n"), place === null ? nowhere : placeText(place, who.uses, gives !== undefined && (!isHelper || gives.helpers)), connected, connected === "" || who.name === LEAD ? "" : dutyText(who), changes ? changing : "", gives && (!isHelper || gives.helpers) ? gives.text : "", isHelper ? "" : lead, ticket].filter(Boolean).join("\n\n");
   };
   const own = promptOf(snapshot, copies, snapshot.uses, false);
   const folders = [own.folder];
@@ -193,7 +195,7 @@ export function agentForSession(snapshot: AgentSnapshot, { copies, rules, connec
       const { prompt, folder } = promptOf(h, copies, h.uses, true);
       folders.push(folder, ...(h.of?.folders ?? []));
       const starts = startsText(h.starts, h.starts?.length === snapshot.helpers.filter((o) => o !== h && !o.of).length, h.name);
-      return { name: h.name, title: h.title, description: h.description, prompt: [prompt, HELPER_NOTES_TEXT, starts, ...(h.of ? [h.of.text, ticket] : [told(h, [], true)])].filter(Boolean).join("\n\n"), model: h.model, uses: h.uses, tools: toolsOf(h.name), never: h.never ?? [], ask: h.ask ?? [], skills: (h.skills ?? []).filter((n) => skills.some((s) => s.name === n)), ...(starts === "" ? {} : { startsText: starts }), ...(h.starts?.length ? { starts: [...new Set([...h.starts, h.name])] } : {}), ...(h.of === undefined ? {} : { repo: h.of.repo }), ...(h.of?.root === undefined ? {} : { root: h.of.root }) };
+      return { name: h.name, title: h.title, description: h.description, prompt: [prompt, HELPER_NOTES_TEXT, starts, ...(h.of ? [h.of.text, codeMap !== null && h.of.root !== undefined && h.uses.includes("read") ? codeMapElsewhere(h.of.root) : "", ticket] : [told(h, [], true)])].filter(Boolean).join("\n\n"), model: h.model, uses: h.uses, tools: toolsOf(h.name), never: h.never ?? [], ask: h.ask ?? [], skills: (h.skills ?? []).filter((n) => skills.some((s) => s.name === n)), ...(starts === "" ? {} : { startsText: starts }), ...(h.starts?.length ? { starts: [...new Set([...h.starts, h.name])] } : {}), ...(h.of === undefined ? {} : { repo: h.of.repo }), ...(h.of?.root === undefined ? {} : { root: h.of.root }) };
     }),
   };
   const others = [...new Set(snapshot.helpers.flatMap((h) => h.uses))].filter((u) => !snapshot.uses.includes(u));

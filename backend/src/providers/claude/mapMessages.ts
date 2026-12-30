@@ -415,7 +415,8 @@ function goesOn(data: unknown): boolean {
 function resultText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
-  return content.map((b: { type?: string; text?: string }) => (b.type === "text" ? (b.text ?? "") : `[${b.type ?? "content"}]`)).join("\n");
+  // What a search for tools found comes as references: only for the page, Claude has them as they are.
+  return content.map((b: { type?: string; text?: string; tool_name?: string }) => (b.type === "text" ? (b.text ?? "") : b.type === "tool_reference" && b.tool_name ? b.tool_name : `[${b.type ?? "content"}]`)).join("\n");
 }
 
 function names(msg: { user_message_uuid?: string; user_message_uuids?: string[] }, turnId: string): boolean {

@@ -20,7 +20,7 @@ export function Beside({ both, full, leaveFull, children }: { /** The chat is on
   return (
     <>
       {both && <Divider label="Width of what is beside the chat" size={bounded((share / 10_000) * room)} onSize={(px) => setShare((bounded(px) / room) * 10_000)} onUsual={() => setShare(HALF)} grows="left" />}
-      <aside ref={setEl} aria-label="Beside the chat" data-full={full || undefined} className={full ? "fixed inset-0 z-40 flex flex-col bg-page" : `isolate flex min-w-0 flex-col ${both ? "" : "flex-1"}`} style={both && !full ? { flex: `0 0 ${share / 100}%`, minWidth: LEAST_BESIDE, maxWidth: `calc(100% - ${LEAST_CHAT}px)` } : undefined}>
+      <aside ref={setEl} aria-label="Beside the chat" data-full={full || undefined} className={full ? "fixed inset-x-0 top-(--window-bar) bottom-0 z-40 flex flex-col bg-page" : `isolate flex min-w-0 flex-col ${both ? "" : "flex-1"}`} style={both && !full ? { flex: `0 0 ${share / 100}%`, minWidth: LEAST_BESIDE, maxWidth: `calc(100% - ${LEAST_CHAT}px)` } : undefined}>
         {children}
       </aside>
     </>

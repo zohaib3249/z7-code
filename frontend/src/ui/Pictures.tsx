@@ -49,7 +49,7 @@ export function Pictures({ list, first, onClose }: { list: readonly Picture[]; /
   };
   // Outside of what opened it: that can be a line of text.
   return createPortal(
-    <dialog ref={dialog} aria-label="Picture" onClose={(e) => e.target === e.currentTarget && onClose()} onKeyDown={onKeyDown} className="m-0 h-dvh max-h-none w-screen max-w-none bg-transparent text-ink [color-scheme:dark] backdrop:bg-black/85 open:flex open:flex-col">
+    <dialog ref={dialog} aria-label="Picture" onClose={(e) => e.target === e.currentTarget && onClose()} onKeyDown={onKeyDown} className="m-0 mt-(--window-bar) h-[calc(100dvh-var(--window-bar))] max-h-none w-screen max-w-none bg-transparent text-ink [color-scheme:dark] backdrop:bg-black/85 open:flex open:flex-col">
       <header className="flex min-h-12 shrink-0 items-center gap-1 pr-2 pl-4 text-sm">
         <p aria-live="polite" className="min-w-0 flex-1 truncate">
           {name}{" "}

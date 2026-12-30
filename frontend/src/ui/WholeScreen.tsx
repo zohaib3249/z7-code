@@ -65,7 +65,7 @@ export function WholeScreen({ on, open, close, title, about, scrolls = false, ch
   }, [on, el]);
   const value = { on, open, close };
   return (
-    <div ref={setEl} data-page={on || undefined} {...(on ? { role: "region", "aria-label": title } : {})} className={on ? "fixed inset-0 m-0 flex h-dvh max-h-none w-dvw max-w-none flex-col overflow-hidden border-0 bg-page p-0 text-ink" : "contents"}>
+    <div ref={setEl} data-page={on || undefined} {...(on ? { role: "region", "aria-label": title } : {})} className={on ? "fixed inset-x-0 top-(--window-bar) bottom-0 m-0 flex h-[calc(100dvh-var(--window-bar))] max-h-none w-dvw max-w-none flex-col overflow-hidden border-0 bg-page p-0 text-ink" : "contents"}>
       {on && (
         <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-line bg-canvas px-2">
           <IconButton icon="back" label="Back (Esc)" onClick={close} />

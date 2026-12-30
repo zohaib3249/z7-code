@@ -18,6 +18,7 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Fixed
 
+- **Mac app: Back and Close work again** where changes, a pull request, the preview or the code map fill the window. They lay under the strip that moves the window, so clicks were lost.
 - **The page moved up when you opened “Accepted”** in a long chat.
 - **Claude accounts signed out by themselves.** When one place renewed a sign-in, the others with the same account lost theirs. Now all of them get the new one, also in a second copy of the app and in your terminal.
 

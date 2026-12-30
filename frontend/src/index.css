@@ -183,12 +183,26 @@
     flex-shrink: 0;
     app-region: drag;
   }
-  html[data-window="app"] .window-bar {
-    display: block;
+  /* What fills the window starts below it: macOS takes every click on it for dragging, whatever lies on top. */
+  html {
+    --window-bar: 0px;
+  }
+  html[data-window="app"] {
+    --window-bar: 28px;
+    & .window-bar {
+      display: block;
+    }
+    /* A tall dialog or list can reach into it. */
+    &:has(dialog[open], [role="menu"]:popover-open) .window-bar {
+      app-region: no-drag;
+    }
   }
   @media (display-mode: fullscreen) {
-    html[data-window="app"] .window-bar {
-      display: none;
+    html[data-window="app"] {
+      --window-bar: 0px;
+      & .window-bar {
+        display: none;
+      }
     }
   }
   :focus-visible {

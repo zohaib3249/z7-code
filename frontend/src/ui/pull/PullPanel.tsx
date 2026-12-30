@@ -195,7 +195,7 @@ export function PullPanel(props: Props) {
   // It stays there when that one is merged.
   useEffect(() => setPicked((was) => was ?? first), [first]);
   const repo = picked !== null && repos.some((r) => r.path === picked) ? picked : "";
-  const { groups, refresh } = useGroups(client, data.thread.id, own.data);
+  const { groups, left, problem, refresh } = useGroups(client, data.thread.id, own.data);
   const several = groups !== null && isSeveral(groups);
   const start = readPullPlace(pr).at === "start";
   const pick = (path: string, to: PullPlace = OWN) => {
@@ -207,6 +207,8 @@ export function PullPanel(props: Props) {
     return (
       <StartList
         groups={groups}
+        left={left}
+        problem={problem}
         repos={repos}
         own={own.data?.pull?.state === "open" ? own.data.pull.number : null}
         refresh={refresh}

@@ -1,29 +1,36 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { InnerPull, PullView, RepoPulls } from "../../../../shared/team.ts";
 import { plainError } from "../../logic/errors.ts";
-import { groupsOf, many, type RepoGroup, reposOf } from "../../logic/pull.ts";
+import { groupsOf, isSeveral, many, type RepoGroup, reposOf } from "../../logic/pull.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, ErrorText, Pill } from "../bits.tsx";
 import { useConnection, useNow } from "../hooks.ts";
 import { PullRow } from "./AllPulls.tsx";
 
 const AGAIN_MS = 60_000;
+interface Got {
+  key: string;
+  lists: Record<string, RepoPulls>;
+  problems: Record<string, string>;
+}
 
 /** All open pull requests of every repo in the chat's folder. Null = not known yet. */
-export function useGroups(client: WsClient, threadId: string, view: PullView | null): { groups: RepoGroup[] | null; refresh: () => void } {
+export function useGroups(client: WsClient, threadId: string, view: PullView | null): { groups: RepoGroup[] | null; /** Repos that are still being asked. */ left: number; problem: string | null; refresh: () => void } {
   const repos = view === null ? [] : view.inner.length === 0 ? [{ path: "", can: view.not === null, commits: view.here?.commits ?? 0, unsaved: view.here?.unsaved ?? 0, pull: view.pull }] : reposOf(view);
   const key = view === null ? null : JSON.stringify([threadId, repos.filter((r) => r.can).map((r) => r.path)]);
-  const [got, setGot] = useState<{ key: string; lists: Record<string, RepoPulls>; problem: string | null } | null>(null);
+  const [got, setGot] = useState<Got | null>(null);
   const connected = useConnection(client) === "open";
-  const latest = useRef(0);
   const refresh = useCallback(() => {
     if (key === null) return;
-    const mine = ++latest.current;
     const [id, paths] = JSON.parse(key) as [string, string[]];
-    // One that can't be read doesn't hide the others.
-    void Promise.all(paths.map((repo) => client.request("pull.list", { threadId: id, repo }).then((list) => [repo, list] as const, (err: unknown) => plainError(err)))).then((all) => {
-      if (mine === latest.current) setGot({ key, lists: Object.fromEntries(all.filter((a) => typeof a !== "string")), problem: all.find((a) => typeof a === "string") ?? null });
-    });
+    // Each shows as soon as it is there: a slow one, or one that can't be read, doesn't hold up the others.
+    const put = (repo: string, list: RepoPulls | null, problem: string | null) =>
+      setGot((was) => {
+        const { lists, problems }: Got = was?.key === key ? was : { key, lists: {}, problems: {} };
+        const { [repo]: _, ...rest } = problems;
+        return { key, lists: list ? { ...lists, [repo]: list } : lists, problems: problem === null ? rest : { ...rest, [repo]: problem } };
+      });
+    for (const repo of paths) client.request("pull.list", { threadId: id, repo }).then((list) => put(repo, list, null), (err: unknown) => put(repo, null, plainError(err)));
   }, [client, key]);
   useEffect(() => {
     if (!connected) return;
@@ -31,17 +38,18 @@ export function useGroups(client: WsClient, threadId: string, view: PullView | n
     const off = client.onChanged((what) => what === "pulls" && refresh());
     const timer = setInterval(() => document.visibilityState === "visible" && refresh(), AGAIN_MS);
     return () => {
-      latest.current += 1;
       off();
       clearInterval(timer);
     };
   }, [client, connected, refresh]);
-  if (got === null || got.key !== key) return { groups: null, refresh };
-  const groups = groupsOf(repos, got.lists);
-  return { groups: got.problem === null || groups.length === 0 ? groups : groups.map((g, i) => (i === 0 && g.problem === null ? { ...g, problem: got.problem } : g)), refresh };
+  const mine: Got = got !== null && got.key === key ? got : { key: "", lists: {}, problems: {} };
+  const groups = groupsOf(repos, mine.lists);
+  const left = repos.filter((r) => r.can && !mine.lists[r.path] && mine.problems[r.path] === undefined).length;
+  // Whether there are several is only known when all are there, or when there are already.
+  return { groups: key === null || (left > 0 && !isSeveral(groups)) ? null : groups, left, problem: Object.values(mine.problems)[0] ?? null, refresh };
 }
 
-export function StartList({ groups, repos, own, refresh, open, all }: { groups: readonly RepoGroup[]; repos: readonly InnerPull[]; /** The number of this chat's in the repo itself. */ own: number | null; refresh: () => void; /** Null = the one of this chat there. */ open: (path: string, number: number | null) => void; all: (path: string) => void }) {
+export function StartList({ groups, left, problem, repos, own, refresh, open, all }: { groups: readonly RepoGroup[]; left: number; problem: string | null; repos: readonly InnerPull[]; /** The number of this chat's in the repo itself. */ own: number | null; refresh: () => void; /** Null = the one of this chat there. */ open: (path: string, number: number | null) => void; all: (path: string) => void }) {
   const now = useNow();
   const count = groups.reduce((n, g) => n + g.open.length + g.more, 0);
   return (
@@ -81,6 +89,15 @@ export function StartList({ groups, repos, own, refresh, open, all }: { groups: 
           </section>
         );
       })}
+      {left > 0 && <p className="text-sm text-quiet">Looking at {many(left, "more repo")}…</p>}
+      {problem && (
+        <div className="flex flex-wrap items-center gap-2">
+          <ErrorText>{problem}</ErrorText>
+          <Button look="quiet" onClick={refresh}>
+            Try again
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

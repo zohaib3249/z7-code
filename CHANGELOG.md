@@ -6,6 +6,8 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
+- **Agents have names,** like “Coder: Maya”, so you can tell several of the same kind apart.
+- **See agents talk.** What they write to each other stands together in the chat: who wrote to whom, when, and each answer under its question.
 - **Changes are easier to read.** The changed files are a tree with folders you can fold, in each repo. Press a file and its before and after opens in Code, where Accept goes on to the next one.
 - **See all changes on one page.** It fills the window: the files on the left, all changes with coloured code on the right. Fold a file, a folder or a whole repo. Back, Close or Esc brings you back.
 - **Pull requests the same way.** Their files are a tree too, and “See all changes” shows all of them on the whole window, where you can comment on lines as before.
@@ -13,6 +15,7 @@ What is new in each version of Z7 Code, the newest first.
 ### Fixed
 
 - **The page moved up when you opened “Accepted”** in a long chat.
+- **Claude accounts signed out by themselves.** When one place renewed a sign-in, the others with the same account lost theirs. Now all of them get the new one, also in a second copy of the app and in your terminal.
 
 ## 0.5.1 (29 December 2026)
 

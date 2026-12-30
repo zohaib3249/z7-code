@@ -45,7 +45,8 @@ export type TimelineRow =
   | { kind: "offer"; key: string; repo: string; why: string }
   | { kind: "helper"; key: string; item: Item<HelperPayload>; steps: Step[] }
   /** Between the main agent and one it started. */
-  | { kind: "letter"; key: string; letter: Letter }
+  /** What agents wrote to each other, one after the other. */
+  | { kind: "talk"; key: string; letters: (Letter & { key: string })[] }
   | { kind: "steps"; key: string; todos: TodoListPayload["todos"]; live: boolean }
   | { kind: "ask"; key: string; item: Item<ApprovalPayload> }
   | { kind: "question"; key: string; item: Item<QuestionPayload> }
@@ -220,7 +221,12 @@ export function timeline(items: readonly Item[], runs: readonly Run[], checkpoin
         const { tool, input, page } = item.payload as ToolPayload;
         const letter = letters.get(key);
         if (letter) {
-          rows.push({ kind: "letter", key, letter });
+          const one = { ...letter, key };
+          const asked = letter.answers === null ? undefined : rows.slice(parts.at(-1)?.from ?? 0).find((r) => r.kind === "talk" && r.letters.some((l) => l.key === letter.answers));
+          const last = rows.at(-1);
+          if (asked?.kind === "talk") asked.letters.splice(asked.letters.findIndex((l) => l.key === letter.answers) + 1, 0, one);
+          else if (last?.kind === "talk") last.letters.push(one);
+          else rows.push({ kind: "talk", key, letters: [one] });
           return;
         }
         if (artifact(item)) return;

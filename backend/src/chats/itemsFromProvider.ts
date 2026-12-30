@@ -1,3 +1,4 @@
+import { newAgentName } from "../../../shared/agentNames.ts";
 import type { ModelTokens, ProviderEvent } from "../providers/types.ts";
 import type { RulesGiven } from "../rules/notes.ts";
 import type { ItemInput } from "./store.ts";
@@ -41,15 +42,18 @@ export class ProviderItems {
   private readonly titleOf: (helper: string) => string;
   private readonly pageOf: (path: string) => string | null;
   private readonly givenWith: (callId: string) => RulesGiven | null;
+  /** Those the chat had before. */
+  private readonly people: readonly Pick<HelperPayload, "who" | "agentId">[];
   private steps: TodoListPayload["todos"];
   private stepsShown = false;
 
   /** `steps` = the chat's list so far; Claude goes on with it. */
-  constructor(run: { id: string; threadId: string }, { titleOf = (name) => name, pageOf = () => null, givenWith = () => null, steps = [] }: { titleOf?: (helper: string) => string; pageOf?: (path: string) => string | null; givenWith?: (callId: string) => RulesGiven | null; steps?: TodoListPayload["todos"] } = {}) {
+  constructor(run: { id: string; threadId: string }, { titleOf = (name) => name, pageOf = () => null, givenWith = () => null, steps = [], people = [] }: { titleOf?: (helper: string) => string; pageOf?: (path: string) => string | null; givenWith?: (callId: string) => RulesGiven | null; steps?: TodoListPayload["todos"]; people?: readonly Pick<HelperPayload, "who" | "agentId">[] } = {}) {
     this.run = run;
     this.titleOf = titleOf;
     this.pageOf = pageOf;
     this.givenWith = givenWith;
+    this.people = people;
     this.steps = steps.filter((s) => s.id !== undefined).map(({ id, text, status }) => ({ id: id!, text, status }));
   }
 
@@ -261,6 +265,8 @@ export class ProviderItems {
   private helperStarted(toolUseId: string, input: Record<string, unknown>, parent: string | null): ItemOp[] {
     const name = str(input.subagent_type) ?? "general-purpose";
     const task = str(input.description) ?? "";
+    const others = [...this.people, ...[...this.helpers.values()].map((h) => h.payload)];
+    const who = typeof input.wakes === "string" ? others.findLast((p) => p.agentId === input.wakes)?.who : newAgentName(this.run.threadId, new Set(others.flatMap((p) => p.who ?? [])));
     const item = {
       id: this.idOf(toolUseId),
       threadId: this.run.threadId,
@@ -270,7 +276,7 @@ export class ProviderItems {
       nativeId: toolUseId,
       ...(parent === null ? {} : { parentItemId: this.idOf(parent) }),
       text: task,
-      payload: { name, title: BUILT_IN_HELPERS[name] ?? this.titleOf(name), task, prompt: str(input.prompt) ?? "", result: null, lastAction: null, actions: 0, dollars: null, ...(typeof input.wakes === "string" ? { agentId: input.wakes, woken: true as const } : {}) } satisfies HelperPayload as HelperPayload,
+      payload: { name, title: BUILT_IN_HELPERS[name] ?? this.titleOf(name), ...(who === undefined ? {} : { who }), task, prompt: str(input.prompt) ?? "", result: null, lastAction: null, actions: 0, dollars: null, ...(typeof input.wakes === "string" ? { agentId: input.wakes, woken: true as const } : {}) } satisfies HelperPayload as HelperPayload,
     };
     this.helpers.set(toolUseId, item);
     return [{ op: "save", item }];

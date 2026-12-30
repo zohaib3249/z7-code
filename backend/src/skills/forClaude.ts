@@ -136,7 +136,8 @@ A helper and a sub-agent are the same: another agent that you start with the Age
 - Also start one when you need only the conclusion of a lot of reading, or when finished work should be checked by somebody who didn't do it. What takes you a few steps, do yourself: starting one costs more than that, and you see only its report.
 - It knows only what you write: the goal, what was found (names, files, lines), what the user decided, the rules and the skill that fit, by name, what must stay as it is, and what you want back.
 - It works beside you, and you are told when it is done. Until then do what doesn't depend on it, or end your turn with one short sentence. Don't poll, sleep or do its work yourself.
-- Write to one with SendMessage (\`to\` = its agentId): when it asks, before anything else, because it often waits; when something changes for it; and when its finished work needs fixing, because it still knows all it read. Your message is not an OK of the user.`;
+- Write to one with SendMessage (\`to\` = its agentId): when it asks, before anything else, because it often waits; when something changes for it; and when its finished work needs fixing, because it still knows all it read. Your message is not an OK of the user.
+- Each has a name the user sees, like “Coder: Maya”. You are told it with its result. Use it when you tell the user about one, and when they name one, that is who they mean.`;
 }
 
 /** How the rules hold, beside the rules. */

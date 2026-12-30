@@ -6,7 +6,7 @@ import { historySummary, withHistory } from "../chats/historySummary.ts";
 import { POSITION_STRIDE, type ChatStore } from "../chats/store.ts";
 import type { StreamBuffer } from "../chats/streamBuffer.ts";
 import { commentsForClaude } from "../chats/comments.ts";
-import type { ApprovalChoice, ApprovalPayload, Item, QuestionPayload, Run, Thread, TodoListPayload } from "../chats/types.ts";
+import type { HelperPayload, ApprovalChoice, ApprovalPayload, Item, QuestionPayload, Run, Thread, TodoListPayload } from "../chats/types.ts";
 import type { Attachment, LineComment, Question } from "../../../shared/work.ts";
 import { jobText } from "../../../shared/commands.ts";
 import { isShorten, SHORTEN } from "../../../shared/context.ts";
@@ -600,7 +600,7 @@ class Timeline {
   names(skills: SessionSkills | undefined, pageOf: (path: string) => string | null, givenWith: (callId: string) => RulesGiven | null = () => null): void {
     const titles = new Map(skills?.agent?.helpers.map((h) => [h.name, h.title]) ?? []);
     const steps = (this.store.latestOfType(this.run.threadId, "todo_list")?.payload as TodoListPayload | undefined)?.todos ?? [];
-    this.items = new ProviderItems(this.run, { titleOf: (name) => titles.get(name) ?? name, pageOf, givenWith, steps });
+    this.items = new ProviderItems(this.run, { titleOf: (name) => titles.get(name) ?? name, pageOf, givenWith, steps, people: this.store.allOfType(this.run.threadId, "subagent").map((i) => i.payload as HelperPayload) });
   }
 
   apply(e: ProviderEvent): void {

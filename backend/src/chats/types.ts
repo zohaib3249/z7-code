@@ -198,6 +198,8 @@ export interface QuestionPayload {
 export interface HelperPayload {
   name: string;
   title: string;
+  /** Its own name in this chat, "Maya". The same each time it is woken. Missing: from before they had one. */
+  who?: string;
   task: string;
   /** What it was told, in full. */
   prompt: string;

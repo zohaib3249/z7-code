@@ -18,6 +18,7 @@ import { Icon } from "../icons.tsx";
 import { AgentGraph, PART, TONE } from "./AgentGraph.tsx";
 import { OfPart, PartView, showIn } from "./Parts.tsx";
 import { Reply, Rows } from "./Rows.tsx";
+import { Face } from "./Talk.tsx";
 import { Scroller } from "./Scroller.tsx";
 
 export const HelperState = ({ helper: { state } }: { helper: Pick<HelperLine, "state"> }) => {
@@ -117,6 +118,7 @@ export function AgentsPanel({ agent, list, error, repo, draftOf, ...p }: Shared 
                 <button type="button" onClick={() => open(h.id)} className={`${row} mx-0!`} style={{ paddingLeft: 16 + 20 * Math.min(depth, 5) }}>
                   <span className="flex w-full items-baseline gap-2">
                     {isWorking(h) && <span aria-hidden className={`size-2 shrink-0 self-center rounded-full ${h.state === "needs" ? "bg-ask" : "animate-pulse bg-good motion-reduce:animate-none"}`} />}
+                    {h.title.includes(": ") && <span className="self-center"><Face name={h.title} small /></span>}
                     <span className="min-w-0 flex-1 truncate font-medium">{h.title}</span>
                     <HelperState helper={h} />
                   </span>
@@ -151,7 +153,8 @@ export function AgentsPanel({ agent, list, error, repo, draftOf, ...p }: Shared 
                   {inTree(part.helpers).map(({ helper: h, depth }) => (
                     <button key={h.id} type="button" onClick={() => open(partAgent(part.threadId, h.id))} className={`${row} border-t border-line`} style={{ paddingLeft: 36 + 20 * Math.min(depth, 5) }}>
                       <span className="flex w-full items-baseline gap-2">
-                        <span className="min-w-0 flex-1 truncate font-medium">{h.title}</span>
+                        {h.title.includes(": ") && <span className="self-center"><Face name={h.title} small /></span>}
+                    <span className="min-w-0 flex-1 truncate font-medium">{h.title}</span>
                         <HelperState helper={h} />
                       </span>
                       <span className="w-full truncate text-sm text-quiet">{taskText(h)}</span>
@@ -221,6 +224,7 @@ function Title({ h, client, threadId, connected }: { h: HelperView; client: WsCl
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {h.title.includes(": ") && <Face name={h.title} />}
         <h2 className="text-lg font-medium">{h.title}</h2>
         <HelperState helper={h} />
         <span className="text-sm text-quiet tabular-nums">{usedText(h, now)}</span>
@@ -249,7 +253,7 @@ function Work({ client, data, connected, show, h, items }: Shared & { h: HelperV
   const rows = useMemo(() => helperRows(items, h.id, h.notes, works), [items, h.id, h.notes, works]);
   const opener = useMemo(() => ({ folder: thread.worktreePath, open: (path: string, at: number | null) => show({ page: "code", open: path, at }) }), [thread.worktreePath, show]);
   // An answer from while it worked stands where it came.
-  const written = new Set(rows.flatMap((r) => (r.kind === "letter" ? r.letter.text : [])));
+  const written = new Set(rows.flatMap((r) => (r.kind === "talk" ? r.letters.map((l) => l.text) : [])));
   const later = h.asked.find((a) => a.answer !== null && !written.has(a.answer))?.answer;
   const { prompt, result, lastAction } = (items.find((i) => i.id === h.id) as Item<HelperPayload>).payload;
   return (

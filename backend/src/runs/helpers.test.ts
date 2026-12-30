@@ -37,10 +37,13 @@ test("in any chat: they are listed with their state and time, and one gets what 
   h.does("two", "c2", "Edit", { file_path: join(h.a.opts.cwd, "limits.ts") });
   assert.match((h.check("two", "c2") as { note: string }).note, /^Message from the user, sent in Z7 Code: Only the tests$/);
   assert.equal(h.check("two", "c3"), null, "once");
-  assert.deepEqual([h.helpers.back(h.threadId, "one"), h.helpers.back(h.threadId, "two")], [null, "From Z7 Code: while Searcher worked, the user wrote to it: Only the tests"], "the main agent hears whose words they were");
+  const [a, b] = h.list().map((x) => x.title) as [string, string];
+  assert.match(`${a} ${b}`, /^Searcher: \w+ Searcher: \w+$/);
+  assert.notEqual(a, b);
+  assert.deepEqual([h.helpers.back(h.threadId, "one"), h.helpers.back(h.threadId, "two")], [`The user sees this agent as “${a}”.`, `From Z7 Code: while ${b} worked, the user wrote to it: Only the tests\n\nThe user sees this agent as “${b}”.`], "the main agent hears whose words they were");
   h.end("one");
   const [one, two] = h.list();
-  assert.deepEqual([one!.title, one!.state, one!.task, two!.title, two!.state, two!.files], ["Searcher 1", "done", "Task of one", "Searcher 2", "working", ["limits.ts"]]);
+  assert.deepEqual([one!.title, one!.state, one!.task, two!.title, two!.state, two!.files], [a, "done", "Task of one", b, "working", ["limits.ts"]]);
   assert.ok(one!.endedAt! >= one!.startedAt && two!.endedAt === null);
   assert.deepEqual(h.helpers.view(h.threadId, two!.id).notes.map((x) => [x.text, x.state]), [["Only the tests", "read"]]);
   assert.deepEqual(h.helpers.items(h.threadId, two!.id).map((i) => i.type), ["subagent", "tool_call", "file_change"]);
@@ -65,7 +68,7 @@ test("too late: the main agent gets it; an archived chat says so and nothing is 
   h.end("one");
   const id = h.idOf(0);
   await h.helpers.tell(h.threadId, "n1", id, "Look at limits.ts too");
-  assert.match(h.messages()[1]!.text, /^About what Searcher did \(“Task of one”\): Look at limits\.ts too$/);
+  assert.match(h.messages()[1]!.text, /^About what Searcher: \w+ did \(“Task of one”\): Look at limits\.ts too$/);
   await h.runs.archive(h.threadId, true);
   await assert.rejects(h.helpers.tell(h.threadId, "n2", id, "More"), /archived/);
   assert.deepEqual(h.helpers.view(h.threadId, id).notes.map((x) => x.id), ["n1"]);

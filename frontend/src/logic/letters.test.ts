@@ -10,7 +10,7 @@ const item = (id: string, type: Item["type"], payload: object, more: Partial<Ite
 const coder = (id: string, status: Item["status"], more: object = {}) => item(id, "subagent", { name: "coder", title: "Coder", task: "The export", prompt: "", result: null, lastAction: null, actions: 1, dollars: null, agentId: "ag1", ...more }, { status });
 const writes = (id: string, message: string, more: object = {}, status: Item["status"] = "completed") => item(id, "tool_call", { tool: "SendMessage", input: { to: "ag1", agent: "coder", message }, output: "", truncated: false, ...more }, { status });
 const asks = (id: string, question: string, status: Item["status"] = "completed") => item(id, "tool_call", { tool: "mcp__user__ask_main", input: { question }, output: "", truncated: false }, { status, parentItemId: "h" });
-const said = (rows: readonly TimelineRow[]) => rows.map((r) => (r.kind === "letter" ? [r.letter.from, r.letter.to, r.letter.text, r.letter.state] : [r.kind]));
+const said = (rows: readonly TimelineRow[]) => rows.flatMap((r) => (r.kind === "talk" ? r.letters.map((l) => [l.from, l.to, l.text, l.state]) : [[r.kind]]));
 
 test("in the chat: who wrote to whom, whether it is there, and the answer", () => {
   const items = [coder("h", "running"), writes("m1", "Tabs", { arrived: true }), asks("q1", "Comma?"), writes("m2", "Semicolon"), asks("q2", "Colour?", "running"), writes("no", "Refused", {}, "failed")];
@@ -40,4 +40,15 @@ test("one line in the graph; the box says that one which waits reads at once", (
   const waits = { ...line, told: [{ text: "Tabs", read: true }], asked: [{ question: "Comma?", answer: null, waits: true }] };
   assert.deepEqual([lastWord(line), lastWord(waits), lastWord({ ...line, told: [{ text: "Tabs", read: false }] }), lastWord({ ...line, told: [{ text: "Tabs", read: true }] }), lastWord({ ...line, state: "done", asked: [{ question: "Comma?", answer: "Yes", waits: false }] })], [null, "Asks the main agent: Comma?", "Main agent, on its way: Tabs", "Main agent: Tabs", "Main agent answered: Yes"]);
   assert.match(boxText(waits).hint, /reads your message right away/);
+});
+
+test("agents have a name, and an answer stands under its question, also when the main agent did something in between", () => {
+  const items = [coder("h", "running", { who: "Maya" }), asks("q1", "Comma?"), item("s", "command", { tool: "Bash", input: { command: "ls" }, output: "", truncated: false }), writes("m1", "Semicolon"), writes("m2", "And tabs")];
+  const rows = timeline(items, []);
+  assert.deepEqual(rows.map((r) => (r.kind === "talk" ? r.letters.map((l) => [l.from, l.text, l.answers]) : r.kind)), [
+    "helper",
+    [["Coder: Maya", "Comma?", null], ["Main agent", "Semicolon", "q1"]],
+    "work",
+    [["Main agent", "And tabs", null]],
+  ]);
 });

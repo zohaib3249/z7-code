@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { AskLine, HelperLine, HelperNote, HelperView, PartLine } from "../../../shared/helpers.ts";
+import { fullName } from "../../../shared/agentNames.ts";
 import type { ChatBus } from "../chats/bus.ts";
 import { itemFromRow, threadNotFound, type ChatStore } from "../chats/store.ts";
 import { MESSAGE } from "../chats/itemsFromProvider.ts";
@@ -211,7 +212,7 @@ export class HelperDesk {
   private mayStart(threadId: string, name: string, callId: string | undefined): string | null {
     const part = PART[name];
     const other = part === undefined ? undefined : this.running(threadId).find((h) => h.parentItemId === null && h.nativeId !== callId && PART[h.payload.name] !== undefined && PART[h.payload.name] !== part);
-    return other === undefined ? null : `Blocked: ${other.payload.title} still works, and one of the two needs the result of the other. Start this when it is done; you are told then. Until then do something else, or end your turn.`;
+    return other === undefined ? null : `Blocked: ${fullName(other.payload)} still works, and one of the two needs the result of the other. Start this when it is done; you are told then. Until then do something else, or end your turn.`;
   }
 
   /** To one that works. Null = yes. */
@@ -219,10 +220,10 @@ export class HelperDesk {
     const times = this.times(threadId, agentId);
     const last = times.at(-1);
     if (!last) return "Blocked: this agent is not there any more. Start a new one.";
-    if (this.notes(last.id).some((n) => n.text === null)) return `Blocked: the user stopped ${last.payload.title}. Don't go on with its work unless they ask for it.`;
+    if (this.notes(last.id).some((n) => n.text === null)) return `Blocked: the user stopped ${fullName(last.payload)}. Don't go on with its work unless they ask for it.`;
     if ([...this.open.values()].some((o) => o.threadId === threadId && o.agentId === agentId)) return null;
     const sent = this.messages(threadId, agentId).filter((m) => m.runId === last.runId && m.nativeId !== callId && m.status !== "failed");
-    return sent.length < MOST_MESSAGES ? null : `Blocked: you wrote ${MOST_MESSAGES} times to ${last.payload.title} in this answer, and that is the most. Let it finish; you are told when it is done.`;
+    return sent.length < MOST_MESSAGES ? null : `Blocked: you wrote ${MOST_MESSAGES} times to ${fullName(last.payload)} in this answer, and that is the most. Let it finish; you are told when it is done.`;
   }
 
   /** What the main agent wrote to it while it worked, and what it was woken with. */
@@ -239,7 +240,7 @@ export class HelperDesk {
   async ask(threadId: string, callId: string, question: string, waits: boolean): Promise<string> {
     const open = this.open.get(callId);
     const { payload } = open?.item ?? {};
-    const told = open !== undefined && (this.deps.runs().tellMain?.(threadId, `${APP_SAYS} ${payload!.title} (${open.agentId}) asks you while it works${payload!.task === "" ? "" : ` on “${payload!.task}”`}:\n${question.trim()}\nAnswer it with SendMessage (\`to\` = ${open.agentId}), from what you know. What only the user can decide, ask them first. ${waits ? "It waits for you, but only a few minutes." : "It goes on meanwhile."}`) ?? false);
+    const told = open !== undefined && (this.deps.runs().tellMain?.(threadId, `${APP_SAYS} ${fullName(payload!)} (${open.agentId}) asks you while it works${payload!.task === "" ? "" : ` on “${payload!.task}”`}:\n${question.trim()}\nAnswer it with SendMessage (\`to\` = ${open.agentId}), from what you know. What only the user can decide, ask them first. ${waits ? "It waits for you, but only a few minutes." : "It goes on meanwhile."}`) ?? false);
     if (!told) {
       this.open.delete(callId);
       return KEPT;
@@ -281,9 +282,9 @@ export class HelperDesk {
     const times = (own === -1 ? all : all.slice(0, own)).filter((i) => !i.payload.result?.startsWith("Blocked: "));
     const last = times.at(-1);
     if (!last) return "Blocked: this agent is not there any more. Start a new one.";
-    if (last.status === "running") return `Blocked: ${last.payload.title} still works. Its answer comes by itself.`;
-    if (last.runId === run && this.wasStopped(last.id)) return `Blocked: the user stopped ${last.payload.title}. Don't go on with its work unless they ask for it.`;
-    if (times.filter((i) => i.payload.woken && i.runId === run).length >= MOST_WAKES) return `Blocked: ${last.payload.title} was woken ${MOST_WAKES} times in this answer, and that is the most. Finish it yourself, or tell the user what is still open.`;
+    if (last.status === "running") return `Blocked: ${fullName(last.payload)} still works. Its answer comes by itself.`;
+    if (last.runId === run && this.wasStopped(last.id)) return `Blocked: the user stopped ${fullName(last.payload)}. Don't go on with its work unless they ask for it.`;
+    if (times.filter((i) => i.payload.woken && i.runId === run).length >= MOST_WAKES) return `Blocked: ${fullName(last.payload)} was woken ${MOST_WAKES} times in this answer, and that is the most. Finish it yourself, or tell the user what is still open.`;
     // From here on its calls belong to the new time.
     this.known.delete(agentId);
     this.firstCalls.delete(agentId);
@@ -315,24 +316,24 @@ export class HelperDesk {
     if (working) {
       const waiting = [...this.open.values()].filter((o) => o.threadId === threadId && o.go !== null && !o.reminded);
       for (const o of waiting) o.reminded = true;
-      return waiting.length === 0 ? null : `${APP_SAYS} ${[...new Set(waiting.map((o) => `${o.item.payload.title} (${o.agentId})`))].join(" and ")} asked you something and waits. It only hears what you send with SendMessage. Answer it now, then end your turn.`;
+      return waiting.length === 0 ? null : `${APP_SAYS} ${[...new Set(waiting.map((o) => `${fullName(o.item.payload)} (${o.agentId})`))].join(" and ")} asked you something and waits. It only hears what you send with SendMessage. Answer it now, then end your turn.`;
     }
     const run = this.runNow(threadId);
     if (run === null) return null;
     const all = this.running(threadId, "completed").filter((i) => i.runId === run && i.payload.agentId !== undefined);
-    const open = all.filter((i) => this.times(threadId, i.payload.agentId!).findLast((o) => !o.payload.result?.startsWith("Blocked: "))?.id === i.id).flatMap((i) => this.questions(threadId, i.id, i.payload.agentId).filter((q) => q.answer === null).map((q) => `- ${i.payload.title} (${i.payload.agentId}): ${q.question}`));
+    const open = all.filter((i) => this.times(threadId, i.payload.agentId!).findLast((o) => !o.payload.result?.startsWith("Blocked: "))?.id === i.id).flatMap((i) => this.questions(threadId, i.id, i.payload.agentId).filter((q) => q.answer === null).map((q) => `- ${fullName(i.payload)} (${i.payload.agentId}): ${q.question}`));
     return open.length === 0 ? null : `${APP_SAYS} an agent you started asked you something and got no answer:\n${open.join("\n")}\nIf its work is not done without that, wake it with the answer (SendMessage, \`to\` = what stands in brackets). If it is settled another way, end your answer.`;
   }
 
   /** For the agent that started it, once one is back: what it asks, and which words in between were the user's. */
   back(threadId: string, callId: string): string | null {
-    const item = this.deps.db.prepare("SELECT id, parent_item_id AS parent, json_extract(payload_json, '$.title') AS title, json_extract(payload_json, '$.agentId') AS agentId FROM items WHERE thread_id = ? AND native_id = ? AND type = 'subagent'").get(threadId, callId) as { id: string; parent: string | null; title: string; agentId: string | null } | undefined;
+    const item = this.deps.db.prepare("SELECT id, parent_item_id AS parent, json_extract(payload_json, '$.title') AS title, json_extract(payload_json, '$.who') AS who, json_extract(payload_json, '$.agentId') AS agentId FROM items WHERE thread_id = ? AND native_id = ? AND type = 'subagent'").get(threadId, callId) as { id: string; parent: string | null; title: string; who: string | null; agentId: string | null } | undefined;
     if (!item || item.parent !== null) return null;
     const read = this.notes(item.id).filter((n) => n.state === "read");
     const said = read.flatMap((n) => n.text ?? []);
     const asks = item.agentId === null ? [] : this.questions(threadId, item.id, item.agentId).filter((q) => q.answer === null);
-    const who = `${item.title}${item.agentId === null ? "" : ` (${item.agentId})`}`;
-    return [asks.length === 0 ? "" : `${APP_SAYS} ${who} is done and asks you:\n${asks.map((q) => `- ${q.question}`).join("\n")}\nAnswer from what you know. What only the user can decide, ask them first. Then wake it with the answer (SendMessage, \`to\` = ${item.agentId}).`, said.length === 0 ? "" : `${APP_SAYS} while ${who} worked, the user wrote to it: ${said.join("\n\n")}`, read.some((n) => n.text === null) ? `${APP_SAYS} the user stopped ${who} before it was done. Don't start its work again unless they ask for it.` : ""].filter(Boolean).join("\n\n") || null;
+    const who = `${fullName(item)}${item.agentId === null ? "" : ` (${item.agentId})`}`;
+    return [asks.length === 0 ? "" : `${APP_SAYS} ${who} is done and asks you:\n${asks.map((q) => `- ${q.question}`).join("\n")}\nAnswer from what you know. What only the user can decide, ask them first. Then wake it with the answer (SendMessage, \`to\` = ${item.agentId}).`, said.length === 0 ? "" : `${APP_SAYS} while ${who} worked, the user wrote to it: ${said.join("\n\n")}`, read.some((n) => n.text === null) ? `${APP_SAYS} the user stopped ${who} before it was done. Don't start its work again unless they ask for it.` : "", item.who === null ? "" : `The user sees this agent as “${fullName(item)}”.`].filter(Boolean).join("\n\n") || null;
   }
 
   /** For the main agent, to look how far they are. */
@@ -366,7 +367,7 @@ export class HelperDesk {
   /** After a long chat was shortened: those that still work for it. */
   shortened(threadId: string): string | null {
     const all = this.running(threadId).filter((h) => h.parentItemId === null && h.payload.agentId !== undefined);
-    return all.length === 0 ? null : `Still at work for you, you are told when they are done: ${all.map((h) => `${h.payload.title} (${h.payload.agentId}), “${h.payload.task}”`).join("; ")}.`;
+    return all.length === 0 ? null : `Still at work for you, you are told when they are done: ${all.map((h) => `${fullName(h.payload)} (${h.payload.agentId}), “${h.payload.task}”`).join("; ")}.`;
   }
 
   private works(threadId: string, { id: helperId, name, run }: Changed): boolean {
@@ -449,7 +450,7 @@ export class HelperDesk {
     for (const n of this.notes(item.id)) {
       if (n.state !== "waits" || n.text === null) continue;
       db.prepare("UPDATE helper_notes SET state = 'passed on' WHERE id = ?").run(n.id);
-      const message = { commandId: `note:${n.id}`, threadId, text: `About what ${payload.title} did (“${payload.task}”): ${n.text}` };
+      const message = { commandId: `note:${n.id}`, threadId, text: `About what ${fullName(payload)} did (“${payload.task}”): ${n.text}` };
       try {
         // The user stopped the whole chat: it waits there for them, and starts nothing.
         if (item.status === "cancelled" && runId !== null && store.getRun(runId)?.stopRequestedAt != null) {
@@ -575,7 +576,7 @@ export class HelperDesk {
     for (const { payload } of items) if (!payload.woken) kinds.set(payload.title, (kinds.get(payload.title) ?? 0) + 1);
     const seen = new Map<string, number>();
     return items.map((h): HelperLine => {
-      const { name, title, task, dollars, tokens, endedAt, agentId, woken } = h.payload;
+      const { name, title, who, task, dollars, tokens, endedAt, agentId, woken } = h.payload;
       const n = (woken && agentId !== undefined && names.get(agentId)) || (seen.get(title) ?? 0) + 1;
       if (!woken) seen.set(title, n);
       if (agentId !== undefined) names.set(agentId, n);
@@ -586,7 +587,7 @@ export class HelperDesk {
       const told = agentId === undefined ? [] : this.messages(threadId, agentId).filter((m) => m.type === "tool_call" && m.status !== "failed" && m.position > h.position && (next === undefined || m.position < next.position) && !answers.has(m.id)).map((m) => ({ text: m.said, read: m.read }));
       const running = h.status === "running";
       const state = running ? ([h.id, title, name].some((x) => asking.has(x)) ? "needs" : "working") : h.status === "cancelled" ? "stopped" : h.status === "failed" ? "failed" : "done";
-      return { id: h.id, parentId: h.parentItemId !== null && known.has(h.parentItemId) ? h.parentItemId : null, askId: askOf.get(h.runId ?? "") ?? "", name, woken: woken === true, asked, told, title: (kinds.get(title) ?? 0) > 1 ? `${title} ${n}` : title, task, state, startedAt: h.createdAt, endedAt: running ? null : (endedAt ?? null), tokens: tokens?.reduce((all, t) => all + t.input + t.output + t.cacheWritten + t.cacheRead, 0) ?? null, dollars, files: [...(files.get(h.id) ?? [])] };
+      return { id: h.id, parentId: h.parentItemId !== null && known.has(h.parentItemId) ? h.parentItemId : null, askId: askOf.get(h.runId ?? "") ?? "", name, woken: woken === true, asked, told, title: who ? fullName(h.payload) : (kinds.get(title) ?? 0) > 1 ? `${title} ${n}` : title, task, state, startedAt: h.createdAt, endedAt: running ? null : (endedAt ?? null), tokens: tokens?.reduce((all, t) => all + t.input + t.output + t.cacheWritten + t.cacheRead, 0) ?? null, dollars, files: [...(files.get(h.id) ?? [])] };
     });
   }
 

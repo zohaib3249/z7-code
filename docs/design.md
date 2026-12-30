@@ -255,9 +255,12 @@ So nothing can be pushed or fetched there: the user does it. Without the lock no
   (setting `usualAccounts`). The terminal of the user keeps the sign-in of this computer. Cursor and Grok can't be told a folder.
   A copy of each sign-in lies sealed in `<data>/sign-ins`: kept before a chat starts, after answers and before a switch, only when it can
   be used and is newer. It comes back by itself when an account of the app lost its own; for this computer's only with a click.
-  One that Claude refused (Claude Code then empties it) never comes back from the copy: the account stays and asks to sign in. Two copies
-  of the app must each sign in for themselves, because renewing a sign-in in one ends the same one in the other.
-  Every hour (`Accounts.renew`) those of Claude that ran out and that no chat uses are made new. Claude sets a last day for each sign-in
+  One that Claude refuses everywhere (Claude Code then empties it) stays in the list and asks to sign in. The same
+  account can be in several places: this computer's own, the folders of each copy of the app, the script's entries. Renewing it in one
+  ends it in all others, so `accounts/everywhere.ts` gives the newest sign-in to every place that has the same account, before a chat,
+  after it and every 4 minutes. One that Claude Code emptied gets it back; one the user signed out stays signed out. Copies of the app know
+  each other by a folder they share (`sharedOf` in `lib/lock.ts`), closed for agents, and take turns there.
+  `Accounts.renew` makes those of Claude new that ran out and that no chat uses. Claude sets a last day for each sign-in
   when the user signs in; no renewing moves that.
   Which accounts there are stands in the app's own folder (`accounts/<program>/<id>.json`), where no agent writes. The lock of a chat
   lets it write only in the folder of its own account, and a folder that turned into a link is refused.

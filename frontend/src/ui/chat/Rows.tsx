@@ -1,6 +1,7 @@
 import { createContext, memo, use, useDeferredValue, useEffect, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import { pageOf, readPicked } from "../../../../shared/pageComment.ts";
+import { fullName } from "../../../../shared/agentNames.ts";
 import { MODE_NAMES } from "../../../../shared/modes.ts";
 import { planOf } from "../../../../shared/plan.ts";
 import { STATE } from "../../../../shared/states.ts";
@@ -10,7 +11,6 @@ import { atText } from "../../../../shared/limits.ts";
 import { type LaterMark, whenText } from "../../../../shared/later.ts";
 import { taskText } from "../../logic/helpers.ts";
 import { countText } from "../../logic/later.ts";
-import { type Letter, MAIN } from "../../logic/letters.ts";
 import { isStill } from "../../logic/look.ts";
 import { markdownOptions } from "../../logic/markdown.ts";
 import { isActive, wentBy, workSummary, type Step, type TimelineRow } from "../../logic/timeline.ts";
@@ -35,6 +35,7 @@ import { Given } from "./Given.tsx";
 import { QuestionCard } from "./QuestionCard.tsx";
 import { Changed } from "./Changed.tsx";
 import { DoCard } from "./DoCard.tsx";
+import { Face, Talk } from "./Talk.tsx";
 import { AnswerEnd, CopyText } from "./AnswerEnd.tsx";
 
 /** What Auto decided to do. */
@@ -55,7 +56,7 @@ const Folder = createContext<string | null>(null);
 export const JumpTo = createContext<string | null>(null);
 const holds = (rows: readonly TimelineRow[], id: string): boolean => rows.some((r) => ("item" in r && r.item.id === id) || r.kind === "woken" && r.key === id || ("rows" in r && holds(r.rows, id)));
 /** Shows a helper in Agents, beside the chat. */
-const OpenAgent = createContext<(id: string) => void>(() => {});
+export const OpenAgent = createContext<(id: string) => void>(() => {});
 
 /** The button under what Claude offered. Null = nothing can be connected in this chat. */
 export const ConnectRepo = createContext<{ has: (repo: string) => boolean; open: (repo: string) => void } | null>(null);
@@ -137,8 +138,8 @@ export function Rows({ client, rows, data, connected, clone, takeBack, onOpenCha
         return <Offer key={r.key} repo={r.repo} why={r.why} />;
       case "helper":
         return <Helper key={r.key} item={r.item} steps={r.steps} />;
-      case "letter":
-        return <LetterRow key={r.key} letter={r.letter} />;
+      case "talk":
+        return <Talk key={r.key} letters={r.letters} />;
       case "steps":
         return <Steps key={r.key} todos={r.todos} live={r.live} />;
       case "ask":
@@ -431,33 +432,6 @@ function Details({ item }: { item: Item<ToolPayload> }) {
   );
 }
 
-/** What the main agent and one it started wrote to each other. */
-function LetterRow({ letter: { from, to, text, state, open, agent } }: { letter: Letter }) {
-  const show = use(OpenAgent);
-  const name = from === MAIN ? to : from;
-  return (
-    <section aria-label={`${from} to ${to}`} className="flex min-w-0 flex-col gap-1 border-l-2 border-edge pl-3.5">
-      <p className="flex items-baseline gap-2 text-sm text-quiet">
-        <span className="min-w-0 truncate">
-          <span className="text-ink">{from}</span> to <span className="text-ink">{to}</span>
-        </span>
-        {agent !== null && (
-          <button type="button" aria-label={`Open ${name} beside the chat`} className="shrink-0 hover:text-ink" onClick={() => show(agent)}>
-            Open
-          </button>
-        )}
-      </p>
-      <div className="max-h-48 overflow-y-auto">
-        <Reply text={text} />
-      </div>
-      <p className="flex items-center gap-2 text-xs text-quiet">
-        {open && <span aria-hidden className="size-1.5 shrink-0 animate-pulse rounded-full bg-good motion-reduce:animate-none" />}
-        {state}
-      </p>
-    </section>
-  );
-}
-
 function Steps({ todos, live }: { todos: TodoListPayload["todos"]; live: boolean }) {
   const next = todos.find((t) => t.status === "pending");
   return (
@@ -478,7 +452,8 @@ function Steps({ todos, live }: { todos: TodoListPayload["todos"]; live: boolean
 
 /** A helper Claude called: its task and state in one line, everything it did when it is opened. */
 function Helper({ item, steps }: { item: Item<HelperPayload>; steps: readonly Step[] }) {
-  const { title, woken, prompt, result, lastAction, actions, dollars, tokens } = item.payload;
+  const title = fullName(item.payload);
+  const { who, woken, prompt, result, lastAction, actions, dollars, tokens } = item.payload;
   const running = item.status === "running";
   const past = use(Past);
   const open = use(OpenAgent);
@@ -499,6 +474,7 @@ function Helper({ item, steps }: { item: Item<HelperPayload>; steps: readonly St
         title={
           <>
             {running ? <span aria-hidden className="mx-[3.5px] size-2 shrink-0 animate-pulse rounded-full bg-good" /> : <Icon name={item.status === "completed" ? "check" : "close"} size={15} className={item.status === "completed" ? "text-good" : item.status === "failed" ? "text-bad" : ""} />}
+            {who && <Face name={title} small />}
             <span className="shrink-0 text-ink">{title}</span>
             <span className="truncate">{taskText(item.payload)}</span>
           </>

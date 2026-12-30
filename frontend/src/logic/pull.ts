@@ -1,4 +1,4 @@
-import type { InnerPull, MergeStyle, Pull, PullCheck, PullPart, PullTalk, PullView, Revision } from "../../../shared/team.ts";
+import type { InnerPull, MergeStyle, OpenPull, Pull, PullCheck, PullPart, PullTalk, PullView, RepoPulls, Revision } from "../../../shared/team.ts";
 
 export const STYLE: Record<MergeStyle, string> = { squash: "As one commit", merge: "Keep all commits", rebase: "Rebase" };
 
@@ -103,12 +103,36 @@ export const isMoving = (p: Pull | null) => p !== null && p.state === "open" && 
 
 // ---------- the other ones of the repo ----------
 
+/** One repo of the start page: what this chat has there that is in no open pull request, then all open ones. */
+export interface RepoGroup {
+  path: string;
+  name: string;
+  /** Merged, closed, or still to be made. */
+  own: InnerPull | null;
+  open: OpenPull[];
+  /** Older ones that are not listed. */
+  more: number;
+  main: string;
+  problem: string | null;
+}
+export function groupsOf(repos: readonly InnerPull[], lists: Readonly<Record<string, RepoPulls>>): RepoGroup[] {
+  return repos.flatMap((r) => {
+    const list = lists[r.path];
+    if (!r.can || !list) return [];
+    const own = r.pull?.state === "open" && list.open.some((p) => p.number === r.pull!.number) ? null : r.pull !== null || r.commits > 0 ? r : null;
+    return [{ path: r.path, name: list.repo.name, own, open: list.open, more: list.more, main: list.main, problem: list.problem }];
+  });
+}
+/** With one in all, that one is shown at once. */
+export const isSeveral = (groups: readonly RepoGroup[]): boolean => groups.reduce((n, g) => n + g.open.length + g.more + (g.own ? 1 : 0), 0) > 1;
+
 export const SECTIONS = { overview: "Overview", commits: "Commits", files: "Files", revisions: "Revisions" } as const;
 export type Section = keyof typeof SECTIONS;
-/** What the tab shows. `number` null = the one of the chat; `item` = the open commit, or the number of the revision. */
-export type PullPlace = { at: "all" } | { at: "new"; branch: string | null } | { at: "one"; number: number | null; section: Section; item: string | null };
+/** What the tab shows. "start" = all open ones, or the one of the chat when there is no other; `number` null = the one of the chat; `item` = the open commit, or the number of the revision. */
+export type PullPlace = { at: "start" } | { at: "all" } | { at: "new"; branch: string | null } | { at: "one"; number: number | null; section: Section; item: string | null };
 
 export function readPullPlace(text: string | null | undefined): PullPlace {
+  if (text == null) return { at: "start" };
   if (text === "all") return { at: "all" };
   if (text === "new" || text?.startsWith("new/")) return { at: "new", branch: text.slice(4) || null };
   const parts = (text ?? "").split("/");
@@ -118,9 +142,10 @@ export function readPullPlace(text: string | null | undefined): PullPlace {
 }
 /** Null = what is there without a word in the address. */
 export function pullPlaceText(p: PullPlace): string | null {
+  if (p.at === "start") return null;
   if (p.at === "all") return "all";
   if (p.at === "new") return p.branch === null ? "new" : `new/${p.branch}`;
-  return [p.number, p.section === "overview" ? null : p.section, p.item].filter((x) => x !== null).join("/") || null;
+  return [p.number, p.section === "overview" ? null : p.section, p.item].filter((x) => x !== null).join("/") || "chat";
 }
 
 export const shortSha = (sha: string) => sha.slice(0, 7);

@@ -24,6 +24,7 @@ What is new in each version of Z7 Code, the newest first.
 - **See agents talk.** What they write to each other stands together in the chat: who wrote to whom, when, and each answer under its question.
 - **Changes are easier to read.** The changed files are a tree with folders you can fold, in each repo. Press a file and its before and after opens in Code, where Accept goes on to the next one.
 - **See all changes on one page.** It fills the window: the files on the left, all changes with coloured code on the right. Fold a file, a folder or a whole repo. Back, Close or Esc brings you back.
+- **All open pull requests at once.** The tab “Pull requests” of a chat begins with all that are open, of every repo in its folder, with the chat's own marked. Before, it showed only the one of the branch the chat was on.
 - **Pull requests the same way.** Their files are a tree too, and “See all changes” shows all of them on the whole window, where you can comment on lines as before.
 
 ### Fixed

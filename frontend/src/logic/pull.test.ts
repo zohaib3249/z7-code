@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { pullState } from "../../../shared/states.ts";
-import type { Pull, PullCheck, PullTalk } from "../../../shared/team.ts";
-import { answered, askWords, careful, inOrder, inTheWay, pullPlaceText, readable, readPullPlace, revisionText, talks, tookText } from "./pull.ts";
+import type { InnerPull, Pull, PullCheck, PullTalk, RepoPulls } from "../../../shared/team.ts";
+import { answered, askWords, careful, groupsOf, inOrder, isSeveral, inTheWay, pullPlaceText, readable, readPullPlace, revisionText, talks, tookText } from "./pull.ts";
 
 const check = (name: string, state: PullCheck["state"], required = false): PullCheck => ({ name, state, required, took: null, url: null, runId: 1 });
 const pull = (more: Partial<Pull> = {}) => ({ draft: false, mayMerge: true, mergeable: "yes", styles: ["squash"], base: "main", review: null, checkList: [], ...more }) as unknown as Pull;
@@ -46,6 +46,8 @@ test("what the tab shows is kept in the address, and nonsense there shows the ch
   for (const text of ["all", "new", "new/feature/week", "23", "23/files", "23/commits/abc", "revisions/3", "commits"]) assert.equal(pullPlaceText(readPullPlace(text)), text);
   assert.deepEqual(readPullPlace("new/feature/week"), { at: "new", branch: "feature/week" });
   assert.equal(pullPlaceText(readPullPlace(null)), null);
+  assert.deepEqual(readPullPlace(null), { at: "start" }, "all open ones");
+  assert.deepEqual(readPullPlace("chat"), { at: "one", number: null, section: "overview", item: null });
   for (const text of ["", "x", "-1", "0", "files/x"]) assert.equal((readPullPlace(text) as { number: unknown }).number, null);
 });
 
@@ -55,4 +57,16 @@ test("a revision says what happened, a question names only numbers", () => {
   assert.match(revisionText({ ...r, to: null }), /no longer says/);
   assert.match(askWords("problems", 23, { commit: "0123456789" }), /commit 0123456 of pull request 23/);
   assert.match(askWords("own", 23, { from: "a", to: "b" }, 4), /^About revision 4 of pull request 23.*: $/);
+});
+
+test("the start shows all open pull requests of every repo, and what this chat has in none", () => {
+  const list = (name: string, ...numbers: number[]) => ({ repo: { host: "github.com", owner: "acme", name }, main: "main", open: numbers.map((number) => ({ number })), more: 0, mayPush: true, branches: [], moreBranches: 0, problem: null }) as unknown as RepoPulls;
+  const repo = (path: string, commits: number, pull: InnerPull["pull"], can = true): InnerPull => ({ path, can, commits, unsaved: 0, pull });
+  const repos = [repo("", 0, null), repo("be", 2, { number: 88, state: "merged" }), repo("fe", 1, { number: 95, state: "open" }), repo("docs", 3, null, false)];
+  const groups = groupsOf(repos, { "": list("shop"), be: list("shop-be", 87, 86), fe: list("shop-fe", 94, 95), docs: list("docs", 1) });
+  assert.deepEqual(groups.map((g) => [g.name, g.own?.pull?.number ?? null, g.open.map((p) => p.number)]), [["shop", null, []], ["shop-be", 88, [87, 86]], ["shop-fe", null, [94, 95]]]);
+  assert.equal(isSeveral(groups), true);
+  assert.equal(isSeveral(groupsOf([repo("", 1, { number: 5, state: "open" })], { "": list("shop", 5) })), false, "only its own: shown at once");
+  assert.deepEqual(groupsOf([repo("", 4, null)], { "": list("shop", 5) })[0]!.own?.commits, 4, "still to be made");
+  assert.deepEqual(groupsOf(repos, {}), []);
 });

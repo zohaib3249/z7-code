@@ -83,7 +83,7 @@ export function AllPulls({ client, threadId, repo, own, open, make }: Part & { /
   );
 }
 
-const PullRow = ({ p, main, own, now, open }: { p: OpenPull; main: string; own: boolean; now: number; open: () => void }) => (
+export const PullRow = ({ p, main, own, now, open }: { p: OpenPull; main: string; own: boolean; now: number; open: () => void }) => (
   <li className="px-0!">
     <button type="button" onClick={open} className="mx-0! flex w-full flex-col gap-0.5 px-4 py-2.5 text-left hover:bg-hover">
       <span className="flex w-full items-start gap-3">

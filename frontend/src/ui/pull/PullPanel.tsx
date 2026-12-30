@@ -3,7 +3,7 @@ import { atWork } from "../../../../shared/states.ts";
 import type { Pull, PullView } from "../../../../shared/team.ts";
 import { leftText } from "../../logic/copies.ts";
 import { dayText } from "../../logic/day.ts";
-import { careful, inTheWay, isIn, isMoving, isUnsent, many, type PullPlace, pullPlaceText, readPullPlace, reposOf, repoText, worksOf } from "../../logic/pull.ts";
+import { careful, inTheWay, isIn, isMoving, isSeveral, isUnsent, many, type PullPlace, pullPlaceText, readPullPlace, reposOf, repoText, worksOf } from "../../logic/pull.ts";
 import { plainError } from "../../logic/errors.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
 import { inMergeOrder, orderText, type Place, pullRow, wholePull, type WholePull } from "../../logic/parts.ts";
@@ -20,6 +20,7 @@ import { Outside } from "../inbox/DecisionView.tsx";
 import { useKept } from "../inbox/kept.ts";
 import { Touches } from "../chat/Changes.tsx";
 import { AllPulls } from "./AllPulls.tsx";
+import { StartList, useGroups } from "./StartList.tsx";
 import { ReviewLine } from "./AskMenu.tsx";
 import { GoAlong } from "./GoAlong.tsx";
 import { NewFrom } from "./NewFrom.tsx";
@@ -194,29 +195,48 @@ export function PullPanel(props: Props) {
   // It stays there when that one is merged.
   useEffect(() => setPicked((was) => was ?? first), [first]);
   const repo = picked !== null && repos.some((r) => r.path === picked) ? picked : "";
-  const pick = (path: string) => {
+  const { groups, refresh } = useGroups(client, data.thread.id, own.data);
+  const several = groups !== null && isSeveral(groups);
+  const start = readPullPlace(pr).at === "start";
+  const pick = (path: string, to: PullPlace = OWN) => {
     setPicked(path);
-    if (pr) show({ pr: null });
+    show({ pr: pullPlaceText(to) });
   };
+  if (start && own.data && groups === null) return <Blank title="Loading…" />;
+  if (start && several)
+    return (
+      <StartList
+        groups={groups}
+        repos={repos}
+        own={own.data?.pull?.state === "open" ? own.data.pull.number : null}
+        refresh={refresh}
+        open={(path, number) => pick(path, number === null ? OWN : { ...OWN, number })}
+        all={(path) => pick(path, { at: "all" })}
+      />
+    );
   return (
     <>
       {repos.length > 0 && (
         <div className="px-5 pt-4 pb-1">
-          <Select aria-label="Repo" className="max-w-full" value={repo} options={repos.map((r) => ({ value: r.path, label: repoText(r) }))} onPick={pick} />
+          <Select aria-label="Repo" className="max-w-full" value={repo} options={repos.map((r) => ({ value: r.path, label: repoText(r) }))} onPick={(path) => pick(path)} />
         </div>
       )}
-      {repo === "" ? <Shown {...props} repo="" answer={own} waits={works.filter((r) => !isIn(r)).map((r) => r.path || "the repo itself")} /> : <Inner key={repo} {...props} repo={repo} waits={works.filter((r) => !isIn(r)).map((r) => r.path || "the repo itself")} />}
+      {repo === "" ? <Shown {...props} several={several} repo="" answer={own} waits={works.filter((r) => !isIn(r)).map((r) => r.path || "the repo itself")} /> : <Inner key={repo} {...props} several={several} repo={repo} waits={works.filter((r) => !isIn(r)).map((r) => r.path || "the repo itself")} />}
     </>
   );
 }
 
-const Inner = (props: Props & { repo: string; waits: readonly string[] }) => <Shown {...props} answer={usePull(props.client, props.data.thread.id, props.repo, true)} />;
+/** The one of this chat. */
+const OWN = { at: "one", number: null, section: "overview", item: null } as const;
+
+const Inner = (props: Props & { several: boolean; repo: string; waits: readonly string[] }) => <Shown {...props} answer={usePull(props.client, props.data.thread.id, props.repo, true)} />;
 
 /** The chat's own, or what the address names: all of the repo, a new one, another one. */
-function Shown(props: Props & { repo: string; answer: ReturnType<typeof usePull>; waits: readonly string[] }) {
-  const { client, data, connected, toChat, repo, answer, pr, show, draft } = props;
+function Shown(props: Props & { /** There is a list of all to go back to. */ several: boolean; repo: string; answer: ReturnType<typeof usePull>; waits: readonly string[] }) {
+  const { client, data, connected, toChat, repo, answer, pr, show, draft, several } = props;
   const view = answer.data;
-  const place = readPullPlace(pr);
+  const read = readPullPlace(pr);
+  const place = read.at === "start" ? OWN : read;
   const own = view?.pull?.number ?? null;
   const go = (to: PullPlace) => show({ pr: pullPlaceText(to) });
   // The chat's own has more to offer than the same one from the list.
@@ -228,13 +248,16 @@ function Shown(props: Props & { repo: string; answer: ReturnType<typeof usePull>
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {(!isOwn || view?.on) && (
         <div className="flex min-h-10 shrink-0 items-center border-b border-line px-5">
-          {place.at === "all" ? <Back onClick={() => show({ pr: null })}>This chat</Back> : isOwn ? (
+          {place.at === "all" ? <Back onClick={() => (several ? show({ pr: null }) : go(OWN))}>{several ? "All pull requests" : "This chat"}</Back> : isOwn ? (
+            <>
+              {several && <Back onClick={() => show({ pr: null })}>All pull requests</Back>}
             <button type="button" onClick={() => go({ at: "all" })} className="ml-auto flex min-h-8 items-center gap-1 text-sm text-quiet hover:text-ink">
               {all}
               <Icon name="right" size={12} />
             </button>
+            </>
           ) : (
-            <Back onClick={() => go({ at: "all" })}>{all}</Back>
+            <Back onClick={() => (several && place.at === "one" ? show({ pr: null }) : go({ at: "all" }))}>{several && place.at === "one" ? "All pull requests" : all}</Back>
           )}
         </div>
       )}

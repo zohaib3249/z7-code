@@ -66,6 +66,7 @@ export function registerRunMethods(registry: MethodRegistry, runs: RunManager, {
     plans.back(threadId, runId);
     return {};
   });
+  registry.register("waiting.why", (params) => runs.waitsFor(ids(params, "threadId")[0]!));
   registry.register("waiting.now", async (params) => {
     const [threadId, runId] = ids(params, "threadId", "runId") as [string, string];
     await runs.sendWaitingNow(threadId, runId);

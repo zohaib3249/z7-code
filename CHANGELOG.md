@@ -16,6 +16,7 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
+- **Chats can work at the same time in one folder.** Two chats on the same branch share a folder, so the second one waits. Now it says which chat it waits for, and “Start now” lets both work.
 - **Tables show all their text.** Rows grow with what is in them, columns can be dragged wider and fit their text with a double-click, and a double-click on a cell shows all of it. “Wrap text” switches back to one line for each row.
 - **Chats open at once.** The newest messages come first and the older ones right behind them; until then you see where everything will stand. Changes, agents and the other parts beside the chat load on their own and no longer wait for it. Going back to a chat shows it as you left it, with what is new put in quietly. What agents read comes when you open a step.
 - **Sign out of Tailscale.** The button stands right under the switch for your devices, also while it is off.

@@ -115,6 +115,8 @@ export class RunManager {
   private readonly stopping = new AbortController();
   /** Folders something else works in for a moment (undo). */
   private readonly held = new Set<string>();
+  /** The user lets these work while another chat changes the same folder, until the app is closed. */
+  private readonly together = new Set<string>();
   private limitTimer: NodeJS.Timeout | undefined;
   /** Chats whose next message waits until their Claude session is closed in the terminal. */
   private readonly elsewhere = new Set<string>();
@@ -319,9 +321,18 @@ export class RunManager {
       if (this.joinsQueued(threadId, runId)) return;
       if (!this.deps.store.changeQueued(threadId, runId, { first: true })) throw new AppError("conflict", STARTED_MESSAGE);
       const running = this.active.get(threadId)?.handle;
-      if (running) running.stop();
-      else this.startNext(threadId, true);
+      if (running) return running.stop();
+      if (this.sharedWith(threadId) !== null) this.together.add(threadId);
+      this.startNext(threadId, true, true);
     });
+  }
+
+  /** What a message in line waits for: the chat that works in the same folder, else that so many work already. */
+  waitsFor(threadId: string): { chat: { id: string; title: string } | null; most: number | null } {
+    const other = this.sharedWith(threadId);
+    const chat = other === null ? null : this.deps.store.getThread(other);
+    const most = this.deps.atOnce?.() ?? Infinity;
+    return { chat: chat && { id: chat.id, title: chat.title }, most: this.atWork() >= most ? most : null };
   }
 
   /** `work` gets the folder for itself; no chat changes it meanwhile. */
@@ -561,13 +572,23 @@ export class RunManager {
     return this.active.has(threadId);
   }
 
-  /** Two chats never change the same folder at the same time. */
-  private hasRoom(threadId: string): boolean {
+  private atWork(): number {
+    return [...this.active.values()].filter((a) => !a.handle.waits).length;
+  }
+  /** The chat this one has to wait for, as it works in the same folder and the user did not let them work together. */
+  private sharedWith(threadId: string): string | null {
+    if (this.together.has(threadId)) return null;
+    const folders = this.deps.store.foldersOf(threadId);
+    return [...this.active.keys()].find((id) => id !== threadId && !this.together.has(id) && this.deps.store.foldersOf(id).some((f) => folders.includes(f))) ?? null;
+  }
+
+  /** Two chats change the same folder at the same time only when the user says so. `now` = more than usual may work, the user asked for this one. */
+  private hasRoom(threadId: string, now = false): boolean {
     if (this.elsewhere.has(threadId) || this.deps.limits?.hold(threadId)) return false;
     const most = this.deps.atOnce?.() ?? Infinity;
-    if (this.active.size >= most + MAX_WAITING || [...this.active.values()].filter((a) => !a.handle.waits).length >= most) return false;
+    if (most === 0 || this.active.size >= most + MAX_WAITING || (!now && this.atWork() >= most)) return false;
     // Asked anew each time: a new chat only gets its folder while its first message is being answered.
-    return !this.deps.store.foldersOf(threadId).some((folder) => this.held.has(folder) || this.isTaken(folder, threadId));
+    return this.sharedWith(threadId) === null && !this.deps.store.foldersOf(threadId).some((folder) => this.held.has(folder));
   }
 
   /** Another chat is working in this folder. */
@@ -616,8 +637,8 @@ export class RunManager {
   }
 
   /** Under the lock. Start the oldest waiting message, if the chat is free. `asked` = the user wants it now, usage limit or not. */
-  private startNext(threadId: string, asked = false): void {
-    if (this.isBusy(threadId) || !this.hasRoom(threadId) || (!asked && this.isLimited(threadId))) return;
+  private startNext(threadId: string, asked = false, now = false): void {
+    if (this.isBusy(threadId) || !this.hasRoom(threadId, now) || (!asked && this.isLimited(threadId))) return;
     const thread = this.deps.store.getThread(threadId);
     if (!thread || thread.archivedAt) return;
     const next = this.runs.nextQueued(threadId);

@@ -129,7 +129,9 @@ export interface Methods extends AccountMethods, ApiModelMethods, AutoMethods, B
   /** A message that waits (a `queued` run). Fails when Claude has it already. */
   "waiting.change": { params: { threadId: string; runId: string; text: string }; result: Record<string, never> };
   "waiting.remove": { params: { threadId: string; runId: string }; result: Record<string, never> };
-  /** Stops the answer in progress and sends it. */
+  /** `chat` = works in the same folder; `most` = so many chats work already, and no more may. */
+  "waiting.why": { params: { threadId: string }; result: { chat: { id: string; title: string } | null; most: number | null } };
+  /** Stops the answer in progress and sends it. When it waits for another chat, it starts beside that one. */
   "waiting.now": { params: { threadId: string; runId: string }; result: Record<string, never> };
   /** What the user allowed for good in this chat. */
   "allowances.list": { params: { threadId: string }; result: { allowances: Allowance[] } };

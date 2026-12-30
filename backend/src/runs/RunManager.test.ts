@@ -520,6 +520,24 @@ test("two chats in one folder take turns; stopping one in line takes it out", as
   await provider.answering("c1");
 });
 
+test("the user lets two chats work in one folder at the same time", async (t) => {
+  const { store, manager, provider, newThread, send, ended } = setup(t);
+  const [a, b] = [newThread(), newThread()];
+  const first = await send(a, "a1");
+  await provider.answering("a1");
+  const second = await send(b, "b1");
+  assert.equal(store.getRun(second.runId)!.status, "queued");
+  assert.equal(manager.waitsFor(b).chat?.id, a);
+  await manager.sendWaitingNow(b, second.runId);
+  await provider.answering("b1");
+  assert.equal(manager.waitsFor(b).chat, null);
+  // It holds for the next messages of both.
+  (await provider.answering("a1")).complete("ok");
+  await ended(first.runId);
+  await send(a, "a2");
+  await provider.answering("a2");
+});
+
 test("what each message cost is kept on its own, also when Claude counts on from before or starts again", async (t) => {
   const { store, provider, newThread, send, ended } = setup(t);
   const id = newThread();

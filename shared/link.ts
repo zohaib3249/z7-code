@@ -26,6 +26,8 @@ export interface DeviceRow {
 
 export interface DevicesView {
   on: boolean;
+  /** Z7 Code has a place in the user's network, also while this is off. */
+  signedIn: boolean;
   state: WayState;
   /** What is wrong, in plain words. */
   problem: string | null;

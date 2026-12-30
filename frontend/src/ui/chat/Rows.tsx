@@ -1,4 +1,4 @@
-import { createContext, memo, use, useDeferredValue, useEffect, useState, type ReactNode } from "react";
+import { createContext, memo, use, useCallback, useDeferredValue, useEffect, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import { pageOf, readPicked } from "../../../../shared/pageComment.ts";
 import { fullName } from "../../../../shared/agentNames.ts";
@@ -54,6 +54,8 @@ const WAYS = {
 
 /** The chat's folder: files in it are named from there. */
 const Folder = createContext<string | null>(null);
+/** Asks for a step with its whole answer. */
+const LoadStep = createContext<(item: Item) => Promise<Item>>(async (item) => item);
 /** The message the page goes to: what it is folded away in opens. */
 export const JumpTo = createContext<string | null>(null);
 const holds = (rows: readonly TimelineRow[], id: string): boolean => rows.some((r) => ("item" in r && r.item.id === id) || r.kind === "woken" && r.key === id || ("rows" in r && holds(r.rows, id)));
@@ -82,6 +84,7 @@ const NOTE = { quiet: "text-quiet", busy: "text-quiet", bad: "text-bad" };
 export function Rows({ client, rows, data, connected, clone, takeBack, onOpenChanges, onOpenPull, onOpenPlan, onOpenAgent }: { client: WsClient; rows: readonly TimelineRow[]; data: ThreadData; connected: boolean; /** Set while its repo is not on this computer. */ clone: CloneView | null; takeBack: ReactNode; onOpenChanges: () => void; onOpenPull: () => void; onOpenPlan: (version: number) => void; onOpenAgent: (id: string) => void }) {
   const past = use(Past);
   const who = useWho();
+  const load = useCallback(async (item: Item) => (await client.request("thread.step", { threadId: item.threadId, itemId: item.id })).item, [client]);
   const mayFork = connected && data.thread.partOf === null && !data.runs.some((run) => isActive(run) || run.status === "queued");
   const show = (r: TimelineRow): ReactNode => {
     switch (r.kind) {
@@ -215,7 +218,9 @@ export function Rows({ client, rows, data, connected, clone, takeBack, onOpenCha
   };
   return (
     <OpenAgent value={onOpenAgent}>
-      <Folder value={data.thread.worktreePath}>{rows.map(show)}</Folder>
+      <LoadStep value={load}>
+        <Folder value={data.thread.worktreePath}>{rows.map(show)}</Folder>
+      </LoadStep>
     </OpenAgent>
   );
 }
@@ -459,7 +464,7 @@ function Details({ item }: { item: Item<ToolPayload> }) {
     <div className="flex flex-col gap-3 py-1 text-sm">
       {source?.from && <p className="text-quiet">{source.from === "server" ? "MCP server" : "Plugin"} {source.name}, tool {visible(tool.replace(/^mcp__.+?__/, ""))}</p>}
       {rules.length > 0 && <p className="text-quiet">{who} was shown what is written about this file: {rules.join(", ")}</p>}
-      <InAndOut item={item} folder={use(Folder)} page={(text) => <Reply text={text} />} />
+      <InAndOut item={item} load={use(LoadStep)} folder={use(Folder)} page={(text) => <Reply text={text} />} />
     </div>
   );
 }

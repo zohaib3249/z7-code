@@ -51,6 +51,11 @@ export function DevicesSection({ client }: { client: WsClient }) {
           <Switch on={v.on} label={TITLE} disabled={busy} onChange={(on) => void act.run(() => client.request("devices.turn", { on }))} />
         </Row>
         {v.on && <Way v={v} />}
+        {v.signedIn && (
+          <Row title="Signed in to Tailscale" about="Sign out to use another account, or to take this computer out of your private network.">
+            <Button onClick={() => setLeaving(true)}>Sign out</Button>
+          </Row>
+        )}
       </Section>
       {v.on && <GetApp />}
       {v.state === "ready" && <Connect client={client} v={v} />}
@@ -70,14 +75,12 @@ export function DevicesSection({ client }: { client: WsClient }) {
             <Link href={HREF.computer} className="text-sm text-accent hover:underline">Keep it awake</Link>
           </Row>
           <Row title="An icon on the phone" about="The Android app has one. On an iPhone, open Share in the browser and pick “Add to Home Screen”. The iPhone takes that as a device of its own, so it needs a link and code once more." />
-          <Row title="Leave the private network" about="Takes Z7 Code out of your Tailscale network. You sign in again when you want it back.">
-            <Button look="quiet" className="max-md:-ml-3 md:-mr-3" onClick={() => setLeaving(true)}>Leave</Button>
-          </Row>
         </Section>
       )}
       {leaving && (
-        <Confirm title="Leave the private network?" yes="Leave" work={() => client.request("devices.leave", {})} onClose={() => setLeaving(false)}>
+        <Confirm title="Sign out of Tailscale?" yes="Sign out" work={() => client.request("devices.leave", {})} onClose={() => setLeaving(false)}>
           None of your devices can open Z7 Code until you switch it on and sign in to Tailscale again. Your list of devices stays.
+          {!v.on && " “z7-code” may still stand in the device list of your Tailscale account. You can remove it there."}
         </Confirm>
       )}
     </>

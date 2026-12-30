@@ -144,6 +144,8 @@ export interface ToolPayload {
   output: string | null;
   /** The output was longer than we keep. */
   truncated: boolean;
+  /** Only the beginning of `output` is here. `thread.step` has all of it. */
+  more?: true;
   /** "Ledger of web-shop": it reads one of the team's rules or pages. */
   page?: string;
   /** Rules, pages and skills the app put in front of the agent with it. */

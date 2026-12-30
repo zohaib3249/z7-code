@@ -595,7 +595,8 @@ Claude Code settings, pull requests only, Jira. Where all agents stop, minutes p
     GitHub says "not found", as the project is private for now.
   - 2. Connect: QR code, link and a code, once and for 5 minutes. The phone types the code; a dialog over any page here names the
     device and asks. Closing the dialog is a no. After 5 wrong codes, or when the time is over, a new link and code.
-  - The list: name, here now or last seen, rename, remove (ends at once). Leave the private network, with a question before.
+  - "Sign out" of Tailscale stands under the switch while Z7 Code has a place in the network, also when it is off (asked for by the user on 30 Dec), with a question before.
+  - The list: name, here now or last seen, rename, remove (ends at once).
   - On a device the same pages. Not there: this page, accounts, sign-ins, keys, tools and guardrails (said when tried), previews of a
     repo's page and artifacts (said in their place). No connection: check Tailscale and that the computer is awake.
   - The Android app (`android/`): sign in to Tailscale, scan, type the code. Then the page. No answer: Try again, or More: scan anew,

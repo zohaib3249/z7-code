@@ -260,6 +260,12 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
     await work.plans.check(text(fields(params).threadId), text(fields(params).itemId));
     return {};
   });
+  registry.register("thread.step", (params) => {
+    const { threadId, itemId } = fields(params);
+    const item = store.getItem(text(itemId));
+    if (item === null || item.threadId !== text(threadId)) throw new AppError("not_found", "This step is no longer there.");
+    return { item };
+  });
   registry.register("thread.history", async (params) => {
     const { threadId, cursor } = fields(params);
     const page = store.getOlderItems(text(threadId), text(cursor));

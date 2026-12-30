@@ -77,6 +77,7 @@ export class Devices {
     const rows = this.deps.db.prepare("SELECT id, name, added_at, seen_at FROM linked_devices ORDER BY added_at").all() as unknown as Row[];
     return {
       on,
+      signedIn: state !== "sign-in" && this.helper.hasPlace(),
       state,
       problem: this.problem ?? (state === "problem" ? (PROBLEMS[this.said?.text ?? ""] ?? OTHER_PROBLEM) : null),
       url: state === "sign-in" ? this.said!.url! : null,

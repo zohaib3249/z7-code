@@ -1,17 +1,33 @@
-import { type ReactNode, use, useMemo, useState } from "react";
+import { type ReactNode, use, useEffect, useMemo, useState } from "react";
 import type { Item, ToolPayload } from "../../../../shared/protocol.ts";
+import { plainError } from "../../logic/errors.ts";
 import { Highlighted } from "../../logic/highlight.ts";
 import { type Block, blocksOf } from "../../logic/output.ts";
 import { OpenPath, pathInText } from "../../logic/paths.ts";
 import { inputParts, outputNote, visible } from "../../logic/tools.ts";
-import { Exact } from "../bits.tsx";
+import { ErrorText, Exact } from "../bits.tsx";
 import { type Picture, Pictures } from "../Pictures.tsx";
 import { Coloured } from "./Coloured.tsx";
 
 const BOX = "max-h-96 overflow-auto rounded-md bg-raised p-3";
 
 /** What a step was asked and what came back, laid out for reading, or exactly as it was. */
-export function InAndOut({ item, folder, page }: { item: Item<ToolPayload>; folder: string | null; /** Shows Markdown. */ page: (text: string) => ReactNode }) {
+export function InAndOut({ item, load, ...rest }: { item: Item<ToolPayload>; /** Asks for a step with its whole answer. */ load: (item: Item) => Promise<Item>; folder: string | null; page: (text: string) => ReactNode }) {
+  const [whole, setWhole] = useState<Item<ToolPayload> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const more = item.payload.more === true;
+  useEffect(() => {
+    if (!more) return;
+    let gone = false;
+    load(item).then((i) => gone || setWhole(i as Item<ToolPayload>), (err: unknown) => gone || setError(plainError(err)));
+    return () => void (gone = true);
+  }, [item, more, load]);
+  if (!more) return <Whole item={item} {...rest} />;
+  if (whole) return <Whole item={whole} {...rest} />;
+  return error ? <ErrorText>{error}</ErrorText> : <p className="text-quiet">Loading…</p>;
+}
+
+function Whole({ item, folder, page }: { item: Item<ToolPayload>; folder: string | null; /** Shows Markdown. */ page: (text: string) => ReactNode }) {
   const { payload, status } = item;
   const { tool, input, output, pictures } = payload;
   const [asItCame, setAsItCame] = useState(false);

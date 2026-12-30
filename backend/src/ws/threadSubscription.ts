@@ -1,6 +1,7 @@
 import type { SubEndReason, SubMsg } from "../../../shared/protocol.ts";
 import type { ChatBus } from "../chats/bus.ts";
 import { decideThreadResume } from "../chats/history.ts";
+import { shortStep } from "../chats/short.ts";
 import type { ChatStore } from "../chats/store.ts";
 import type { StreamBuffer } from "../chats/streamBuffer.ts";
 import type { ChatEvent, ItemDelta, OpenThreadSnapshot } from "../chats/types.ts";
@@ -90,7 +91,7 @@ export function openThreadSub(
         end("not-found", THREAD_NOT_FOUND_MESSAGE);
         return { close };
       }
-      conn.send({ t: "snapshot", sub: id, seq: high, data: { ...snap, streaming: stream.streaming(threadId) } satisfies OpenThreadSnapshot });
+      conn.send({ t: "snapshot", sub: id, seq: high, data: { ...snap, items: snap.items.map(shortStep), streaming: stream.streaming(threadId) } satisfies OpenThreadSnapshot });
     } else {
       // Capped at `high`: anything newer is in the buffer and is sent once, after `synced`.
       for (const ev of store.eventsSince(threadId, afterSeq!, { through: high })) {

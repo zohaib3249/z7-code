@@ -122,6 +122,8 @@ export function startServer(deps: ServerDeps, opts: ServerOptions): Promise<Runn
   const { injectWebSocket, upgradeWebSocket, wss } = createNodeWebSocket({ app });
   // Files are sent another way; the largest message is a text the editor saves.
   wss.options.maxPayload = 32 * 1024 * 1024;
+  // A long chat is some MB of text, which a phone away from home waits long for. Each message by itself, so nothing is kept in memory per page.
+  wss.options.perMessageDeflate = { threshold: 32 * 1024, serverNoContextTakeover: true, clientNoContextTakeover: true, zlibDeflateOptions: { level: 1 } };
   const bootId = randomUUID();
   let port = opts.port;
 

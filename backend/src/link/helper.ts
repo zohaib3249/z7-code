@@ -60,6 +60,11 @@ export class Helper {
     this.heard = heard;
   }
 
+  /** It has its key from a sign-in, so the next start needs none. */
+  hasPlace(): boolean {
+    return existsSync(this.dir);
+  }
+
   start(to: string, secret: string): void {
     this.order = { to, secret };
     this.failures = 0;

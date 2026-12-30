@@ -1,6 +1,6 @@
 // Methods for repos, chats and what is done in them. Types only; `protocol.ts` adds them to its map.
 
-import type { HistoryPage } from "../backend/src/chats/types.ts";
+import type { HistoryPage, Item } from "../backend/src/chats/types.ts";
 import type { ThreadUsage } from "../backend/src/chats/usage.ts";
 
 export type { AgentUsed, SessionUsage, ThreadUsage, Used } from "../backend/src/chats/usage.ts";
@@ -654,6 +654,8 @@ export interface WorkMethods {
   /** Which model answers from the next message on, in a chat without a repo too. */
   "thread.model": { params: { threadId: string; model: string; effort: string | null }; result: Record<string, never> };
   /** Older messages, before a `historyCursor`. */
+  /** One step with all its tool gave back. */
+  "thread.step": { params: { threadId: string; itemId: string }; result: { item: Item } };
   "thread.history": { params: { threadId: string; cursor: string }; result: HistoryPage };
   /** What was talked about with Claude on this computer outside of the app, newest first. `projectId` = the repo to look for; null = none. */
   "sessions.list": { params: { projectId: string | null }; result: ClaudeSessions };

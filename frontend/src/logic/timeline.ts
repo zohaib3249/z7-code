@@ -3,6 +3,7 @@ import { untilText } from "./claudeSessions.ts";
 import { type JobCard, jobCard, jobOf } from "./checked.ts";
 import { type Letter, lettersOf } from "./letters.ts";
 import { usedText } from "./tokens.ts";
+import { sourceOf, sourcesOf } from "./used.ts";
 import { switchedTo } from "./switch.ts";
 import { AGREED, type AutoLine } from "../../../shared/auto.ts";
 import { isQuiet, type LaterMark } from "../../../shared/later.ts";
@@ -373,14 +374,14 @@ function runNote(run: Run, noticed: boolean, last: boolean): { tone: Tone; text:
   }
 }
 
-/** "Read 3 files, changed 2, ran a command" */
+/** "Read 3 files, changed 2, ran a command". Its sources (`sourcesOf`) stand beside it by name. */
 export function workSummary(steps: readonly Step[]): string {
   const count = (test: (s: Step) => boolean) => steps.filter(test).length;
   const tool = (s: Step) => (s.item.payload as Partial<ToolPayload> | null)?.tool;
   const files = (tools: string[]) => new Set(steps.filter((s) => s.asked !== "refused" && tools.includes(tool(s) ?? "")).map((s) => fileOf(s.item))).size;
   const [read, changed, ran, looked, web] = [files(["Read"]), files(["Edit", "Write", "NotebookEdit"]), count((s) => s.item.type === "command" && s.asked !== "refused"), count((s) => tool(s) === "Grep" || tool(s) === "Glob"), count((s) => tool(s) === "WebFetch" || tool(s) === "WebSearch")];
-  const known = new Set(["Read", "Edit", "Write", "NotebookEdit", "Bash", "Grep", "Glob", "WebFetch", "WebSearch", LOOK, USE_PAGE]);
-  const others = count((s) => s.item.type === "tool_call" && s.asked !== "refused" && !known.has(tool(s) ?? ""));
+  const known = new Set(["Read", "Edit", "Write", "NotebookEdit", "Bash", "Grep", "Glob", "WebFetch", "WebSearch", "ToolSearch", LOOK, USE_PAGE]);
+  const others = count((s) => s.item.type === "tool_call" && s.asked !== "refused" && !known.has(tool(s) ?? "") && sourceOf(tool(s) ?? "") === null);
   const many = (n: number, one: string, more: string) => (n === 0 ? [] : [n === 1 ? one : more.replace("#", String(n))]);
   const parts = [
     ...many(read, "read a file", "read # files"),
@@ -392,7 +393,7 @@ export function workSummary(steps: readonly Step[]): string {
     ...many(count((s) => tool(s) === USE_PAGE), "tried the page", "tried the page # times"),
     ...many(others, "used a tool", "used # tools"),
   ];
-  const text = parts.join(", ") || (steps.some((s) => s.asked === "refused") ? "did not get to do something" : "thought about it");
+  const text = parts.join(", ") || (sourcesOf(steps).length > 0 ? "looked things up" : steps.some((s) => tool(s) === "ToolSearch") ? "got a tool ready" : steps.some((s) => s.asked === "refused") ? "did not get to do something" : "thought about it");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 const fileOf = (i: Item) => ((i.payload as ToolPayload).input.file_path ?? (i.payload as ToolPayload).input.notebook_path ?? i.id) as string;

@@ -13,6 +13,7 @@ What is new in each version of Z7 Code, the newest first.
 - **Stopped agents go on.** An agent that was stopped, or was done, goes on with everything it knew instead of a new one starting from nothing. This also works for agents you stopped before.
 - **The agent graph connects them.** An agent that goes on hangs under what it did before.
 - **Agents that only read start at once.** A planner or reviewer no longer fails because a coder is still at work. Where one agent could see half-finished work of another, you are asked, and a yes starts it.
+- **See what agents use.** The code map, memory, tickets and each of your MCP servers stand by name in the chat, with how often they were asked. Open a line to see what each was asked and what it found. When one did not work, the reason stands right there. “About this agent” counts all an agent used.
 - **See which model works.** Each agent shows its program and model: on its card in the graph, in the list and when you open it.
 - **Scripts are kept.** Each repo has one folder for the scripts agents write, shared by all its chats and copies. Before, each chat put them into a temporary folder that was empty after a restart, and the next one wrote them again.
 - **You see who is waited for.** While Claude only waits for its agents, the chat, the left bar and the graph say so.

@@ -2,6 +2,7 @@ import { STATE } from "../../../../shared/states.ts";
 import { use, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { HelperLine, HelperPayload, HelperView, Item, MethodResult, PartLine } from "../../../../shared/protocol.ts";
 import { useWho } from "../../logic/who.ts";
+import { usedWords } from "../../logic/used.ts";
 import { boxText, HELPER_STATE, helperRows, inTree, isWorking, mainAgent, taskText, usedText } from "../../logic/helpers.ts";
 import { messageState, questionState } from "../../logic/letters.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
@@ -278,7 +279,7 @@ function Work({ client, data, connected, show, h, items }: Shared & { h: HelperV
           <Reply text={prompt} />
         </More>
         <More title="About this agent">
-          <Facts h={h} />
+          <Facts h={h} used={usedWords(items.filter((i) => i.parentItemId === h.id).map((item) => ({ item, asked: null })))} />
         </More>
       </div>
       <OpenPath value={thread.worktreePath === null ? null : opener}>
@@ -385,9 +386,10 @@ function Box({ client, data, connected, h }: Shared & { h: HelperView }) {
   );
 }
 
-function Facts({ h }: { h: HelperView }) {
+function Facts({ h, used }: { h: HelperView; used: string }) {
   const rows: [string, string][] = [
     ["Works on", h.files.join(", ") || "No file changed"],
+    ["Used", used || "Nothing yet"],
     ["Was given", [h.hadPlan ? "The plan" : null, h.rules === 1 ? "1 rule" : `${h.rules} rules`].filter(Boolean).join(", ")],
     ["Guardrails", h.never.length + h.ask.length === 0 ? "Same as this chat" : [h.never.length > 0 && `Never: ${h.never.join(", ")}`, h.ask.length > 0 && `Asks first: ${h.ask.join(", ")}`].filter(Boolean).join(". ")],
     ["Cost", h.dollars === null ? (isWorking(h) ? "Counted when the whole answer is done" : "Not known") : h.dollars < 0.01 ? "Less than $0.01" : `About $${h.dollars.toFixed(2)}`],

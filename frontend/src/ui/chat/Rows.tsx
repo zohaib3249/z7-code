@@ -16,7 +16,8 @@ import { markdownOptions } from "../../logic/markdown.ts";
 import { isActive, wentBy, workSummary, type Step, type TimelineRow } from "../../logic/timeline.ts";
 import { FRESH_MS, nextShown, WRITE_MS } from "../../logic/written.ts";
 import { tokensText } from "../../logic/tokens.ts";
-import { inputParts, outputNote, toolTitle, visible } from "../../logic/tools.ts";
+import { inputParts, outputNote, visible } from "../../logic/tools.ts";
+import { outcomeOf, readable, sourceOf, sourcesOf, stepIcon, stepTitle } from "../../logic/used.ts";
 import { OpenPath } from "../../logic/paths.ts";
 import { readQuotes } from "../../logic/quoted.ts";
 import { useWho } from "../../logic/who.ts";
@@ -359,21 +360,51 @@ const titleOf = ({ item }: Step, folder: string | null): string => {
   if (item.type === "reasoning") return "Thinking";
   if (item.type === "assistant_message") return item.text ?? "";
   const { tool, input, page } = item.payload as ToolPayload;
-  return page ? `Read page ${page}` : toolTitle(tool, input, folder);
+  return page ? `Read page ${page}` : stepTitle(tool, input, folder);
 };
+
+/** What was asked besides files and commands: the code map, memory, the user's servers. */
+function Sources({ steps }: { steps: readonly Step[] }) {
+  return sourcesOf(steps).map((s) => (
+    <span key={s.name} title={`${s.from === "server" ? `The MCP server ${s.name}` : s.from === "plugin" ? `The plugin ${s.name}` : s.name}: asked ${s.times === 1 ? "once" : `${s.times} times`}${s.failed === 0 ? "" : `, ${s.failed} did not work`}`} className="inline-flex shrink-0 items-center gap-1 rounded-md bg-raised px-1.5 py-px text-xs text-ink">
+      <Icon name={s.icon} size={12} className="text-quiet" />
+      {s.name}
+      {s.times > 1 && <span className="text-quiet tabular-nums">{s.times}×</span>}
+      {s.failed > 0 && <span className="text-bad">{s.failed === s.times ? "failed" : `${s.failed} failed`}</span>}
+    </span>
+  ));
+}
+
+/** The line of a step: a sign for its kind, the source by name, and what it did. */
+function StepTitle({ step }: { step: Step }) {
+  const { item } = step;
+  const folder = use(Folder);
+  const source = item.type === "reasoning" || item.type === "assistant_message" ? null : sourceOf((item.payload as ToolPayload).tool);
+  return (
+    <>
+      <Icon name={stepIcon(step)} size={14} />
+      {source && <span className="max-w-[40%] shrink-0 truncate text-ink">{source.name}</span>}
+      <span className={source || item.type === "reasoning" ? "truncate" : "truncate font-mono text-sm"}>{titleOf(step, folder)}</span>
+    </>
+  );
+}
 
 const Work = memo(
   function Work({ steps }: { steps: readonly Step[] }) {
-    const folder = use(Folder);
     const now = steps.findLast((s) => s.item.status === "running" || s.item.status === "pending");
     const refused = steps.filter((s) => s.asked === "refused").length;
     if (steps.length === 1) return <StepLine step={steps[0]!} />;
     return (
       <Fold
         title={
-          <>
-            <span className={now ? "truncate font-mono text-sm" : "truncate"}>{now ? titleOf(now, folder) : workSummary(steps)}</span>
-          </>
+          now ? (
+            <StepTitle step={now} />
+          ) : (
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="max-w-full truncate">{workSummary(steps)}</span>
+              <Sources steps={steps} />
+            </span>
+          )
         }
         mark={now ? <Mark step={now} /> : refused > 0 ? <span className="shrink-0 text-sm text-bad">{refused === 1 ? "1 not allowed" : `${refused} not allowed`}</span> : undefined}
       >
@@ -386,13 +417,25 @@ const Work = memo(
 
 function StepLine({ step }: { step: Step }) {
   const { item } = step;
-  const folder = use(Folder);
   if (item.type === "assistant_message") return <Reply text={item.text ?? ""} />;
   if (item.type === "subagent") return <Helper item={item as Item<HelperPayload>} steps={[]} />;
+  const outcome = item.type === "reasoning" ? null : outcomeOf(item);
   return (
-    <Fold beside={<OpenStep item={item} />} title={<span className={item.type === "reasoning" ? "truncate" : "truncate font-mono text-sm"}>{titleOf(step, folder)}</span>} mark={<Mark step={step} />}>
-      {() => (item.type === "reasoning" ? <Reply text={item.text ?? ""} /> : <Details item={item as Item<ToolPayload>} />)}
-    </Fold>
+    <div className="flex min-w-0 flex-col">
+      <Fold
+        beside={<OpenStep item={item} />}
+        title={<StepTitle step={step} />}
+        mark={
+          <>
+            {outcome && !outcome.bad && <span className="shrink-0 text-xs tabular-nums">{outcome.text}</span>}
+            <Mark step={step} />
+          </>
+        }
+      >
+        {() => (item.type === "reasoning" ? <Reply text={item.text ?? ""} /> : <Details item={item as Item<ToolPayload>} />)}
+      </Fold>
+      {outcome?.bad && <p className="pb-1 pl-[22px] text-xs text-bad [overflow-wrap:anywhere]">{outcome.text}</p>}
+    </div>
   );
 }
 
@@ -409,9 +452,11 @@ function OpenStep({ item }: { item: Item }) {
 
 function Details({ item }: { item: Item<ToolPayload> }) {
   const who = useWho();
-  const { input, output, rules = [] } = item.payload;
+  const { tool, input, output, rules = [] } = item.payload;
+  const source = sourceOf(tool);
   return (
     <div className="flex flex-col gap-3 py-1 text-sm">
+      {source?.from && <p className="text-quiet">{source.from === "server" ? "MCP server" : "Plugin"} {source.name}, tool {visible(tool.replace(/^mcp__.+?__/, ""))}</p>}
       {rules.length > 0 && <p className="text-quiet">{who} was shown what is written about this file: {rules.join(", ")}</p>}
       {inputParts(input).map((p, i) => (
         <div key={i}>
@@ -424,7 +469,7 @@ function Details({ item }: { item: Item<ToolPayload> }) {
       ) : (
         <div>
           <p className="mb-1 text-xs text-quiet">Output</p>
-          {output !== "" && <Exact className="max-h-96 overflow-y-auto">{visible(output)}</Exact>}
+          {output !== "" && <Exact className="max-h-96 overflow-y-auto">{visible(readable(output))}</Exact>}
           {outputNote(item.payload) && <p className="mt-1 text-quiet">{outputNote(item.payload)}</p>}
         </div>
       )}
@@ -498,11 +543,12 @@ function Helper({ item, steps }: { item: Item<HelperPayload>; steps: readonly St
           </div>
         )}
       </Fold>
-      <p className="flex gap-3 pb-0.5 pl-[23px] text-xs text-quiet">
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-0.5 pl-[23px] text-xs text-quiet">
         <span className={state === STATE.finished ? "sr-only" : `truncate ${needsYou ? "text-ask" : item.status === "failed" ? "text-bad" : ""}`}>{state}</span>
         {actions > 0 && <span className="shrink-0">{actions === 1 ? "1 action" : `${actions} actions`}</span>}
         {used > 0 && <span className="shrink-0">{tokensText(used)}</span>}
         {cost && <span className="shrink-0">{cost}</span>}
+        <Sources steps={steps} />
       </p>
       {by.length > 0 && <p className="pb-0.5 pl-[23px] text-xs text-quiet [overflow-wrap:anywhere]">Rules and skills it read: {by.join(", ")}</p>}
     </section>

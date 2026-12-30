@@ -15,6 +15,7 @@ import { notHere } from "../../../shared/notHere.ts";
 import { messageHref, chatHref, chatViewHref, HREF, newChatHref, diffText, firstTab, readChatView, readDiff, readRoute } from "./route.ts";
 import { timeline, wentBy, workSummary } from "./timeline.ts";
 import { inputParts, toolTitle, visible } from "./tools.ts";
+import { outcomeOf, readable, sourcesOf, stepTitle, usedWords } from "./used.ts";
 
 test("links: only web and mail addresses", () => {
   for (const good of ["https://a.b/c?d#e", "HTTP://a.b", "mailto:x@y.z"]) assert.equal(safeLink(good), good);
@@ -173,6 +174,17 @@ test("a file named in Claude's text can be opened; code and other words are left
 test("work in one line", () => {
   const step = (name: string, file: string | null, asked: "refused" | null = null) => ({ item: { ...tool(`${name}${file}`, name, {}, file === null ? {} : { file_path: file }), type: name === "Bash" ? "command" : "tool_call" } as Item, asked });
   assert.equal(workSummary([step("Read", "/a"), step("Read", "/a"), step("Read", "/b"), step("Edit", "/a"), step("Bash", null)]), "Read 2 files, changed a file, ran a command");
+  const map = (name: string, status: Item["status"], output: string, input: object) => ({ item: { ...tool(`${name}${output}`, name, {}, {}), type: "tool_call", status, payload: { tool: name, input, output, truncated: false } } as Item, asked: null });
+  const all = [step("Bash", null), map("mcp__user__code_map", "completed", "A.b (a.py:1) is used here:\na.py:12 C.d\nb.py:3 E", { do: "uses", name: "A.b" }), map("mcp__user__code_map", "failed", "“x” is no repo here.\nMore", { do: "uses", name: "A.b", repo: "x" }), map("mcp__docs__search_pages", "completed", '{"a":1}', { query: "refund" }), step("ToolSearch", null)];
+  assert.equal(workSummary(all), "Ran a command");
+  assert.equal(workSummary(all.slice(1)), "Looked things up");
+  assert.deepEqual(sourcesOf(all).map((s) => [s.name, s.times, s.failed, s.from]), [["Code map", 2, 1, undefined], ["docs", 1, 0, "server"]]);
+  assert.deepEqual(all.slice(1, 4).map((s) => outcomeOf(s.item)), [{ text: "2 places", bad: false }, { text: "“x” is no repo here.", bad: true }, null]);
+  assert.equal(usedWords(all), "Code map 2 times (1 did not work), docs once, Ran commands once");
+  assert.equal(stepTitle("mcp__docs__search_pages", { limit: 3, query: "refund" }, null), "Search pages: refund");
+  assert.deepEqual(["find", "uses", "code", "apis", "tree"].map((d) => stepTitle("mcp__user__code_map", { do: d, words: "refund", name: "A.b" }, null)), ["Look for refund", "Who uses A.b", "Read the code of A.b", "Look for APIs: refund", "List the files"]);
+  assert.equal(readable('{"a":1}'), '{\n  "a": 1\n}');
+  assert.equal(readable("[no json"), "[no json");
   assert.equal(workSummary([step("Bash", null, "refused")]), "Did not get to do something");
   assert.equal(workSummary([{ item: item("r", "1", "reasoning"), asked: null }]), "Thought about it");
 });

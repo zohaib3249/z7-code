@@ -33,5 +33,6 @@ test("what servers and the app answer is a list of names and values; errors and 
   assert.deepEqual(of("mcp__docs__get", '{"a":1}', {}, true), [{ kind: "plain", text: '{"a":1}' }]);
   assert.deepEqual(of("Bash", "[no json"), [{ kind: "plain", text: "[no json" }]);
   assert.deepEqual(of("WebSearch", 'Web search results for query: "x"\n\nLinks: [{"title":"A","url":"https://a.example"},{"title":"B","url":"javascript:1"}]\n\nMore'), [{ kind: "links", links: [{ title: "A", url: "https://a.example" }] }, { kind: "page", text: "More" }]);
+  assert.deepEqual(of("Read", "[image]", { file_path: "a.png" }), [{ kind: "plain", text: "The agent looked at this picture." }]);
   assert.equal(of("mcp__user__chat_notes", "Decisions:\n1. A")[0]!.kind, "page");
 });

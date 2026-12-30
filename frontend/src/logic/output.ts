@@ -137,6 +137,8 @@ export function blocksOf({ tool, input, output }: Pick<ToolPayload, "tool" | "in
   const text = folder === null ? output : output.replaceAll(`${folder}/`, "");
   const plain: Block[] = [{ kind: "plain", text: visible(output) }];
   if (failed) return plain;
+  const pictures = output.split("\n").filter((l) => l === "[image]").length;
+  if (pictures > 0 && output.split("\n").every((l) => l === "[image]")) return [{ kind: "plain", text: pictures === 1 ? "The agent looked at this picture." : `The agent looked at ${pictures} pictures.` }];
   if (tool === "ToolSearch") {
     const tools = toolsIn(input, output);
     return tools.length === 0 ? (/^(\[tool_reference\]\n?)+$/.test(output) ? [{ kind: "plain", text: "The tools are ready." }] : plain) : [{ kind: "tools", tools: tools.map(toolWords) }];

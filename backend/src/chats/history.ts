@@ -4,6 +4,13 @@ import { AppError } from "../lib/errors.ts";
 export const HISTORY_MAX_USER_TURNS = 10;
 export const HISTORY_MAX_BYTES = 1_048_576;
 
+/** A chat with no more steps than this is sent at once. */
+export const OPEN_WHOLE = 300;
+/** Of a longer one this many messages and steps of the main agent come first, and the page can be read. */
+export const OPEN_FIRST = 120;
+/** The others follow in parts of this many steps. */
+export const REST_STEPS = 800;
+
 /** Reconnect replay limits; beyond them a fresh snapshot is cheaper (T3 ThreadStream.ts:33-35). */
 export const REPLAY_MAX_EVENTS = 128;
 export const REPLAY_MAX_BYTES = 1_048_576;

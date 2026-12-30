@@ -17,6 +17,7 @@ import { OfChat } from "../artifacts/Card.tsx";
 import { Button, ErrorText, IconButton, Link } from "../bits.tsx";
 import { OfPart } from "../chat/Parts.tsx";
 import { Rows } from "../chat/Rows.tsx";
+import { useNewest } from "../chat/newest.ts";
 import { Scroller } from "../chat/Scroller.tsx";
 import { goTo, useAction, useConnection } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
@@ -101,6 +102,7 @@ interface With {
 function Talk({ client, data, older, live, draft, ...rest }: With & { client: WsClient; data: ThreadData; older: (() => Promise<void>) | null; live: boolean; draft: ChatDraft }) {
   const { thread, runs, items } = data;
   const rows = useMemo(() => timeline(items, runs, data.checkpoints), [items, runs, data.checkpoints]);
+  const drawn = useNewest(rows, older);
   const running = runs.find(isActive);
   const waits = runs.filter((r) => r.status === "queued").length;
   const question = openQuestion(items);
@@ -115,9 +117,9 @@ function Talk({ client, data, older, live, draft, ...rest }: With & { client: Ws
     });
   return (
     <Who value={whoAnswers(thread.model)}>
-      <Scroller asking={running?.status === "waiting"} working={running !== undefined} older={older} cut={data.cut === true} live={live}>
+      <Scroller asking={running?.status === "waiting"} working={running !== undefined} older={drawn.older} hidden={drawn.hidden} cut={data.cut === true} rest={data.rest} live={live}>
         <OfChat client={client} threadId={thread.id} peek={false} open={(artifact) => show({ tab: "artifacts", artifact, version: null })}>
-          <Rows client={client} rows={rows} data={data} connected={live} clone={null} takeBack={null} onOpenPull={() => show({ tab: "pull" })} onOpenChanges={() => show({ tab: "changes" })} onOpenPlan={(plan) => show({ tab: "plan", plan })} onOpenAgent={(agent) => show({ tab: "agents", agent })} />
+          <Rows client={client} rows={drawn.rows} data={data} connected={live} clone={null} takeBack={null} onOpenPull={() => show({ tab: "pull" })} onOpenChanges={() => show({ tab: "changes" })} onOpenPlan={(plan) => show({ tab: "plan", plan })} onOpenAgent={(agent) => show({ tab: "agents", agent })} />
         </OfChat>
       </Scroller>
       <Field

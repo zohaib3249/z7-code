@@ -64,7 +64,7 @@ test("the chat is there before the server says anything, and goes on from where 
 test("another start of the server may have an older or another database: it sends all, and nothing old is mixed in", () => {
   const s = open((c) => new ThreadStore(c as never, "t", chat("t", [item("1"), item("9")])));
   assert.equal(s.connect("b2"), undefined);
-  s.get({ t: "snapshot", sub: "s", seq: 2, data: { thread: { id: "t" } as Thread, runs: [], items: [item("1", { text: "other" })], checkpoints: [], hasMoreHistory: false, historyCursor: null, streaming: [] } });
+  s.get({ t: "snapshot", sub: "s", seq: 2, data: { thread: { id: "t" } as Thread, runs: [], items: [item("1", { text: "other" })], checkpoints: [], hasMoreHistory: false, historyCursor: null, rest: false, streaming: [] } });
   assert.equal(s.store.getState().data?.items.length, 2);
   s.get({ t: "synced", sub: "s", seq: 2 });
   assert.deepEqual([s.store.getState().data?.items.map((i) => i.text), s.store.toKeep()?.boot, s.store.toKeep()?.seq], [["other"], "b2", 2]);

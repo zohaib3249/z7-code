@@ -14,6 +14,7 @@ function turns(store: ChatStore, thread: Thread, n: number, replyText = "ok") {
   }
 }
 
+const turnsOf = (n: number, make: (i: number) => unknown) => Array.from({ length: n }, (_, i) => make(i + 1));
 const userTexts = (items: { type: string; text: string | null }[]) => items.filter((i) => i.type === "user_message").map((i) => i.text);
 
 test("30 turns → snapshot holds the last 10 user turns and a cursor; the cursor pages back to the start", () => {
@@ -133,4 +134,39 @@ test("decideThreadResume table", () => {
     ["thread created after cursor", { afterSeq: 4, high: 50, stats: { ...ok, hasCreate: true } }, "snapshot"],
   ];
   for (const [name, input, mode] of cases) assert.equal(decideThreadResume(input).mode, mode, name);
+});
+
+test("a long chat opens with the newest messages of the main agent and what is not finished; the rest leads through all of it", () => {
+  const { store } = newStore();
+  const thread = seedThread(store);
+  const { run } = store.sendMessage({ commandId: "c", threadId: thread.id, text: "go", status: "queued" });
+  const put = (text: string, more: object = {}) => store.upsertItem({ threadId: thread.id, runId: run.id, type: "assistant_message", status: "completed", text, payload: {}, ...more });
+  turnsOf(200, (i) => put(`early ${i}`));
+  const waits = put("waits", { status: "pending" });
+  turnsOf(400, (i) => put(`main ${i}`));
+  const helper = put("helper");
+  turnsOf(900, (i) => put(`step ${i}`, { parentItemId: helper.id }));
+
+  const open = store.openSnapshot(thread.id)!;
+  assert.equal(open.rest, true);
+  assert.deepEqual([open.items.length, open.items[0]!.id, open.items.at(-1)!.id], [121, waits.id, helper.id]);
+  const all = store.getSnapshot(thread.id, { window: false })!.items.map((i) => i.id);
+  const seen: string[] = [];
+  let cursor = open.historyCursor;
+  let rest = true;
+  while (cursor && rest) {
+    const page = store.restBefore(thread.id, cursor);
+    seen.unshift(...page.items.map((i) => i.id));
+    ({ historyCursor: cursor, rest } = page);
+  }
+  assert.deepEqual([seen, cursor], [all, null]);
+});
+
+test("a short chat opens whole", () => {
+  const { store } = newStore();
+  const thread = seedThread(store);
+  turns(store, thread, 12);
+  const open = store.openSnapshot(thread.id)!;
+  assert.deepEqual([open.items.length, open.rest, open.historyCursor], [24, false, null]);
+  assert.equal(store.openSnapshot("nope"), null);
 });

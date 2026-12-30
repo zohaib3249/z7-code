@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { Item, OpenThreadSnapshot, Run, ServerMsg, Thread } from "../../../shared/protocol.ts";
+import type { HistoryPage, Item, OpenThreadSnapshot, Run, ServerMsg, Thread } from "../../../shared/protocol.ts";
 import type { SubHandler } from "./socket.ts";
 import { ThreadStore } from "./threadStore.ts";
 
@@ -13,7 +13,7 @@ const snapshot = (seq: number, items: Item[] = [], streaming: OpenThreadSnapshot
   t: "snapshot",
   ...S,
   seq,
-  data: { thread, runs, items, checkpoints: [], hasMoreHistory: false, historyCursor: null, streaming },
+  data: { thread, runs, items, checkpoints: [], hasMoreHistory: false, historyCursor: null, rest: false, streaming },
 });
 const save = (seq: number, i: Item): SubFrame => ({ t: "event", ...S, seq, event: { seq, type: "item.upserted", threadId: "t", payload: i } });
 const delta = (id: string, offset: number, chunk: string): SubFrame => ({ t: "delta", ...S, target: "item", id, offset, chunk });
@@ -22,17 +22,22 @@ const synced = (seq: number): SubFrame => ({ t: "synced", ...S, seq });
 function setup() {
   let handler!: SubHandler;
   const log = { starts: 0, closed: false };
+  const asked: { cursor: string; give: (page: Partial<HistoryPage>) => Promise<void>; fail: () => Promise<void> }[] = [];
+  const settle = () => new Promise<void>((done) => setImmediate(done));
+  const ask = (_: string, { cursor }: { cursor: string }) =>
+    new Promise((give, fail) => void asked.push({ cursor, give: (p) => (give({ items: [], runs: [], hasMoreHistory: false, historyCursor: null, rest: false, ...p }), settle()), fail: () => (fail(new Error("no")), settle()) }));
   const begin = () => {
     log.starts += 1;
     handler.onStart("b1");
   };
-  const store = new ThreadStore({ subscribe: (_, h) => ((handler = h), { restart: begin, close: () => (log.closed = true) }) }, "t");
+  const store = new ThreadStore({ subscribe: (_, h) => ((handler = h), { restart: begin, close: () => (log.closed = true) }), request: ask as never }, "t");
   let changes = 0;
   store.onChange(() => changes++);
   begin();
   changes = 0;
   return {
     store,
+    asked,
     log,
     begin,
     cursor: () => handler.cursor("b1"),
@@ -164,4 +169,51 @@ test("an entry that was taken out of the chat leaves the page", () => {
   s.get(snapshot(5, [item("a", 1, "one", "completed"), item("b", 2, "two", "completed")]), synced(5));
   s.get({ t: "event", ...S, seq: 6, event: { seq: 6, type: "item.removed", threadId: "t", payload: { id: "a" } } });
   assert.deepEqual(s.texts(), ["two"]);
+});
+
+const long = (seq: number, items: Item[], cursor: string): SubFrame => {
+  const f = snapshot(seq, items) as Extract<SubFrame, { t: "snapshot" }>;
+  return { ...f, data: { ...(f.data as OpenThreadSnapshot), hasMoreHistory: true, historyCursor: cursor, rest: true } };
+};
+
+test("a long chat shows its newest messages at once; the others come behind by themselves, each once and in order", async () => {
+  const s = setup();
+  s.get(long(5, [item("b", 2, "waits", "pending"), item("e", 5, "new", "completed")], "c6"), synced(5));
+  assert.deepEqual([s.texts(), s.store.getState().status, s.asked.map((a) => a.cursor)], [["waits", "new"], "live", ["c6"]]);
+  // What is here already was kept up to date, so an older copy of it changes nothing.
+  s.get(save(6, item("b", 2, "answered", "resolved")));
+  await s.asked[0]!.give({ items: [item("b", 2, "waits", "pending"), item("c", 3, "C"), item("d", 4, "D"), item("e", 5, "new")], historyCursor: "c2", hasMoreHistory: true, rest: true });
+  assert.deepEqual([s.texts(), s.asked.at(-1)!.cursor], [["answered", "C", "D", "new"], "c2"]);
+  await s.asked[1]!.give({ items: [item("a", 1, "A")], historyCursor: "file", hasMoreHistory: true });
+  // What is only in Claude's own file waits until the user scrolls up.
+  assert.deepEqual([s.texts(), s.asked.length, s.store.getState().data!.rest, s.store.getState().data!.cursor], [["A", "answered", "C", "D", "new"], 2, undefined, "file"]);
+});
+
+test("asked for by the page too, a part comes once", async () => {
+  const s = setup();
+  s.get(long(5, [item("b", 2, "B")], "c2"), synced(5));
+  void s.store.older();
+  assert.equal(s.asked.length, 1);
+  await s.asked[0]!.give({ items: [item("a", 1, "A")] });
+  assert.deepEqual(s.texts(), ["A", "B"]);
+});
+
+test("cut off while the others come: what is here stays, and it goes on after the next connection", async () => {
+  const s = setup();
+  s.get(long(5, [item("b", 2, "B")], "c2"), synced(5));
+  await s.asked[0]!.fail();
+  assert.deepEqual([s.texts(), s.store.getState().data!.rest, s.asked.length], [["B"], undefined, 1]);
+  s.begin();
+  s.get(synced(5));
+  assert.deepEqual(s.asked.map((a) => a.cursor), ["c2", "c2"]);
+  await s.asked[1]!.give({ items: [item("a", 1, "A")] });
+  assert.deepEqual([s.texts(), s.store.getState().data!.cursor], [["A", "B"], null]);
+});
+
+test("closed: nothing more is asked for", async () => {
+  const s = setup();
+  s.get(long(5, [item("b", 3, "B")], "c3"), synced(5));
+  s.store.close();
+  await s.asked[0]!.give({ items: [item("a", 2, "A")], historyCursor: "c2", rest: true });
+  assert.equal(s.asked.length, 1);
 });

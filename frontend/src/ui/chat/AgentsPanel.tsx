@@ -14,7 +14,7 @@ import { isActive } from "../../logic/timeline.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
 import { OfChat } from "../artifacts/Card.tsx";
-import { Button, ErrorText } from "../bits.tsx";
+import { Bones, Button, ErrorText } from "../bits.tsx";
 import { Past, useAction, useAnswer, useMarkText, useNow, useOnce } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { ModelMark, useProviders } from "../ModelPicker.tsx";
@@ -96,7 +96,7 @@ export function AgentsPanel({ agent, list, error, repo, draftOf, ...p }: Shared 
     return (
       <>
         {tools(null)}
-        <div className="p-5">{error ? <ErrorText>{error}</ErrorText> : <p className="text-quiet">Loading…</p>}</div>
+        <div className="p-5">{error ? <ErrorText>{error}</ErrorText> : <Bones />}</div>
       </>
     );
   const row = "flex w-full flex-col gap-0.5 px-4 py-2.5 text-left hover:bg-hover";
@@ -116,7 +116,7 @@ export function AgentsPanel({ agent, list, error, repo, draftOf, ...p }: Shared 
         </button>
         <section className={parts.length > 0 && list?.helpers.length === 0 ? "hidden" : "flex flex-col"}>
           <h2 className="mb-2 px-1 font-medium">Started by it</h2>
-          {error && !list ? <ErrorText>{error}</ErrorText> : !list ? <p className="px-1 text-quiet">Loading…</p> : list.helpers.length === 0 && <p className="px-1 text-sm text-quiet">None yet. When the main agent starts another agent, it shows up here. You can open it, see what it does and write to it.</p>}
+          {error && !list ? <ErrorText>{error}</ErrorText> : !list ? <Bones className="px-1" /> : list.helpers.length === 0 && <p className="px-1 text-sm text-quiet">None yet. When the main agent starts another agent, it shows up here. You can open it, see what it does and write to it.</p>}
           <ul className="rows empty:hidden">
             {inTree(list?.helpers ?? []).map(({ helper: h, by, depth }) => (
               <li key={h.id} className="px-0!">
@@ -222,7 +222,7 @@ function OneAgent({ id, focus, back = null, ...p }: Shared & { id: string; focus
         ) : error ? (
           <ErrorText>{error}</ErrorText>
         ) : (
-          <p className="text-quiet">Loading…</p>
+          <Bones />
         )}
       </header>
       {h && (here ? <Work {...p} h={h} items={data.items} /> : <OldWork {...p} h={h} />)}
@@ -258,7 +258,7 @@ function Title({ h, client, threadId, connected }: { h: HelperView; client: WsCl
 /** From further back than what the page has of the chat. */
 function OldWork(p: Shared & { h: HelperView }) {
   const { data, error } = useAnswer(p.client, "helpers.items", { threadId: p.data.thread.id, helperId: p.h.id }, ["helpers"]);
-  if (!data) return <div className="min-h-0 flex-1 px-5 py-4">{error ? <ErrorText>{error}</ErrorText> : <p className="text-quiet">Loading…</p>}</div>;
+  if (!data) return <div className="min-h-0 flex-1 px-5 py-4">{error ? <ErrorText>{error}</ErrorText> : <Bones />}</div>;
   return <Work {...p} items={data.items} />;
 }
 

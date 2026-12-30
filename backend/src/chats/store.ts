@@ -14,6 +14,9 @@ import {
   encodeHistoryCursor,
   HISTORY_MAX_BYTES,
   HISTORY_MAX_USER_TURNS,
+  OPEN_FIRST,
+  OPEN_WHOLE,
+  REST_STEPS,
   REPLAY_MAX_EVENTS,
   type ReplayStats,
 } from "./history.ts";
@@ -1006,8 +1009,7 @@ export class ChatStore {
 
   /**
    * Everything a client needs to draw a chat, or null if it is gone. With `window` (default) only the
-   * last 10 user turns / 1 MiB of items, plus a cursor for older ones; an open chat gets
-   * all of it (`window: false`), as the page works out files, helpers and more from its items.
+   * last 10 user turns / 1 MiB of items, plus a cursor for older ones. `window: false` = all of it.
    */
   getSnapshot(threadId: string, opts: { window?: boolean } = {}): ThreadSnapshot | null {
     const thread = this.getThread(threadId);
@@ -1021,6 +1023,49 @@ export class ChatStore {
     }
     const page = this.pageBefore(threadId, null);
     return { thread, runs: page.runs, items: page.items, checkpoints, hasMoreHistory: page.hasMoreHistory, historyCursor: page.historyCursor };
+  }
+
+  /**
+   * What an open chat starts with. Of a long one only the newest messages, and whatever is not finished, wherever it stands:
+   * a question may wait there and its text may still grow. The steps of helpers are left out, as they can be hundreds in a row
+   * with nothing to see. `rest` = the cursor leads through all steps, also those that are here already.
+   */
+  openSnapshot(threadId: string): (ThreadSnapshot & { rest: boolean }) | null {
+    const { n } = this.db.prepare("SELECT COUNT(*) AS n FROM items WHERE thread_id = ?").get(threadId) as { n: number };
+    const thread = this.getThread(threadId);
+    if (!thread) return null;
+    if (n <= OPEN_WHOLE) return { ...this.getSnapshot(threadId, { window: false })!, rest: false };
+    const items = (this.db
+      .prepare(
+        `SELECT * FROM items WHERE id IN (
+           SELECT id FROM (SELECT id FROM items WHERE thread_id = ? AND parent_item_id IS NULL ORDER BY position DESC LIMIT ${OPEN_FIRST})
+           UNION SELECT id FROM items WHERE thread_id = ? AND status IN ('pending', 'running')
+         ) ORDER BY position`,
+      )
+      .all(threadId, threadId) as Row[]).map(itemFromRow);
+    const runs = (this.db.prepare("SELECT * FROM runs WHERE thread_id = ? ORDER BY ordinal").all(threadId) as Row[]).map(runFromRow);
+    const checkpoints = (this.db.prepare("SELECT * FROM checkpoints WHERE thread_id = ? ORDER BY captured_at, id").all(threadId) as Row[]).map(checkpointFromRow);
+    const { top } = this.db.prepare("SELECT MAX(position) AS top FROM items WHERE thread_id = ?").get(threadId) as { top: number };
+    return { thread, runs, items, checkpoints, hasMoreHistory: true, historyCursor: encodeHistoryCursor(top + 1), rest: true };
+  }
+
+  /** The next part of what `openSnapshot` left out. */
+  restBefore(threadId: string, cursor: string): HistoryPage {
+    const before = decodeHistoryCursor(cursor);
+    if (!this.getThread(threadId)) throw threadNotFound();
+    const items = (this.db.prepare("SELECT * FROM items WHERE thread_id = ? AND position < ? ORDER BY position DESC LIMIT ?").all(threadId, before, REST_STEPS) as Row[]).map(itemFromRow).reverse();
+    if (items.length === 0) return { items, runs: [], hasMoreHistory: false, historyCursor: null, rest: false };
+    const oldest = items[0]!.position;
+    const rest = this.hasBelow(threadId, oldest);
+    const more = rest || this.hasUnread(threadId);
+    const runs = (this.db
+      .prepare("SELECT * FROM runs WHERE thread_id = ? AND ordinal BETWEEN ? AND ? ORDER BY ordinal")
+      .all(threadId, Math.floor(oldest / POSITION_STRIDE), Math.floor(items.at(-1)!.position / POSITION_STRIDE)) as Row[]).map(runFromRow);
+    return { items, runs, hasMoreHistory: more, historyCursor: more ? encodeHistoryCursor(oldest) : null, rest };
+  }
+
+  private hasBelow(threadId: string, position: number): boolean {
+    return this.db.prepare("SELECT 1 FROM items WHERE thread_id = ? AND position < ? LIMIT 1").get(threadId, position) !== undefined;
   }
 
   /** The page of items just before `cursor` (from a snapshot or an earlier page). */
@@ -1044,7 +1089,7 @@ export class ChatStore {
          WHERE thread_id = ? AND position < ? ORDER BY ord DESC LIMIT ?`,
       )
       .all(threadId, below, HISTORY_MAX_USER_TURNS) as { ord: number }[]).map((r) => r.ord);
-    if (ordinals.length === 0) return { items: [], runs: [], hasMoreHistory: false, historyCursor: null };
+    if (ordinals.length === 0) return { items: [], runs: [], hasMoreHistory: false, historyCursor: null, rest: false };
     const minOrd = ordinals[ordinals.length - 1]!;
 
     const rows = this.db
@@ -1062,7 +1107,8 @@ export class ChatStore {
     const oldest = Number(kept[0]!.position);
     const newestOrd = Math.floor(Number(kept[kept.length - 1]!.position) / POSITION_STRIDE);
     const oldestOrd = Math.floor(oldest / POSITION_STRIDE);
-    const hasMore = this.db.prepare("SELECT 1 FROM items WHERE thread_id = ? AND position < ? LIMIT 1").get(threadId, oldest) !== undefined || this.hasUnread(threadId);
+    const rest = this.hasBelow(threadId, oldest);
+    const hasMore = rest || this.hasUnread(threadId);
     // The opening page also carries every newer run (queued ones included); older pages only their own.
     const runs = (this.db
       .prepare(`SELECT * FROM runs WHERE thread_id = ? AND ordinal >= ? ${before === null ? "" : "AND ordinal <= ?"} ORDER BY ordinal`)
@@ -1072,6 +1118,7 @@ export class ChatStore {
       runs,
       hasMoreHistory: hasMore,
       historyCursor: hasMore ? encodeHistoryCursor(oldest) : null,
+      rest,
     };
   }
 

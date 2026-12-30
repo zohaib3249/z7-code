@@ -5,7 +5,7 @@ import { placeComments, sideOf } from "../../logic/lineComments.ts";
 import { between, changedOf, groups, markNext } from "../../logic/review.ts";
 import { folderOf, nameOf } from "../../logic/tree.ts";
 import type { WsClient } from "../../rpc/socket.ts";
-import { Button, ErrorText, IconButton } from "../bits.tsx";
+import { Bones, Button, ErrorText, IconButton } from "../bits.tsx";
 import { FileKind } from "../code/FileKind.tsx";
 import { useAnswer } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
@@ -171,7 +171,7 @@ function Lines({ client, threadId, accepted, file, comments, off, isSettled, loc
         {file.from !== null && <Note>It was {file.from} before.</Note>}
         {data?.runs != null && <Note>{data.runs ? "It can be run as a program now." : "It can no longer be run as a program."} This is accepted with the whole file.</Note>}
         {!data ? (
-          <Note>{error ? <ErrorText>{error}</ErrorText> : "Loading…"}</Note>
+          error ? <Note><ErrorText>{error}</ErrorText></Note> : <Bones className="px-4 py-3" />
         ) : data.state !== "lines" ? (
           (data.state !== "same" || data.runs === null) && <Note>{{ ...NOT_SHOWN, ...SAY }[data.state]}</Note>
         ) : (

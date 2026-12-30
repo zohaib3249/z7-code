@@ -19,8 +19,10 @@ function spotIn(area: HTMLElement): SpotIn | null {
 }
 
 /** Follows new text only while the user is at the bottom. */
-export function Scroller({ asking, working, waitsFor, older, cut = false, live = true, spot = null, onSpot, children }: { asking: boolean; working: boolean; waitsFor?: readonly string[] | undefined; older: (() => Promise<void>) | null; /** Older ones are not kept on this device. */ cut?: boolean; /** What is shown is so now. */ live?: boolean; /** Where it was read last time; only looked at when it opens. */ spot?: SpotIn | null; /** Null = at the newest message. */ onSpot?: (at: SpotIn | null) => void; children: ReactNode }) {
+export function Scroller({ asking, working, waitsFor, older, cut = false, rest = false, hidden = false, live = true, spot = null, onSpot, children }: { asking: boolean; working: boolean; waitsFor?: readonly string[] | undefined; older: (() => Promise<void>) | null; /** Older ones are not kept on this device. */ cut?: boolean; /** They are on their way by themselves. */ rest?: boolean | undefined; /** `older` only has to draw them. */ hidden?: boolean; /** What is shown is so now. */ live?: boolean; /** Where it was read last time; only looked at when it opens. */ spot?: SpotIn | null; /** Null = at the newest message. */ onSpot?: (at: SpotIn | null) => void; children: ReactNode }) {
   const who = useWho();
+  /** Nothing comes in above any more, but for what the user scrolls to. */
+  const settled = live && !rest;
   const [area, setArea] = useState<HTMLDivElement | null>(null);
   const [content, setContent] = useState<HTMLDivElement | null>(null);
   const [mark, setMark] = useState<HTMLDivElement | null>(null);
@@ -44,14 +46,16 @@ export function Scroller({ asking, working, waitsFor, older, cut = false, live =
   said.current = onSpot;
   const note = useCallback(() => {
     if (!area || area.clientHeight === 0) return;
-    if (!live && (isPinned.current || pinned.current === null)) {
+    if (!settled && (isPinned.current || pinned.current === null)) {
       pinned.current = following.current ? null : spotIn(area);
       isPinned.current = pinned.current !== null;
     }
     clearTimeout(saving.current);
     saving.current = setTimeout(() => said.current?.(following.current ? null : spotIn(area)), 200);
-  }, [area, live]);
+  }, [area, settled]);
   useEffect(() => () => clearTimeout(saving.current), []);
+  /** The message being read was put back in this very drawing. */
+  const placed = useRef(false);
   // What is new came in above or below; the message being read stays where it is.
   useLayoutEffect(() => {
     const at = pinned.current;
@@ -61,11 +65,11 @@ export function Scroller({ asking, working, waitsFor, older, cut = false, live =
     const el = area.querySelector<HTMLElement>(`[data-item="${CSS.escape(at.item)}"]`);
     if (el && area.clientHeight > 0) {
       following.current = false;
-      isPinned.current = true;
+      isPinned.current = placed.current = true;
       area.scrollTop += el.getBoundingClientRect().top - area.getBoundingClientRect().top - at.top;
       look();
     }
-    if (!live) return;
+    if (!settled) return;
     pinned.current = null;
     isPinned.current = false;
     requestAnimationFrame(() => (area.style.overflowAnchor = ""));
@@ -115,16 +119,18 @@ export function Scroller({ asking, working, waitsFor, older, cut = false, live =
   // What is on the screen stays where it is, also when the user went on scrolling meanwhile.
   useLayoutEffect(() => {
     const was = held.current;
+    const isPlaced = placed.current;
+    placed.current = false;
     if (!was || !area) return;
     const grown = was.first?.isConnected ? was.first.offsetTop - was.top : area.scrollHeight - was.height;
     if (grown <= 0) return;
     held.current = null;
-    area.scrollTop += grown;
+    if (!isPlaced) area.scrollTop += grown;
   });
   // Near the top the next ones come by themselves. A new watcher after each load says again if it is still near.
   const load = useRef(loadOlder);
   load.current = loadOlder;
-  const canLoad = live && older !== null && loading.phase === "ready" && loading.error === null;
+  const canLoad = (hidden ? live : settled) && older !== null && loading.phase === "ready" && loading.error === null;
   useEffect(() => {
     if (!area || !mark || !canLoad) return;
     const watcher = new IntersectionObserver(([e]) => e?.isIntersecting && void load.current(), { root: area, rootMargin: "800px 0px 0px 0px" });

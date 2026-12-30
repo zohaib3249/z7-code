@@ -75,12 +75,8 @@ export function useThread(client: WsClient, threadId: string): ThreadState & { l
     };
   }, [client, threadId]);
   const state = useSyncExternalStore(store.onChange, store.getState);
-  const older = useCallback(async () => {
-    const cursor = store.getState().data?.cursor;
-    if (cursor) store.addOlder(cursor, await client.request("thread.history", { threadId, cursor }));
-  }, [client, threadId, store]);
   const connected = useConnection(client) === "open";
-  return { ...state, live: connected && state.status === "live", older };
+  return { ...state, live: connected && state.status === "live", older: store.older };
 }
 
 export function useConnection(client: WsClient): ConnectionStatus {
@@ -156,10 +152,17 @@ export function useOnce() {
 }
 
 /** What is around a chat: the last answer shows at once while a new one is asked for. Never for what is filled in or confirmed from it. */
-const AGAIN: ReadonlySet<MethodName> = new Set<MethodName>(["agents.list", "artifacts.list", "auto.get", "automations.needs", "checklist.counts", "checklist.get", "clone.get", "comments.list", "helpers.list", "inbox.feed", "limits.get", "providers.list", "pull.get", "pull.list", "pull.one", "repos.list", "thread.has", "thread.money", "thread.usage", "ticket.chats", "ticket.of", "workflows.get", "workflows.run", "workflows.runs"]);
+const AGAIN: ReadonlySet<MethodName> = new Set<MethodName>(["agents.list", "agreed.get", "artifacts.list", "artifacts.writing", "auto.get", "automations.needs", "changes.file", "changes.get", "checklist.counts", "checklist.get", "clone.get", "code.commitFiles", "code.log", "code.review", "code.reviewFile", "code.state", "comments.list", "helpers.get", "helpers.list", "inbox.feed", "later.list", "limits.chat", "limits.get", "memory.ofChat", "plans.get", "preview.has", "providers.list", "pull.changes", "pull.commits", "pull.file", "pull.get", "pull.list", "pull.one", "pull.revisions", "repos.list", "reviews.file", "terminal.list", "thread.context", "thread.has", "thread.money", "thread.usage", "ticket.chats", "ticket.of", "tools.calls", "workflows.get", "workflows.run", "workflows.runs"]);
 const answers = new Map<string, unknown>();
 /** The left list, and what stands beside a chat, are drawn from these too: this device keeps the last ones. */
 const LASTING: ReadonlySet<MethodName> = new Set<MethodName>(["auto.get", "checklist.counts", "helpers.list", "pull.get", "repos.list", "thread.has", "ticket.chats"]);
+/** Diffs can be long, so only so many. */
+const MOST_ANSWERS = 200;
+function remember(key: string, data: unknown): void {
+  answers.delete(key);
+  answers.set(key, data);
+  if (answers.size > MOST_ANSWERS) answers.delete(answers.keys().next().value!);
+}
 function lastAnswer(key: string, method: MethodName, params: unknown): unknown {
   if (!answers.has(key) && LASTING.has(method)) answers.set(key, kept.answer(JSON.stringify([method, params])));
   return answers.get(key);
@@ -186,9 +189,7 @@ export function useAnswer<M extends MethodName>(client: WsClient, method: M, par
         if (mine <= answered.current) return;
         answered.current = mine;
         if (AGAIN.has(m)) {
-          answers.delete(key);
-          answers.set(key, data);
-          if (answers.size > 150) answers.delete(answers.keys().next().value!);
+          remember(key, data);
           if (LASTING.has(m)) kept.saveAnswer(JSON.stringify([m, p]), data);
         }
         setState({ data, error: null });
@@ -216,7 +217,8 @@ export type Answers<R> = Readonly<Record<string, { data: R | null; error: string
 export function useAnswers<M extends "code.review" | "changes.get" | "comments.list">(client: WsClient, method: M, threadIds: readonly string[], about: readonly ChangedWhat[]): { of: Answers<MethodResult<M>>; refresh: (threadId?: string) => void } {
   const ids = threadIds.join(" ");
   const topics = about.join(" ");
-  const [of, setOf] = useState<Answers<MethodResult<M>>>({});
+  const keyOf = useCallback((threadId: string) => JSON.stringify([method, { threadId }]), [method]);
+  const [of, setOf] = useState<Answers<MethodResult<M>>>(() => Object.fromEntries(threadIds.flatMap((id) => (answers.has(keyOf(id)) ? [[id, { data: answers.get(keyOf(id)) as MethodResult<M>, error: null }]] : []))));
   const latest = useRef(new Map<string, number>());
   const answered = useRef(new Map<string, number>());
   const connected = useConnection(client) === "open";
@@ -229,12 +231,13 @@ export function useAnswers<M extends "code.review" | "changes.get" | "comments.l
         (data) => {
           if (mine <= (answered.current.get(threadId) ?? 0)) return;
           answered.current.set(threadId, mine);
+          remember(keyOf(threadId), data);
           put(() => ({ data, error: null }));
         },
         (err: unknown) => mine === latest.current.get(threadId) && put(({ data }) => ({ data, error: plainError(err) })),
       );
     }
-  }, [client, method, ids]);
+  }, [client, method, ids, keyOf]);
   useEffect(() => {
     if (!connected) return;
     const all = () => refresh();

@@ -11,7 +11,7 @@ import { filesText, inRepos } from "../../logic/review.ts";
 import { chatHref, type DiffOf } from "../../logic/route.ts";
 import { useWho } from "../../logic/who.ts";
 import type { WsClient } from "../../rpc/socket.ts";
-import { Blank, Button, ErrorText, IconButton, Link } from "../bits.tsx";
+import { Blank, Bones, Button, ErrorText, IconButton, Link } from "../bits.tsx";
 import { Row } from "../code/Commits.tsx";
 import { FileKind } from "../code/FileKind.tsx";
 import { useAction, useAnswer, useAnswers, useConnection } from "../hooks.ts";
@@ -223,7 +223,7 @@ function WholeBranch({ client, many, repos, whole, open, tabs, notices, toAgent,
         )}
       </Bar>
       {!many && !own.list ? (
-        <Blank title="Loading…" />
+        <Bones lines={6} className="px-5 py-5" />
       ) : (
         <>
           {!many && !whole && notices(own.id)}
@@ -383,7 +383,7 @@ function Diff({ client, threadId, version, file, comments }: { client: WsClient;
     const at = placeComments(lines, [{ ...sideOf(on)!, id: "", path: "", code: on.text, text: "" }]).keys().next().value!;
     setWriting(at);
   }, [lines, on]);
-  if (!data) return <p className="border-b border-line px-4 py-3 text-quiet">{error ? <ErrorText>{error}</ErrorText> : "Loading…"}</p>;
+  if (!data) return <div className="border-b border-line px-4 py-3">{error ? <ErrorText>{error}</ErrorText> : <Bones />}</div>;
   if (data.state !== "lines") return <p className="border-b border-line px-4 py-3 text-sm text-quiet">{NOT_SHOWN[data.state]}</p>;
   const stop = () => {
     setOn(null);

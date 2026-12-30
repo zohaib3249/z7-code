@@ -4,7 +4,7 @@ import { PROVIDERS, type ProviderId } from "../../../../shared/providers.ts";
 import { askedText, level, longText, markKey, percentText, resetText, shortName, shownWindows, type Level } from "../../logic/limits.ts";
 import { HREF } from "../../logic/route.ts";
 import type { WsClient } from "../../rpc/socket.ts";
-import { ErrorText, IconButton, Link } from "../bits.tsx";
+import { Bones, ErrorText, IconButton, Link } from "../bits.tsx";
 import { useAction, useAnswer, useNow } from "../hooks.ts";
 import { Mark } from "../Mark.tsx";
 import { Above } from "./Above.tsx";
@@ -89,7 +89,7 @@ const Meter = ({ w, className }: { w: ClaudeWindow; className: string }) => (
 export function More({ client, provider, of, now, page = false }: { client: WsClient; provider: ProviderId; of: Whose; now: number; page?: boolean }) {
   const { data, view, again, error, busy } = useLimits(client, provider, of);
   const saved = useAnswer(client, "settings.get", {}, ["settings"]).data;
-  if (!data) return error ? <ErrorText>{error}</ErrorText> : <p className="text-quiet">Loading…</p>;
+  if (!data) return error ? <ErrorText>{error}</ErrorText> : <Bones />;
   const name = PROVIDERS[provider];
   const asked = askedText(data.windows.find((w) => w.at !== "")?.at, data.asking, now, name);
   return (

@@ -9,7 +9,7 @@ import { isActive, timeline } from "../../logic/timeline.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
 import { OfChat } from "../artifacts/Card.tsx";
-import { ErrorText, Link, Menu } from "../bits.tsx";
+import { Bones, ErrorText, Link, Menu } from "../bits.tsx";
 import { goTo, useAction, useMarkText, useThread } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { PART, TONE } from "./AgentGraph.tsx";
@@ -18,6 +18,7 @@ import { TextPicture } from "../Pictures.tsx";
 import { AskCard } from "./AskCard.tsx";
 import { QuestionCard } from "./QuestionCard.tsx";
 import { Rows } from "./Rows.tsx";
+import { useNewest } from "./newest.ts";
 import { Scroller } from "./Scroller.tsx";
 import { Write } from "./Write.tsx";
 
@@ -27,7 +28,7 @@ type Show = (patch: Partial<ChatView>) => void;
 export function OfPart({ client, threadId, children }: { client: WsClient; threadId: string; children: (data: ThreadData, older: (() => Promise<void>) | null, live: boolean) => ReactNode }) {
   const { status, message, data, older, live } = useThread(client, threadId);
   if (data) return children(data, data.cursor === null ? null : older, live);
-  return <div className="px-5 py-4">{status === "gone" || status === "error" ? <ErrorText>{message}</ErrorText> : <p className="text-quiet">Loading…</p>}</div>;
+  return <div className="px-5 py-4">{status === "gone" || status === "error" ? <ErrorText>{message}</ErrorText> : <Bones />}</div>;
 }
 
 /** Where something of a part opens: beside the main chat where that has a place for it, else in the part's own chat. */
@@ -43,6 +44,7 @@ export function showIn(threadId: string, show: Show): Show {
 export function PartView({ client, data, older, part, connected, draft, focus, show }: { client: WsClient; data: ThreadData; older: (() => Promise<void>) | null; part: PartLine; connected: boolean; draft: ChatDraft; focus: boolean; show: Show }) {
   const { thread, runs } = data;
   const rows = useMemo(() => timeline(data.items, data.runs, data.checkpoints), [data]);
+  const drawn = useNewest(rows, older);
   const running = runs.find(isActive);
   const textOf = useMarkText();
   const mark = chatMark(thread);
@@ -69,10 +71,10 @@ export function PartView({ client, data, older, part, connected, draft, focus, s
         </div>
         <p className="text-quiet [overflow-wrap:anywhere]">{part.title}</p>
       </header>
-      <Scroller asking={running?.status === "waiting"} working={running !== undefined} waitsFor={thread.waitsFor} older={older} cut={data.cut === true} live={connected}>
+      <Scroller asking={running?.status === "waiting"} working={running !== undefined} waitsFor={thread.waitsFor} older={drawn.older} hidden={drawn.hidden} cut={data.cut === true} rest={data.rest} live={connected}>
         <OpenPath value={thread.worktreePath === null ? null : opener}>
           <OfChat client={client} threadId={thread.id} peek={false} open={(artifact) => inPart({ tab: "artifacts", artifact, version: null })}>
-            <Rows client={client} rows={rows} data={data} connected={connected} clone={null} takeBack={null} onOpenPull={() => inPart({ tab: "pull" })} onOpenChanges={() => inPart({ tab: "changes" })} onOpenPlan={(plan) => inPart({ tab: "plan", plan })} onOpenAgent={(agent) => inPart({ tab: "agents", agent })} />
+            <Rows client={client} rows={drawn.rows} data={data} connected={connected} clone={null} takeBack={null} onOpenPull={() => inPart({ tab: "pull" })} onOpenChanges={() => inPart({ tab: "changes" })} onOpenPlan={(plan) => inPart({ tab: "plan", plan })} onOpenAgent={(agent) => inPart({ tab: "agents", agent })} />
           </OfChat>
         </OpenPath>
       </Scroller>

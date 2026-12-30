@@ -86,7 +86,7 @@ export function openThreadSub(
       ? decideThreadResume({ afterSeq, high, stats: afterSeq === undefined ? null : store.replayStats(threadId, afterSeq, high) })
       : ({ mode: "snapshot" } as const);
     if (plan.mode === "snapshot") {
-      const snap = store.getSnapshot(threadId, { window: false }); // the whole chat; only what is still in Claude's own file comes in pages
+      const snap = store.openSnapshot(threadId); // of a long chat its newest messages; the page asks for the others with thread.history
       if (!snap) {
         end("not-found", THREAD_NOT_FOUND_MESSAGE);
         return { close };

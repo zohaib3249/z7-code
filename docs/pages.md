@@ -54,6 +54,9 @@ a refresh button that says how old the list is; Inbox count, automations on, Ski
 - The search field takes the address of a repo on GitHub too, also of one that is in none of the accounts: a click starts a chat in it and
   the first chat gets the repo.
 - Older messages of a chat come by themselves near the top; what is on the screen stays where it is.
+- A chat opens in parts: grey lines at once, then its newest messages (`openSnapshot`: 120 of the main agent and whatever is not finished),
+  then all others in parts of 800 steps (`thread.history`, `ThreadStore.fill`). Only the newest 40 rows are drawn, 60 more each time the user
+  comes near the top (`useNewest`). What stands beside the chat asks for itself at the same time and keeps its last answer (`AGAIN` in `hooks.ts`).
 - "3 of 7" beside a chat while points of its checklist are open; a click opens the chat with it. All done = gone.
 - Edge: same repo name in two accounts (show the owner); repo folder moved or deleted (say so, offer to find it or
   remove it from the list; never delete chats silently); two clones of one repo; 500 repos (the list stays quick);

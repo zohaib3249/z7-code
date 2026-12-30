@@ -5,7 +5,7 @@ import { Highlighted } from "../../logic/highlight.ts";
 import { type Block, blocksOf } from "../../logic/output.ts";
 import { OpenPath, pathInText } from "../../logic/paths.ts";
 import { inputParts, outputNote, visible } from "../../logic/tools.ts";
-import { ErrorText, Exact } from "../bits.tsx";
+import { Bones, ErrorText, Exact } from "../bits.tsx";
 import { type Picture, Pictures } from "../Pictures.tsx";
 import { Coloured } from "./Coloured.tsx";
 
@@ -24,7 +24,7 @@ export function InAndOut({ item, load, ...rest }: { item: Item<ToolPayload>; /**
   }, [item, more, load]);
   if (!more) return <Whole item={item} {...rest} />;
   if (whole) return <Whole item={whole} {...rest} />;
-  return error ? <ErrorText>{error}</ErrorText> : <p className="text-quiet">Loading…</p>;
+  return error ? <ErrorText>{error}</ErrorText> : <Bones />;
 }
 
 function Whole({ item, folder, page }: { item: Item<ToolPayload>; folder: string | null; /** Shows Markdown. */ page: (text: string) => ReactNode }) {

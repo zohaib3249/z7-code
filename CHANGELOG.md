@@ -12,7 +12,7 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
-- **Long chats open faster.** A chat with many agents sent all they ever read to the page before it showed anything. Now that comes when you open a step. What is sent is also packed, so a phone waits much less.
+- **Chats open at once.** The newest messages come first and the older ones right behind them; until then you see where everything will stand. Changes, agents and the other parts beside the chat load on their own and no longer wait for it. Going back to a chat shows it as you left it, with what is new put in quietly. What agents read comes when you open a step.
 - **Sign out of Tailscale.** The button stands right under the switch for your devices, also while it is off.
 - **Stopped agents go on.** An agent that was stopped, or was done, goes on with everything it knew instead of a new one starting from nothing. This also works for agents you stopped before.
 - **The agent graph connects them.** An agent that goes on hangs under what it did before.

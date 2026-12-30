@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { AgreedRow, MethodResult } from "../../../../shared/protocol.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
-import { Button, ErrorText, Link } from "../bits.tsx";
+import { Bones, Button, ErrorText, Link } from "../bits.tsx";
 import { useAction, useAnswer } from "../hooks.ts";
 import { Options } from "./QuestionCard.tsx";
 import { EVERY_REPO, fromDecision, type MemoryPlace } from "../../logic/memory.ts";
@@ -29,7 +29,7 @@ export function Decisions({ client, data, connected }: { client: WsClient; data:
   const [changing, setChanging] = useState<string | null>(null);
   const memory = useAnswer(client, "memory.ofChat", { threadId: thread.id }, ["memory"]);
   const [keeping, setKeeping] = useState<{ topic: string; text: string } | null>(null);
-  if (!agreed.data) return <div className="px-5 py-4 text-quiet">{agreed.error ? <ErrorText>{agreed.error}</ErrorText> : "Loading…"}</div>;
+  if (!agreed.data) return <div className="px-5 py-4 text-quiet">{agreed.error ? <ErrorText>{agreed.error}</ErrorText> : <Bones />}</div>;
   const { rows, leftOut } = agreed.data;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="region" aria-label="Memory">

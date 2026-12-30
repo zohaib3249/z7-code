@@ -1,6 +1,7 @@
 import { registerApiModelMethods } from "../providers/api/methods.ts";
 import { isProvider } from "../providers/install.ts";
 import { addedTo } from "../chats/attachments.ts";
+import { shortStep } from "../chats/short.ts";
 import { threadUsage } from "../chats/usage.ts";
 import { type AutoStop, STOPS } from "../../../shared/auto.ts";
 import type { ChatFrom, ChatStart, LineComment, RepoName, TextQuery } from "../../../shared/work.ts";
@@ -268,10 +269,14 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
   });
   registry.register("thread.history", async (params) => {
     const { threadId, cursor } = fields(params);
-    const page = store.getOlderItems(text(threadId), text(cursor));
+    const read = () => {
+      const page = store.restBefore(text(threadId), text(cursor));
+      return { ...page, items: page.items.map(shortStep) };
+    };
+    const page = read();
     if (page.items.length > 0 || !work.sessions.hasOlder(text(threadId))) return page;
     await work.sessions.loadOlder(text(threadId));
-    return store.getOlderItems(text(threadId), text(cursor));
+    return read();
   });
   registry.register("sessions.list", (params) => {
     const { projectId } = fields(params);

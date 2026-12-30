@@ -322,6 +322,8 @@ export interface StreamingText {
 /** What a thread subscription sends when it opens. */
 export interface OpenThreadSnapshot extends ThreadSnapshot {
   streaming: StreamingText[];
+  /** Only its newest messages came along; the page asks for the others right after, from `historyCursor` on. */
+  rest: boolean;
 }
 
 /** One page of older items, before a `historyCursor`. */
@@ -330,6 +332,8 @@ export interface HistoryPage {
   runs: Run[];
   hasMoreHistory: boolean;
   historyCursor: string | null;
+  /** What is older is stored here too, so it comes without reading Claude's own file. */
+  rest: boolean;
 }
 
 /** Sidebar rows: live projects and live (not deleted) threads, archived ones included. */

@@ -130,6 +130,20 @@ export function Brand() {
   );
 }
 
+const WIDTHS = ["w-11/12", "w-3/4", "w-5/6", "w-2/3", "w-1/2"];
+/** Grey lines where something is on its way. Without a connection nothing is, and that is said. */
+export function Bones({ lines = 4, className = "" }: { lines?: number; className?: string }) {
+  if (use(Past)) return <p className={`animate-late text-sm text-quiet ${className}`}>This shows when Z7 Code is connected.</p>;
+  return (
+    <div role="status" className={`flex w-full animate-late flex-col gap-3 ${className}`}>
+      <span className="sr-only">Loading…</span>
+      {Array.from({ length: lines }, (_, i) => (
+        <span key={i} aria-hidden="true" className={`h-3 rounded bg-raised motion-safe:animate-pulse ${WIDTHS[i % WIDTHS.length]}`} />
+      ))}
+    </div>
+  );
+}
+
 /** For a whole empty area. */
 export function Blank({ title, children }: { title: string; children?: ReactNode }) {
   // Without a connection nothing is on its way.

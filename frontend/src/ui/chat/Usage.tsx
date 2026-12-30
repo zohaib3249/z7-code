@@ -6,7 +6,7 @@ import { chatViewHref, readChatView } from "../../logic/route.ts";
 import { costText, fromMemory, modelName, short, tokensText, usedText } from "../../logic/tokens.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
-import { Dialog, ErrorText, Link } from "../bits.tsx";
+import { Bones, Dialog, ErrorText, Link } from "../bits.tsx";
 import { useAnswer } from "../hooks.ts";
 
 const dollars = (n: number) => `$${n < 0.995 && n > 0 ? n.toFixed(2) : n.toFixed(n % 1 === 0 ? 0 : 2)}`;
@@ -55,7 +55,7 @@ function UsageDialog({ client, threadId, onClose }: { client: WsClient; threadId
   const { data, error } = useAnswer(client, "thread.usage", { threadId }, []);
   return (
     <Dialog title="What this chat used" onClose={onClose} className="w-[min(46rem,94vw)]!">
-      <div className="flex flex-col gap-6 overflow-y-auto px-4 pt-3 pb-5">{data ? <Shown threadId={threadId} usage={data} /> : error ? <ErrorText>{error}</ErrorText> : <p className="text-quiet">Loading…</p>}</div>
+      <div className="flex flex-col gap-6 overflow-y-auto px-4 pt-3 pb-5">{data ? <Shown threadId={threadId} usage={data} /> : error ? <ErrorText>{error}</ErrorText> : <Bones />}</div>
     </Dialog>
   );
 }

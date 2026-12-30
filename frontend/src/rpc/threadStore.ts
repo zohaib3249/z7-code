@@ -13,6 +13,8 @@ export interface ThreadData {
   cursor: string | null;
   /** This device kept only the newest messages. */
   cut?: true;
+  /** The older ones are on their way by themselves. */
+  rest?: true | undefined;
 }
 
 export interface ThreadState {
@@ -53,9 +55,15 @@ export class ThreadStore {
   private held: Frame[] | null = [];
   private readonly listeners = new Set<() => void>();
   private readonly sub: SubHandle;
+  private readonly ask: (cursor: string) => Promise<HistoryPage>;
+  /** The page of older messages that is on its way. */
+  private coming: { cursor: string; done: Promise<void> } | null = null;
+  private filling = false;
+  private closed = false;
 
-  constructor(client: Pick<WsClient, "subscribe">, threadId: string, kept: Held<ThreadData> | null = null) {
+  constructor(client: Pick<WsClient, "subscribe" | "request">, threadId: string, kept: Held<ThreadData> | null = null) {
     this.show(kept);
+    this.ask = (cursor) => client.request("thread.history", { threadId, cursor });
     this.sub = client.subscribe({ topic: "thread", threadId }, { cursor: (boot) => (this.boot === boot ? this.lastSeq : undefined), onStart: (boot) => this.start(boot), onFrame: (f) => this.onFrame(f) });
   }
 
@@ -72,15 +80,57 @@ export class ThreadStore {
     return () => this.listeners.delete(listener);
   };
 
-  /** Put older messages in front. `cursor` = what they were asked with: after a reconnect they no longer fit. */
-  addOlder(cursor: string, page: HistoryPage): void {
+  /** The next older messages. Asked for twice, they come once. */
+  older = (): Promise<void> => {
+    const cursor = this.state.data?.cursor;
+    if (cursor == null) return Promise.resolve();
+    if (this.coming?.cursor === cursor) return this.coming.done;
+    const done = this.ask(cursor)
+      .then((page) => this.addOlder(cursor, page))
+      .finally(() => {
+        if (this.coming?.done === done) this.coming = null;
+      });
+    this.coming = { cursor, done };
+    return done;
+  };
+
+  /** A long chat opens with its newest messages, and the others come right behind, part by part. */
+  private async fill(): Promise<void> {
+    if (this.filling) return;
+    this.filling = true;
+    try {
+      while (!this.closed && this.state.status === "live" && this.state.data?.rest) await this.older();
+    } catch {
+      // They come when the user scrolls up, or after the next connection.
+      const { data } = this.state;
+      if (data) this.set({ data: { ...data, rest: undefined } });
+      this.missing = true;
+    } finally {
+      this.filling = false;
+    }
+  }
+  /** `fill` was cut off. */
+  private missing = false;
+
+  /** Puts older messages in. `cursor` = what they were asked with: after a reconnect they no longer fit. */
+  private addOlder(cursor: string, page: HistoryPage): void {
     const { data } = this.state;
     if (data?.cursor !== cursor) return;
-    const known = new Set(data.runs.map((r) => r.id));
-    this.set({ data: { ...data, items: [...page.items, ...data.items], runs: [...page.runs.filter((r) => !known.has(r.id)), ...data.runs], cursor: page.historyCursor } });
+    const [runs, items] = [new Set(data.runs.map((r) => r.id)), new Set(data.items.map((i) => i.id))];
+    this.set({
+      data: {
+        ...data,
+        // What is here already was kept up to date.
+        items: [...page.items.filter((i) => !items.has(i.id)), ...data.items].sort((a, b) => a.position - b.position),
+        runs: [...page.runs.filter((r) => !runs.has(r.id)), ...data.runs].sort((a, b) => a.ordinal - b.ordinal),
+        cursor: page.historyCursor,
+        rest: page.rest || undefined,
+      },
+    });
   }
 
   close(): void {
+    this.closed = true;
     this.sub.close();
     this.listeners.clear();
   }
@@ -143,7 +193,12 @@ export class ThreadStore {
     }
     if (through !== undefined) this.boot = this.starting;
     this.lastSeq = through === undefined ? seq : Math.max(seq ?? 0, through);
+    if (through !== undefined && this.missing) {
+      this.missing = false;
+      if (data?.cursor != null) data = { ...data, rest: true };
+    }
     this.set({ status: "live", message: null, data });
+    if (data?.rest) void this.fill();
   }
 
   private end(message: string): void {
@@ -157,9 +212,9 @@ export class ThreadStore {
   }
 }
 
-function fromSnapshot({ thread, runs, items, checkpoints, streaming, historyCursor }: OpenThreadSnapshot): ThreadData {
+function fromSnapshot({ thread, runs, items, checkpoints, streaming, historyCursor, rest }: OpenThreadSnapshot): ThreadData {
   const texts = new Map(streaming.map((s) => [s.id, s.text]));
-  return { thread, runs, items: items.map((i) => (texts.has(i.id) ? { ...i, text: texts.get(i.id)! } : i)), checkpoints, cursor: historyCursor };
+  return { thread, runs, items: items.map((i) => (texts.has(i.id) ? { ...i, text: texts.get(i.id)! } : i)), checkpoints, cursor: historyCursor, ...(rest ? { rest: true as const } : {}) };
 }
 
 function reduce(data: ThreadData, e: DomainEvent): ThreadData {

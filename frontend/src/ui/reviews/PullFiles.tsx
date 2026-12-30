@@ -4,7 +4,7 @@ import { coloured, gapText, type Piece } from "../../logic/diffColours.ts";
 import { inTreeOrder } from "../../logic/fileTree.ts";
 import { many } from "../../logic/pull.ts";
 import { codeAt, placeOf, placeWords, rowOf, rowsOf, type Spot, startsOpen, threads } from "../../logic/reviews.ts";
-import { Button, ErrorText, IconButton } from "../bits.tsx";
+import { Bones, Button, ErrorText, IconButton } from "../bits.tsx";
 import { PlusMinus } from "../chat/Changed.tsx";
 import { ChangedTree } from "../chat/ChangedTree.tsx";
 import { Line, NOT_SHOWN } from "../chat/Changes.tsx";
@@ -87,7 +87,7 @@ export function PullFiles({ spot, above, ...shared }: Shared & { spot: Spot; abo
         <Button onClick={again}>Try again</Button>
       </div>
     ) : (
-      <p className="py-6 text-center text-quiet">Loading the changes…</p>
+      <Bones lines={6} className="py-4" />
     );
   }
   const { files } = shown;
@@ -263,7 +263,7 @@ function Lines({ file, talks, drafts, found, to, look, review, author, closed, o
         <Button onClick={refresh}>Try again</Button>
       </div>
     ) : (
-      <p className="px-4 py-3 text-sm text-quiet">Loading…</p>
+      <Bones className="px-4 py-3" />
     );
   }
   if (data.state !== "lines") {

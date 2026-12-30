@@ -90,7 +90,7 @@ export function smallChat({ boot, seq, data }: Held<ThreadData>): Held<ThreadDat
     changed ||= s.changed;
   }
   if (items.length === 0 && data.items.length > 0) return null;
-  const cut = items.length < data.items.length;
+  const cut = items.length < data.items.length || data.rest === true;
   const seen = new Set(items.map((i) => i.runId));
   // An answer that goes on or waits is shown also without its messages.
   const runs = cut ? data.runs.filter((r) => seen.has(r.id) || r.completedAt === null) : data.runs;

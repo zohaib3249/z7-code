@@ -19,7 +19,7 @@ import { isLive } from "../../logic/auto.ts";
 import { SwitchCard } from "./SwitchCard.tsx";
 import { AutoAsk, AutoBar, HaltButton, HaltError, PauseButton } from "../auto/InChat.tsx";
 import { OfChat, WritingCards } from "../artifacts/Card.tsx";
-import { Blank, Button, ErrorText, IconButton, Link, Menu, type MenuItem } from "../bits.tsx";
+import { Blank, Bones, Button, ErrorText, IconButton, Link, Menu, type MenuItem } from "../bits.tsx";
 import { goTo, Past, useAction, useAnswer, useConnection, useQuery, useThread, useWidth } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { loadEditor } from "../code/editor.ts";
@@ -34,6 +34,7 @@ import { Beside } from "./Beside.tsx";
 import { SidePanel } from "./SidePanel.tsx";
 import { ConnectDialog } from "./ConnectDialog.tsx";
 import { useJump } from "./jump.ts";
+import { useNewest } from "./newest.ts";
 import { ConnectRepo, JumpTo, Rows } from "./Rows.tsx";
 import { Scroller } from "./Scroller.tsx";
 import { Write } from "./Write.tsx";
@@ -82,8 +83,10 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   /** What is shown is so now, so it can be pressed. */
   const connected = live;
   const query = useQuery();
+  /** The list on the left knows the chat before its messages are here, so nothing beside it has to wait for them. */
+  const head = data?.thread ?? threads.find((t) => t.id === threadId) ?? null;
   /** No repo: only the conversation, what Claude made to look at, and what it was given. */
-  const plain = (data?.thread.projectId ?? repoId) === WITHOUT_REPO;
+  const plain = (head?.projectId ?? repoId) === WITHOUT_REPO;
   const place = useMemo(() => {
     const at = readChatView(query);
     return !plain || parts.length > 0 ? at : { ...at, page: "agent" as const };
@@ -95,8 +98,10 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
     goTo(chatViewHref(threadId, { ...readChatView(location.search), ...(closes ? { term: null } : {}), ...patch }), { replace: true });
   }, [threadId]);
   const isCode = place.page === "code";
-  const hasCode = data !== null && (!plain || parts.length > 0);
-  useEffect(() => (hasCode ? inSpareTime(CodePage.load, loadEditor) : undefined), [hasCode]);
+  const hasCode = head !== null && (!plain || parts.length > 0);
+  const isRead = data !== null && !data.rest;
+  // The messages go first.
+  useEffect(() => (hasCode && isRead ? inSpareTime(CodePage.load, loadEditor) : undefined), [hasCode, isRead]);
   /** Once looked at, both stay as they are while the other is on the screen. */
   const [codeSeen, setCodeSeen] = useState(isCode);
   if (isCode && !codeSeen) setCodeSeen(true);
@@ -126,7 +131,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   const wide = width >= TWO_FIT;
   const narrow = width < ONE_ROW;
   oneThing.current = narrow;
-  const projectId = data?.thread.projectId;
+  const projectId = head?.projectId;
   // The page asks before the chat is there; "" is no repo.
   const clone = useAnswer(client, "clone.get", { projectId: projectId ?? "-" }, ["clones", "repos"]).data?.clone ?? null;
   const autoAnswer = useAnswer(client, "auto.get", { threadId }, ["auto", "plans", "decisions"]);
@@ -134,16 +139,18 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   const round = auto?.round ?? null;
   const rows = useMemo(() => (data ? timeline(data.items, data.runs, data.checkpoints) : []), [data]);
   const to = place.msg ?? null;
+  const [spotAt] = useState(to === null ? (spot?.item ?? null) : null);
+  const drawn = useNewest(rows, data === null || data.cursor === null ? null : older, to ?? spotAt);
   const keepSpot = useCallback((at: Omit<Spot, "chat"> | null) => kept.saveSpot(threadId, at), [threadId]);
   useJump({ to, box, data, older, done: useCallback(() => show({ msg: null }), [show]) });
-  const ownBranch = data ? (data.thread.branch ?? (data.thread.workspaceKind === "existing" ? data.thread.baseRef : null)) : null;
+  const ownBranch = head ? (head.branch ?? (head.workspaceKind === "existing" ? head.baseRef : null)) : null;
   const places = useMemo(() => placesOf(plain ? null : { threadId, repo: name, branch: ownBranch }, parts), [plain, threadId, name, ownBranch, parts]);
   /** The repo that Changes, Code and the terminal are about. */
   const here = places.find((p) => p.threadId === place.part) ?? places[0];
   const pulls = usePulls(client, parts.length === 0 ? [] : places.filter(hasGit).map((p) => p.threadId), place.tab === "pull");
   const pullWords = usePullWords(client, hasCode ? threadId : null);
   const changes = useAnswer(client, "changes.get", hasCode && here ? { threadId: here.threadId } : null, ["files"]);
-  const page = useAnswer(client, "preview.has", data !== null && !plain ? { threadId } : null, ["preview", "files"]).data?.page;
+  const page = useAnswer(client, "preview.has", head !== null && !plain ? { threadId } : null, ["preview", "files"]).data?.page;
   const flowsOf = here && hasGit(here) ? (here.part?.projectId ?? projectId) : undefined;
   const flows = useAnswer(client, "workflows.get", flowsOf === undefined ? null : { projectId: flowsOf, ...(here?.branch ? { branch: here.branch } : {}) }, ["workflows", "files"]).data;
   const has = useAnswer(client, "thread.has", { threadId }, ["plans", "checklist", "artifacts", "writing", "tickets", "decisions", "memory"]);
@@ -233,7 +240,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
     return (
       <>
         {top}
-        <Blank title={open ? "Loading…" : "Connecting…"} />
+        {open ? <Coming name={name} title={head?.title ?? ""} branch={ownBranch} wide={wide && place.view !== "chat" && (place.view !== null || wasTab.current !== null)} /> : <Blank title="Connecting…" />}
       </>
     );
 
@@ -444,13 +451,13 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
       )}
       <div className={`${isCode || termAlone ? "hidden" : "flex"} min-h-0 flex-1`}>
         <section aria-label="Chat" className={`${view === "side" ? "hidden" : "flex"} min-w-0 flex-1 flex-col`}>
-          <Scroller asking={running?.status === "waiting"} working={running !== undefined} waitsFor={thread.waitsFor} older={data.cursor === null ? null : older} cut={data.cut === true} live={live} spot={to === null ? spot : null} onSpot={keepSpot}>
+          <Scroller asking={running?.status === "waiting"} working={running !== undefined} waitsFor={thread.waitsFor} older={drawn.older} hidden={drawn.hidden} cut={data.cut === true} rest={data.rest} live={live} spot={to === null ? spot : null} onSpot={keepSpot}>
             {rows.length === 0 && runs.length === 0 && <p className="py-12 text-center text-quiet">{plain ? "Nothing here yet. Write the first message." : `Nothing here yet. Tell ${who} what to do in this repo.`}</p>}
             <OpenPath value={plain ? null : opener}>
               <OfChat client={client} threadId={threadId} peek={place.tab === null && wide && place.view !== "chat" && (tab === null || tab === "artifacts" || !filled[tab])} open={(artifact) => show({ tab: "artifacts", artifact, version: null, view: wide ? "both" : "side" })}>
               <ConnectRepo value={connector}>
               <JumpTo value={to}>
-              <Rows client={client} rows={rows} data={data} connected={connected} clone={clone} takeBack={clone && takeBack("Take it back")} onOpenPull={pull} onOpenChanges={() => show({ ...toPart(null), tab: "changes", view: wide ? "both" : "side" })} onOpenAgent={(agent) => show({ tab: "agents", agent, view: wide ? "both" : "side" })} onOpenPlan={(version) => show({ tab: "plan", plan: version === rows.findLast((r) => r.kind === "plan")?.plan.version ? null : version, view: wide ? "both" : "side" })} />
+              <Rows client={client} rows={drawn.rows} data={data} connected={connected} clone={clone} takeBack={clone && takeBack("Take it back")} onOpenPull={pull} onOpenChanges={() => show({ ...toPart(null), tab: "changes", view: wide ? "both" : "side" })} onOpenAgent={(agent) => show({ tab: "agents", agent, view: wide ? "both" : "side" })} onOpenPlan={(version) => show({ tab: "plan", plan: version === rows.findLast((r) => r.kind === "plan")?.plan.version ? null : version, view: wide ? "both" : "side" })} />
               </JumpTo>
               </ConnectRepo>
               <WritingCards />
@@ -487,6 +494,38 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
     </div>
     </Who>
     </Past>
+  );
+}
+
+/** The chat before its messages are here: what is known of it stands, the rest is grey. */
+function Coming({ name, title, branch, wide }: { name: string; title: string; branch: string | null; /** The details stood beside it last time. */ wide: boolean }) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex min-h-11 items-center gap-3 border-b border-line px-3 text-sm">
+        <h1 className="flex min-w-0 shrink-0 items-center gap-1.5">
+          <span className="font-medium">{name}</span>
+          {branch !== null && <span className="max-w-48 truncate font-mono text-xs text-quiet">/ {branch}</span>}
+        </h1>
+        <span className="min-w-0 truncate">{title}</span>
+      </header>
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <div className="mx-auto flex min-h-0 w-full max-w-(--chat-width) flex-1 flex-col justify-end gap-8 overflow-hidden px-5 py-5">
+            <Bones lines={5} />
+            <span aria-hidden="true" className="h-10 w-2/5 shrink-0 animate-late self-end rounded-lg bg-raised" />
+            <Bones lines={4} />
+          </div>
+          <div className="mx-auto w-full max-w-(--chat-width) px-5 pb-4">
+            <div aria-hidden="true" className="h-24 rounded-lg border border-line" />
+          </div>
+        </div>
+        {wide && (
+          <div className="w-[42%] border-l border-line px-5 py-5">
+            <Bones lines={6} />
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 

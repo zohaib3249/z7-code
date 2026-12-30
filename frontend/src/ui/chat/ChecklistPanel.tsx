@@ -5,7 +5,7 @@ import { isActive } from "../../logic/timeline.ts";
 import { useWho } from "../../logic/who.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
-import { Button, ErrorText, IconButton, Menu, TextField } from "../bits.tsx";
+import { Bones, Button, ErrorText, IconButton, Menu, TextField } from "../bits.tsx";
 import { useAction, useAnswer } from "../hooks.ts";
 
 type Change = (change: ChecklistChange) => Promise<boolean>;
@@ -17,7 +17,7 @@ export function ChecklistPanel({ client, data, connected }: { client: WsClient; 
   const list = useAnswer(client, "checklist.get", { threadId }, ["checklist"]);
   const action = useAction({ again: true });
   const [text, setText] = useState("");
-  if (!list.data) return <div className="px-5 py-4 text-quiet">{list.error ? <ErrorText>{list.error}</ErrorText> : "Loading…"}</div>;
+  if (!list.data) return <div className="px-5 py-4 text-quiet">{list.error ? <ErrorText>{list.error}</ErrorText> : <Bones />}</div>;
   const { points, done, total, work } = list.data;
   const live = data.runs.some(isActive);
   const off = !connected || action.phase !== "ready" || data.thread.archivedAt !== null;

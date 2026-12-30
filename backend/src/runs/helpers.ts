@@ -518,7 +518,7 @@ export class HelperDesk {
     for (const n of this.notes(item.id)) {
       if (n.state !== "waits" || n.text === null) continue;
       db.prepare("UPDATE helper_notes SET state = 'passed on' WHERE id = ?").run(n.id);
-      const message = { commandId: `note:${n.id}`, threadId, text: `About what ${fullName(payload)} did (“${payload.task}”): ${n.text}` };
+      const message = { commandId: `note:${n.id}`, threadId, text: `Resume ${fullName(payload)} (“${payload.task}”) with this: ${n.text}` };
       try {
         // The user stopped the whole chat: it waits there for them, and starts nothing.
         if (item.status === "cancelled" && runId !== null && store.getRun(runId)?.stopRequestedAt != null) {
@@ -661,7 +661,7 @@ export class HelperDesk {
       const told = agentId === undefined ? [] : this.messages(threadId, agentId).filter((m) => m.type === "tool_call" && m.status !== "failed" && m.position > h.position && (next === undefined || m.position < next.position) && !answers.has(m.id)).map((m) => ({ text: m.said, read: m.read }));
       const running = h.status === "running";
       const state = running ? ([h.id, title, name].some((x) => asking.has(x)) ? "needs" : "working") : h.status === "cancelled" ? "stopped" : h.status === "failed" ? "failed" : "done";
-      return { id: h.id, parentId: h.parentItemId !== null && known.has(h.parentItemId) ? h.parentItemId : null, askId: askOf.get(h.runId ?? "") ?? "", name, woken: woken === true, before: before?.id ?? null, asked, told, title: who ? fullName(h.payload) : (kinds.get(title) ?? 0) > 1 ? `${title} ${n}` : title, task, model: model ?? tokens?.[0]?.model ?? null, state, ...(state === "working" && h.payload.lastAction?.startsWith(WAITS) ? { waits: true as const } : {}), startedAt: h.createdAt, endedAt: running ? null : (endedAt ?? null), tokens: tokens?.reduce((all, t) => all + t.input + t.output + t.cacheWritten + t.cacheRead, 0) ?? null, dollars, files: [...(files.get(h.id) ?? [])] };
+      return { id: h.id, parentId: h.parentItemId !== null && known.has(h.parentItemId) ? h.parentItemId : null, askId: askOf.get(h.runId ?? "") ?? "", name, woken: woken === true, before: before?.id ?? null, ...(woken && wasRefused(h) ? { refused: true as const } : {}), asked, told, title: who ? fullName(h.payload) : (kinds.get(title) ?? 0) > 1 ? `${title} ${n}` : title, task, model: model ?? tokens?.[0]?.model ?? null, state, ...(state === "working" && h.payload.lastAction?.startsWith(WAITS) ? { waits: true as const } : {}), startedAt: h.createdAt, endedAt: running ? null : (endedAt ?? null), tokens: tokens?.reduce((all, t) => all + t.input + t.output + t.cacheWritten + t.cacheRead, 0) ?? null, dollars, files: [...(files.get(h.id) ?? [])] };
     });
   }
 
@@ -687,14 +687,25 @@ export class HelperDesk {
       hadPlan: plannedAt !== undefined && plannedAt < item.createdAt,
       never: own?.never ?? [],
       ask: own?.ask ?? [],
-      notes: notes.flatMap((n) => (n.text === null ? [] : [{ id: n.id, text: n.text, state: n.state, at: n.created_at }])),
+      notes: this.everyTime(item).flatMap((t) => this.notes(t.id).flatMap((n) => (n.text === null ? [] : [{ id: n.id, helperId: t.id, text: n.text, state: n.state, at: n.created_at }]))),
       stopping: item.status === "running" && notes.some((n) => n.text === null),
     };
   }
 
   /** Itself, what it said and did, what was asked for it, and what the main agent wrote to it. */
   items(threadId: string, itemId: string): Item[] {
-    const { runId, payload } = this.item(threadId, itemId);
+    const all = this.everyTime(this.item(threadId, itemId)).flatMap((t) => this.itemsOf(t));
+    // Two times in one answer have the same messages.
+    return [...new Map(all.map((i) => [i.id, i])).values()].sort((a, b) => a.position - b.position);
+  }
+
+  /** An agent that was resumed is one agent: all its times, the first one first. */
+  private everyTime(item: HelperItem): HelperItem[] {
+    const { agentId } = item.payload;
+    return agentId === undefined ? [item] : this.times(item.threadId, agentId).filter((t) => t.id === item.id || !wasRefused(t));
+  }
+
+  private itemsOf({ id: itemId, runId, payload }: HelperItem): Item[] {
     return (this.deps.db
       .prepare(`SELECT * FROM items WHERE run_id = ? AND (id = ? OR parent_item_id = ? OR (type IN ('approval_request', 'user_input_request') AND native_id IN (SELECT native_id FROM items WHERE parent_item_id = ?)) OR (type = 'tool_call' AND json_extract(payload_json, '$.tool') = ? AND json_extract(payload_json, '$.input.to') = ?)) ORDER BY position`)
       .all(runId, itemId, itemId, itemId, MESSAGE, payload.agentId ?? "") as Row[]).map(itemFromRow);

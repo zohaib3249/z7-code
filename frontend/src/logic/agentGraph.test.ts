@@ -27,17 +27,19 @@ test("started together stand side by side, later ones below, each under the one 
   assert.deepEqual(p.wires.filter((w) => w.works).map((w) => w.id), ["m main", "c"]);
 });
 
-test("one that is woken hangs on what it did before, also when that was for another message", () => {
-  const again = (id: string, before: string, from: number, askId = "m"): HelperLine => ({ ...agent(id, from, null, null, askId), woken: true, before });
-  const all = [agent("a", 0, 30), again("a2", "a", 50), agent("new", 210, null, null, "n"), again("a3", "a2", 205, "n"), again("a4", "a3", 300, "n")];
+test("one that was resumed is there once in each message, where it began, and moves nothing", () => {
+  const again = (id: string, before: string, from: number, to: number | null, askId = "m"): HelperLine => ({ ...agent(id, from, to, null, askId), woken: true, before });
+  const all = [agent("a", 0, 30), agent("b", 40, 45), agent("kid", 5, 9, "a"), again("a2", "a", 50, 60), agent("new", 210, null, null, "n"), again("a3", "a2", 205, 220, "n"), { ...again("no", "a3", 230, 231, "n"), state: "failed" as const, refused: true as const }, again("a4", "a3", 300, null, "n")];
   const [first, second] = treesOf({ asks: [ask("m"), ask("n", 200)], helpers: all, parts: [] });
   const shape = (n: AgentNode): unknown => [n.id, ...n.kids.map(shape)];
-  assert.deepEqual(shape(first!), ["m", ["m main", ["a", ["a2"]]]]);
-  assert.deepEqual(shape(second!), ["n", ["n main", ["a3 before", ["a3", ["a4"]]], ["new"]]]);
-  assert.equal(count(second!), 3, "what it did before is not counted again");
-  const p = layoutTree(second!, 520);
-  assert.deepEqual(overlaps(p), []);
-  assert.deepEqual(p.wires.map((w) => w.id).sort(), ["a3", "a3 before", "a4", "n main", "new"], "each has a line");
+  assert.deepEqual(shape(first!), ["m", ["m main", ["a", ["kid"]], ["b"]]]);
+  assert.deepEqual(shape(second!), ["n", ["n main", ["a3"], ["new"]]]);
+  assert.deepEqual([count(first!), count(second!)], [3, 2]);
+  const [node] = second!.kids[0]!.kids;
+  assert.deepEqual(node!.is === "agent" && [node!.helper.id, node!.works, node!.helper.state], ["a4", true, "working"], "it opens and stands as its newest time");
+  const [before, after] = [draw(all.slice(0, 3)), draw(all.slice(0, 4).map((h) => (h.id === "a2" ? { ...h, state: "working" as const, endedAt: null } : h)))];
+  for (const s of before.spots) assert.deepEqual([spot(after, s.node.id).x, spot(after, s.node.id).y], [s.x, s.y]);
+  assert.equal(after.spots.length, before.spots.length);
 });
 
 test("a new agent or an end moves none of those before", () => {

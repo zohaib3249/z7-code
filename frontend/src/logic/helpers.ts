@@ -9,10 +9,44 @@ import { tokensText } from "./tokens.ts";
 export const HELPER_STATE: Record<HelperLine["state"], string> = { working: STATE.working, needs: STATE.needs, done: STATE.finished, failed: STATE.failed, stopped: STATE.stopped };
 export const isWorking = ({ state }: Pick<HelperLine, "state">): boolean => state === "working" || state === "needs";
 
+/** One agent, with every time it worked: resumed is no new one. The first time comes first. */
+export type OneAgent<H extends HelperLine = HelperLine> = H & { times: H[] };
+
+/** Its id and how it stands are those of the newest time; time, tokens, cost and files are of all. Where it was started is the first time. */
+export function oneEach<H extends HelperLine>(all: readonly H[]): OneAgent<H>[] {
+  const roots = new Map<string, string>();
+  const groups = new Map<string, H[]>();
+  for (const h of all) {
+    // The time before can be in another message. Then those after it still belong together.
+    const root = h.before === null ? h.id : (roots.get(h.before) ?? h.before);
+    roots.set(h.id, root);
+    groups.set(root, [...(groups.get(root) ?? []), h]);
+  }
+  const ids = new Map<string, string>();
+  const ones = [...groups.values()].map((group): OneAgent<H> => {
+    const taken = group.filter((h) => !h.refused);
+    const times = taken.length > 0 ? taken : group;
+    const [first, last] = [times[0]!, times.at(-1)!];
+    for (const h of group) ids.set(h.id, last.id);
+    const sum = (of: "tokens" | "dollars") => (times.every((h) => h[of] === null) ? null : times.reduce((n, h) => n + (h[of] ?? 0), 0));
+    return { ...last, parentId: first.parentId, startedAt: first.startedAt, tokens: sum("tokens"), dollars: sum("dollars"), files: [...new Set(times.flatMap((h) => h.files))], times };
+  });
+  const place = new Map(all.map((h, i) => [h.id, i]));
+  return ones.map((o) => ({ ...o, parentId: o.parentId === null ? null : (ids.get(o.parentId) ?? o.parentId) })).sort((a, b) => place.get(a.id)! - place.get(b.id)!);
+}
+
+/** `id` = any of its times. */
+export function oneOf(all: readonly HelperLine[], id: string): OneAgent | null {
+  const ones = oneEach(all);
+  const has = (time: string | null | undefined) => ones.find((o) => o.times.some((t) => t.id === time));
+  return has(id) ?? has(all.find((h) => h.id === id)?.before) ?? null;
+}
+
 /** Those that work first, then the newest. What an agent started stands right under it. */
-export function inTree(all: readonly HelperLine[]): { helper: HelperLine; by: HelperLine | null; depth: number }[] {
+export function inTree(lines: readonly HelperLine[]): { helper: OneAgent; by: OneAgent | null; depth: number }[] {
+  const all = oneEach(lines);
   const busy = (h: HelperLine): boolean => isWorking(h) || all.some((k) => k.parentId === h.id && busy(k));
-  const under = (by: HelperLine | null, depth: number): ReturnType<typeof inTree> => {
+  const under = (by: OneAgent | null, depth: number): ReturnType<typeof inTree> => {
     const mine = all.filter((h) => h.parentId === (by?.id ?? null));
     return [...mine.filter(busy), ...mine.filter((h) => !busy(h)).reverse()].flatMap((helper) => [{ helper, by, depth }, ...under(helper, depth + 1)]);
   };
@@ -29,19 +63,27 @@ export function mainAgent({ agentType, agentSnapshot, model }: Pick<Thread, "age
   return (agentSnapshot as { title?: string } | null)?.title ?? who;
 }
 
-/** What it does, or what the main agent woke it for. */
-export const taskText = ({ task, woken }: { task: string; woken?: boolean }): string => (woken ? `Woken again: ${task}` : task);
+/** What it does, or what it was resumed for. */
+export function taskText({ task, woken = false, times }: { task: string; woken?: boolean; times?: readonly HelperLine[] }): string {
+  const again = times?.filter((t) => t.woken).length ?? Number(woken);
+  return again === 0 ? task : again === 1 ? `Resumed: ${task}` : `Resumed ${again} times, last: ${task}`;
+}
 
 /** "3 min, 12.4k tokens". `now` null = nobody knows if it still works, so no time for one that did. */
-export function usedText(h: Pick<HelperLine, "state" | "startedAt" | "endedAt" | "tokens">, now: number | null): string {
-  const end = h.endedAt !== null ? Date.parse(h.endedAt) : isWorking(h) ? now : null;
-  return [end === null ? null : tookText(end - Date.parse(h.startedAt)), h.tokens === null ? null : tokensText(h.tokens)].filter(Boolean).join(", ");
+export function usedText(h: Pick<HelperLine, "state" | "startedAt" | "endedAt" | "tokens"> & { times?: readonly HelperLine[] }, now: number | null): string {
+  // What lies between two times is no work.
+  const took = (h.times ?? [h]).map((t) => {
+    const end = t.endedAt !== null ? Date.parse(t.endedAt) : isWorking(t) ? now : null;
+    return end === null ? null : end - Date.parse(t.startedAt);
+  });
+  const known = took.filter((ms) => ms !== null);
+  return [known.length === 0 || (now === null && isWorking(h)) ? null : tookText(known.reduce((sum, ms) => sum + ms, 0)), h.tokens === null ? null : tokensText(h.tokens)].filter(Boolean).join(", ");
 }
 
 /** Under what the user wrote to an agent. */
 export function noteText({ state }: Pick<HelperNote, "state">, works: boolean): string {
   if (state === "read") return "Read";
-  if (state === "passed on") return "It was done already, so the main agent got this";
+  if (state === "passed on") return "It was done already, so the main agent got this to resume it";
   return works ? "Sent. It reads this at its next step" : "Not read yet";
 }
 
@@ -50,8 +92,8 @@ export function boxText({ title, state, asked = [], stopping = false }: Pick<Hel
   if (stopping) return { hint: `${title} is being stopped. Your message goes to the main agent, in the chat.`, send: "Send to the main agent" };
   if (state === "needs") return { hint: `${title} waits for your answer above. It reads a message at the step after that.`, send: "Send" };
   if (state === "working" && asked.some((a) => a.waits)) return { hint: "It waits for the main agent. It reads your message right away and goes on.", send: "Send" };
-  if (state === "working") return { hint: "It reads this at its next step. If it is done before that, the main agent gets it.", send: "Send" };
-  return { hint: `${title} ${state === "stopped" ? "was stopped" : "is done"} and can't read any more. Your message goes to the main agent, in the chat.`, send: "Send to the main agent" };
+  if (state === "working") return { hint: "It reads this at its next step. If it is done before that, it is resumed with it.", send: "Send" };
+  return { hint: `${title} ${state === "stopped" ? "was stopped" : state === "failed" ? "broke off" : "is done"}. Write to it, and the main agent resumes it with your message. It still knows all it read and did.`, send: "Resume" };
 }
 
 /** One agent's work as a chat, with what the user wrote to it. `items` = what the page has of the whole chat. */

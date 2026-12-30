@@ -71,6 +71,15 @@ test("a question goes back with the answer, the main agent wakes it, and both ar
     ["coder", true, "Fix w1", "done", []],
   ]);
   assert.equal((h.store.getItem(now.id)!.payload as { result: string }).result, "With semicolons now.");
+  // Resumed is the same agent: opened, it has all its times, but not one that was refused.
+  const [first] = h.list();
+  assert.deepEqual(h.list().map((x) => [x.task, x.refused === true]), [["Task one", false], ["Task two", false], ["Fix w1", false], ["Fix w1b", true]]);
+  for (const id of [first!.id, now.id]) {
+    const items = h.helpers.items(h.threadId, id);
+    assert.deepEqual(items.filter((i) => i.type === "subagent").map((i) => i.id), [first!.id, now.id]);
+    assert.ok(items.some((i) => i.nativeId === "q1"), "with what it asked before");
+    assert.deepEqual(h.helpers.view(h.threadId, id).notes.map((x) => [x.text, x.helperId]), [["Tabs, please", now.id]]);
+  }
 });
 
 test("not for ever: so many times in an answer, so many questions; not one that the user stopped, not one below another", async (t) => {

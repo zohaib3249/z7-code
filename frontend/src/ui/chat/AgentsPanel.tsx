@@ -3,7 +3,7 @@ import { use, useEffect, useMemo, useRef, useState, type ReactNode } from "react
 import type { HelperLine, HelperPayload, HelperView, Item, MethodResult, PartLine } from "../../../../shared/protocol.ts";
 import { useWho } from "../../logic/who.ts";
 import { usedWords } from "../../logic/used.ts";
-import { boxText, HELPER_STATE, helperRows, inTree, isWorking, mainAgent, taskText, usedText } from "../../logic/helpers.ts";
+import { boxText, HELPER_STATE, helperRows, inTree, isWorking, mainAgent, oneOf, taskText, usedText, type OneAgent as One } from "../../logic/helpers.ts";
 import { messageState, questionState } from "../../logic/letters.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
 import { OpenPath } from "../../logic/paths.ts";
@@ -18,7 +18,7 @@ import { Bones, Button, ErrorText } from "../bits.tsx";
 import { Past, useAction, useAnswer, useMarkText, useNow, useOnce } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { ModelMark, useProviders } from "../ModelPicker.tsx";
-import { AgentGraph, PART, TONE } from "./AgentGraph.tsx";
+import { AgentGraph, PART, TONE, when } from "./AgentGraph.tsx";
 import { OfPart, PartView, showIn } from "./Parts.tsx";
 import { Reply, Rows } from "./Rows.tsx";
 import { Face } from "./Talk.tsx";
@@ -61,10 +61,12 @@ export function AgentsPanel({ agent, list, error, repo, draftOf, ...p }: Shared 
   const parts = list?.parts ?? [];
   if (agent !== null) {
     const { part, agent: id } = readAgent(agent, parts);
-    if (!part) return <OneAgent key={agent} {...p} id={agent} focus={picked.current} />;
+    /** The same one, also when it is resumed while it is open. */
+    const keyOf = (all: readonly HelperLine[], of: string) => oneOf(all, of)?.times[0]!.id ?? of;
+    if (!part) return <OneAgent key={keyOf(list?.helpers ?? [], agent)} {...p} id={agent} all={list?.helpers ?? []} focus={picked.current} />;
     return (
-      <OfPart key={agent} client={p.client} threadId={part.threadId}>
-        {(data, older, live) => (id === null ? <PartView client={p.client} data={data} older={older} part={part} connected={p.connected && live} draft={draftOf(`chat:${part.threadId}`)} focus={picked.current} show={p.show} /> : <OneAgent {...p} connected={p.connected && live} data={data} id={id} focus={picked.current} show={showIn(part.threadId, p.show)} back={part.repo} />)}
+      <OfPart key={id === null ? agent : partAgent(part.threadId, keyOf(part.helpers, id))} client={p.client} threadId={part.threadId}>
+        {(data, older, live) => (id === null ? <PartView client={p.client} data={data} older={older} part={part} connected={p.connected && live} draft={draftOf(`chat:${part.threadId}`)} focus={picked.current} show={p.show} /> : <OneAgent {...p} connected={p.connected && live} data={data} id={id} all={part.helpers} focus={picked.current} show={showIn(part.threadId, p.show)} back={part.repo} />)}
       </OfPart>
     );
   }
@@ -197,11 +199,17 @@ function PartMark({ part }: { part: PartLine }) {
 /** What was written and not sent, while another one is looked at. */
 const drafts = new Map<string, string>();
 
-function OneAgent({ id, focus, back = null, ...p }: Shared & { id: string; focus: boolean; /** The repo it works in, when that is another one: the way back goes there. */ back?: string | null }) {
+function OneAgent({ id, all, focus, back = null, ...p }: Shared & { /** Any of its times. */ id: string; /** All of its chat. */ all: readonly HelperLine[]; focus: boolean; /** The repo it works in, when that is another one: the way back goes there. */ back?: string | null }) {
   const { client, data, show } = p;
-  const { data: h, error } = useAnswer(client, "helpers.get", { threadId: data.thread.id, helperId: id }, ["helpers"]);
-  // The page has all of it, or not even its beginning.
-  const here = data.items.some((i) => i.id === id);
+  const found = useMemo(() => oneOf(all, id), [all, id]);
+  const { data: now, error } = useAnswer(client, "helpers.get", { threadId: data.thread.id, helperId: found?.id ?? id }, ["helpers"]);
+  // When it is resumed, what was here stays until the new time is loaded, and so does what is being written.
+  const last = useRef(now);
+  if (now) last.current = now;
+  const h = now ?? last.current;
+  const one: One | null = found ?? (h && { ...h, times: [h] });
+  // The page has all of a time, or not even its beginning.
+  const here = one?.times.every((t) => data.items.some((i) => i.id === t.id)) ?? false;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex flex-col gap-1 border-b border-line px-5 pt-2 pb-3">
@@ -209,15 +217,10 @@ function OneAgent({ id, focus, back = null, ...p }: Shared & { id: string; focus
           <Icon name="back" size={14} />
           {back === null ? "All agents" : `The agent in ${back}`}
         </button>
-        {h ? (
+        {h && one ? (
           <>
-            <Title h={h} client={client} threadId={data.thread.id} connected={p.connected} />
-            <p className="text-quiet [overflow-wrap:anywhere]">{taskText(h)}</p>
-            {h.before !== null && (
-              <button type="button" onClick={() => show({ agent: h.before })} className="min-h-8 self-start text-sm text-accent hover:underline">
-                It goes on from here: open what it did before
-              </button>
-            )}
+            <Title h={h} one={one} client={client} threadId={data.thread.id} connected={p.connected} />
+            <p className="text-quiet [overflow-wrap:anywhere]">{taskText(one)}</p>
           </>
         ) : error ? (
           <ErrorText>{error}</ErrorText>
@@ -225,13 +228,13 @@ function OneAgent({ id, focus, back = null, ...p }: Shared & { id: string; focus
           <Bones />
         )}
       </header>
-      {h && (here ? <Work {...p} h={h} items={data.items} /> : <OldWork {...p} h={h} />)}
-      {h && <Box {...p} h={h} />}
+      {h && one && (here ? <Work {...p} h={h} one={one} items={data.items} /> : <OldWork {...p} h={h} one={one} />)}
+      {h && one && <Box {...p} h={h} draft={one.times[0]!.id} />}
     </div>
   );
 }
 
-function Title({ h, client, threadId, connected }: { h: HelperView; client: WsClient; threadId: string; connected: boolean }) {
+function Title({ h, one, client, threadId, connected }: { h: HelperView; one: One; client: WsClient; threadId: string; connected: boolean }) {
   const clockNow = useNow(1000);
   const now = use(Past) ? null : clockNow;
   const stop = useAction({ again: true });
@@ -243,7 +246,7 @@ function Title({ h, client, threadId, connected }: { h: HelperView; client: WsCl
         <h2 className="text-lg font-medium">{h.title}</h2>
         <HelperState helper={h} />
         <ModelMark providers={providers} model={h.model} className="text-sm!" />
-        <span className="text-sm text-quiet tabular-nums">{usedText(h, now)}</span>
+        <span className="text-sm text-quiet tabular-nums">{usedText(one, now)}</span>
         {isWorking(h) && (
           <Button className="ml-auto" title="Only this agent stops. The main agent goes on." disabled={h.stopping || stop.phase !== "ready" || !connected} onClick={() => void stop.run(() => client.request("helpers.stop", { threadId, helperId: h.id }))}>
             {h.stopping ? "Stopping…" : "Stop this agent"}
@@ -256,44 +259,74 @@ function Title({ h, client, threadId, connected }: { h: HelperView; client: WsCl
 }
 
 /** From further back than what the page has of the chat. */
-function OldWork(p: Shared & { h: HelperView }) {
+function OldWork(p: Shared & { h: HelperView; one: One }) {
   const { data, error } = useAnswer(p.client, "helpers.items", { threadId: p.data.thread.id, helperId: p.h.id }, ["helpers"]);
   if (!data) return <div className="min-h-0 flex-1 px-5 py-4">{error ? <ErrorText>{error}</ErrorText> : <Bones />}</div>;
-  return <Work {...p} items={data.items} />;
+  return <OldAndNew {...p} old={data.items} />;
+}
+/** What it does now comes into the page step by step. */
+function OldAndNew({ old, ...p }: Shared & { h: HelperView; one: One; old: readonly Item[] }) {
+  const items = useMemo(() => [...new Map([...old, ...p.data.items].map((i) => [i.id, i])).values()].sort((a, b) => a.position - b.position), [old, p.data.items]);
+  return <Work {...p} items={items} />;
 }
 
-function Work({ client, data, connected, show, h, items }: Shared & { h: HelperView; items: readonly Item[] }) {
+/** Every time it worked, one after the other, as one talk. */
+function Work({ client, data, connected, show, h, one, items }: Shared & { h: HelperView; one: One; items: readonly Item[] }) {
   const { thread } = data;
   const works = isWorking(h);
   const past = use(Past);
-  const rows = useMemo(() => helperRows(items, h.id, h.notes, works), [items, h.id, h.notes, works]);
   const opener = useMemo(() => ({ folder: thread.worktreePath, open: (path: string, at: number | null) => show({ page: "code", open: path, at }) }), [thread.worktreePath, show]);
-  // An answer from while it worked stands where it came.
-  const written = new Set(rows.flatMap((r) => (r.kind === "talk" ? r.letters.map((l) => l.text) : [])));
-  const later = h.asked.find((a) => a.answer !== null && !written.has(a.answer))?.answer;
-  const { prompt, result, lastAction } = (items.find((i) => i.id === h.id) as Item<HelperPayload>).payload;
+  const ids = new Set(one.times.map((t) => t.id));
+  const lastAction = (items.find((i) => i.id === h.id) as Item<HelperPayload> | undefined)?.payload.lastAction;
   return (
     <Scroller asking={h.state === "needs"} working={works} older={null}>
-      <div className="flex flex-col gap-1">
-        <More title={h.woken ? "What the main agent wrote to it" : "What it was asked"}>
-          <Reply text={prompt} />
-        </More>
-        <More title="About this agent">
-          <Facts h={h} used={usedWords(items.filter((i) => i.parentItemId === h.id).map((item) => ({ item, asked: null })))} />
-        </More>
-      </div>
+      <More title="About this agent">
+        <Facts h={h} one={one} used={usedWords(items.filter((i) => i.parentItemId !== null && ids.has(i.parentItemId)).map((item) => ({ item, asked: null })))} />
+      </More>
       <OpenPath value={thread.worktreePath === null ? null : opener}>
         <OfChat client={client} threadId={thread.id} peek={false} open={(artifact) => show({ tab: "artifacts", artifact, version: null })}>
-          <Rows client={client} rows={rows} data={data} connected={connected} clone={null} takeBack={null} onOpenPull={() => show({ tab: "pull" })} onOpenChanges={() => show({ tab: "changes" })} onOpenPlan={(plan) => show({ tab: "plan", plan })} onOpenAgent={(agent) => show({ agent })} />
+          {one.times.map((t, i) => (
+            <Time key={t.id} client={client} data={data} connected={connected} show={show} t={t} notes={h.notes} items={items} only={one.times.length === 1} last={i === one.times.length - 1} />
+          ))}
         </OfChat>
       </OpenPath>
-      {rows.length === 0 && !works && !result && <p className="text-quiet">It did nothing.</p>}
       {works && (
         <p className="flex items-center gap-3 text-sm text-quiet">
           <span aria-hidden className={`size-2 shrink-0 rounded-full ${h.state === "needs" ? "bg-ask" : "animate-pulse bg-good motion-reduce:animate-none"}`} />
           <span className="min-w-0 truncate">{past ? (h.state === "needs" ? "Waited for your answer" : "Was working") : h.state === "needs" ? "Waits for your answer" : h.stopping ? "Stops at its next step" : (lastAction ?? "Working")}</span>
         </p>
       )}
+    </Scroller>
+  );
+}
+
+/** From when it was started or resumed until it was done. */
+function Time({ client, data, connected, show, t, notes, items, only, last }: Pick<Shared, "client" | "data" | "connected" | "show"> & { t: HelperLine; notes: HelperView["notes"]; items: readonly Item[]; only: boolean; last: boolean }) {
+  const works = isWorking(t);
+  const rows = useMemo(() => helperRows(items, t.id, notes.filter((n) => n.helperId === t.id), works), [items, t.id, notes, works]);
+  const payload = (items.find((i) => i.id === t.id) as Item<HelperPayload> | undefined)?.payload;
+  if (!payload) return <Bones />;
+  const { prompt, result } = payload;
+  // An answer from while it worked stands where it came, and one it was resumed with opens the next time.
+  const written = new Set(rows.flatMap((r) => (r.kind === "talk" ? r.letters.map((l) => l.text) : [])));
+  const later = last ? t.asked.find((a) => a.answer !== null && !written.has(a.answer))?.answer : undefined;
+  return (
+    <>
+      {!only && (
+        <h3 className="flex items-baseline gap-3 border-t border-line pt-4 text-sm">
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+            <span className="font-medium">{t.woken ? "Resumed" : "Started"}</span>
+            <span className="text-quiet">: {t.task}</span>
+          </span>
+          {!works && t.state !== "done" && <HelperState helper={t} />}
+          <span className="shrink-0 text-xs text-quiet tabular-nums">{when(Date.parse(t.startedAt))}</span>
+        </h3>
+      )}
+      <More title={t.woken ? "What the main agent wrote to it" : "What it was asked"}>
+        <Reply text={prompt} />
+      </More>
+      <Rows client={client} rows={rows} data={data} connected={connected} clone={null} takeBack={null} onOpenPull={() => show({ tab: "pull" })} onOpenChanges={() => show({ tab: "changes" })} onOpenPlan={(plan) => show({ tab: "plan", plan })} onOpenAgent={(agent) => show({ agent })} />
+      {rows.length === 0 && !works && !result && <p className="text-quiet">It did nothing.</p>}
       {result && (
         <section>
           <h3 className="mb-1.5 text-sm font-medium text-quiet">Its answer to the main agent</h3>
@@ -306,7 +339,7 @@ function Work({ client, data, connected, show, h, items }: Shared & { h: HelperV
           <Reply text={later} />
         </section>
       )}
-    </Scroller>
+    </>
   );
 }
 
@@ -320,10 +353,10 @@ const More = ({ title, children }: { title: string; children: React.ReactNode })
   </details>
 );
 
-function Box({ client, data, connected, h }: Shared & { h: HelperView }) {
-  const [text, setText] = useState(() => drafts.get(h.id) ?? "");
+function Box({ client, data, connected, h, draft }: Shared & { h: HelperView; /** What it is kept under. */ draft: string }) {
+  const [text, setText] = useState(() => drafts.get(draft) ?? "");
   const change = (words: string) => {
-    drafts.set(h.id, words);
+    drafts.set(draft, words);
     setText(words);
   };
   const tell = useOnce();
@@ -386,13 +419,13 @@ function Box({ client, data, connected, h }: Shared & { h: HelperView }) {
   );
 }
 
-function Facts({ h, used }: { h: HelperView; used: string }) {
+function Facts({ h, one, used }: { h: HelperView; one: One; used: string }) {
   const rows: [string, string][] = [
-    ["Works on", h.files.join(", ") || "No file changed"],
+    ["Works on", one.files.join(", ") || "No file changed"],
     ["Used", used || "Nothing yet"],
     ["Was given", [h.hadPlan ? "The plan" : null, h.rules === 1 ? "1 rule" : `${h.rules} rules`].filter(Boolean).join(", ")],
     ["Guardrails", h.never.length + h.ask.length === 0 ? "Same as this chat" : [h.never.length > 0 && `Never: ${h.never.join(", ")}`, h.ask.length > 0 && `Asks first: ${h.ask.join(", ")}`].filter(Boolean).join(". ")],
-    ["Cost", h.dollars === null ? (isWorking(h) ? "Counted when the whole answer is done" : "Not known") : h.dollars < 0.01 ? "Less than $0.01" : `About $${h.dollars.toFixed(2)}`],
+    ["Cost", one.dollars === null ? (isWorking(h) ? "Counted when the whole answer is done" : "Not known") : one.dollars < 0.01 ? "Less than $0.01" : `About $${one.dollars.toFixed(2)}`],
   ];
   return (
     <dl className="grid grid-cols-[110px_1fr] gap-x-4 gap-y-2">

@@ -68,7 +68,7 @@ test("too late: the main agent gets it; an archived chat says so and nothing is 
   h.end("one");
   const id = h.idOf(0);
   await h.helpers.tell(h.threadId, "n1", id, "Look at limits.ts too");
-  assert.match(h.messages()[1]!.text, /^About what Searcher: [\w -]+ did \(“Task of one”\): Look at limits\.ts too$/);
+  assert.match(h.messages()[1]!.text, /^Resume Searcher: [\w -]+ \(“Task of one”\) with this: Look at limits\.ts too$/);
   await h.runs.archive(h.threadId, true);
   await assert.rejects(h.helpers.tell(h.threadId, "n2", id, "More"), /archived/);
   assert.deepEqual(h.helpers.view(h.threadId, id).notes.map((x) => x.id), ["n1"]);

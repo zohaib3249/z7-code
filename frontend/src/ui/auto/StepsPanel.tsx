@@ -1,6 +1,6 @@
 import { STAGE_NAMES, type AutoRound, type AutoStep, type AutoView } from "../../../../shared/auto.ts";
 import { filesText, roundTitle, stepTime, STOP_CHOICES } from "../../logic/auto.ts";
-import { taskText } from "../../logic/helpers.ts";
+import { oneEach, taskText } from "../../logic/helpers.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, ErrorText } from "../bits.tsx";
 import { useAction, useAnswer } from "../hooks.ts";
@@ -62,7 +62,7 @@ export function StepsPanel({ client, threadId, view, connected, openPlan, openCh
 
 function Step({ step, round, last, open }: { step: AutoStep; round: AutoRound; last: boolean; open: (id: string) => void }) {
   const { stage, state, words, command } = step;
-  const helpers = round.helpers.filter((h) => h.stage === stage);
+  const helpers = oneEach(round.helpers.filter((h) => h.stage === stage));
   const time = stepTime(step, round);
   const reached = state !== "next" && state !== "skipped";
   return (

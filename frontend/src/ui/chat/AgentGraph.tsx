@@ -40,7 +40,7 @@ function leftAt(threadId: string): Left {
 const PAD = 20;
 const SMALLEST = 0.35;
 const agents = (n: number) => (n === 1 ? "1 agent" : `${n} agents`);
-function when(ms: number): string {
+export function when(ms: number): string {
   const [at, today] = [new Date(ms), new Date()];
   return at.toDateString() === today.toDateString() ? clock(at) : `${at.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${clock(at)}`;
 }
@@ -235,12 +235,12 @@ function Node({ spot: { node: n, x, y, w, h }, now, waits, main, model, provider
           {word !== null && <span className="truncate text-xs text-quiet">{word}</span>}
           <ModelMark providers={providers} model={n.helper.model} className="mt-auto" />
           <span className={`flex w-full items-center gap-2 ${n.helper.model === null ? "mt-auto" : ""}`}>
-            <span className="min-w-0 flex-1 truncate text-xs text-quiet tabular-nums">{n.earlier ? when(Date.parse(n.helper.startedAt)) : usedText(n.helper, now)}</span>
+            <span className="min-w-0 flex-1 truncate text-xs text-quiet tabular-nums">{usedText(n.helper, now)}</span>
             <StateMark state={n.helper.state} words={n.helper.waits ? STATE.waiting : undefined} />
           </span>
         </>
       );
-      const all = { "data-node": n.id, title: [`${n.helper.title}: ${taskText(n.helper)}`, word, n.helper.model !== null && modelWords(providers, n.helper.model), n.earlier && "Open what it did before"].filter(Boolean).join("\n"), className: `${BOX} ${n.earlier ? "border-dashed" : ""} ${PRESS}`, style: place };
+      const all = { "data-node": n.id, title: [`${n.helper.title}: ${taskText(n.helper)}`, word, n.helper.model !== null && modelWords(providers, n.helper.model)].filter(Boolean).join("\n"), className: `${BOX} ${PRESS}`, style: place };
       return (
         <button type="button" {...all} onClick={() => open(n.id, n.threadId === null ? n.helper.id : partAgent(n.threadId, n.helper.id))}>
           {inside}

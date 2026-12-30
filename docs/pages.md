@@ -205,7 +205,11 @@ chat / No, Stop.
   An agent and those it started stop together.
   **The main agent and those it started talk** (asked for by the user on 23 Dec; `runs/helpers.ts`, `providers/claude/wakes.ts`): the main
   agent wakes one that is done, also in a later answer, after a restart and after the chat was shortened; it goes on with all it knew.
-  In the list that is a row of its own, "Woken again: …", and it counts like a start for Stop, limits, cost and the steps of Auto.
+  **Resumed is the same agent, not a new one** (asked for by the user on 30 Dec; `oneEach` in `frontend/src/logic/helpers.ts`): one row in the
+  list and one box in the graph, "Resumed 3 times, last: …", with its time, tokens, cost and files together. Opened, it is one talk:
+  each time under "Started" or "Resumed" with when, whichever of its cards or links was used. In the chat each time has its card where it
+  happened. For Stop, limits and the steps of Auto each time still counts like a start. One that was refused is no time of it.
+  Writing to one that is done has the main agent resume it with that message.
   They also talk while the agent works (asked for by the user on 24 Dec). Agents work in the background: the main agent ends its turn and uses
   nothing until it is told something; the answer is over when it and all it started are. So what the user writes meanwhile is answered at once.
   - Main agent to one that works (`SendMessage`): it comes with that one's next step. "Sent", then "Read". Claude Code tells nobody that it
@@ -223,7 +227,7 @@ chat / No, Stop.
   - One that was stopped is woken like one that is done, with all it knew (asked for by the user on 30 Dec). Claude Code refuses that for ever once its
     own interrupt reached an agent, so Stop ends the process instead, and the mark is taken off agents stopped before (`providers/claude/resume.ts`).
     With each message the main agent is told which agents the chat has, so it goes on with one of them instead of starting a new one.
-  - In the graph a woken one hangs under what it did before, also when that was for an earlier message: then that one is there again, dashed.
+  - In the graph a resumed one stays where it began and turns green there. Resumed for a later message, it stands once in that message's graph too.
   - What the user writes while they work goes into the answer at once, and so do messages that waited, in order (`joinsQueued` in `runs/RunManager.ts`).
     One that waits on: the chat was stopped, or its model, mode or agent was switched since. "Send now" goes in too, and only stops the answer when no agent works beside it.
   - While the main agent does nothing but wait for them, the chat, the left bar, the graph and the inbox say so ("Claude is waiting for Coder: Refund fix"),

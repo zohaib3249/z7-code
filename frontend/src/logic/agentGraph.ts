@@ -1,11 +1,11 @@
 import type { AskLine, HelperLine, MethodResult, PartLine } from "../../../shared/protocol.ts";
-import { isWorking } from "./helpers.ts";
+import { isWorking, oneEach, type OneAgent } from "./helpers.ts";
 
 /** Who started whom, for one message: the message, the chat's own agent, those it started, those they started. */
-export type AgentNode = { id: string; /** In ms. `end` = Infinity while it works. */ start: number; end: number; works: boolean; kids: AgentNode[] } & (
+export type AgentNode = { id: string; /** In ms. `end` = Infinity while it works; of an agent it is the end of its first time. */ start: number; end: number; works: boolean; kids: AgentNode[] } & (
   | { is: "you"; ask: AskLine }
   | { is: "main"; ask: AskLine; /** Others it gave work to for this message. */ repos: string[] }
-  | { is: "agent"; helper: HelperLine; /** The chat it belongs to, if that is one in a connected repo. */ threadId: string | null; /** Its work for a message before, only to show where it goes on. */ earlier?: true }
+  | { is: "agent"; helper: OneAgent; /** The chat it belongs to, if that is one in a connected repo. */ threadId: string | null }
   | { is: "repo"; part: PartLine }
 );
 
@@ -21,34 +21,33 @@ export function treesOf({ asks, helpers, parts }: MethodResult<"helpers.list">):
         const [from, to] = [i === 0 ? -Infinity : ms(g.at), ms(part.given[i + 1]?.at ?? "") || Infinity];
         const mine = part.helpers.filter((h) => ms(h.startedAt) >= from && ms(h.startedAt) < to);
         const busy = to === Infinity && (part.runState === "running" || part.runState === "waiting" || part.runState === "queued");
-        return [{ is: "repo", id: `${ask.id} ${part.threadId} ${i}`, part, start: ms(g.at), end: Infinity, works: busy, kids: under(mine, part.threadId, part.helpers) }];
+        return [{ is: "repo", id: `${ask.id} ${part.threadId} ${i}`, part, start: ms(g.at), end: Infinity, works: busy, kids: under(mine, part.threadId) }];
       }),
     );
-    const own = under(helpers.filter((h) => h.askId === ask.id), null, helpers);
+    const own = under(helpers.filter((h) => h.askId === ask.id), null);
     const time = { start: ms(ask.startedAt), end: ask.endedAt === null ? Infinity : ms(ask.endedAt), works: works(ask.state) };
     const main: AgentNode = { is: "main", id: `${ask.id} main`, ask, repos: [...new Set(repos.flatMap((r) => (r.is === "repo" ? [r.part.repo] : [])))], ...time, kids: [...own, ...repos].sort((a, b) => a.start - b.start) };
     return { is: "you", id: ask.id, ask, ...time, kids: [main] };
   });
 }
 
-/** `list` = also those of other messages: one that was woken hangs on what it did before, and that is shown again when it was for another message. */
-function under(all: readonly HelperLine[], threadId: string | null, list: readonly HelperLine[]): AgentNode[] {
+/** One that was resumed is there once, where it began. */
+function under(lines: readonly HelperLine[], threadId: string | null): AgentNode[] {
+  const all = oneEach(lines);
   const here = new Set(all.map((h) => h.id));
-  const above = (h: HelperLine) => (h.before !== null && here.has(h.before) ? h.before : h.parentId !== null && here.has(h.parentId) ? h.parentId : null);
   const of = (parent: string | null): AgentNode[] =>
     all
-      .filter((h) => above(h) === parent)
+      .filter((h) => (h.parentId !== null && here.has(h.parentId) ? h.parentId : null) === parent)
       .map((h): AgentNode => {
-        const node: AgentNode = { is: "agent", id: h.id, helper: h, threadId, start: ms(h.startedAt), end: h.endedAt !== null ? ms(h.endedAt) : isWorking(h) ? Infinity : ms(h.startedAt), works: isWorking(h), kids: of(h.id) };
-        const before = h.before === null || here.has(h.before) ? undefined : list.find((o) => o.id === h.before);
-        // It stands where the work now begins, or the row would say a time from another message.
-        return before === undefined ? node : { ...node, id: `${h.id} before`, helper: before, works: false, earlier: true, kids: [node] };
+        const first = h.times[0]!;
+        // By its first time, so nothing changes its place when it is resumed.
+        return { is: "agent", id: first.id, helper: h, threadId, start: ms(first.startedAt), end: first.endedAt !== null ? ms(first.endedAt) : isWorking(first) ? Infinity : ms(first.startedAt), works: isWorking(h), kids: of(h.id) };
       })
       .sort((a, b) => a.start - b.start);
   return of(null);
 }
 
-export const count = (n: AgentNode): number => n.kids.reduce((sum, k) => sum + count(k), n.is === "agent" && !n.earlier ? 1 : 0);
+export const count = (n: AgentNode): number => n.kids.reduce((sum, k) => sum + count(k), n.is === "agent" ? 1 : 0);
 export const anyWorks = (n: AgentNode): boolean => n.works || n.kids.some(anyWorks);
 
 /** Claude writes one start after the other, so those of one go are some seconds apart. */

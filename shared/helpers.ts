@@ -20,6 +20,8 @@ export interface HelperLine {
   woken: boolean;
   /** Then: the time before, one of this list too. */
   before: string | null;
+  /** It was not taken up again: Claude Code or a limit said no. */
+  refused?: true;
   /** What it asked the main agent, and what that one wrote then. Null: no answer yet; `waits` = it does nothing until there is one. */
   asked: { question: string; answer: string | null; waits: boolean }[];
   /** What the main agent wrote to it while it worked, answers left out. `read` = it has it. */
@@ -62,6 +64,8 @@ export interface AskLine extends Pick<HelperLine, "state" | "startedAt" | "ended
 }
 export interface HelperNote {
   id: string;
+  /** Which time of the agent it was written in. */
+  helperId: string;
   text: string;
   /** `read` = the agent has it. `passed on` = the agent was done, so the main agent got it. */
   state: "waits" | "read" | "passed on";
@@ -75,6 +79,7 @@ export interface HelperView extends HelperLine {
   /** Its own guardrails, on top of those of the chat. */
   never: string[];
   ask: string[];
+  /** Of all its times. */
   notes: HelperNote[];
   stopping: boolean;
 }
@@ -82,7 +87,7 @@ export interface HelperView extends HelperLine {
 export interface HelperMethods {
   "helpers.list": { params: { threadId: string }; result: { asks: AskLine[]; helpers: HelperLine[]; parts: PartLine[] } };
   "helpers.get": { params: { threadId: string; helperId: string }; result: HelperView };
-  /** Itself and all it did, when it is further back than what the page has of the chat. */
+  /** Itself and all it did, each time it was resumed too, when it is further back than what the page has of the chat. */
   "helpers.items": { params: { threadId: string; helperId: string }; result: { items: Item[] } };
   /** Twice is once. */
   "helpers.tell": { params: { threadId: string; helperId: string; text: string; commandId: string }; result: Record<string, never> };

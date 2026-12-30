@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { colour, onTheme } from "../../logic/theme.ts";
-import { changedLines, symbolsAround, type LineChange } from "./inside.ts";
+import type { LineChange } from "../../logic/lineChange.ts";
+import { changedLines, symbolsAround } from "./inside.ts";
 import { monaco } from "./monaco.ts";
 
 type Editor = monaco.editor.IStandaloneCodeEditor | null;
@@ -11,8 +12,10 @@ export const CHANGE_MARK = "change-mark";
 const TONE: Record<LineChange["kind"], string> = { new: "good", changed: "ask", deleted: "bad" };
 const LATER_MS = 200;
 
-/** Shows beside the text what is different from the last commit. `before` null = there is nothing to compare with. */
-export function useChangeMarks(editor: Editor, model: Text, before: string | null): void {
+const SAME: LineChange[] = [];
+/** Shows beside the text what is different from the last commit, and gives it back. `before` null = there is nothing to compare with. */
+export function useChangeMarks(editor: Editor, model: Text, before: string | null): readonly LineChange[] {
+  const [found, setFound] = useState<{ model: Text; before: string | null; changes: LineChange[] }>({ model: undefined, before: null, changes: SAME });
   useEffect(() => {
     if (!editor || !model || before === null) return;
     const old = monaco.editor.createModel(before.replace(/\r\n?/g, "\n"), "plaintext");
@@ -22,10 +25,11 @@ export function useChangeMarks(editor: Editor, model: Text, before: string | nul
       const mine = ++turn;
       const changes = await changedLines(old, model);
       if (mine !== turn || !changes || editor.getModel() !== model) return;
+      setFound({ model, before, changes });
       marks.set(
         changes.map(({ kind, from, to }) => {
           const line = Math.max(1, from);
-          return { range: new monaco.Range(line, 1, Math.max(1, to), 1), options: { linesDecorationsClassName: `${CHANGE_MARK} change-${kind}`, linesDecorationsTooltip: "Different from the last commit. Press to compare.", overviewRuler: { color: colour(TONE[kind], 0.7), position: monaco.editor.OverviewRulerLane.Left }, minimap: { color: colour(TONE[kind], 0.7), position: monaco.editor.MinimapPosition.Gutter } } };
+          return { range: new monaco.Range(line, 1, Math.max(1, to), 1), options: { linesDecorationsClassName: `${CHANGE_MARK} change-${kind}`, linesDecorationsTooltip: "Different from the last commit. Press to see what was there.", overviewRuler: { color: colour(TONE[kind], 0.7), position: monaco.editor.OverviewRulerLane.Left }, minimap: { color: colour(TONE[kind], 0.7), position: monaco.editor.MinimapPosition.Gutter } } };
         }),
       );
     };
@@ -45,6 +49,7 @@ export function useChangeMarks(editor: Editor, model: Text, before: string | nul
       setTimeout(() => old.dispose(), 2000);
     };
   }, [editor, model, before]);
+  return found.model === model && found.before === before ? found.changes : SAME;
 }
 
 const NONE: monaco.languages.DocumentSymbol[] = [];

@@ -523,6 +523,9 @@
     }
   }
   /* In the margin of the code editor: a line that is different from the last commit. The editor takes only plain names. */
+  .peek-new {
+    background: var(--color-added);
+  }
   .change-mark {
     width: 9px !important;
     margin-left: 3px;

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { changeAt, changeFrom, type LineChange, undoOf } from "../../logic/lineChange.ts";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { LineEnds, WorkFile } from "../../../../shared/protocol.ts";
 import { sizeText } from "../../logic/artifacts.ts";
@@ -10,6 +11,8 @@ import { useWho } from "../../logic/who.ts";
 import { Button, Menu } from "../bits.tsx";
 import { useAnswer, useWidth } from "../hooks.ts";
 import { linesText } from "./ChangeThis.tsx";
+import { Icon } from "../icons.tsx";
+import { Peek } from "./Peek.tsx";
 import { CHANGE_MARK, useChangeMarks, useSymbols } from "./marks.ts";
 import { languageName, LOOK, ModelBuffer, monaco, pickedLook, placeIn, uriOf } from "./monaco.ts";
 import { keyName, PathLine, type PaneTools } from "./Panes.tsx";
@@ -56,8 +59,8 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
 
   const marked = mark.count > 0 ? { from: mark.from, to: mark.to } : null;
   const forChat = !view.secret && !archived;
-  const say = useRef({ ask: () => {}, change: () => {}, compare: () => {} });
-  say.current = { ask: () => tools.ask(path, marked), change: () => tools.change(path, marked), compare: () => tools.compare(path) };
+  const say = useRef({ ask: () => {}, change: () => {}, peek: (_line: number) => {}, next: () => {} });
+  say.current = { ask: () => tools.ask(path, marked), change: () => tools.change(path, marked), peek: (line) => peekAt(line), next: () => goChange(1) };
   const mayAsk = useRef<monaco.editor.IContextKey<boolean> | null>(null);
 
   useLayoutEffect(() => {
@@ -77,7 +80,8 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
     };
     made.onDidChangeCursorSelection(onMark);
     made.onDidChangeModel(onMark);
-    made.onMouseDown((e) => e.target.element?.classList.contains(CHANGE_MARK) && say.current.compare());
+    made.onMouseDown((e) => e.target.element?.classList.contains(CHANGE_MARK) && e.target.position && say.current.peek(e.target.position.lineNumber));
+    made.addAction({ id: "z7.nextChange", label: "Show the next change", keybindings: [monaco.KeyMod.Alt | monaco.KeyCode.F3], run: () => say.current.next() });
     mayAsk.current = made.createContextKey("z7ForChat", false);
     for (const [id, label] of [["ask", "Ask in chat"], ["change", "Change this…"]] as const)
       made.addAction({ id: `z7.${id}`, label, precondition: "z7ForChat", contextMenuGroupId: "0_claude", contextMenuOrder: id === "ask" ? 1 : 2, run: () => say.current[id]() });
@@ -143,7 +147,33 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
   }, [editor, model, mine]);
 
   const last = useAnswer(tools.client, "code.textAt", git?.unknown || view.secret || view.readOnly === "cut" ? null : { threadId, path: git?.from ?? path, at: "head" }, ["files"]);
-  useChangeMarks(editor, model, last.data?.state === "text" ? last.data.text : null);
+  const before = last.data?.state === "text" ? last.data.text : null;
+  const changes = useChangeMarks(editor, model, before);
+  /** The line whose change is open. */
+  const [peek, setPeek] = useState<{ model: monaco.editor.ITextModel; line: number } | null>(null);
+  const old = useMemo(() => (before ?? "").split(/\r\n?|\n/), [before]);
+  const open = peek !== null && peek.model === model && !viewing ? changeAt(changes, peek.line) : -1;
+  function peekAt(line: number) {
+    if (!model) return;
+    // A press on the open one closes it.
+    setPeek(changeAt(changes, line) === open && open >= 0 ? null : { model, line });
+  }
+  function goChange(step: 1 | -1) {
+    const next = open >= 0 ? (open + step + changes.length) % changes.length : changeFrom(changes, (editor?.getPosition()?.lineNumber ?? 1) - 1, step);
+    const change = changes[next];
+    if (!change || !model) return;
+    setPeek({ model, line: change.from });
+    editor?.setPosition({ lineNumber: Math.max(1, change.from), column: 1 });
+  }
+  const undo = (change: LineChange) => {
+    if (!editor || !model) return;
+    const { from, to, text } = undoOf(change, old.slice(change.oldFrom - 1, change.oldTo), model.getLinesContent());
+    editor.pushUndoStop();
+    editor.executeEdits("z7.undo", [{ range: new monaco.Range(...from, ...to), text }]);
+    editor.pushUndoStop();
+    setPeek(null);
+    editor.focus();
+  };
   const symbols = useSymbols(editor, model);
   const problems = useProblems(threadId, path);
   const act = (id: string) => (editor?.focus(), void editor?.getAction(id)?.run());
@@ -169,6 +199,16 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
                   </button>
                 ))}
               </span>
+            )}
+            {changes.length > 0 && !viewing && !doc.theirs && (
+              <button type="button" aria-pressed={open >= 0} title="Go through what is different from the last commit (Alt+F3)" onClick={() => goChange(1)} className={`${ITEM} ${open >= 0 ? "text-ink underline decoration-accent decoration-2 underline-offset-4" : ""}`}>
+                {changes.length === 1 ? "1 change" : `${changes.length} changes`}
+              </button>
+            )}
+            {changes.length > 0 && !viewing && !doc.theirs && (
+              <button type="button" aria-label="Compare the whole file with the last commit" title="Compare the whole file with the last commit" onClick={() => tools.compare(path)} className={ITEM}>
+                <Icon name="split" size={13} />
+              </button>
             )}
             {forChat && roomy && (
               <>
@@ -216,6 +256,9 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
       <div className={`relative min-h-0 flex-1 ${doc.theirs ? "hidden" : ""}`}>
         {/* It keeps its size, and unseen it takes no letters. */}
         <div ref={setBox} className={`absolute inset-0 ${viewing ? "invisible" : ""}`} />
+        {editor && model && changes[open] && (
+          <Peek editor={editor} model={model} path={path} change={changes[open]} old={old} place={{ n: open + 1, of: changes.length }} go={goChange} undo={readOnly || waiting || doc.theirs !== null ? null : () => undo(changes[open]!)} compare={() => tools.compare(path)} close={() => (setPeek(null), editor.focus())} />
+        )}
         {viewing && (view.readOnly === "cut" || text !== null) && (
           <div className="absolute inset-0 flex flex-col bg-page">
             <ViewFile key={path} client={tools.client} threadId={threadId} path={path} source={{ name: nameOf(path), href: rawHref(threadId, path, view.version), sizeBytes: view.sizeBytes, ...(text === null ? {} : { text }) }} open={(to) => desk.open(to, { group: at })} />

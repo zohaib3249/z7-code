@@ -46,6 +46,7 @@ import { registerChecklistMethods } from "./checklist/methods.ts";
 import type { Automations } from "./automations/automations.ts";
 import { registerTeamMethods, type Team } from "./team.ts";
 import { registerPage } from "./page.ts";
+import { registerEditingRoutes } from "./workspace/fromComputer.ts";
 import { registerFileRoutes } from "./workspace/files.ts";
 import { registerAccountMethods } from "./accounts/methods.ts";
 import { registerWorkflowMethods, registerWorkflowRoutes } from "./workflows/methods.ts";
@@ -134,6 +135,7 @@ export function startServer(deps: ServerDeps, opts: ServerOptions): Promise<Runn
   });
   registerAttachmentRoutes(app, deps.work.attachments, deps.store);
   registerFileRoutes(app, deps.work.files);
+  registerEditingRoutes(app, deps.work.editing);
   if (deps.workflows) registerWorkflowRoutes(app, deps.workflows);
   if (deps.servers) registerServerRoutes(app, deps.servers);
   registerGoogleRoute(app, deps.team.google);

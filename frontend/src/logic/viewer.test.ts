@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { besidePath, columnName, columnWidths, firstShown, hasText, isArchive, keepShown, notebookCells, rawHref, unpackedName, viewerOf } from "./viewer.ts";
+import { besidePath, columnName, columnWidths, firstShown, hasText, isArchive, keepShown, notebookCells, rawHref, unpackedName, viewerOf, atPlace, fitWidth, ONE_LINE, rowHeights, startsOf } from "./viewer.ts";
 
 test("a file is shown by its ending", () => {
   const all = { "a/Plan.XLSX": "sheet", "x.csv": "sheet", "x.pdf": "pdf", "README.md": "markdown", "a.docx": "word", "a.pptx": "slides", "a.rar": "archive", "a.7z": "archive", "a.tar.gz": "archive", "a.tar.xz": "archive", "a.mp4": "video", "a.mp3": "audio", "n.ipynb": "notebook", "a.ts": null, Makefile: null, "a.doc": null, "a.xz": null };
@@ -45,4 +45,26 @@ test("a notebook is read with what its cells gave", () => {
   assert.deepEqual(book.cells[1]!.outputs, [{ kind: "text", text: "a\n", bad: false }, { kind: "picture", src: "data:image/png;base64,aGk=" }, { kind: "text", text: "bad", bad: true }]);
   assert.equal(notebookCells("{}"), null);
   assert.equal(notebookCells("no"), null);
+});
+
+test("a row is as high as its longest text needs, and no higher than the screen can use", () => {
+  const long = "word ".repeat(40).trim();
+  const [one, two, breaks, huge] = rowHeights([["short", "1"], [long, "1"], ["a\nb\nc", ""], ["x".repeat(100_000), ""]], [200, 80]);
+  assert.equal(one, ONE_LINE);
+  assert.ok(two! >= ONE_LINE + 7 * 20, "199 letters in lines of 24");
+  assert.equal(breaks, ONE_LINE + 40);
+  assert.equal(huge, 24 * 20 + 5);
+});
+
+test("which row or column lies at a place", () => {
+  const starts = startsOf([25, 65, 25]);
+  assert.deepEqual(starts, [0, 25, 90, 115]);
+  assert.deepEqual([0, 24, 25, 89, 90, 5000].map((y) => atPlace(starts, y)), [0, 0, 1, 1, 2, 2]);
+  assert.equal(atPlace(startsOf([]), 10), 0);
+});
+
+test("a column fits its longest line", () => {
+  assert.ok(fitWidth([["x".repeat(50)], ["y"]], 0) > 50 * 7);
+  assert.equal(fitWidth([["x".repeat(5000)]], 0), 900);
+  assert.ok(fitWidth([], 0) > 40);
 });

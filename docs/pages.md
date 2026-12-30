@@ -378,13 +378,15 @@ Built with Monaco (the editor inside VS Code, MIT) in our own look; no whole VS 
   looks. The list's width can be dragged and is kept, Cmd+B hides it. One status line at the bottom: branch, changed, to push, problems, line,
   indent, line ends, language, size; what can be changed there is a button.
 - **Files:** tree with new file, new folder, rename, move by dragging, duplicate, delete (to the Mac's Trash), copy path,
+  copy, cut and paste (also into another chat; Option while dragging copies), files and folders from the computer by paste, drop or "Add files" (`logic/bring.ts`,
+  `/api/code-file`, any size; `.git` and `.DS_Store` stay out; never replaces: a taken name gets "copy"),
   hidden and ignored files on demand. Colour and letter say what differs from the last commit, a quiet letter what this branch committed. The
   open file is shown in it. Keys as in VS Code. Cmd+P opens by name (Cmd+P, Enter = the file before), Cmd+Shift+P or `>` lists what can be done.
 - **Editor:** several open files as tabs, two side by side with a line to drag, save (Cmd+S) and save all, unsaved mark, find and replace, go to
   line, folding, several cursors, colours for all usual languages, problems and completion for TypeScript, JavaScript, JSON,
   CSS and HTML (what Monaco has); images shown. One click only looks at a file (slanted name, the next one takes its place), two clicks or
   typing keep it. Tabs can be dragged, closed with the middle button, and have a menu. Above the text the path, down to the function one is in.
-- **In the text:** marks in the margin show lines that differ from the last commit; a click opens the comparison. Size of the letters, wrapping,
+- **In the text:** marks in the margin show lines that differ from the last commit; a click, or "3 changes" in the path line, shows the old lines above the new ones (`ui/code/Peek.tsx`): next, previous, undo this one, compare all. Size of the letters, wrapping,
   the small view of the file and heads that stay at the top are the user's choice, kept in the browser. Scroll and cursor are kept for each file.
 - **Search and replace** in all files, with case, whole word, pattern, and only/not these files.
 - **Changes:** against the last commit and against where the branch started, side by side or in one; stage, unstage, throw
@@ -406,6 +408,7 @@ Built with Monaco (the editor inside VS Code, MIT) in our own look; no whole VS 
   PDF, Word, slides (words and pictures only), Markdown, HTML, SVG, notebooks, video, sound, pictures. Each viewer is loaded with the first file of its kind.
   - What is text too has "View | Text", kept per kind; HTML begins with Text, the others with View. View shows unsaved text; going to a line opens Text.
   - Nothing in a file runs and nothing is loaded from the web. The bytes come from `/api/raw-file`, never for files with passwords or keys.
+  - Rows of a table grow with their text ("Wrap text"), columns are dragged or fitted with a double-click, a double-click or Space shows all of a cell.
   - Tables show values as formatted and formulas, no colours or charts, up to 100,000 rows; in a CSV "007" stays "007". Old .doc and .ppt can't be shown: "Save a copy".
   - **Archives** (`workspace/archives.ts`, by `bsdtar`, there on every Mac, on Linux from `libarchive-tools`): click to look inside, unpack with the buttons or a right click.
     Never replaces anything; links that lead out and `.git` folders are left out and counted. Edge: with a password, damaged, no room, tool missing.
@@ -814,7 +817,7 @@ and one opens in the middle there. Old addresses `/reviews` and `/reviews/<key>`
   steps, the files that matter (the rest folded), other repos that use it, what could go wrong, the comments. Every place
   leads to that line in "Changes".
 - **Changes:** beside "Review" on every pull request, also before an agent read it: all files with their lines, one below the
-  other, and a list of them. Lines are read when they come into sight. "Let the Reviewer read it" stands there too.
+  other, and a list of them. Lines are read when they come into sight; what is not changed opens in between (`ui/chat/fold.tsx`), or the whole file up to 10,000 lines, also side by side. "Let the Reviewer read it" stands there too.
 - **Comments on lines:** press a line number, or drag over several, old or new side. A comment waits on this computer and goes
   out with the answer, or alone at once. What the Reviewer found stands on its lines with a tick, and can be reworded.
   What is on GitHub already shows with its answers, and can be answered.

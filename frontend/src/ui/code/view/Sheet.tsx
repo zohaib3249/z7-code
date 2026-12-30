@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { columnName, columnWidths, type SheetData } from "../../../logic/viewer.ts";
-import { Blank, IconButton } from "../../bits.tsx";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { atPlace, columnName, columnWidths, fitWidth, ONE_LINE, rowHeights, type SheetData, startsOf } from "../../../logic/viewer.ts";
+import { Blank, Button, IconButton } from "../../bits.tsx";
 import { Bar, Problem, useBytes, type Source } from "./parts.tsx";
 
 const ROW = 25;
 const NUMBERS = 52;
+/** The user wants each row in one line. */
+const CUT = "z7:sheet-one-line";
 
 /** A spreadsheet or CSV. Only what is in sight is drawn. */
 export default function Sheet({ source }: { source: Source }) {
@@ -46,11 +48,30 @@ function Cells({ sheet: { rows, formulas, cut } }: { sheet: SheetData }) {
   const [seen, setSeen] = useState({ top: 0, left: 0, height: 600, width: 900 });
   const [mark, setMark] = useState({ r: 0, c: 0 });
   const [find, setFind] = useState("");
-  const widths = useMemo(() => {
+  const [widths, setWidths] = useState(() => {
     const w = columnWidths(rows);
     return w.length > 0 ? w : [64];
-  }, [rows]);
-  const lefts = useMemo(() => widths.reduce<number[]>((all, w) => [...all, all.at(-1)! + w], [0]), [widths]);
+  });
+  /** Those the rows are measured with: not again at every step while an edge is moved. */
+  const [settled, setSettled] = useState(widths);
+  const lefts = useMemo(() => startsOf(widths), [widths]);
+  const [wraps, setWraps] = useState(() => localStorage.getItem(CUT) !== "yes");
+  const heights = useMemo(() => (wraps ? rowHeights(rows, settled) : rows.map(() => ONE_LINE)), [rows, settled, wraps]);
+  const tops = useMemo(() => startsOf(heights), [heights]);
+  /** This cell shows all it has, over the others. */
+  const [open, setOpen] = useState<{ r: number; c: number } | null>(null);
+  const setWidth = (c: number, width: number, done: boolean) => {
+    const next = widths.with(c, Math.round(Math.max(40, Math.min(1600, width))));
+    setWidths(next);
+    if (done) setSettled(next);
+  };
+  const pull = useRef<{ c: number; x: number; width: number } | null>(null);
+  const onPull = (e: PointerEvent, done: boolean) => {
+    const p = pull.current;
+    if (!p) return;
+    if (done) pull.current = null;
+    setWidth(p.c, p.width + e.clientX - p.x, done);
+  };
   const look = () => {
     const el = box.current;
     if (el) setSeen({ top: el.scrollTop, left: el.scrollLeft, height: el.clientHeight, width: el.clientWidth });
@@ -63,17 +84,21 @@ function Cells({ sheet: { rows, formulas, cut } }: { sheet: SheetData }) {
   const go = (r: number, c: number) => {
     const next = { r: Math.max(0, Math.min(rows.length - 1, r)), c: Math.max(0, Math.min(widths.length - 1, c)) };
     setMark(next);
+    setOpen(null);
     const el = box.current!;
-    const [y, x] = [next.r * ROW, lefts[next.c]!];
+    const [y, x] = [tops[next.r] ?? 0, lefts[next.c]!];
+    const bottom = y + (heights[next.r] ?? ROW) + ROW;
     if (y < el.scrollTop) el.scrollTop = y;
-    else if (y + 2 * ROW > el.scrollTop + el.clientHeight) el.scrollTop = y + 2 * ROW - el.clientHeight;
+    else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = Math.min(y, bottom - el.clientHeight);
     if (x < el.scrollLeft) el.scrollLeft = x;
     else if (x + widths[next.c]! + NUMBERS > el.scrollLeft + el.clientWidth) el.scrollLeft = x + widths[next.c]! + NUMBERS - el.clientWidth;
   };
   const onKeyDown = (e: KeyboardEvent) => {
     const page = Math.max(1, Math.floor(seen.height / ROW) - 2);
     const step = { ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowRight: [0, 1], ArrowLeft: [0, -1], Tab: [0, e.shiftKey ? -1 : 1], Enter: [1, 0], PageDown: [page, 0], PageUp: [-page, 0] }[e.key];
-    if (e.key === "Home") go(e.metaKey || e.ctrlKey ? 0 : mark.r, 0);
+    if (e.key === "Escape" && open) setOpen(null);
+    else if (e.key === " " || e.key === "F2") setOpen(open ? null : mark);
+    else if (e.key === "Home") go(e.metaKey || e.ctrlKey ? 0 : mark.r, 0);
     else if (e.key === "End") go(e.metaKey || e.ctrlKey ? rows.length - 1 : mark.r, widths.length - 1);
     else if ((e.metaKey || e.ctrlKey) && e.key === "c" && getSelection()?.isCollapsed !== false) void navigator.clipboard.writeText(rows[mark.r]?.[mark.c] ?? "");
     else if (step && !e.metaKey && !e.ctrlKey && !e.altKey) go(mark.r + step[0]!, mark.c + step[1]!);
@@ -94,44 +119,60 @@ function Cells({ sheet: { rows, formulas, cut } }: { sheet: SheetData }) {
     }
     setMissed(true);
   };
-  const [top, bottom] = [Math.max(0, Math.floor(seen.top / ROW) - 8), Math.min(rows.length, Math.ceil((seen.top + seen.height) / ROW) + 8)];
+  const [top, bottom] = [Math.max(0, atPlace(tops, seen.top) - 8), Math.min(rows.length, atPlace(tops, seen.top + seen.height) + 9)];
   const first = Math.max(0, lefts.findIndex((x) => x > seen.left) - 1);
   const past = lefts.findIndex((x) => x > seen.left + seen.width);
   const last = past < 0 ? widths.length : Math.min(widths.length, past);
   const columns = Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i);
   const formula = formulas[`${mark.r}:${mark.c}`];
   const total = lefts.at(-1)!;
-  const cell = "absolute inset-y-0 truncate border-r border-b border-line px-2 leading-[24px]";
+  const cell = "absolute inset-y-0 border-r border-b border-line px-2";
+  const text = wraps ? "overflow-y-auto py-0.5 leading-[20px] whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate leading-[24px] whitespace-pre";
   return (
     <>
       <Bar>
         <span className="w-14 shrink-0 text-center font-mono text-xs">{`${columnName(mark.c)}${mark.r + 1}`}</span>
-        <p className="max-h-16 min-w-32 flex-1 overflow-y-auto whitespace-pre-wrap text-ink select-text [overflow-wrap:anywhere]">
+        {/* Always one line: another height would move the table under the pointer. A double-click shows all of a cell. */}
+        <p className="min-w-32 flex-1 truncate text-ink select-text">
           {rows[mark.r]?.[mark.c]}
           {formula !== undefined && <span className="ml-2 font-mono text-xs text-quiet">={formula}</span>}
         </p>
         <input aria-label="Find in this table" placeholder="Find" value={find} onChange={(e) => (setFind(e.target.value), setMissed(false))} onKeyDown={(e) => e.key === "Enter" && next(e.shiftKey ? -1 : 1)} className="h-7 w-32 rounded-md bg-raised px-2 text-ink outline-none placeholder:text-quiet" />
         {missed && <span role="status">Not found</span>}
         <IconButton icon="down" label="Next one" className="size-7!" onClick={() => next(1)} />
+        <Button look="quiet" aria-pressed={wraps} title={wraps ? "Show each row in one line" : "Show all text of every cell"} className={`min-h-7! px-2! text-xs! ${wraps ? "bg-picked! text-ink!" : ""}`} onClick={() => (localStorage.setItem(CUT, wraps ? "yes" : "no"), setWraps(!wraps))}>
+          Wrap text
+        </Button>
         <span className="px-1 text-xs tabular-nums">{rows.length.toLocaleString("en")} rows{cut > 0 && `, ${cut.toLocaleString("en")} more are not shown`}</span>
       </Bar>
       <div ref={box} role="grid" aria-label="Table" aria-rowcount={rows.length} tabIndex={0} onScroll={look} onKeyDown={onKeyDown} className="relative min-h-0 flex-1 overflow-auto text-sm outline-none">
-        <div style={{ width: total + NUMBERS, height: rows.length * ROW + ROW }} className="relative">
+        <div style={{ width: total + NUMBERS, height: tops.at(-1)! + ROW }} className="relative">
           <div style={{ height: ROW }} className="sticky top-0 z-20 bg-canvas text-xs text-quiet">
             {columns.map((c) => (
-              <div key={c} style={{ left: lefts[c]! + NUMBERS, width: widths[c] }} className={`${cell} text-center ${c === mark.c ? "text-ink" : ""}`}>
+              <div key={c} style={{ left: lefts[c]! + NUMBERS, width: widths[c] }} className={`${cell} text-center leading-[24px] ${c === mark.c ? "text-ink" : ""}`}>
                 {columnName(c)}
+                <span
+                  role="separator"
+                  aria-orientation="vertical"
+                  title="Drag to make it wider. Double-click to fit it to its text"
+                  onPointerDown={(e) => (e.preventDefault(), e.currentTarget.setPointerCapture(e.pointerId), (pull.current = { c, x: e.clientX, width: widths[c]! }))}
+                  onPointerMove={(e) => onPull(e, false)}
+                  onPointerUp={(e) => onPull(e, true)}
+                  onPointerCancel={(e) => onPull(e, true)}
+                  onDoubleClick={() => setWidth(c, fitWidth(rows, c), true)}
+                  className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none hover:bg-accent pointer-coarse:-right-2.5 pointer-coarse:w-5"
+                />
               </div>
             ))}
             <div style={{ width: NUMBERS }} className="sticky left-0 z-10 h-full border-r border-b border-line bg-canvas" />
           </div>
           {Array.from({ length: Math.max(0, bottom - top) }, (_, i) => top + i).map((r) => (
-            <div key={r} role="row" aria-rowindex={r + 1} style={{ top: (r + 1) * ROW, height: ROW, width: total + NUMBERS }} className="absolute">
+            <div key={r} role="row" aria-rowindex={r + 1} style={{ top: tops[r]! + ROW, height: heights[r], width: total + NUMBERS }} className="absolute">
               {columns.map((c) => {
                 const value = rows[r]![c] ?? "";
                 const isNumber = /^[-+(]?[\p{Sc}]?\s?[\d.,]+\)?\s?[%\p{Sc}]?$/u.test(value);
                 return (
-                  <div key={c} role="gridcell" aria-selected={r === mark.r && c === mark.c} title={value.length > 30 ? value : undefined} onPointerDown={() => setMark({ r, c })} style={{ left: lefts[c]! + NUMBERS, width: widths[c] }} className={`${cell} whitespace-pre ${isNumber ? "text-right tabular-nums" : ""} ${r === mark.r && c === mark.c ? "outline-2 -outline-offset-2 outline-accent" : ""}`}>
+                  <div key={c} role="gridcell" aria-selected={r === mark.r && c === mark.c} title={!wraps && value.length > 30 ? value : undefined} onPointerDown={() => (setMark({ r, c }), setOpen(null))} onDoubleClick={() => setOpen({ r, c })} style={{ left: lefts[c]! + NUMBERS, width: widths[c] }} className={`${cell} ${text} ${isNumber ? "text-right tabular-nums" : ""} ${r === mark.r && c === mark.c ? "outline-2 -outline-offset-2 outline-accent" : ""}`}>
                     {value}
                   </div>
                 );
@@ -141,6 +182,17 @@ function Cells({ sheet: { rows, formulas, cut } }: { sheet: SheetData }) {
               </div>
             </div>
           ))}
+          {open && rows[open.r] && (
+            <div
+              role="group"
+              aria-label={`All of ${columnName(open.c)}${open.r + 1}`}
+              style={{ top: tops[open.r]! + ROW, left: lefts[open.c]! + NUMBERS, minWidth: widths[open.c], maxWidth: Math.max(widths[open.c]!, Math.min(640, seen.width - NUMBERS - 24)) }}
+              className="absolute z-10 max-h-96 w-max overflow-auto rounded-sm bg-card px-2 py-0.5 leading-[20px] whitespace-pre-wrap shadow-float outline-2 outline-accent select-text [overflow-wrap:anywhere]"
+            >
+              {rows[open.r]![open.c] || <span className="text-quiet">This cell is empty.</span>}
+              {formulas[`${open.r}:${open.c}`] !== undefined && <p className="mt-1 border-t border-line pt-1 font-mono text-xs text-quiet">={formulas[`${open.r}:${open.c}`]}</p>}
+            </div>
+          )}
         </div>
         {rows.length === 0 && <p className="absolute inset-x-0 top-10 text-center text-quiet">This sheet is empty.</p>}
       </div>

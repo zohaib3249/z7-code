@@ -9,8 +9,14 @@ export interface Sent {
 
 /** What was let go over the page, folders with all that is in them. Has to be called while the event is there. */
 export async function dropped(data: DataTransfer): Promise<Sent[]> {
-  const entries = [...data.items].flatMap((i) => i.webkitGetAsEntry() ?? []);
   const out: Sent[] = [];
+  // A copied picture is no file on the disk and has only its bytes.
+  const entries = [...data.items].flatMap((i) => {
+    const entry = i.webkitGetAsEntry();
+    const file = entry === null && i.kind === "file" ? i.getAsFile() : null;
+    if (file) out.push({ path: file.name, file });
+    return entry ?? [];
+  });
   const walk = async (e: FileSystemEntry, under: string): Promise<void> => {
     const path = `${under}${e.name}`;
     if (e.isFile) out.push({ path, file: await new Promise<File>((yes, no) => (e as FileSystemFileEntry).file(yes, no)) });

@@ -1,6 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 import type { ChangedFile, FileRow, WorkFile } from "../../../../shared/protocol.ts";
+import { bring, HELD, type Held, heldIn, hold, nowHeld } from "../../logic/bring.ts";
 import { plainError } from "../../logic/errors.ts";
+import { dropped, picked as chosen, type Sent } from "../../logic/servers/upload.ts";
 import { folderOf, movedTo, nameOf, onScreen, pathIn, treeLines, type FileTree, type Naming } from "../../logic/tree.ts";
 import { isArchive, rawHref, unpackedName } from "../../logic/viewer.ts";
 import type { WsClient } from "../../rpc/socket.ts";
@@ -181,6 +183,73 @@ export function Tree({ client, threadId, tree, git, kinds, unsaved, file, locked
       say(unpackedText(made));
     });
   };
+  /** A file stands for the folder it is in. */
+  const placeOf = (row: FileRow | null) => (row === null ? "" : row.kind === "folder" ? row.path : folderOf(row.path));
+  const goTo = (path: string) => {
+    tree.refresh();
+    tree.reveal(path);
+    setPicked(path);
+    toShow.current = path;
+  };
+  const copyTo = (from: Held, into: string) =>
+    act(async () => {
+      const { path } = await client.request("code.copy", { threadId, from: from.threadId, path: from.path, into });
+      goTo(path);
+      say(`“${nameOf(path)}” is copied here.`);
+    });
+  const putHere = async (what: Held, into: string) => {
+    if (!what.cut || what.threadId !== threadId) return void copyTo(what, into);
+    const to = pathIn(into, nameOf(what.path));
+    if (to === what.path) return say(`“${nameOf(to)}” is already in this folder.`);
+    if (await move(what.path, to)) hold(null);
+  };
+  /** Files of this computer. */
+  const add = (into: string, files: Sent[] | Promise<Sent[]>) => {
+    say("Adding files…");
+    void act(async () => {
+      const made = await bring(client, threadId, into, await files, (done, of) => of > 1 && done < of && say(`Adding files: ${done} of ${of}…`)).finally(() => tree.refresh());
+      goTo(made[0]!);
+      say(made.length === 1 ? `“${nameOf(made[0]!)}” is added.` : `${made.length} files and folders are added.`);
+    });
+  };
+  const choose = (into: string, folder: boolean) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.webkitdirectory = folder;
+    input.onchange = () => input.files && add(into, chosen(input.files));
+    input.click();
+  };
+  const take = (row: FileRow, cut: boolean): Held => {
+    const what: Held = { threadId, path: row.path, cut };
+    hold(what);
+    say(cut ? `“${row.name}” moves when you paste it into another folder.` : `“${row.name}” is copied. Pick a folder and paste it.`);
+    return what;
+  };
+  /** By a key or our menu: a browser says "copy" itself only where text is marked. The path tells later that nothing else was copied since. */
+  const takeNow = (row: FileRow, cut: boolean) => {
+    take(row, cut);
+    void navigator.clipboard?.writeText(row.path).catch(() => {});
+  };
+  /** From the menu of the app. */
+  const onCopy = (e: ClipboardEvent, cut: boolean) => {
+    if (e.target instanceof HTMLInputElement || !pickedRow || (cut && !canChange)) return;
+    e.preventDefault();
+    e.clipboardData.setData("text/plain", pickedRow.path);
+    e.clipboardData.setData(HELD, JSON.stringify(take(pickedRow, cut)));
+  };
+  const onPaste = (e: ClipboardEvent) => {
+    if (e.target instanceof HTMLInputElement) return;
+    e.preventDefault();
+    if (!canChange) return say(locked ? "This chat is in the archive. Bring it back to change its files." : "There is no connection right now. Paste it again when it is back.", true);
+    const data = e.clipboardData;
+    const what = heldIn(data.getData(HELD)) ?? (nowHeld()?.path === data.getData("text/plain") ? nowHeld() : null);
+    // Cut and already pasted once.
+    if (what?.cut && nowHeld() === null) return say("This was already moved. Copy or cut something again.");
+    if (what) return void putHere(what, placeOf(pickedRow));
+    if ([...data.items].some((i) => i.kind === "file")) return add(placeOf(pickedRow), dropped(data));
+    say("There is no file to paste. Copy a file or folder first, here or in another program.");
+  };
   const saveCopy = (path: string) => {
     const link = document.createElement("a");
     link.href = rawHref(threadId, path);
@@ -188,7 +257,8 @@ export function Tree({ client, threadId, tree, git, kinds, unsaved, file, locked
     link.click();
   };
   const itemsFor = (row: FileRow | null): MenuItem[] => {
-    const into = row === null ? "" : row.kind === "folder" ? row.path : folderOf(row.path);
+    const into = placeOf(row);
+    const what = nowHeld();
     return [
       ...(row?.kind === "file" && canChange && isArchive(row.path)
         ? [
@@ -200,8 +270,13 @@ export function Tree({ client, threadId, tree, git, kinds, unsaved, file, locked
         ? [
             { text: "New file", onPick: () => startNew("file", into) },
             { text: "New folder", onPick: () => startNew("folder", into) },
+            { text: "Add files from this computer…", onPick: () => choose(into, false) },
+            { text: "Add a folder from this computer…", onPick: () => choose(into, true) },
           ]
         : []),
+      ...(row ? [{ text: "Copy", onPick: () => takeNow(row, false) }] : []),
+      ...(row && canChange ? [{ text: "Cut", onPick: () => takeNow(row, true) }] : []),
+      ...(what && canChange ? [{ text: `Paste “${nameOf(what.path)}”`, onPick: () => void putHere(what, into) }] : []),
       ...(row && canChange
         ? [
             { text: "Rename", onPick: () => setNaming({ folder: folderOf(row.path), kind: row.kind, old: row.path }) },
@@ -255,6 +330,8 @@ export function Tree({ client, threadId, tree, git, kinds, unsaved, file, locked
     else if (e.key === "End" || (e.key === "ArrowDown" && !pickedRow)) pick(rows.length - 1);
     else if (e.key.length === 1 && e.key !== " " && !e.metaKey && !e.ctrlKey && !e.altKey) seek(e.key);
     else if (!pickedRow) return;
+    else if (e.key === "c" && (e.metaKey || e.ctrlKey)) takeNow(pickedRow, false);
+    else if (e.key === "x" && (e.metaKey || e.ctrlKey) && canChange) takeNow(pickedRow, true);
     else if (e.key === "ArrowRight" && pickedRow.kind === "folder") (isOpen ? pick(at + 1) : tree.toggle(pickedRow.path, true));
     else if (e.key === "ArrowLeft") (isOpen ? tree.toggle(pickedRow.path, false) : pick(rows.findIndex((l) => l.key === folderOf(pickedRow.path)) >= 0 ? rows.findIndex((l) => l.key === folderOf(pickedRow.path)) : at));
     else if (e.key === "Enter" || (e.key === "ArrowDown" && e.metaKey)) use(pickedRow, "keep");
@@ -274,8 +351,11 @@ export function Tree({ client, threadId, tree, git, kinds, unsaved, file, locked
     e.preventDefault();
     setOver(null);
     const from = e.dataTransfer.getData(DRAG);
-    const to = pathIn(target(e), nameOf(from));
-    if (from !== "" && to !== from) void move(from, to);
+    const into = target(e);
+    if (from === "") return canChange && add(into, dropped(e.dataTransfer));
+    if (e.altKey) return void copyTo({ threadId, path: from, cut: false }, into);
+    const to = pathIn(into, nameOf(from));
+    if (to !== from) void move(from, to);
   };
 
   const [first, last] = onScreen(lines.length, ROW, seen.top, seen.height);
@@ -314,7 +394,7 @@ export function Tree({ client, threadId, tree, git, kinds, unsaved, file, locked
         draggable={canChange}
         onDragStart={(e) => {
           e.dataTransfer.setData(DRAG, row.path);
-          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.effectAllowed = "copyMove";
         }}
         onClick={() => {
           setPicked(row.path);
@@ -375,12 +455,18 @@ export function Tree({ client, threadId, tree, git, kinds, unsaved, file, locked
           setMenu({ row: null, x: e.clientX, y: e.clientY });
         }}
         onDragOver={(e) => {
-          if (!e.dataTransfer.types.includes(DRAG)) return;
+          const ours = e.dataTransfer.types.includes(DRAG);
+          if (!ours && !e.dataTransfer.types.includes("Files")) return;
           e.preventDefault();
+          if (!canChange) return void (e.dataTransfer.dropEffect = "none");
+          e.dataTransfer.dropEffect = ours && !e.altKey ? "move" : "copy";
           setOver(target(e));
         }}
         onDragLeave={(e) => e.currentTarget.contains(e.relatedTarget as Node | null) || setOver(null)}
         onDrop={onDrop}
+        onCopy={(e) => onCopy(e, false)}
+        onCut={(e) => onCopy(e, true)}
+        onPaste={onPaste}
         className={`group/tree min-h-0 flex-1 overflow-y-auto pb-6 outline-none ${over === "" ? "bg-hover/40" : ""}`}
       >
         <div style={{ height: lines.length * ROW }}>

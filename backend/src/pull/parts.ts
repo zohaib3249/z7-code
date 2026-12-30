@@ -76,6 +76,16 @@ export class Parts {
     });
   }
 
+  /** A file as it is at a commit that is on this computer. */
+  async text({ path, repo }: Place, sha: string, file: string): Promise<string> {
+    if (!looksLikeSha(sha)) throw new AppError("bad_request", "This commit is not there. Reload the page.");
+    const args = ["cat-file", "blob", `${sha}:${file}`];
+    let r = await git(path, args, { maxBytes: MAX_BYTES });
+    if (r.code !== 0 && !r.timedOut) r = await this.access.asAccount(path, repo, args, { maxBytes: MAX_BYTES });
+    if (r.code !== 0) throw new AppError("conflict", "The whole file could not be read. Reload the page, then try again.");
+    return r.stdout;
+  }
+
   private async read({ path, repo }: Place, args: string[]): Promise<Patch[]> {
     const options = { timeoutMs: 120_000, maxBytes: MAX_BYTES };
     let r = await git(path, args, options);

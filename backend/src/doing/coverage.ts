@@ -8,7 +8,7 @@ export const NEVER: Record<string, readonly (MethodName | `${string}.*`)[]> = {
   "accounts, sign-ins and secrets": ["accounts.*", "signIn.*", "api.*", "jira.connect", "jira.disconnect", "slack.connect", "slack.disconnect", "google.start", "google.disconnect", "thread.account", "providers.*", "tools.save", "plugins.save", "limits.letGo", "limits.goOn", "limits.stopAll"],
   "data of others": ["db.*"],
   "takes back what happened in all chats": ["backups.*"],
-  "the user's own terminal and editor": ["terminal.*", "code.save", "code.create", "code.move", "code.trash", "code.duplicate", "code.unpack", "code.replace", "code.replaceBack", "code.stage", "code.discard", "code.who"],
+  "the user's own terminal and editor": ["terminal.*", "code.save", "code.create", "code.move", "code.trash", "code.duplicate", "code.copy", "code.room", "code.unpack", "code.replace", "code.replaceBack", "code.stage", "code.discard", "code.who"],
 };
 
 /**

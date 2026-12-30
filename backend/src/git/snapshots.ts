@@ -12,6 +12,8 @@ import type { ExecResult } from "../lib/exec.ts";
 import { KeyedLock } from "../lib/keyedLock.ts";
 import { isSecretPath } from "../tools/guards.ts";
 import type { Copy } from "./branches.ts";
+import { cutLine } from "./lines.ts";
+import { mayBeWhole } from "./whole.ts";
 import { git } from "./git.ts";
 import { innerRepos, partsIn, repoOf, under, within, withoutAdd } from "./inner.ts";
 
@@ -19,7 +21,6 @@ const SHOWN_FILES = 1000;
 const SHOWN_LINES = 3000;
 /** So many names of changed files go to Claude. */
 const TOLD_FILES = 40;
-const LONG_LINE = 2000;
 const MAX_PATCH = 4 * 1024 * 1024;
 /** What a checkpoint may take; a slow one is left out rather than holding up the chat. */
 const CHECKPOINT_MS = 30_000;
@@ -336,7 +337,7 @@ export class Snapshots {
     return thread?.worktreePath && existsSync(join(thread.worktreePath, ".git")) ? this.bases(thread, thread.worktreePath) : null;
   }
 
-  async file(threadId: string, version: string, path: string, from: string | null): Promise<FileDiff> {
+  async file(threadId: string, version: string, path: string, from: string | null, whole = false): Promise<FileDiff> {
     const folder = this.deps.store.getThread(threadId)?.worktreePath;
     const [base, tree] = version.split(".");
     if (!folder || !MARK.test(base ?? "") || !MARK.test(tree ?? "")) throw new AppError("not_found", "These changes are no longer there. The list is being loaded again.");
@@ -346,11 +347,13 @@ export class Snapshots {
     const [a, b] = [inMark(base!, rel), inMark(tree!, rel)];
     if (a === null || b === null || !existsSync(join(at, ".git"))) throw new AppError("not_found", "These changes are no longer there. The list is being loaded again.");
     const only = [path, ...(from === null ? [] : [from])].map((p) => `:(literal)${within(p, rel)}`);
-    const r = await git(at, ["diff-tree", "-p", "-r", "-M", ...QUIET_DIFF, "-U3", a, b, "--", ...only], { env: await this.viewEnv(at), maxBytes: MAX_PATCH });
+    const r = await git(at, ["diff-tree", "-p", "-r", "-M", ...QUIET_DIFF, whole ? "-U1000000" : "-U3", a, b, "--", ...only], { env: await this.viewEnv(at), maxBytes: MAX_PATCH });
     if (r.code === null) return { state: "huge" };
     if (r.code !== 0) throw new AppError("conflict", "The files changed meanwhile. The list is being loaded again.");
     if (/^Binary files .* differ$/m.test(r.stdout) && !/^@@/m.test(r.stdout)) return { state: "binary" };
-    return linesOf(r.stdout);
+    if (!whole) return linesOf(r.stdout);
+    mayBeWhole(r.stdout.split("\n").length);
+    return linesOf(r.stdout, Infinity);
   }
 
   /** The changed lines of every file, for looking up what they touch. Empty when there is too much of it. */
@@ -499,7 +502,7 @@ export function filesOf(output: string, saw?: (path: string, line: string) => vo
 }
 
 /** One file of a change, line by line. */
-export function linesOf(patch: string): FileDiff {
+export function linesOf(patch: string, most = SHOWN_LINES): FileDiff {
   const lines: DiffLine[] = [];
   let more = 0;
   let [old, now] = [0, 0];
@@ -516,11 +519,11 @@ export function linesOf(patch: string): FileDiff {
     }
     if (row.startsWith("diff --git ")) inside = false;
     if (!inside || row.startsWith("\\")) continue;
-    if (lines.length >= SHOWN_LINES) {
+    if (lines.length >= most) {
       more += 1;
       continue;
     }
-    const text = row.length > LONG_LINE ? `${row.slice(1, LONG_LINE)}…` : row.slice(1).replace(/\r$/, "");
+    const text = cutLine(row.slice(1));
     if (row[0] === "+") lines.push({ kind: "add", old: null, now: now++, text });
     else if (row[0] === "-") lines.push({ kind: "del", old: old++, now: null, text });
     else lines.push({ kind: "same", old: old++, now: now++, text });

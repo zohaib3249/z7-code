@@ -10,8 +10,13 @@ What is new in each version of Z7 Code, the newest first.
 - **Code opens nearly every file.** Excel and other tables with their sheets, formulas and search, CSV, PDF, Word, slides, Markdown, web pages, notebooks, video, sound and more kinds of pictures. What is text as well has “View” and “Text”, and View shows what you are typing. Files it can't show can be saved as a copy.
 - **Look into zip, rar, 7z and other archives.** Click one to go through its folders and open the files in it. “Unpack” puts it into a folder of its own, “Unpack here” right beside it; both are in the right-click menu too. Nothing you have is replaced.
 
+- **Copy, cut and paste files in Code.** With the usual keys or a right click, also from one chat to another. Files and folders from Finder or any other program can be pasted or dropped into the list, or picked with “Add files from this computer”. Nothing you have is replaced: a taken name gets “copy”.
+- **See whole files in changes and pull requests.** Press “lines not changed” to open them, 20 at a time or all, or show the whole file with one button. Pull requests can stand before and after side by side.
+- **Changes in the editor.** The path line says how many changes a file has. Press it, or a mark beside the lines, to see the old lines right above the new ones, go from change to change, undo one, or compare the whole file.
+
 ### Better
 
+- **Tables show all their text.** Rows grow with what is in them, columns can be dragged wider and fit their text with a double-click, and a double-click on a cell shows all of it. “Wrap text” switches back to one line for each row.
 - **Chats open at once.** The newest messages come first and the older ones right behind them; until then you see where everything will stand. Changes, agents and the other parts beside the chat load on their own and no longer wait for it. Going back to a chat shows it as you left it, with what is new put in quietly. What agents read comes when you open a step.
 - **Sign out of Tailscale.** The button stands right under the switch for your devices, also while it is off.
 - **Stopped agents go on.** An agent that was stopped, or was done, goes on with everything it knew instead of a new one starting from nothing. This also works for agents you stopped before.

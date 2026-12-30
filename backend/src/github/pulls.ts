@@ -148,6 +148,11 @@ export class Pulls {
     });
   }
 
+  /** A file as it is at a commit, also one of a fork. */
+  fileText(ref: PullRef, sha: string, path: string): Promise<string> {
+    return this.each(ref, (a) => this.text(a, ["-H", "Accept: application/vnd.github.raw+json", `repos/${enc(ref.owner)}/${enc(ref.name)}/contents/${path.split("/").map(enc).join("/")}?ref=${enc(sha)}`]));
+  }
+
   /** The end of what each failed job of a run wrote. */
   failedLog(repo: RepoName, runId: number): Promise<{ job: string; log: string }[]> {
     const actions = `repos/${enc(repo.owner)}/${enc(repo.name)}/actions`;

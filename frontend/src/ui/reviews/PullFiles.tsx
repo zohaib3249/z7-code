@@ -1,6 +1,7 @@
 import { memo, use, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { CodePlace, DiffLine, PullFile, PullRemark } from "../../../../shared/protocol.ts";
-import { coloured, gapText, type Piece } from "../../logic/diffColours.ts";
+import { coloured, type Piece } from "../../logic/diffColours.ts";
+import { bothTexts, sameRow } from "../../logic/fold.ts";
 import { inTreeOrder } from "../../logic/fileTree.ts";
 import { many } from "../../logic/pull.ts";
 import { codeAt, placeOf, placeWords, rowOf, rowsOf, type Spot, startsOpen, threads } from "../../logic/reviews.ts";
@@ -8,6 +9,8 @@ import { Bones, Button, ErrorText, IconButton } from "../bits.tsx";
 import { PlusMinus } from "../chat/Changed.tsx";
 import { ChangedTree } from "../chat/ChangedTree.tsx";
 import { Line, NOT_SHOWN } from "../chat/Changes.tsx";
+import { FoldError, OfGaps, useFolding, WholeButton } from "../chat/fold.tsx";
+import { later } from "../later.tsx";
 import { Row } from "../code/Commits.tsx";
 import { FileKind } from "../code/FileKind.tsx";
 import { useAnswer, useOnce, useWidth } from "../hooks.ts";
@@ -41,6 +44,9 @@ interface Shared {
   onChange: ((lines: MarkedLines, wish: string) => void) | null;
   onOpen: ((path: string, line: number | null) => void) | null;
 }
+
+/** Before and after in the editor, which is big, so it comes when it is needed. */
+const TwoSides = later(async () => (await import("../code/TwoSides.tsx")).default);
 
 /** The list stands beside the changes from this width on, as in the classes below. */
 const BESIDE = 920;
@@ -168,6 +174,8 @@ function OneFile({ file, usual, talks, to, ...shared }: Shared & { file: PullFil
   const [isOpen, setOpen] = useState(usual || to !== null);
   const [el, setEl] = useState<HTMLElement | null>(null);
   const [near, setNear] = useState(to !== null);
+  const [isWhole, setWhole] = useState(false);
+  const [sides, setSides] = useState(false);
   useEffect(() => {
     if (!el || near) return;
     const watcher = new IntersectionObserver((seen) => seen.some((s) => s.isIntersecting) && setNear(true), { rootMargin: "600px" });
@@ -198,6 +206,12 @@ function OneFile({ file, usual, talks, to, ...shared }: Shared & { file: PullFil
         {n > 0 && !isOpen && <span className="shrink-0 text-xs text-ask">{many(n, "comment")}</span>}
         {KIND[file.kind] && <span className={`shrink-0 text-xs ${file.kind === "deleted" ? "text-bad" : "text-quiet"}`}>{KIND[file.kind]}</span>}
         <PlusMinus plus={file.plus} minus={file.minus} />
+        {file.state === "lines" && file.kind !== "new" && file.kind !== "deleted" && (
+          <>
+            <WholeButton on={isWhole} set={(on) => (setWhole(on), setOpen(true))} />
+            <IconButton icon="split" label={sides ? "Show the changes in one column" : "Show before and after side by side"} aria-pressed={sides} className={sides ? "bg-picked text-ink" : ""} onClick={() => (setSides(!sides), setOpen(true))} />
+          </>
+        )}
         {onOpen && file.kind !== "deleted" && <IconButton icon="code" label={`Open ${file.path.slice(slash)} in Code to change it`} onClick={() => onOpen(file.path, null)} />}
       </h3>
       {isOpen && file.from && (
@@ -205,7 +219,7 @@ function OneFile({ file, usual, talks, to, ...shared }: Shared & { file: PullFil
           It was <span className="font-mono">{file.from}</span> before.
         </p>
       )}
-      {isOpen && (near ? <Lines file={file} talks={talks} drafts={drafts} found={found} to={to} {...shared} /> : <div className="font-mono text-sm leading-[1.75]" style={{ height: `calc(${file.rows} * 1.75em + 16px)` }} />)}
+      {isOpen && (near ? <Lines file={file} talks={talks} drafts={drafts} found={found} to={to} isWhole={isWhole} sides={sides} {...shared} /> : <div className="font-mono text-sm leading-[1.75]" style={{ height: `calc(${file.rows} * 1.75em + 16px)` }} />)}
     </section>
   );
 }
@@ -215,27 +229,48 @@ const why = (file: PullFile, state: Exclude<PullFile["state"], "lines">): string
   return state === "huge" ? "GitHub does not show the changes of this file, because they are too long. Open the pull request on GitHub, or open the code." : NOT_SHOWN[state];
 };
 
-function Lines({ file, talks, drafts, found, to, look, review, author, closed, onAsk, onChange, onOpen }: Shared & { file: PullFile; talks: PullRemark[][]; drafts: PullLook["drafts"]; found: ReviewComment[]; to: To | null }) {
+function Lines({ file, talks, drafts, found, to, isWhole, sides, look, review, author, closed, onAsk, onChange, onOpen }: Shared & { file: PullFile; talks: PullRemark[][]; drafts: PullLook["drafts"]; found: ReviewComment[]; to: To | null; isWhole: boolean; /** Before and after beside each other. */ sides: boolean }) {
   const which = { headSha: look.shown!.headSha, path: file.path };
-  const { data, error, refresh } = useAnswer(look.client, look.of ? "pull.file" : "reviews.file", look.of ? { ...look.of, ...which } : { key: look.key, ...which }, []);
+  const { client } = look;
+  const { data, error, refresh } = useAnswer(client, look.of ? "pull.file" : "reviews.file", look.of ? { ...look.of, ...which } : { key: look.key, ...which }, []);
+  const stamp = JSON.stringify([look.of ?? look.key, which]);
+  const folding = useFolding(data?.state === "lines" ? data.lines : null, stamp, isWhole || sides, async () => {
+    const all = await (look.of ? client.request("pull.file", { ...look.of, ...which, whole: true }) : client.request("reviews.file", { key: look.key, ...which, whole: true }));
+    return all.state === "lines" ? { stamp, lines: all.lines } : null;
+  });
   const box = useRef<HTMLDivElement>(null);
-  const lines = data?.state === "lines" ? data.lines : null;
+  const { lines, whole } = folding;
+  const texts = useMemo(() => (sides && whole ? bothTexts(whole) : null), [sides, whole]);
   const pieces = useMemo(() => (lines ? coloured(lines, file.path) : []), [lines, file.path]);
   /** The marked rows. While the mouse is still down nothing is written yet. */
   const [marked, setMarked] = useState<{ one: number; other: number; writing: boolean } | null>(null);
   const pressed = useRef(false);
+  // More or fewer lines are shown: the marks stay on theirs.
+  const was = useRef(lines);
+  useLayoutEffect(() => {
+    const before = was.current;
+    was.current = lines;
+    if (!before || !lines || before === lines) return;
+    setMarked((m) => {
+      if (!m) return m;
+      const [one, other] = [sameRow(before, lines, m.one), sameRow(before, lines, m.other)];
+      return one < 0 || other < 0 ? null : { ...m, one, other };
+    });
+  }, [lines]);
   // Here and not in the card: it moves to another line when one more is taken, and what was typed must come along.
   const [text, setText] = useState("");
   const [id, setId] = useState(() => crypto.randomUUID());
 
   const aim = lines && to?.place ? (rowsOf(lines, to.place)?.[1] ?? rowOf(lines, to.place.line)) : -1;
   const isThere = lines !== null;
+  /** Gone to already: more lines above it must not lead there again. */
+  const went = useRef<number | null>(null);
   useLayoutEffect(() => {
-    if (aim < 0) return;
+    if (aim < 0 || went.current === to!.n) return;
     // Files above it may still be loading and get their real height a moment later.
     const go = () => box.current?.querySelector(`[data-row="${aim}"]`)?.scrollIntoView({ block: "center" });
     go();
-    const again = setTimeout(go, 400);
+    const again = setTimeout(() => (go(), (went.current = to!.n)), 400);
     return () => clearTimeout(again);
   }, [aim, to?.n, isThere]);
 
@@ -279,9 +314,19 @@ function Lines({ file, talks, drafts, found, to, look, review, author, closed, o
       </div>
     );
   }
-  const shown = data.lines;
+  if (texts)
+    return (
+      <>
+        <TwoSides path={file.path} {...texts} all={isWhole} />
+        {at.size > 0 && <p className="border-t border-line px-4 py-2 text-sm text-quiet">Comments stand on the lines when the changes are in one column.</p>}
+      </>
+    );
+  const shown = lines!;
   const place = marked ? placeOf(shown, marked.one, marked.other) : null;
   const rows = place && rowsOf(shown, place);
+  /** GitHub takes comments only there. */
+  const near = place && rowsOf(data.lines, place);
+  const mayComment = near !== null && !data.lines.slice(...near).some((l) => l.kind === "gap");
   const rowAt = (e: PointerEvent) => {
     const row = (e.target as Element).closest<HTMLElement>("[data-row]");
     return row && box.current?.contains(row) && !(e.target as Element).closest("[data-cards]") ? Number(row.dataset.row) : null;
@@ -312,10 +357,12 @@ function Lines({ file, talks, drafts, found, to, look, review, author, closed, o
   return (
     <>
       {at.has(-1) && <div className="flex flex-col gap-2 border-b border-line px-4 py-3">{at.get(-1)}</div>}
+      <FoldError>{folding.error}</FoldError>
+      <OfGaps value={folding.gaps}>
       <div ref={box} onPointerDown={down} onPointerOver={over} className="@container overflow-x-auto py-2 font-mono text-sm leading-[1.75]">
         <div className="w-max min-w-full">
           {shown.map((l, i) => (
-            <LineRow key={i} i={i} line={l} pieces={pieces[i]!} gap={l.kind === "gap" ? gapText(shown, i) : undefined} marked={(rows !== null && i >= rows[0] && i <= rows[1]) || i === aim} onNumber={press}>
+            <LineRow key={i} i={i} line={l} pieces={pieces[i]!} gap={l.kind === "gap" ? i : undefined} marked={(rows !== null && i >= rows[0] && i <= rows[1]) || i === aim} onNumber={press}>
               {(at.has(i) || (marked?.writing && rows?.[1] === i)) && (
                 <div data-cards className="sticky left-0 flex w-[min(100cqw,40rem)] flex-col gap-2 px-3 py-2 font-sans text-base sm:px-4">
                   {at.get(i)}
@@ -329,6 +376,7 @@ function Lines({ file, talks, drafts, found, to, look, review, author, closed, o
                       setText={setText}
                       author={author}
                       closed={closed}
+                      far={!mayComment}
                       above={wider(-1)}
                       below={wider(1)}
                       onAsk={() => onAsk({ path: file.path, place, code: codeAt(shown, place) }, text.trim())}
@@ -347,25 +395,27 @@ function Lines({ file, talks, drafts, found, to, look, review, author, closed, o
           ))}
         </div>
       </div>
-      {data.more > 0 && <p className="border-t border-line px-4 py-2 text-sm text-quiet">{data.more.toLocaleString("en")} more lines are not shown, because the file is too long. Look at them on GitHub{onOpen && ", or open the code"}.</p>}
+      </OfGaps>
+      {data.more > 0 && !whole && <p className="border-t border-line px-4 py-2 text-sm text-quiet">{data.more.toLocaleString("en")} more lines are not shown, because the file is too long. Look at them on GitHub{onOpen && ", or open the code"}.</p>}
     </>
   );
 }
 
 const LineRow = memo(
-  ({ i, line, pieces, gap, marked, onNumber, children }: { i: number; line: DiffLine; pieces: readonly Piece[]; gap: string | undefined; marked: boolean; onNumber: (line: DiffLine, more: boolean) => void; children: ReactNode }) => (
+  ({ i, line, pieces, gap, marked, onNumber, children }: { i: number; line: DiffLine; pieces: readonly Piece[]; gap: number | undefined; marked: boolean; onNumber: (line: DiffLine, more: boolean) => void; children: ReactNode }) => (
     <div data-row={i}>
       <Line line={line} pieces={pieces} gap={gap} marked={marked} onNumber={onNumber} />
       {children}
     </div>
   ),
   // What a press does depends only on the rows, and they come with a new line.
-  (a, b) => a.line === b.line && a.marked === b.marked && !a.children && !b.children,
+  (a, b) => a.line === b.line && a.i === b.i && a.marked === b.marked && !a.children && !b.children,
 );
 
 /** For the marked lines: write a comment, ask an agent, or let one change them. */
-function WriteCard({ look, path, place, id, text, setText, author, closed, above, below, onAsk, onChange, onClose, onKept }: { look: PullLook; path: string; place: CodePlace; id: string; text: string; setText: (text: string) => void; author: string; closed: boolean; /** One line more. Null = the piece ends there. */ above: (() => void) | null; below: (() => void) | null; onAsk: () => void; onChange: ((wish: string) => void) | null; onClose: () => void; onKept: () => void }) {
+function WriteCard({ look, path, place, id, text, setText, author, closed: isClosed, far, above, below, onAsk, onChange, onClose, onKept }: { look: PullLook; path: string; place: CodePlace; id: string; text: string; setText: (text: string) => void; author: string; closed: boolean; /** Not one of the changed lines, nor right beside them. */ far: boolean; /** One line more. Null = the piece ends there. */ above: (() => void) | null; below: (() => void) | null; onAsk: () => void; onChange: ((wish: string) => void) | null; onClose: () => void; onKept: () => void }) {
   const { client, key, shown } = look;
+  const closed = isClosed || far;
   const save = useOnce();
   const off = text.trim() === "" || save.busy;
   const keep = (now: boolean) => {
@@ -412,6 +462,7 @@ function WriteCard({ look, path, place, id, text, setText, author, closed, above
           )}
         </span>
       </div>
+      {far && !isClosed && <p className="pl-1 text-xs text-quiet">GitHub takes comments only on changed lines and the few around them. You can still ask an agent about this one.</p>}
       {!closed && <p className="pl-1 text-xs text-quiet">“Add comment” keeps it here until you send your answer. Nobody sees it before.</p>}
     </div>
   );

@@ -210,7 +210,7 @@ export interface TeamMethods extends DatabaseMethods {
   "reviews.stop": { params: { key: string }; result: Record<string, never> };
   "reviews.changes": { params: { key: string }; result: PullChanges };
   /** One file at the commit that is looked at. */
-  "reviews.file": { params: { key: string; headSha: string; path: string }; result: FileDiff };
+  "reviews.file": { params: { key: string; headSha: string; path: string; whole?: boolean }; result: FileDiff };
   /** Comments that were not sent: the user's, and where those of the review `id` stand at that commit (null = their lines are gone). */
   "reviews.notes": { params: { key: string; headSha: string; id: string | null }; result: { drafts: PullDraft[]; found: Record<string, CodePlace | null> } };
   /** Comments on lines that stand on GitHub. */
@@ -280,7 +280,7 @@ export interface TeamMethods extends DatabaseMethods {
   "pull.commits": { params: { threadId: string; repo?: string; number: number; headSha: string }; result: { commits: PullCommit[]; more: number } };
   "pull.revisions": { params: { threadId: string; repo?: string; number: number; headSha: string }; result: Revisions };
   "pull.changes": { params: { threadId: string; repo?: string; number: number; headSha: string; part: PullPart }; result: PartChanges };
-  "pull.file": { params: { threadId: string; repo?: string; number: number; headSha: string; part: PullPart; path: string }; result: FileDiff };
+  "pull.file": { params: { threadId: string; repo?: string; number: number; headSha: string; part: PullPart; path: string; whole?: boolean }; result: FileDiff };
   /** What is asked about, as a file for the next message. */
   "pull.attach": { params: { threadId: string; repo?: string; number: number; headSha: string; part: PullPart }; result: { file: Attachment } };
   /** Of one chat, or all. `deleted` = those that can be brought back. */

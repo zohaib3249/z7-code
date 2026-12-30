@@ -80,10 +80,59 @@ export interface SheetData {
   cut: number;
 }
 
+/** A letter of the table is about so wide. A little more than most, so nothing is cut. */
+const LETTER = 7.4;
+const LINE = 20;
+/** The empty room of a cell, across and down. */
+const [PAD_X, PAD_Y] = [18, 5];
+/** A row does not get higher than this; what is longer scrolls in its cell. */
+const MOST_LINES = 24;
+export const ONE_LINE = LINE + PAD_Y;
+
+/** How high each row must be to show all its text in columns this wide. */
+export function rowHeights(rows: readonly (readonly string[])[], widths: readonly number[]): number[] {
+  const fits = widths.map((w) => Math.max(1, Math.floor((w - PAD_X) / LETTER)));
+  return rows.map((row) => {
+    let most = 1;
+    for (let c = 0; c < row.length && most < MOST_LINES; c++) {
+      const text = row[c]!;
+      const letters = fits[c]!;
+      if (text.length <= letters && !text.includes("\n")) continue;
+      let lines = 0;
+      // A word that has no room goes to the next line and leaves some empty.
+      for (const part of text.split("\n")) lines += part.length <= letters ? 1 : Math.ceil((part.length * 1.12) / letters);
+      most = Math.max(most, lines);
+    }
+    return Math.min(most, MOST_LINES) * LINE + PAD_Y;
+  });
+}
+/** Where each one begins, and at the end where all are over. */
+export function startsOf(sizes: readonly number[]): number[] {
+  const out = [0];
+  for (const s of sizes) out.push(out.at(-1)! + s);
+  return out;
+}
+/** Which one lies at this place. */
+export function atPlace(starts: readonly number[], place: number): number {
+  let [low, high] = [0, Math.max(0, starts.length - 2)];
+  while (low < high) {
+    const mid = (low + high + 1) >> 1;
+    if (starts[mid]! <= place) low = mid;
+    else high = mid - 1;
+  }
+  return low;
+}
+/** As wide as its longest line, up to about half a screen. */
+export function fitWidth(rows: readonly (readonly string[])[], column: number): number {
+  let most = 4;
+  for (const row of rows) for (const part of (row[column] ?? "").split("\n")) most = Math.max(most, part.length);
+  return Math.min(900, Math.ceil(most * LETTER) + PAD_X);
+}
+
 /** As wide as what is in it, within reason. */
 export function columnWidths(rows: readonly (readonly string[])[]): number[] {
   const widths: number[] = [];
-  for (const row of rows.slice(0, 300)) row.forEach((cell, i) => (widths[i] = Math.max(widths[i] ?? 0, Math.min(42, (cell ?? "").split("\n")[0]!.length))));
+  for (const row of rows.slice(0, 300)) row.forEach((cell, i) => (widths[i] = Math.max(widths[i] ?? 0, Math.min(42, Math.max(...(cell ?? "").split("\n", 200).map((l) => l.length))))));
   return Array.from(widths, (n) => Math.max(64, (n ?? 0) * 7.6 + 20));
 }
 

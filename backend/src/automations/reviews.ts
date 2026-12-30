@@ -12,7 +12,8 @@ import { quote } from "../lib/quote.ts";
 import { type Patch, patchesOf } from "./asks.ts";
 import type { DraftRow, PullDrafts } from "./drafts.ts";
 import { type Engine, type Hands, stateOf } from "./engine.ts";
-import { diffOf, fileOf, markedAt, placeAgain } from "./lines.ts";
+import { diffOf, fileOf, isGone, markedAt, placeAgain } from "./lines.ts";
+import { withAllLines } from "../git/whole.ts";
 import { type AutomationStore, pullKey, type RunRow } from "./store.ts";
 import type { CodePlace, PullAbout, PullChanges, PullDraft, PullRemark, ReviewFix, ReviewList, ReviewRow } from "./types.ts";
 
@@ -94,10 +95,11 @@ export class Reviews {
   }
 
   /** What changed in one file at that commit. */
-  async file(key: string, headSha: string, path: string): Promise<FileDiff> {
+  async file(key: string, headSha: string, path: string, whole = false): Promise<FileDiff> {
     const patch = (await this.patchesAt(key, headSha)).find((p) => p.path === path);
     if (!patch) throw new AppError("not_found", "This file is not in the changes any more. Look at the newest changes.");
-    return diffOf(patch);
+    const diff = diffOf(patch, whole ? Infinity : undefined);
+    return whole && diff.state === "lines" ? withAllLines(diff, isGone(patch) ? "" : await this.deps.pulls.fileText(this.refOf(key), headSha, path)) : diff;
   }
 
   // ---------- comments on lines ----------

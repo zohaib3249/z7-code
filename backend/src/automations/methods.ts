@@ -70,7 +70,7 @@ export function registerAutomationMethods(registry: MethodRegistry, p: Automatio
     return {};
   });
   registry.register("reviews.changes", (params) => p.reviews.changes(keyOf(params)));
-  registry.register("reviews.file", (params) => p.reviews.file(keyOf(params), shaOf(params), textOf(fields(params).path, 2_000)));
+  registry.register("reviews.file", (params) => p.reviews.file(keyOf(params), shaOf(params), textOf(fields(params).path, 2_000), fields(params).whole === true));
   registry.register("reviews.notes", (params) => p.reviews.notes(keyOf(params), shaOf(params), fields(params).id === null ? null : textOf(fields(params).id)));
   registry.register("reviews.remarks", (params) => p.reviews.remarks(keyOf(params)));
   registry.register("reviews.write", async (params) => {

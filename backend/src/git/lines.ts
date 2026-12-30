@@ -12,6 +12,8 @@ export interface Op {
 const AROUND = 3;
 const SHOWN_LINES = 3000;
 const LONG_LINE = 2000;
+/** One line of a patch as the page shows it. */
+export const cutLine = (text: string): string => (text.length >= LONG_LINE ? `${text.slice(0, LONG_LINE - 1)}…` : text.replace(/\r$/, ""));
 
 /** From a patch that shows the whole file (latin1). Null = it doesn't. */
 export function opsOf(patch: string): Op[] | null {
@@ -107,8 +109,8 @@ function shownText(raw: string): string {
   return raw.length > LONG_LINE + 2 ? `${text}…` : text;
 }
 
-/** What the page shows: the changes with a few lines around them. */
-export function shownLines(ops: readonly Op[]): { lines: ReviewLine[]; more: number; blocks: number } {
+/** What the page shows: the changes with a few lines around them, or with all. */
+export function shownLines(ops: readonly Op[], whole = false): { lines: ReviewLine[]; more: number; blocks: number } {
   const blocks = blocksOf(ops);
   const blockAt = new Map(blocks.flatMap((b, n) => b.map((i) => [i, n] as const)));
   const near = new Set<number>();
@@ -121,8 +123,8 @@ export function shownLines(ops: readonly Op[]): { lines: ReviewLine[]; more: num
   let [old, now, more, last] = [1, 1, 0, -1];
   for (const [i, o] of ops.entries()) {
     const [a, b] = [o.kind === "add" ? null : old++, o.kind === "del" ? null : now++];
-    if (!near.has(i)) continue;
-    if (lines.length >= SHOWN_LINES) {
+    if (!whole && !near.has(i)) continue;
+    if (!whole && lines.length >= SHOWN_LINES) {
       more += 1;
       continue;
     }

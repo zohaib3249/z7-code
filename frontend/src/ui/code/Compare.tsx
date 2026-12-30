@@ -7,6 +7,7 @@ import type { WsClient } from "../../rpc/socket.ts";
 import { Blank, Button, ErrorText, IconButton } from "../bits.tsx";
 import { useAnswer } from "../hooks.ts";
 import { type EditorLook, editorLook, onEditorLook } from "../../logic/editorLook.ts";
+import { WholeButton } from "../chat/fold.tsx";
 import { FileKind } from "./FileKind.tsx";
 import { LOOK, monaco, pickedLook, placeIn, uriOf, type ModelBuffer } from "./monaco.ts";
 import { keyName } from "./Panes.tsx";
@@ -14,6 +15,7 @@ import { keyName } from "./Panes.tsx";
 const WORDS = { now: ["Last commit", "Now"], staged: ["Last commit", "Next commit"], branch: ["When the branch began", "Now"] } as const;
 const NOT_TEXT: Record<Exclude<TextAt["state"], "text" | "none">, string> = { binary: "This file has no text to compare.", secret: "This file may hold passwords or keys, so its changes are not shown here. Open the file to see it.", huge: "This file is too big to compare here." };
 const SIDE = "z7:side-by-side";
+const ONLY = "z7:only-changes";
 /** Two texts leave no room for the small view, and lines only wrap when the user wants it. */
 const compareLook = (look: EditorLook) => ({ ...pickedLook(look, innerWidth), minimap: { enabled: false } });
 
@@ -26,6 +28,8 @@ export function Compare({ client, threadId, desk, diff, staged, locked, back, de
   const later = useAnswer(client, "code.textAt", { threadId, path, at: of === "staged" ? "staged" : typeof of === "object" ? of.commit : "head" }, ["files"]);
   const { docs } = useSyncExternalStore(desk.onChange, desk.getState);
   const [beside, setBeside] = useState(() => localStorage.getItem(SIDE) !== "no");
+  /** As in other editors the whole file is there; what did not change can be folded away. */
+  const [all, setAll] = useState(() => localStorage.getItem(ONLY) !== "yes");
   /** Null = not known yet. */
   const [count, setCount] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -47,7 +51,7 @@ export function Compare({ client, threadId, desk, diff, staged, locked, back, de
   useLayoutEffect(() => {
     if (!ready) return;
     const host = placeIn(box.current!);
-    const made = monaco.editor.createDiffEditor(host, { ...LOOK, ...compareLook(editorLook()), originalEditable: false, renderSideBySideInlineBreakpoint: 700, renderOverviewRuler: false, hideUnchangedRegions: { enabled: true }, ignoreTrimWhitespace: false });
+    const made = monaco.editor.createDiffEditor(host, { ...LOOK, ...compareLook(editorLook()), originalEditable: false, renderSideBySideInlineBreakpoint: 700, renderOverviewRuler: false, hideUnchangedRegions: { enabled: !all }, ignoreTrimWhitespace: false });
     const language = mine?.getLanguageId() ?? monaco.editor.createModel("", undefined, uriOf(`compare-${crypto.randomUUID()}`, path));
     const id = typeof language === "string" ? language : language.getLanguageId();
     if (typeof language !== "string") language.dispose();
@@ -78,6 +82,8 @@ export function Compare({ client, threadId, desk, diff, staged, locked, back, de
   const readOnly = !mine || locked || doc?.theirs != null || (doc?.view?.state === "text" && doc.view.readOnly !== null);
   useEffect(() => editor.current?.updateOptions({ renderSideBySide: beside, readOnly, renderMarginRevertIcon: !readOnly }), [beside, readOnly, ready, mine]);
 
+  useEffect(() => editor.current?.updateOptions({ hideUnchangedRegions: { enabled: !all } }), [all]);
+
   const look = useSyncExternalStore(onEditorLook, editorLook);
   useEffect(() => editor.current?.updateOptions(compareLook(look)), [look]);
 
@@ -100,6 +106,7 @@ export function Compare({ client, threadId, desk, diff, staged, locked, back, de
             <IconButton icon="arrowDown" label="Next change" className="size-7!" onClick={() => editor.current?.goToDiff("next")} />
           </>
         )}
+        <WholeButton on={all} set={(on) => (localStorage.setItem(ONLY, on ? "no" : "yes"), setAll(on))} className="size-7!" />
         <IconButton icon="split" label={beside ? "Show in one column" : "Show side by side"} aria-pressed={beside} className="size-7! max-md:hidden" onClick={() => (localStorage.setItem(SIDE, beside ? "no" : "yes"), setBeside(!beside))} />
         <Button look="quiet" className="min-h-7! px-2! text-xs!" onClick={() => openHistory(path)}>
           History

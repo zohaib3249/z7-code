@@ -83,7 +83,7 @@ export function registerPullMethods(registry: MethodRegistry, pull: ChatPull): v
   registry.register("pull.commits", (p) => pull.others.commits(...within(p)));
   registry.register("pull.revisions", (p) => pull.others.revisions(...within(p)));
   registry.register("pull.changes", (p) => pull.others.changes(...within(p), partOf(fields(p).part)));
-  registry.register("pull.file", (p) => pull.others.file(...within(p), partOf(fields(p).part), textOf(fields(p).path, 4_000)));
+  registry.register("pull.file", (p) => pull.others.file(...within(p), partOf(fields(p).part), textOf(fields(p).path, 4_000), fields(p).whole === true));
   registry.register("pull.attach", (p) => pull.others.attach(...within(p), partOf(fields(p).part)));
   // An agent in a chat can run commands; what the user decides must come from the page.
   registry.onlyPage("pull.open", "pull.push", "pull.ready", "pull.rerun", "pull.reply", "pull.merge", "pull.putAway", "pull.openFrom", "pull.write", "pull.attach");

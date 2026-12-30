@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { accessSync, chmodSync, closeSync, constants, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync, type Stats } from "node:fs";
+import { accessSync, chmodSync, closeSync, constants, fsyncSync, lstatSync, mkdirSync, openSync, linkSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync, type Stats, createWriteStream } from "node:fs";
 import { cp } from "node:fs/promises";
+import { pipeline } from "node:stream/promises";
 import { basename, dirname, extname, join, sep } from "node:path";
 import type { LineEnds, OpenedFile, SavedFile } from "../../../shared/work.ts";
 import { imageType } from "../chats/attachments.ts";
@@ -121,25 +122,57 @@ export class Editing {
     this.changed(threadId, from, to);
   }
 
-  async duplicate(threadId: string, path: string): Promise<{ path: string }> {
+  duplicate(threadId: string, path: string): Promise<{ path: string }> {
+    return this.copy({ threadId, path }, threadId, path.slice(0, Math.max(0, path.lastIndexOf("/"))));
+  }
+
+  /** Into a folder of this chat, also from another chat. Its name gets "copy" when it is taken. */
+  async copy(from: { threadId: string; path: string }, threadId: string, into: string): Promise<{ path: string }> {
     const root = this.writable(threadId);
-    const { full, taken } = this.there(root, path);
-    const name = basename(path);
-    const end = taken.isDirectory() || name.lastIndexOf(".") <= 0 ? "" : extname(name);
-    const folder = path.slice(0, path.length - name.length);
-    let copy: string;
-    for (let n = 1; ; n++) {
-      copy = `${name.slice(0, name.length - end.length)} copy${n === 1 ? "" : ` ${n}`}${end}`;
-      if (this.spot(root, folder + copy, false).taken === null) break;
-    }
+    const { full } = this.there(this.deps.files.folderOf(from.threadId), from.path);
+    const folder = into === "" ? "" : `${into}/`;
+    const copy = this.freeName(root, folder, basename(from.path), lstatSync(full).isDirectory());
+    const to = this.spot(root, folder + copy, false).full;
+    if (`${to}/`.startsWith(`${full}/`)) throw new AppError("bad_request", "A folder can't be copied into itself.");
     try {
-      await cp(full, join(dirname(full), copy), { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false, mode: constants.COPYFILE_FICLONE });
+      await cp(full, to, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false, mode: constants.COPYFILE_FICLONE });
     } catch (err) {
       throw problem(err, copy);
     } finally {
       this.changed(threadId, folder + copy);
     }
     return { path: folder + copy };
+  }
+
+  /** Under which names these can be put into this folder, so nothing that is there is replaced. */
+  room(threadId: string, into: string, names: readonly string[]): string[] {
+    const root = this.writable(threadId);
+    const folder = into === "" ? "" : `${into}/`;
+    return names.map((name) => this.freeName(root, folder, name, false));
+  }
+
+  /** A file from the user's computer, of any size. Half of one never stays. */
+  async take(threadId: string, path: string, bytes: AsyncIterable<Uint8Array>, signal: AbortSignal): Promise<void> {
+    const { full, name, taken } = this.spot(this.writable(threadId), path, true);
+    if (taken) throw TAKEN(name);
+    const beside = join(dirname(full), `.z7-${randomUUID()}.saving`);
+    try {
+      await pipeline(bytes, createWriteStream(beside, { flags: "wx", mode: 0o644 }), { signal });
+      // Unlike a rename, this never replaces one that came in the meantime.
+      try {
+        linkSync(beside, full);
+      } catch (err) {
+        // Some disks have no links.
+        if ((err as NodeJS.ErrnoException).code === "EEXIST" || isThere(full)) throw err;
+        renameSync(beside, full);
+      }
+    } catch (err) {
+      if (signal.aborted) throw new AppError("conflict", `“${name}” did not arrive completely, so it was left out. Add it again.`);
+      throw problem(err, name);
+    } finally {
+      rmSync(beside, { force: true });
+    }
+    this.changed(threadId, path);
   }
 
   /** A zip, rar, 7z or the like. It is unpacked out of sight first, so what fails half way leaves nothing, and nothing that is there is replaced. */
@@ -193,6 +226,14 @@ export class Editing {
   }
 
   // ----------
+
+  private freeName(root: string, folder: string, name: string, isFolder: boolean): string {
+    const end = isFolder || name.lastIndexOf(".") <= 0 ? "" : extname(name);
+    for (let n = 0; ; n++) {
+      const free = n === 0 ? name : `${name.slice(0, name.length - end.length)} copy${n === 1 ? "" : ` ${n}`}${end}`;
+      if (this.spot(root, folder + free, false).taken === null) return free;
+    }
+  }
 
   private changed(threadId: string, ...paths: string[]): void {
     this.deps.wrote?.(threadId, paths);

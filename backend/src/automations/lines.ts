@@ -58,12 +58,15 @@ export function placeAgain(lines: readonly DiffLine[], { place, code, before, af
 }
 
 const headOf = (p: Patch) => p.patch.split(/^@@ /m)[0]!;
-export function diffOf(p: Patch): FileDiff {
+export function diffOf(p: Patch, most?: number): FileDiff {
   if (isSecretPath(p.path)) return { state: "secret" };
   const head = headOf(p);
   if (/^(Binary files|GIT binary patch)/m.test(head)) return { state: "binary" };
-  return head.includes(`\n${TOO_BIG}`) ? { state: "huge" } : linesOf(p.patch);
+  return head.includes(`\n${TOO_BIG}`) ? { state: "huge" } : linesOf(p.patch, most);
 }
+
+/** The file is deleted, so there is no text of it. */
+export const isGone = (p: Patch): boolean => /^deleted file mode/m.test(headOf(p));
 
 /** For the list: everything but its lines. */
 export function fileOf(p: Patch): PullFile {
@@ -74,7 +77,7 @@ export function fileOf(p: Patch): PullFile {
   return {
     path: p.path,
     from,
-    kind: /^new file mode/m.test(head) ? "new" : /^deleted file mode/m.test(head) ? "deleted" : from !== null ? "moved" : "changed",
+    kind: /^new file mode/m.test(head) ? "new" : isGone(p) ? "deleted" : from !== null ? "moved" : "changed",
     plus: p.plus,
     minus: p.minus,
     state,

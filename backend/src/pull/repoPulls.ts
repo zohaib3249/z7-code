@@ -4,7 +4,8 @@ import { looksLikeSha } from "./parts.ts";
 import type { FileDiff } from "../../../shared/work.ts";
 import type { Attachment, RepoName } from "../../../shared/work.ts";
 import { fit, type Patch, patchesOf } from "../automations/asks.ts";
-import { diffOf, fileOf } from "../automations/lines.ts";
+import { withAllLines } from "../git/whole.ts";
+import { diffOf, fileOf, isGone } from "../automations/lines.ts";
 import { pullKey } from "../automations/store.ts";
 import { git } from "../git/git.ts";
 import { repoKey } from "../git/remote.ts";
@@ -287,10 +288,15 @@ export class AllPulls {
     const sum = (of: "plus" | "minus") => files.reduce((n, f) => n + f[of], 0);
     return { headSha, headBy: null, files, plus: sum("plus"), minus: sum("minus"), brought };
   }
-  async file(threadId: string, rel: string, number: number, headSha: string, part: PullPart, path: string): Promise<FileDiff> {
+  async file(threadId: string, rel: string, number: number, headSha: string, part: PullPart, path: string, whole = false): Promise<FileDiff> {
     const patch = (await this.partOf(threadId, rel, number, headSha, part)).patches.find((p) => p.path === path);
     if (!patch) throw new AppError("not_found", "This file is not in these changes any more. Reload the page.");
-    return diffOf(patch);
+    const diff = diffOf(patch, whole ? Infinity : undefined);
+    if (!whole || diff.state !== "lines") return diff;
+    if (isGone(patch)) return withAllLines(diff, "");
+    const at = await this.must(threadId, rel);
+    const sha = part !== null && "commit" in part ? part.commit : (part?.to ?? (await this.story({ ...at.repo, number }, headSha)).headSha);
+    return withAllLines(diff, await this.parts.text(at, sha, path));
   }
 
   private async partOf(threadId: string, rel: string, number: number, headSha: string, part: PullPart) {

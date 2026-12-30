@@ -327,8 +327,8 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
     return work.snapshots.list(threadId);
   });
   registry.register("changes.file", (params) => {
-    const { threadId, version, path, from } = fields(params);
-    return work.snapshots.file(text(threadId), text(version), text(path), from === null ? null : text(from));
+    const { threadId, version, path, from, whole } = fields(params);
+    return work.snapshots.file(text(threadId), text(version), text(path), from === null ? null : text(from), whole === true);
   });
   registry.register("changes.touches", async (params) => {
     const threadId = text(fields(params).threadId);
@@ -394,6 +394,16 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
     return {};
   }, ours);
   registry.register("code.duplicate", (params) => editing.duplicate(used(text(fields(params).threadId)), text(fields(params).path)), ours);
+  registry.register("code.copy", (params) => {
+    const { threadId, from, path, into } = fields(params);
+    if (typeof into !== "string" || into.length > 4096) throw new AppError("bad_request", RELOAD_MESSAGE);
+    return editing.copy({ threadId: looked(text(from)), path: text(path) }, used(text(threadId)), into);
+  }, ours);
+  registry.register("code.room", (params) => {
+    const { threadId, into, names } = fields(params);
+    if (typeof into !== "string" || into.length > 4096 || !Array.isArray(names) || names.length > 5000) throw new AppError("bad_request", RELOAD_MESSAGE);
+    return { names: editing.room(used(text(threadId)), into, names.map(text)) };
+  }, ours);
   registry.register("code.unpack", (params) => editing.unpack(used(text(fields(params).threadId)), text(fields(params).path), fields(params).own === true), ours);
   registry.register("code.trash", async (params) => {
     await editing.trash(used(text(fields(params).threadId)), text(fields(params).path));
@@ -426,7 +436,7 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
   registry.register("code.review", (params) => reviews.get(looked(text(fields(params).threadId))), ours);
   registry.register("code.reviewFile", (params) => {
     const { path, from } = changeOf(params);
-    return reviews.file(looked(text(fields(params).threadId)), fields(params).accepted === true, path, from);
+    return reviews.file(looked(text(fields(params).threadId)), fields(params).accepted === true, path, from, fields(params).whole === true);
   }, ours);
   registry.register("code.decide", (params) => {
     const { threadId, what, files, lines } = fields(params);

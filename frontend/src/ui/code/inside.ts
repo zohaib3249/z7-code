@@ -1,3 +1,4 @@
+import type { LineChange } from "../../logic/lineChange.ts";
 import { StandaloneServices } from "monaco-editor/editor/standalone/browser/standaloneServices.js";
 import { IOutlineModelService } from "monaco-editor/editor/contrib/documentSymbols/browser/outlineModel.js";
 import { IEditorWorkerService } from "monaco-editor/editor/common/services/editorWorker.js";
@@ -26,13 +27,6 @@ export async function symbolsAround(model: monaco.editor.ITextModel, at: monaco.
   }
 }
 
-export interface LineChange {
-  kind: "new" | "changed" | "deleted";
-  /** The lines as they are now; for `deleted` the one it stood below, 0 = at the top. */
-  from: number;
-  to: number;
-}
-
 /** Which lines are different, worked out beside the page. Null = it could not be told. */
 export async function changedLines(before: monaco.editor.ITextModel, now: monaco.editor.ITextModel): Promise<LineChange[] | null> {
   try {
@@ -40,7 +34,7 @@ export async function changedLines(before: monaco.editor.ITextModel, now: monaco
     return (
       diff?.changes.map(({ original: o, modified: m }) => {
         const [none, all] = [m.startLineNumber === m.endLineNumberExclusive, o.startLineNumber === o.endLineNumberExclusive];
-        return { kind: none ? "deleted" : all ? "new" : "changed", from: none ? m.startLineNumber - 1 : m.startLineNumber, to: none ? m.startLineNumber - 1 : m.endLineNumberExclusive - 1 };
+        return { kind: none ? "deleted" : all ? "new" : "changed", from: none ? m.startLineNumber - 1 : m.startLineNumber, to: none ? m.startLineNumber - 1 : m.endLineNumberExclusive - 1, oldFrom: o.startLineNumber, oldTo: o.endLineNumberExclusive - 1 };
       }) ?? null
     );
   } catch {

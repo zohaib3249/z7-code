@@ -196,6 +196,9 @@ test("commits of one, each with its files and lines", async (t) => {
   assert.deepEqual([changes.files.map((f) => f.path), changes.plus, changes.minus], [["streak.ts"], 3, 0]);
   const file = await h.others.file(h.threadId, "", 9, h.three, part, "streak.ts");
   assert.match(JSON.stringify(file), /"C"/);
+  const whole = await h.others.file(h.threadId, "", 9, h.three, part, "streak.ts", true);
+  assert.ok(whole.state === "lines" && whole.lines.every((l) => l.kind !== "gap"));
+  assert.equal(whole.lines.filter((l) => l.kind !== "del").map((l) => `${l.text}\n`).join(""), h.there("show", `${h.three}:streak.ts`).replace(/\n*$/, "\n"));
   await assert.rejects(h.others.file(h.threadId, "", 9, h.three, part, "../../etc/passwd"), says(/not in these changes/));
   assert.equal(h.git("branch", "--list", "streak"), "", "the user's branches stay as they were");
 });

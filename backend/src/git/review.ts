@@ -14,6 +14,7 @@ import { git } from "./git.ts";
 import { innerRepos, partsIn, repoOf, under, within } from "./inner.ts";
 import { type Kept, keep, markOf, putBack } from "./kept.ts";
 import { blobName, joined, onDisk, type Op, opsOf, pick, shownLines, sideText } from "./lines.ts";
+import { mayBeWhole } from "./whole.ts";
 import { filesOf, type Snapshots } from "./snapshots.ts";
 
 const SHOWN = 2000;
@@ -92,7 +93,7 @@ export class Reviews {
     };
   }
 
-  async file(threadId: string, accepted: boolean, path: string, from: string | null): Promise<ReviewDiff> {
+  async file(threadId: string, accepted: boolean, path: string, from: string | null, whole = false): Promise<ReviewDiff> {
     const root = this.deps.files.folderOf(threadId);
     const rel = repoOf(path, await innerRepos(root));
     const at = join(root, rel);
@@ -106,7 +107,8 @@ export class Reviews {
       const read = await this.ops(at, entry, accepted, env);
       if (typeof read === "string") return { ...about, state: read };
       if (read.length === 0) return { ...about, state: "same" };
-      return { ...about, state: "lines", ...shownLines(read), parts: !entry.clash && (accepted ? canPart(entry) : canPart(entry) && onDisk(read, latin(at, entry.path)) !== null) };
+      if (whole) mayBeWhole(read.length);
+      return { ...about, state: "lines", ...shownLines(read, whole), parts: !entry.clash && (accepted ? canPart(entry) : canPart(entry) && onDisk(read, latin(at, entry.path)) !== null) };
     });
   }
 

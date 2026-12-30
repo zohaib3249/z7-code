@@ -686,7 +686,7 @@ export interface WorkMethods {
   "thread.has": { params: { threadId: string }; result: { plan: boolean; decisions: boolean; checklist: boolean; artifacts: boolean; resources: boolean } };
   "changes.get": { params: { threadId: string }; result: ChangeList };
   /** `version` = from the list. */
-  "changes.file": { params: { threadId: string; version: string; path: string; from: string | null }; result: FileDiff };
+  "changes.file": { params: { threadId: string; version: string; path: string; from: string | null; /** All lines of the file, not only those around the changes. */ whole?: boolean }; result: FileDiff };
   /** What in these changes other repos use too. */
   "changes.touches": { params: { threadId: string; version: string }; result: { touches: Touch[] } };
   /** Take back what one answer changed, or (`back`) put it there again. `overlap`: what to do where the files changed since then; `ask` changes nothing if there is any. */
@@ -714,6 +714,10 @@ export interface WorkMethods {
   "code.create": { params: { threadId: string; path: string; kind: "file" | "folder" }; result: Record<string, never> };
   "code.move": { params: { threadId: string; from: string; to: string }; result: Record<string, never> };
   "code.duplicate": { params: { threadId: string; path: string }; result: { path: string } };
+  /** A copy in the folder `into` ("" = the top one); `from` = the chat it is in. `path` = what it is called now. */
+  "code.copy": { params: { threadId: string; from: string; path: string; into: string }; result: { path: string } };
+  /** Names under which these can be added to a folder without replacing anything. The files follow at /api/code-file. */
+  "code.room": { params: { threadId: string; into: string; names: string[] }; result: { names: string[] } };
   /** `own` = into a new folder with its name; else beside it. `path` = where it is now. `skipped` = left out, as it was not safe. */
   "code.unpack": { params: { threadId: string; path: string; own: boolean }; result: { path: string; folder: boolean; skipped: number } };
   "code.trash": { params: { threadId: string; path: string }; result: Record<string, never> };
@@ -724,7 +728,7 @@ export interface WorkMethods {
   "code.commit": { params: { threadId: string; message: string; all: boolean; head: string | null; /** A repo inside, by its folder. */ repo?: string; /** From `Review.seen`: nothing is committed when something else is accepted by now. */ seen?: string }; result: CommitResult };
   /** What is not committed, split into what the user has accepted and what not. */
   "code.review": { params: { threadId: string }; result: Review };
-  "code.reviewFile": { params: { threadId: string; accepted: boolean; path: string; from: string | null }; result: ReviewDiff };
+  "code.reviewFile": { params: { threadId: string; accepted: boolean; path: string; from: string | null; whole?: boolean }; result: ReviewDiff };
   /** Accept, take back what was accepted, or reject. `lines` = only these of one file. `back` = for `code.rejectBack`. */
   "code.decide": { params: { threadId: string; what: "accept" | "takeBack" | "reject"; files: { path: string; from: string | null; version: string }[]; lines: number[] | null }; result: ReviewDone };
   "code.rejectBack": { params: { threadId: string; id: string }; result: ReviewDone };

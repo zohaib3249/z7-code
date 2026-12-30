@@ -13,6 +13,7 @@ import { NOT_FOR_US } from "../WholeScreen.tsx";
 import { PlusMinus } from "./Changed.tsx";
 import { Comment, CommentBox, NOT_SHOWN } from "./Changes.tsx";
 import { Coloured } from "./Coloured.tsx";
+import { FoldError, GapLine, OfGaps, useFolding, WholeButton } from "./fold.tsx";
 
 export type What = "accept" | "takeBack" | "reject";
 const DO: Record<What, string> = { accept: "Accept", takeBack: "Take back", reject: "Reject" };
@@ -51,6 +52,7 @@ export function FileView({ id, folded, fold, use, open, top, ...one }: OneFile &
     watcher.observe(el);
     return () => watcher.disconnect();
   }, [el, near]);
+  const [isWhole, setWhole] = useState(false);
   const isOff = off || isSettled;
   const whole = (what: What) => decide(what, null);
   return (
@@ -66,6 +68,7 @@ export function FileView({ id, folded, fold, use, open, top, ...one }: OneFile &
         </h4>
         {KIND[file.kind] && <span className={`text-xs max-sm:hidden ${file.kind === "deleted" ? "text-bad" : "text-quiet"}`}>{KIND[file.kind]}</span>}
         <PlusMinus plus={file.additions} minus={file.deletions} />
+        {file.kind !== "deleted" && file.kind !== "new" && !file.secret && <WholeButton on={isWhole} set={(on) => (setWhole(on), folded && fold())} />}
         <IconButton icon="split" label="Open it in Code, before and after" onClick={open} />
         {!locked &&
           (accepted ? (
@@ -85,20 +88,25 @@ export function FileView({ id, folded, fold, use, open, top, ...one }: OneFile &
             </>
           ))}
       </header>
-      {!folded && (near ? <Lines {...one} /> : <div style={{ height: Math.min(1200, (file.additions + file.deletions + 7) * 22) }} />)}
+      {!folded && (near ? <Lines {...one} isWhole={isWhole} /> : <div style={{ height: Math.min(1200, (file.additions + file.deletions + 7) * 22) }} />)}
     </section>
   );
 }
 
 /** Its blocks of changes, one after the other. */
-function Lines({ client, threadId, accepted, file, comments, off, isSettled, locked, isNow: isHere, decide, go, onKeys }: OneFile) {
-  const { data, error } = useAnswer(client, "code.reviewFile", { threadId, accepted, path: file.path, from: file.from }, ["files"]);
+function Lines({ client, threadId, accepted, file, comments, off, isSettled, locked, isNow: isHere, decide, go, onKeys, isWhole }: OneFile & { isWhole: boolean }) {
+  const which = { threadId, accepted, path: file.path, from: file.from };
+  const { data, error } = useAnswer(client, "code.reviewFile", which, ["files"]);
   const region = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState(0);
   const [marked, setMarked] = useState<{ from: number; to: number } | null>(null);
   const [writing, setWriting] = useState<ReviewLine | null>(null);
   const [used, setUsed] = useState("");
-  const lines = data?.state === "lines" ? data.lines : null;
+  const folding = useFolding(data?.state === "lines" ? data.lines : null, data?.version ?? "", isWhole, async () => {
+    const all = await client.request("code.reviewFile", { ...which, whole: true });
+    return all.state === "lines" ? { stamp: all.version, lines: all.lines } : null;
+  });
+  const { lines } = folding;
   const blocks = data?.state === "lines" ? data.blocks : 0;
   const now = Math.min(at, Math.max(0, blocks - 1));
   // The numbers of marked lines are those of the text that was shown.
@@ -150,9 +158,9 @@ function Lines({ client, threadId, accepted, file, comments, off, isSettled, loc
   };
   const row = (l: ReviewLine, i: number, actions: ReactNode) => (
     <Fragment key={l.at < 0 ? `gap ${i}` : l.at}>
-      <Line line={l} pieces={pieces[i]!} gap={l.kind === "gap" ? gapText(lines!, i) : ""} marked={chosen?.has(l.at) === true} tab={isHere && l.block === now} onMark={mark} onComment={setWriting}>
+      {l.kind === "gap" ? <GapLine row={i} words={gapText(lines!, i)} className="border-y border-line bg-canvas px-4 text-center font-sans text-xs leading-6 text-quiet select-none" /> : <Line line={l} pieces={pieces[i]!} marked={chosen?.has(l.at) === true} tab={isHere && l.block === now} onMark={mark} onComment={setWriting}>
         {actions}
-      </Line>
+      </Line>}
       {(placed.has(i) || writeAt === i) && (
         <div className="flex max-w-[34rem] flex-col gap-1.5 px-4 py-2 font-sans text-base">
           {placed.get(i)?.map((c) => (
@@ -189,8 +197,10 @@ function Lines({ client, threadId, accepted, file, comments, off, isSettled, loc
                 <Comment client={client} threadId={threadId} comment={c} />
               </div>
             ))}
+            <FoldError>{folding.error}</FoldError>
+            <OfGaps value={folding.gaps}>
             <div className="py-1 font-mono text-sm leading-[1.65] [tab-size:4]">
-              {groups(data.lines).map((g) => {
+              {groups(lines!).map((g) => {
                 const from = n;
                 n += g.lines.length;
                 const id = g.block;
@@ -212,7 +222,8 @@ function Lines({ client, threadId, accepted, file, comments, off, isSettled, loc
                 );
               })}
             </div>
-            {data.more > 0 && <Note>{data.more.toLocaleString("en")} more lines are not shown. They count with the whole file.</Note>}
+            </OfGaps>
+            {data.more > 0 && !folding.whole && <Note>{data.more.toLocaleString("en")} more lines are not shown. They count with the whole file.</Note>}
           </>
         )}
       </div>
@@ -246,8 +257,8 @@ const SIGN = { same: "", add: "+", del: "−" };
 const TONE = { same: "", add: "text-good", del: "text-bad" };
 const ENDS = { none: "no line break at the end", crlf: "line ends as on Windows", lf: "line ends as on Mac and Linux" };
 /** It wraps, a little further in than it began, so nothing has to be scrolled sideways. */
-const Line = memo(function Line({ line, pieces, gap, marked, tab, onMark, onComment, children }: { line: ReviewLine; pieces: readonly Piece[]; /** What a gap says. */ gap: string; marked: boolean; /** Reached with Tab: only the lines of the open block are. */ tab: boolean; onMark: (line: ReviewLine, more: boolean) => void; onComment: (line: ReviewLine) => void; children: ReactNode }) {
-  if (line.kind === "gap") return <div className="border-y border-line bg-canvas px-4 text-center font-sans text-xs leading-6 text-quiet select-none">{gap}</div>;
+const Line = memo(function Line({ line, pieces, marked, tab, onMark, onComment, children }: { line: ReviewLine; pieces: readonly Piece[]; marked: boolean; /** Reached with Tab: only the lines of the open block are. */ tab: boolean; onMark: (line: ReviewLine, more: boolean) => void; onComment: (line: ReviewLine) => void; children: ReactNode }) {
+  if (line.kind === "gap") return null;
   const number = line.now ?? line.old;
   const inside = hang(line.text);
   return (

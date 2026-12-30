@@ -144,7 +144,7 @@ function linuxProblem(why: string, without: string): string | null {
 }
 const linuxArgs = (open: readonly string[], closed?: Closed): string[] => {
   const { dataDir } = place();
-  return bwrapArgs({ dataDir, open, hidden: [...PRIVATE, WINDOW, NETWORK_FOLDER, BACKUPS_FOLDER], fixed: [...APP_CODE, ...PACKED, ...[...SHELL_FILES, ...START_FOLDERS].map((f) => join(homedir(), f))], accounts: accountsOf(dataDir), servers: sshFolderOf(dataDir), ...(closed?.free ? { free: true } : {}) });
+  return bwrapArgs({ dataDir, open, hidden: [...PRIVATE, WINDOW, NETWORK_FOLDER, BACKUPS_FOLDER], fixed: [...APP_CODE, ...PACKED, ...[...SHELL_FILES, ...START_FOLDERS].map((f) => join(homedir(), f)), sharedOf()], accounts: accountsOf(dataDir), servers: sshFolderOf(dataDir), ...(closed?.free ? { free: true } : {}) });
 };
 
 /** False = the user chose to do without. */
@@ -174,6 +174,8 @@ export function lockedGit(args: readonly string[], env: NodeJS.ProcessEnv): [str
 
 /** Where the sign-ins of more than one account lie (`accounts/accounts.ts`). Not in the app's folder, as each program writes in its own. */
 export const accountsOf = (dataDir: string): string => `${dataDir.replace(/\/+$/, "")}-accounts`;
+/** What several copies of the app on one computer know together (`accounts/everywhere.ts`): where their accounts lie. */
+export const sharedOf = (home = homedir()): string => join(home, process.platform === "darwin" ? "Library/Application Support/Z7 Code Accounts" : ".config/z7-code-accounts");
 const isIn = (path: string, folder: string) => path.startsWith(folder + sep);
 
 function place(): NonNullable<typeof app> {
@@ -218,7 +220,7 @@ function profileFor(open: readonly string[], closed?: Closed, fence?: Fence): st
 
 export function lockProfile({ dataDir, ports, open, home = homedir(), path = process.env.PATH ?? "", bundle = BUNDLE }: { dataDir: string; ports: readonly number[]; open: readonly string[]; home?: string; path?: string; bundle?: string | null }): string {
   const data = realPath(dataDir);
-  const folders = [data, ...APP_CODE.map(realPath), ...(bundle === null ? [] : [realPath(bundle)]), realPath(join(home, "Library/LaunchAgents"))];
+  const folders = [data, ...APP_CODE.map(realPath), ...(bundle === null ? [] : [realPath(bundle)]), realPath(join(home, "Library/LaunchAgents")), realPath(sharedOf(home))];
   const files = [...SHELL_FILES.map((f) => join(home, f)), ...withInstalled({ PATH: path }, home).split(delimiter).filter((d) => isAbsolute(d) && !/^\/(usr\/s?bin|s?bin|System|var|Library\/Apple)(\/|$)/.test(d)).flatMap((d) => STARTED_BY_NAME.map((name) => join(d, name)))].flatMap((f) => [join(realPath(dirname(f)), basename(f)), realPath(f)]);
   // Moving a folder further up would take what is in it out from under these rules.
   const above = [...folders, ...files].flatMap(parents);
@@ -278,7 +280,7 @@ export function freeProfile({ dataDir, ports, open }: { dataDir: string; ports: 
     `(allow process-exec ${each("literal", ASKS_ITSELF)} (with no-sandbox))`,
     `(deny network-outbound ${ports.map((p) => `(remote ip "*:${p}")`).join(" ")})`,
     `(deny network-bind ${ports.map((p) => `(local ip "*:${p}")`).join(" ")})`,
-    `(deny file-write* ${each("subpath", [data, accounts])})`,
+    `(deny file-write* ${each("subpath", [data, accounts, realPath(sharedOf())])})`,
     `(deny file-write-unlink ${each("literal", [data, accounts].flatMap(parents))})`,
     `(deny file-read* ${each("literal", PRIVATE.map((f) => join(data, f)))} ${each("subpath", [join(data, WINDOW), join(data, NETWORK_FOLDER), join(data, BACKUPS_FOLDER), servers])})`,
     `(deny network-outbound (remote unix-socket (subpath ${JSON.stringify(servers)})))`,

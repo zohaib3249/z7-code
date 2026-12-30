@@ -53,7 +53,9 @@ export class SignIns {
 
   async write(provider: ProviderId, folder: string | null, text: string): Promise<void> {
     if (provider !== "claude" || !this.keychain) return writePrivate(this.fileOf(provider, folder), text);
-    const service = this.serviceOf(folder);
+    await this.put(this.serviceOf(folder), text);
+  }
+  private async put(service: string, text: string): Promise<void> {
     // Beside it Claude Code keeps the sign-ins of tool servers: they stay.
     text = JSON.stringify({ ...rawOf((await this.find(service)) ?? ""), ...rawOf(text) });
     const line = `add-generic-password -U -a "${this.user()}" -s "${service}" -X "${Buffer.from(text, "utf8").toString("hex")}"\n`;
@@ -75,6 +77,10 @@ export class SignIns {
   async ofScript(name: string): Promise<SignIn | null> {
     const kept = this.keychain ? await this.find(`claude-account:${name}`) : null;
     return kept === null ? null : claudes(kept);
+  }
+
+  async writeScript(name: string, text: string): Promise<void> {
+    if (this.keychain) await this.put(`claude-account:${name}`, text);
   }
 
   /** Also when it says nothing useful. */
@@ -116,7 +122,8 @@ const rawOf = (text: string): Raw | null => {
 const isText = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
 const NOTHING = (text: string): SignIn => ({ text, usable: false, ended: false, stamp: 0, who: null });
 
-function claudes(text: string): SignIn {
+/** What Claude Code keeps, read. */
+export function claudes(text: string): SignIn {
   const oauth = rawOf(text)?.claudeAiOauth as Raw | undefined;
   if (!oauth || !isText(oauth.accessToken)) return { ...NOTHING(text), ended: oauth?.refreshToken === "" };
   const expires = Number(oauth.expiresAt) || 0;

@@ -12,12 +12,16 @@ import { accountsOf } from "../lib/lock.ts";
 import { sealFor, unsealFrom } from "../lib/keychain.ts";
 import type { SettingsStore } from "../settings/store.ts";
 import { claudeAs, hasOwn, HOMES, link, readJson, sameServers, writeJson, writePrivate } from "./homes.ts";
-import { type SignIn, SignIns } from "./signIns.ts";
+import { Everywhere } from "./everywhere.ts";
+import { claudes, type SignIn, SignIns } from "./signIns.ts";
 
 /** While a chat works, its program makes the sign-in new now and then. */
 const KEEP_EVERY_MS = 5 * 60_000;
-/** Each part of a sign-in that runs out lasts some hours, so an unused one is made new several times a day. */
-const RENEW_EVERY_MS = 60 * 60_000;
+/** Claude Code makes a sign-in new in its last five minutes. So one of ours looks in that time, before several chats do it at once. */
+const RENEW_EVERY_MS = 4 * 60_000;
+const SOON_MS = 5 * 60_000;
+/** A message waits this long at most. */
+const RENEW_WAIT_MS = 20_000;
 const readText = (text: string): Record<string, unknown> | null => {
   try {
     return JSON.parse(text) as Record<string, unknown> | null;
@@ -41,6 +45,7 @@ export interface AccountsDeps {
   security?: string | undefined;
   env?: NodeJS.ProcessEnv;
   signIns?: SignIns;
+  settlesMs?: number;
 }
 
 interface Seen {
@@ -53,6 +58,8 @@ interface Copy {
   stamp: number;
   text: string;
   at: string;
+  /** Which account of Claude it is of. Someone may have signed in with another one since. */
+  account?: string | null;
 }
 
 /**
@@ -64,6 +71,7 @@ export class Accounts {
   private readonly env: NodeJS.ProcessEnv;
   private readonly root: string;
   private readonly signIns: SignIns;
+  private readonly everywhere: Everywhere;
   private readonly turns = new KeyedLock();
   private readonly seen = new Map<string, Seen>();
   private readonly keptAt = new Map<string, number>();
@@ -84,6 +92,7 @@ export class Accounts {
     // Beside the app's folder: programs have to write in there, and in the app's nobody can.
     this.root = accountsOf(deps.dataDir);
     this.signIns = deps.signIns ?? new SignIns({ security: deps.security, env: this.env });
+    this.everywhere = new Everywhere({ signIns: this.signIns, env: this.env, root: this.root, ...(deps.settlesMs === undefined ? {} : { settlesMs: deps.settlesMs }) });
   }
 
   can(provider: ProviderId): boolean {
@@ -125,6 +134,10 @@ export class Accounts {
     if (!this.can(provider)) return;
     try {
       this.complete(provider, id, closed);
+      if (provider === "claude") {
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([this.freshen(id), new Promise((r) => (timer = setTimeout(r, RENEW_WAIT_MS)))]).finally(() => clearTimeout(timer));
+      }
       let now = await this.signIns.read(provider, this.folder(provider, id));
       // The computer's own one may be signed out on purpose, in a terminal.
       // One that Claude refused stays empty: its copy would be refused again, at every message.
@@ -182,17 +195,49 @@ export class Accounts {
     this.keep(provider, id).catch((err: unknown) => console.error(`the ${provider} sign-in could not be kept`, wordsOf(err)));
   }
 
-  /** Claude's accounts that no chat used for some hours: Claude Code makes their sign-ins new, and the copy follows. Never rejects. */
+  private readonly freshening = new Map<string, Promise<void>>();
+  /**
+   * The newest sign-in of this account, from wherever on this computer it is (`everywhere.ts`), and made new when it runs
+   * out soon. Whoever comes meanwhile waits for the same one.
+   */
+  private freshen(id: string, asks = true): Promise<void> {
+    const going = this.freshening.get(id);
+    if (going) return going;
+    const work = (async () => {
+      const folder = this.folder("claude", id);
+      const read = () => this.signIns.read("claude", folder);
+      const level = async () => {
+        const copy = this.copyOf("claude", id);
+        // Of the computer's own only when it is surely of the same account.
+        const fits = copy !== null && (copy.account ?? (id === MAIN_ACCOUNT ? null : this.everywhere.whoAt(folder))) === this.everywhere.whoAt(folder);
+        return this.everywhere.level(folder, fits ? claudes(copy.text) : null);
+      };
+      const isOld = (now: SignIn | null) => now?.usable === true && now.stamp < Date.now() + SOON_MS;
+      let changed = await level();
+      if (asks && isOld(await read()))
+        await this.everywhere.alone(folder, async () => {
+          // Another copy of the app may have done it while this one waited.
+          await level();
+          if (!isOld(await read())) return;
+          await this.tryOut(id);
+          await this.keep("claude", id);
+          await level();
+          changed = true;
+        });
+      if (changed) await this.keep("claude", id);
+    })().finally(() => this.freshening.delete(id));
+    this.freshening.set(id, work);
+    return work;
+  }
+
+  /** Claude Code makes the sign-ins new that run out, and all places of the account and the copy follow. Never rejects. */
   async renew(): Promise<void> {
     for (const id of this.ids("claude")) {
       try {
-        if (this.isAtWork("claude", id)) continue;
-        const read = () => this.signIns.read("claude", this.folder("claude", id));
-        const before = await read();
-        if (!before?.usable || before.stamp > Date.now()) continue;
-        await this.tryOut(id);
-        await this.keep("claude", id);
-        if ((await read())?.usable !== true) await this.look("claude", id);
+        const before = this.seen.get(`claude/${id}`)?.state;
+        await this.freshen(id, !this.isAtWork("claude", id));
+        const usable = (await this.signIns.read("claude", this.folder("claude", id)))?.usable === true;
+        if (usable ? before === "signed-out" : before !== "signed-out") await this.look("claude", id);
       } catch (err) {
         console.error(`the claude account ${id} could not be renewed`, wordsOf(err));
       }
@@ -205,6 +250,11 @@ export class Accounts {
       this.renewing.unref();
     };
     again();
+    try {
+      this.everywhere.register();
+    } catch (err) {
+      console.error("other copies of the app can't find the accounts of this one", wordsOf(err));
+    }
     void this.renew();
   }
   stop(): void {
@@ -234,7 +284,7 @@ export class Accounts {
     }
   }
   private writeCopy(provider: ProviderId, id: string, { stamp, text }: SignIn): void {
-    writePrivate(this.copyFile(provider, id), sealFor(this.deps.keyFile, `${provider}/${id}`, JSON.stringify({ stamp, text, at: new Date().toISOString() } satisfies Copy)));
+    writePrivate(this.copyFile(provider, id), sealFor(this.deps.keyFile, `${provider}/${id}`, JSON.stringify({ stamp, text, at: new Date().toISOString(), account: provider === "claude" ? this.everywhere.whoAt(this.folder(provider, id)) : null } satisfies Copy)));
   }
 
   // ---------- what the user does ----------
@@ -329,6 +379,8 @@ export class Accounts {
     let seen: Seen = { state: "signed-out", who: null };
     try {
       if (provider === "claude") {
+        // Emptied by Claude, but maybe another place has a good one. Not while that is being found out: this is asked then too.
+        if (!this.freshening.has(id) && (await this.signIns.read(provider, this.folder(provider, id)))?.ended) await this.freshen(id);
         const { signedIn, who } = await this.deps.status(claudeAs(this.env, this.vars(provider, id)));
         const ended = id !== MAIN_ACCOUNT && ((await this.signIns.read(provider, this.folder(provider, id)))?.ended ?? false);
         seen = { state: signedIn && !ended ? "ready" : "signed-out", who, ended };

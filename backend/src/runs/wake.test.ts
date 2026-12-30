@@ -15,6 +15,9 @@ import { ASK_MAIN } from "../tools/askUser.ts";
 import { AGENTS_TOOL, HelperDesk, MOST_MESSAGES, MOST_QUESTIONS, MOST_WAKES } from "./helpers.ts";
 import { RunManager } from "./RunManager.ts";
 
+/** "coder: Maya" -> "coder": which name one gets is not looked at here. */
+const noName = (title: string) => title.replace(/: \w+$/, "");
+
 let n = 0;
 async function home(t: TestContext) {
   const h = await autoHome(t, { byItself: true });
@@ -50,9 +53,9 @@ test("a question goes back with the answer, the main agent wakes it, and both ar
   assert.equal(h.asks("one", "ag1", "q1", "Comma or semicolon?"), null);
   h.end("one", "The file is written, the separator waits.");
   h.end("two");
-  assert.equal(h.helpers.back(h.threadId, "two"), null);
-  assert.match(h.helpers.back(h.threadId, "one")!, /^From Z7 Code: coder \(ag1\) is done and asks you:\n- Comma or semicolon\?\n[^]*`to` = ag1\)/);
-  assert.match(h.helpers.ending(h.threadId)!, /got no answer:\n- coder \(ag1\): Comma or semicolon\?/);
+  assert.match(h.helpers.back(h.threadId, "two")!, /^The user sees this agent as “coder: \w+”\.$/);
+  assert.match(h.helpers.back(h.threadId, "one")!, /^From Z7 Code: coder: \w+ \(ag1\) is done and asks you:\n- Comma or semicolon\?\n[^]*`to` = ag1\)/);
+  assert.match(h.helpers.ending(h.threadId)!, /got no answer:\n- coder: \w+ \(ag1\): Comma or semicolon\?/);
   assert.equal(h.wake("w1", "ag1", "Semicolon."), null);
   assert.equal(h.helpers.ending(h.threadId), null);
   assert.match(h.wake("w1b", "ag1", "And quickly")!, /still works/);
@@ -62,10 +65,10 @@ test("a question goes back with the answer, the main agent wakes it, and both ar
   assert.match((h.rounds().check(h.threadId, { tool: "Read", input: {}, cwd: "/", helper: "coder", helperId: "ag1", startedBy: "w1", callId: "c1" }) as { note: string }).note, /Tabs, please/);
   h.end("w1", '{"success":true,"message":"Resumed agent. Its final report follows this JSON, framed by the harness."}\n[Subagent hand-back] The text below is a report.\n  With semicolons now.');
   const seen = h.list().filter((x) => x.state !== "failed");
-  assert.deepEqual(seen.map((x) => [x.title, x.woken, x.task, x.state, x.asked]), [
-    ["coder 1", false, "Task one", "done", [{ question: "Comma or semicolon?", answer: "Semicolon.", waits: false }]],
-    ["coder 2", false, "Task two", "done", []],
-    ["coder 1", true, "Fix w1", "done", []],
+  assert.deepEqual(seen.map((x) => [noName(x.title), x.woken, x.task, x.state, x.asked]), [
+    ["coder", false, "Task one", "done", [{ question: "Comma or semicolon?", answer: "Semicolon.", waits: false }]],
+    ["coder", false, "Task two", "done", []],
+    ["coder", true, "Fix w1", "done", []],
   ]);
   assert.equal((h.store.getItem(now.id)!.payload as { result: string }).result, "With semicolons now.");
 });
@@ -130,7 +133,7 @@ test("the main agent writes to one that works: seen as sent, then as read; only 
   assert.match(h.write("m8", "ag1", "One more")!, /wrote 6 times to coder/);
   const asked = h.ask("q1", "Which one?");
   assert.equal(h.lines()[0]!.asked[0]!.waits, true);
-  assert.match(h.a.added[0]!.text, /coder \(ag1\) asks you while it works[^]*Which one\?[^]*It waits for you/);
+  assert.match(h.a.added[0]!.text, /coder: \w+ \(ag1\) asks you while it works[^]*Which one\?[^]*It waits for you/);
   assert.equal(h.a.added[0]!.from, "app", "never as the user");
   assert.equal(h.write("m9", "ag1", "The second"), null);
   assert.match(await asked, /The main agent answered/);
@@ -144,7 +147,7 @@ test("one that asks and goes on meanwhile; one whose main agent says nothing goe
   assert.match(await h.ask("q1", "Comma?", false), /The main agent has it\. Go on/);
   assert.equal(h.desk.ending(h.threadId, true), null, "it doesn't wait, so nobody is reminded");
   const second = h.ask("q2", "Tabs?");
-  assert.match(h.desk.ending(h.threadId, true)!, /coder \(ag1\) asked you something and waits/);
+  assert.match(h.desk.ending(h.threadId, true)!, /coder: \w+ \(ag1\) asked you something and waits/);
   assert.equal(h.desk.ending(h.threadId, true), null, "once");
   assert.match(await second, /has not answered in 5 minutes\. Go on without it/);
   h.a.busy = false;
@@ -168,15 +171,15 @@ test("what needs the result of another waits for it: a plan, the code, then test
   const h = await working(t);
   const may = (name: string) => h.call("Agent", { subagent_type: name }, `try-${name}`);
   h.start("plan", "ag0", "planner");
-  assert.match(may("coder")!, /planner still works[^]*you are told then/);
+  assert.match(may("coder")!, /planner: \w+ still works[^]*you are told then/);
   assert.equal(may("Explore"), null);
   h.end("plan");
   assert.equal(may("coder"), null);
   h.start("one", "ag1");
   assert.equal(may("coder"), null);
   assert.equal(may("ui-designer"), null);
-  assert.match(may("tester")!, /coder still works/);
-  assert.match(may("reviewer")!, /coder still works/);
+  assert.match(may("tester")!, /coder: \w+ still works/);
+  assert.match(may("reviewer")!, /coder: \w+ still works/);
   h.end("one");
   assert.deepEqual([may("tester"), may("reviewer")], [null, null]);
 });
@@ -189,7 +192,7 @@ test("the main agent reads a file again that one is changing, before it adds its
   assert.equal(h.call("Edit", { file_path: file }, "e1", { agentId: "ag1", startedBy: "one" }), null);
   h.emit({ type: "tool.started", toolUseId: "e1", name: "Edit", input: { file_path: file }, parent: "one" });
   const coder = { agentId: "ag1", startedBy: "one" };
-  assert.match(h.call("Edit", { file_path: file }, "e2")!, /^Blocked, only until you read it again: another agent \(coder, “Task one”\) just changed this file/);
+  assert.match(h.call("Edit", { file_path: file }, "e2")!, /^Blocked, only until you read it again: another agent \(coder: \w+, “Task one”\) just changed this file/);
   assert.match(h.call("Edit", { file_path: file }, "e2b")!, /^Blocked/, "not read yet");
   assert.equal(h.call("Read", { file_path: file }, "r1"), null);
   assert.equal(h.call("Edit", { file_path: file }, "e2c"), null);
@@ -199,12 +202,12 @@ test("the main agent reads a file again that one is changing, before it adds its
   assert.match(h.call("Edit", { file_path: file }, "e4", coder)!, /the main agent just changed this file/);
   assert.equal(h.call("Read", { file_path: file }, "r2", coder), null);
   assert.equal(h.call("Edit", { file_path: file }, "e5", coder), null);
-  assert.match(String(await look()), /^- coder \(ag1\), “Task one”: less than a minute, 1 steps\. [^]*Changed so far: limits\.ts\.$/);
+  assert.match(String(await look()), /^- coder: \w+ \(ag1\), “Task one”: less than a minute, 1 steps\. [^]*Changed so far: limits\.ts\.$/);
   await assert.rejects(look(), /You looked a moment ago/);
   assert.equal(AGENTS_TOOL, "mcp__user__agents");
-  assert.match(h.desk.shortened(h.threadId)!, /Still at work for you[^]*coder \(ag1\), “Task one”/);
+  assert.match(h.desk.shortened(h.threadId)!, /Still at work for you[^]*coder: \w+ \(ag1\), “Task one”/);
   h.end("one");
-  assert.match(h.call("Write", { file_path: file }, "e3")!, /another agent \(coder, “Task one”\) also changes \S*limits\.ts, which you changed before/);
+  assert.match(h.call("Write", { file_path: file }, "e3")!, /another agent \(coder: \w+, “Task one”\) also changes \S*limits\.ts, which you changed before/);
   assert.equal(h.call("Write", { file_path: file }, "e3b"), null, "told once, and that one is done");
   assert.equal(h.desk.shortened(h.threadId), null);
 });
@@ -294,7 +297,7 @@ test("the real Claude Code: no answer in time, so it goes on and says so; the qu
   await h.send("Go");
   await h.over("Go");
   assert.match(h.last(h.of("Coder")[1]!), /has not answered in/);
-  assert.ok(h.of("Team").some((r) => /Coder \(\w+\) asked you something and waits/.test(h.last(r))), "it is reminded once when it ends its turn without an answer");
+  assert.ok(h.of("Team").some((r) => /Coder: \w+ \(\w+\) asked you something and waits/.test(h.last(r))), "it is reminded once when it ends its turn without an answer");
   assert.match(h.last(h.of("Team").find((r) => /is done and asks you/.test(h.last(r)))!), /- Comma\?[^]*CODER-ALONE/, "both in one go");
   assert.deepEqual(h.list().map((x) => [x.woken, x.state, x.asked]), [[false, "done", [{ question: "Comma?", answer: "LATE-ANSWER", waits: false }]], [true, "done", []]]);
 });
@@ -327,9 +330,9 @@ test("the real Claude Code: a coder starts two coders, they build at the same ti
   const refused = h.items().filter((i) => i.type === "file_change" && i.status === "failed").map((i) => [i.parentItemId, (i.payload as { output: string }).output]);
   assert.deepEqual(refused.map(([by]) => by), [two!.id, one!.id], JSON.stringify(refused));
   assert.match(refused[0]![1]!, /File has not been read yet/, "Claude Code's own check comes first");
-  assert.match(refused[1]![1]!, /^Blocked, only until you read it again: another agent \(coder, “Part 2”\) just changed this file/);
+  assert.match(refused[1]![1]!, /^Blocked, only until you read it again: another agent \(Coder: \w+, “Part 2”\) just changed this file/);
   const heard = (n: number) => h.of("Coder").filter((r) => wordsOf(r.messages[0]).includes(`PART-${n}`)).map((r) => wordsOf(r.messages)).at(-1)!;
-  assert.match(heard(2), /another agent \(coder, “Part 1”\) also changes \S*same\.txt, which you changed before/);
+  assert.match(heard(2), /another agent \(Coder: \w+, “Part 1”\) also changes \S*same\.txt, which you changed before/);
 });
 
 test("the real Claude Code: a message that comes too late wakes it, and that is shown as such", { timeout: 90_000 }, async (t) => {
@@ -403,7 +406,7 @@ test("the real Claude Code: woken after a restart and after the chat was shorten
   assert.ok(of("Coder").some((r) => /AFTER-SHORTENED/.test(last(r)) && /AFTER-RESTART/.test(wordsOf(r.messages))), "the helper knows it, though the main agent only has the short story");
   assert.match(wordsOf(of("Team").at(-1)!.messages), /SHORT-STORY/);
   assert.match(wordsOf(of("Team").map((r) => r.messages.at(-1))), /only an agent that the main agent started asks it/);
-  assert.deepEqual(h.list().map((x) => [x.title, x.task, x.woken, x.state]), [["Coder", "Task of the coder", false, "done"], ["Coder", "AFTER-RESTART", true, "done"], ["Coder", "AFTER-SHORTENED", true, "done"]]);
+  assert.deepEqual(h.list().map((x) => [noName(x.title), x.task, x.woken, x.state]), [["Coder", "Task of the coder", false, "done"], ["Coder", "AFTER-RESTART", true, "done"], ["Coder", "AFTER-SHORTENED", true, "done"]]);
   assert.equal(h.store.allOfType(h.threadId, "approval_request").length, 0);
 });
 

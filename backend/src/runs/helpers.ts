@@ -188,8 +188,8 @@ export class HelperDesk {
   }
   private whoIs({ id, name }: Pick<Changed, "id" | "name">): string {
     const item = this.known.get(id);
-    const task = item === undefined ? "" : ((this.deps.store.getItem(item)?.payload as HelperPayload | undefined)?.task ?? "");
-    return name === null ? "the main agent" : `another agent (${name}${task === "" ? "" : `, “${task}”`})`;
+    const it = item === undefined ? undefined : (this.deps.store.getItem(item)?.payload as HelperPayload | undefined);
+    return name === null ? "the main agent" : `another agent (${it ? fullName(it) : name}${it?.task ? `, “${it.task}”` : ""})`;
   }
 
   // ---------- between the main agent and one it started ----------

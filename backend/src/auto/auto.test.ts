@@ -10,6 +10,9 @@ import { until } from "../test/fakeClaude.ts";
 import { runGit } from "../test/fakeGitHub.ts";
 import type { FakeSession } from "../test/fakeProvider.ts";
 
+/** "coder: Maya" -> "coder": which name one gets is not looked at here. */
+const noName = (title: string) => title.replace(/: \w+$/, "");
+
 const TESTS = "node --test";
 let n = 0;
 
@@ -400,11 +403,11 @@ test("two agents on one file: the second reads it again first; a failed one is s
   const { start, end, call, begin } = helpers(h, a);
   for (const id of ["one", "two"]) [start(id), begin(id)];
   assert.equal(call("one", "csv.ts"), null);
-  assert.match((call("two", "csv.ts") as { block: string }).block, /another agent \(coder, “Turn rows into CSV”\) just changed this file\. Read it/);
+  assert.match((call("two", "csv.ts") as { block: string }).block, /another agent \(coder: \w+, “Turn rows into CSV”\) just changed this file\. Read it/);
   assert.equal(call("two", "button.ts"), null);
   end("one", true);
   assert.equal(call("two", "csv.ts"), null);
-  assert.deepEqual(h.round().helpers.map((x) => [x.title, x.stage, x.state]), [["coder 1", "code", "failed"], ["coder 2", "code", "working"]]);
+  assert.deepEqual(h.round().helpers.map((x) => [noName(x.title), x.stage, x.state]), [["coder", "code", "failed"], ["coder", "code", "working"]]);
   // The lead decides what to do about it; the work isn't over.
   assert.equal(h.round().state, "running");
 });
@@ -417,7 +420,7 @@ test("a check that a helper lets do is not the review of the whole", async (t) =
   start("one");
   a.emit("event", { type: "tool.started", toolUseId: "inner", name: "Agent", input: { subagent_type: "reviewer", description: "x", prompt: "x" }, parent: "one" } as never);
   start("own", "reviewer");
-  assert.deepEqual(h.round().helpers.map((x) => [x.title, x.stage]), [["coder", "code"], ["reviewer 1", "code"], ["reviewer 2", "review"]]);
+  assert.deepEqual(h.round().helpers.map((x) => [noName(x.title), x.stage]), [["coder", "code"], ["reviewer", "code"], ["reviewer", "review"]]);
 });
 
 test("told something: only that agent gets it, once; stopped: nothing more is done; too late: the chat gets it", async (t) => {

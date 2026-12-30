@@ -326,7 +326,7 @@ chat / No, Stop.
   - Chats that an automation began are stricter: only their main agent adds, and it asks unless the repo is connected.
   - The head names every one with its branch ("+2" when narrow). Code lists all, the open one with its files; Changes has a part for each
     repo; Pull requests a row for each. One without git is only in Code. Comments on lines go with the next message of the chat.
-  - Two chats work in one folder at a time only when the user presses "Start now" on the message that waits; it says which chat it waits for. That holds for both until the app is closed (`together` in `runs/RunManager.ts`). "Undo" covers the chat's own folder only.
+  - Two chats work in one folder at a time only when the user presses "Allow both". It is asked above the message that waits, with the name of the other chat and that nobody can tell afterwards who made which change. That holds for both until the app is closed (`together` in `runs/RunManager.ts`). "Undo" covers the chat's own folder only.
   - Taking one off (Resources) deletes no files. On Auto each repo with commits in a folder of its own gets its own pull request.
   - Chats from before that gave work to an agent in another repo still show it, with its talk, under Agents.
 - A message to one agent goes to it with its next step (`backend/src/runs/helpers.ts`): first "Sent", then "Read". If it is done

@@ -111,7 +111,9 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
   const whyOf = (r: Run): keyof typeof WHY => (r.queueHeld ? "held" : running ? "answer" : hold ? "stopped" : limited ? "limit" : openIn ? "elsewhere" : isShort ? "memory" : "others");
   const inLine = waiting.some((r) => whyOf(r) === "others");
   const forWhat = useAnswer(client, "waiting.why", inLine ? { threadId: thread.id } : null, ["files", "limits", "settings"]).data;
-  const words = (why: keyof typeof WHY): ReactNode => (why === "others" && forWhat?.chat ? <>Waits for <Link href={chatHref(forWhat.chat.id)} className="text-accent hover:underline">{forWhat.chat.title || "another chat"}</Link>, which works in the same folder</> : why === "others" && forWhat?.most ? `Waits because ${forWhat.most} ${forWhat.most === 1 ? "chat works" : "chats work"} already. You can allow more under Limits` : WHY[why]);
+  const words = (why: keyof typeof WHY): string => (why === "others" && forWhat?.most ? `Waits because ${forWhat.most} ${forWhat.most === 1 ? "chat works" : "chats work"} already. You can allow more under Limits` : WHY[why]);
+  /** The chat that works in the same folder. Only the user may let both. */
+  const beside = inLine ? (forWhat?.chat ?? null) : null;
   const oneWhy = waiting.every((r) => whyOf(r) === whyOf(waiting[0]!));
   return (
     <div className="mx-auto flex w-full max-w-(--chat-width) flex-col gap-2 px-5 pt-2 pb-3">
@@ -119,10 +121,11 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
       <ProgramRows client={client} threadId={thread.id} connected={connected} />
       {waiting.length > 0 && (
         <section aria-label="Waiting messages" className="rounded-md border border-line text-sm">
-          <h2 className="px-3 pt-2 text-xs text-quiet">{waiting.length === 1 ? "1 message waits" : `${waiting.length} messages wait`}{oneWhy && <>. {words(whyOf(waiting[0]!))}</>}</h2>
+          <h2 className="px-3 pt-2 text-xs text-quiet">{waiting.length === 1 ? "1 message waits" : `${waiting.length} messages wait`}{oneWhy && !beside && `. ${words(whyOf(waiting[0]!))}`}</h2>
+          {beside && <WorkBeside client={client} run={waiting.find((r) => whyOf(r) === "others")!} other={beside} connected={connected} />}
           <ol className="max-h-[35vh] divide-y divide-line overflow-y-auto">
             {waiting.map((r) => (
-              <Waiting key={r.id} client={client} run={r} text={items.find((i) => i.id === r.userItemId)?.text ?? ""} why={whyOf(r)} words={words(whyOf(r))} told={oneWhy} connected={connected} />
+              <Waiting key={r.id} client={client} run={r} text={items.find((i) => i.id === r.userItemId)?.text ?? ""} why={whyOf(r)} words={words(whyOf(r))} told={oneWhy} asked={beside !== null} connected={connected} />
             ))}
           </ol>
         </section>
@@ -252,8 +255,31 @@ const WHY = {
   elsewhere: "Sent by itself when the session is closed there",
 };
 
+/** Asked right when a message has to wait for a chat in the same folder. */
+function WorkBeside({ client, run, other, connected }: { client: WsClient; run: Run; other: { id: string; title: string }; connected: boolean }) {
+  const action = useAction({ again: true });
+  return (
+    <div role="group" aria-label="Let both chats work in this folder" className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-3 pt-1 pb-2.5">
+      <div className="min-w-0 flex-[1_1_300px]">
+        <p>
+          Another agent is working in this folder, in{" "}
+          <Link href={chatHref(other.id)} className="text-accent hover:underline">
+            {other.title || "another chat"}
+          </Link>
+          . Let this chat work here too?
+        </p>
+        <p className="text-quiet">You then can’t tell which agent made which change, and one can overwrite the other. If you don’t allow it, this message starts by itself when the other one is done.</p>
+        <ErrorText>{action.error}</ErrorText>
+      </div>
+      <Button disabled={action.phase !== "ready" || !connected} onClick={() => void action.run(() => client.request("waiting.now", { threadId: run.threadId, runId: run.id }))}>
+        Allow both
+      </Button>
+    </div>
+  );
+}
+
 /** A message Claude has not got yet. */
-function Waiting({ client, run, text, why, words, told, connected }: { client: WsClient; run: Run; text: string; why: keyof typeof WHY; words: ReactNode; /** Why it waits is said above all of them. */ told: boolean; connected: boolean }) {
+function Waiting({ client, run, text, why, words, told, asked, connected }: { client: WsClient; run: Run; text: string; why: keyof typeof WHY; words: string; /** Why it waits is said above all of them. */ told: boolean; /** Whether it may start is asked above all of them. */ asked: boolean; connected: boolean }) {
   const [edited, setEdited] = useState<string | null>(null);
   const action = useAction({ again: true });
   const at = { threadId: run.threadId, runId: run.id };
@@ -275,8 +301,8 @@ function Waiting({ client, run, text, why, words, told, connected }: { client: W
           <Button look="quiet" className="px-2.5!" disabled={off} onClick={() => setEdited(text)}>
             Edit
           </Button>
-          {why !== "memory" && why !== "elsewhere" && why !== "stopped" && (
-            <Button className="px-2.5!" disabled={off} title={why === "answer" ? "Stops what is being answered, unless only its agents work" : why === "others" ? "Both chats then work at the same time. In the same folder they see and can change each other’s files" : undefined} onClick={() => void action.run(() => client.request("waiting.now", at))}>
+          {!(why === "others" && asked) && why !== "memory" && why !== "elsewhere" && why !== "stopped" && (
+            <Button className="px-2.5!" disabled={off} title={why === "answer" ? "Stops what is being answered, unless only its agents work" : undefined} onClick={() => void action.run(() => client.request("waiting.now", at))}>
               {why === "others" ? "Start now" : "Send now"}
             </Button>
           )}

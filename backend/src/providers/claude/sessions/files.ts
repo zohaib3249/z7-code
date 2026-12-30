@@ -18,7 +18,7 @@ import { promptOf, type SessionRow } from "./rows.ts";
  * - The terminal, VS Code, the Claude app and programs built on it all write there. CLAUDE_CONFIG_DIR puts all of it elsewhere.
  */
 
-/** Where Claude Code keeps what was said, for the terminal and for us. Only ever read here. */
+/** Where Claude Code keeps what was said, for the terminal and for us. Only ever read here, but for `mayGoOn` in resume.ts. */
 export const claudeFolder = (env: NodeJS.ProcessEnv = process.env): string => env.CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), ".claude");
 
 const SESSION_FILE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/;

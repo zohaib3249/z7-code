@@ -1,4 +1,5 @@
 import { Fragment, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { atWork } from "../../../../shared/states.ts";
 import type { PartLine, Project, Thread } from "../../../../shared/protocol.ts";
 import { whoAnswers } from "../../../../shared/providers.ts";
 import { WITHOUT_REPO } from "../../../../shared/withoutRepo.ts";
@@ -323,7 +324,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   /** One thing at a time. */
   const termAlone = narrow && term !== null;
   /** Beside the way back to the chat, while something else is on the screen. */
-  const working = running && !past && (running.status === "waiting" ? <span aria-label={`${who} needs you`} className="size-1.5 rounded-full bg-ask" /> : <span aria-label={`${who} is working`} className="size-1.5 animate-pulse rounded-full bg-good" />);
+  const working = running && !past && (running.status === "waiting" ? <span aria-label={`${who} needs you`} className="size-1.5 rounded-full bg-ask" /> : <span aria-label={atWork(who, thread.waitsFor)} className="size-1.5 animate-pulse rounded-full bg-good" />);
   const halts = [
     running && clone && <Fragment key="back">{takeBack("Stop")}</Fragment>,
     isLive(round) && !clone && <PauseButton key="pause" client={client} threadId={threadId} round={round} connected={connected} />,
@@ -443,7 +444,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
       )}
       <div className={`${isCode || termAlone ? "hidden" : "flex"} min-h-0 flex-1`}>
         <section aria-label="Chat" className={`${view === "side" ? "hidden" : "flex"} min-w-0 flex-1 flex-col`}>
-          <Scroller asking={running?.status === "waiting"} working={running !== undefined} older={data.cursor === null ? null : older} cut={data.cut === true} live={live} spot={to === null ? spot : null} onSpot={keepSpot}>
+          <Scroller asking={running?.status === "waiting"} working={running !== undefined} waitsFor={thread.waitsFor} older={data.cursor === null ? null : older} cut={data.cut === true} live={live} spot={to === null ? spot : null} onSpot={keepSpot}>
             {rows.length === 0 && runs.length === 0 && <p className="py-12 text-center text-quiet">{plain ? "Nothing here yet. Write the first message." : `Nothing here yet. Tell ${who} what to do in this repo.`}</p>}
             <OpenPath value={plain ? null : opener}>
               <OfChat client={client} threadId={threadId} peek={place.tab === null && wide && place.view !== "chat" && (tab === null || tab === "artifacts" || !filled[tab])} open={(artifact) => show({ tab: "artifacts", artifact, version: null, view: wide ? "both" : "side" })}>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Button, ErrorText } from "../bits.tsx";
 import { useAction } from "../hooks.ts";
+import { atWork } from "../../../../shared/states.ts";
 import { useWho } from "../../logic/who.ts";
 import type { Spot } from "../../rpc/kept.ts";
 
@@ -18,7 +19,7 @@ function spotIn(area: HTMLElement): SpotIn | null {
 }
 
 /** Follows new text only while the user is at the bottom. */
-export function Scroller({ asking, working, older, cut = false, live = true, spot = null, onSpot, children }: { asking: boolean; working: boolean; older: (() => Promise<void>) | null; /** Older ones are not kept on this device. */ cut?: boolean; /** What is shown is so now. */ live?: boolean; /** Where it was read last time; only looked at when it opens. */ spot?: SpotIn | null; /** Null = at the newest message. */ onSpot?: (at: SpotIn | null) => void; children: ReactNode }) {
+export function Scroller({ asking, working, waitsFor, older, cut = false, live = true, spot = null, onSpot, children }: { asking: boolean; working: boolean; waitsFor?: readonly string[] | undefined; older: (() => Promise<void>) | null; /** Older ones are not kept on this device. */ cut?: boolean; /** What is shown is so now. */ live?: boolean; /** Where it was read last time; only looked at when it opens. */ spot?: SpotIn | null; /** Null = at the newest message. */ onSpot?: (at: SpotIn | null) => void; children: ReactNode }) {
   const who = useWho();
   const [area, setArea] = useState<HTMLDivElement | null>(null);
   const [content, setContent] = useState<HTMLDivElement | null>(null);
@@ -159,7 +160,7 @@ export function Scroller({ asking, working, older, cut = false, live = true, spo
         </Button>
       )}
       <p role="status" className="sr-only">
-        {!live ? "" : asking ? `${who} is asking you something.` : working ? `${who} is working.` : ""}
+        {!live ? "" : asking ? `${who} is asking you something.` : working ? `${atWork(who, waitsFor)}.` : ""}
       </p>
     </div>
   );

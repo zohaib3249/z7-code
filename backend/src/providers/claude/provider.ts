@@ -5,7 +5,7 @@ import { MAIN_ACCOUNT } from "../../../../shared/accounts.ts";
 import { claudeEnv, MANAGED_MCP_FILE } from "./env.ts";
 import { keptIn, type PluginHookRun, sessionKey } from "./options.ts";
 import { hideScript } from "../../tools/hideScript.ts";
-import { findResumePoint } from "./resume.ts";
+import { findResumePoint, mayGoOn } from "./resume.ts";
 import { ClaudeSession, type ClaudeSessionDeps, ToolsStuck } from "./session.ts";
 import type { Toolbox } from "./toolbox.ts";
 
@@ -57,6 +57,7 @@ export class ClaudeProvider implements Provider {
   async openSession(opts: SessionOptions, signal?: AbortSignal): Promise<ProviderSession> {
     const { foldersOf, dataDir, env = process.env, executable, check, open: mayGet, sent, helperBack, helperOf, reminder, ending, pluginHook, usage, reached, tools, toolsTimeoutMs } = this.options;
     const resumeAt = opts.resumeAt !== undefined ? opts.resumeAt : opts.resume || opts.copyOf ? await findResumePoint(opts.copyOf ?? opts.nativeSessionId, env) : undefined;
+    if (opts.resume) await mayGoOn(opts.nativeSessionId, env);
     const account = this.accountOf(opts);
     const key = this.sessionKey(opts);
     this.options.accounts?.began(opts.threadId, account);

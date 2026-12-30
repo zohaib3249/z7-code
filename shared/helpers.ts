@@ -16,11 +16,15 @@ export interface HelperLine {
   task: string;
   /** It was done before, and the main agent woke it for this. */
   woken: boolean;
+  /** Then: the time before, one of this list too. */
+  before: string | null;
   /** What it asked the main agent, and what that one wrote then. Null: no answer yet; `waits` = it does nothing until there is one. */
   asked: { question: string; answer: string | null; waits: boolean }[];
   /** What the main agent wrote to it while it worked, answers left out. `read` = it has it. */
   told: { text: string; read: boolean }[];
   state: "working" | "needs" | "done" | "failed" | "stopped";
+  /** It works, and does nothing until one it started is done. */
+  waits?: true;
   startedAt: string;
   /** Null: it still works, or it is not known. */
   endedAt: string | null;
@@ -31,7 +35,7 @@ export interface HelperLine {
   files: string[];
 }
 /** Another folder the agents of this chat work in. */
-export interface PartLine extends Pick<Thread, "runState" | "badge" | "branch" | "projectId" | "worktreeState"> {
+export interface PartLine extends Pick<Thread, "runState" | "badge" | "waitsFor" | "branch" | "projectId" | "worktreeState"> {
   threadId: string;
   /** From before: it has an agent of its own there, with a talk of its own. */
   agent: boolean;

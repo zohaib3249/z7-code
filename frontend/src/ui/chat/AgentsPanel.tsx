@@ -1,3 +1,4 @@
+import { STATE } from "../../../../shared/states.ts";
 import { use, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { HelperLine, HelperPayload, HelperView, Item, MethodResult, PartLine } from "../../../../shared/protocol.ts";
 import { useWho } from "../../logic/who.ts";
@@ -21,9 +22,9 @@ import { Reply, Rows } from "./Rows.tsx";
 import { Face } from "./Talk.tsx";
 import { Scroller } from "./Scroller.tsx";
 
-export const HelperState = ({ helper: { state } }: { helper: Pick<HelperLine, "state"> }) => {
+export const HelperState = ({ helper: { state, waits } }: { helper: Pick<HelperLine, "state" | "waits"> }) => {
   const textOf = useMarkText();
-  return <span className={`shrink-0 text-sm ${TONE[state]}`}>{textOf({ text: HELPER_STATE[state], tone: state === "needs" ? "ask" : "quiet" })}</span>;
+  return <span className={`shrink-0 text-sm ${TONE[state]}`}>{textOf({ text: waits ? STATE.waiting : HELPER_STATE[state], tone: state === "needs" ? "ask" : "quiet" })}</span>;
 };
 
 interface Shared {
@@ -204,6 +205,11 @@ function OneAgent({ id, focus, back = null, ...p }: Shared & { id: string; focus
           <>
             <Title h={h} client={client} threadId={data.thread.id} connected={p.connected} />
             <p className="text-quiet [overflow-wrap:anywhere]">{taskText(h)}</p>
+            {h.before !== null && (
+              <button type="button" onClick={() => show({ agent: h.before })} className="min-h-8 self-start text-sm text-accent hover:underline">
+                It goes on from here: open what it did before
+              </button>
+            )}
           </>
         ) : error ? (
           <ErrorText>{error}</ErrorText>

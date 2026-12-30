@@ -305,6 +305,8 @@ export class MessageMapper {
       if (this.tools.has(msg.tool_use_id)) this.tools.set(msg.tool_use_id, false);
       return [];
     }
+    // The call itself takes until that one is done, so the main agent only waits.
+    if (msg.subtype === "task_started" && msg.subagent_type !== undefined && msg.tool_use_id !== undefined && this.tools.has(msg.tool_use_id)) return [{ type: "main.rests" }];
     if (msg.subtype === "task_notification" && msg.tool_use_id !== undefined && this.background.has(msg.tool_use_id) && this.tools.get(msg.tool_use_id) === false) {
       this.tools.set(msg.tool_use_id, true);
       const said = this.lastSaid.get(msg.tool_use_id) ?? "";
@@ -344,7 +346,7 @@ export class MessageMapper {
     this.stopping = false;
     this.soFar = { usage: totalUsage, end: nothing ? { ...before, ...used } : failure ? { status: "failed", failure, ...used } : { status: "completed", ...used } };
     // What came after its result is a new say of its own.
-    if (this.background.size > 0) return [];
+    if (this.background.size > 0) return [...this.background].some((id) => this.tools.get(id) === false) ? [{ type: "main.rests" }] : [];
     return this.over();
   }
 

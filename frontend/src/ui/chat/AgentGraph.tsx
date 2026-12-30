@@ -1,3 +1,4 @@
+import { STATE } from "../../../../shared/states.ts";
 import { use, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { clock } from "../../../../shared/clock.ts";
 import type { HelperLine, MethodResult, Thread } from "../../../../shared/protocol.ts";
@@ -118,7 +119,7 @@ export function AgentGraph({ thread, repo, list, onOpen, toChat, tools }: { thre
               const fold = trees.length > 1 ? { open: picture !== undefined, toggle: () => toggle(t.id) } : null;
               return (
                 <section key={t.id} aria-label={`Message from ${when(t.start)}`} className={i > 0 ? "border-t border-line pt-4" : ""}>
-                  {picture ? <Tree root={t} picture={picture} k={k} now={now} main={mainAgent(thread)} repo={repo} fold={fold} open={open} toChat={toChat} /> : <Closed root={t} toggle={() => toggle(t.id)} />}
+                  {picture ? <Tree root={t} picture={picture} k={k} now={now} waits={Boolean(thread.waitsFor?.length)} main={mainAgent(thread)} repo={repo} fold={fold} open={open} toChat={toChat} /> : <Closed root={t} toggle={() => toggle(t.id)} />}
                 </section>
               );
             })}
@@ -130,6 +131,8 @@ export function AgentGraph({ thread, repo, list, onOpen, toChat, tools }: { thre
 }
 
 interface TreeProps {
+  /** The main agent only waits for those it started. */
+  waits: boolean;
   now: number | null;
   main: string;
   repo: string | null;
@@ -195,7 +198,7 @@ function line({ x1, y1, turn, x2, y2 }: TreePicture["wires"][number]): string {
 const BOX = "absolute flex flex-col rounded-lg border border-edge bg-card px-2.5 py-2 text-left";
 const PRESS = "hover:border-quiet hover:bg-hover";
 
-function Node({ spot: { node: n, x, y, w, h }, now, main, repo, fold, open, toChat }: TreeProps & { spot: NodeSpot }) {
+function Node({ spot: { node: n, x, y, w, h }, now, waits, main, repo, fold, open, toChat }: TreeProps & { spot: NodeSpot }) {
   const place = { left: x, top: y, width: w, height: h };
   switch (n.is) {
     case "you":
@@ -211,7 +214,7 @@ function Node({ spot: { node: n, x, y, w, h }, now, main, repo, fold, open, toCh
     case "main":
       return (
         <button type="button" data-node={n.id} title="Go to the chat" onClick={toChat} className={`${BOX} ${PRESS}`} style={place}>
-          <Top name={main} state={n.ask.state} />
+          <Top name={main} state={n.ask.state} words={waits && n.ask.state === "working" ? STATE.waiting : undefined} />
           {n.repos.length > 0 && <span className="truncate text-xs">{[repo, ...n.repos].filter(Boolean).join(" + ")}</span>}
           <span className="truncate text-xs text-quiet tabular-nums">{["Main agent", usedText({ ...n.ask, tokens: null }, now)].filter(Boolean).join(", ")}</span>
         </button>
@@ -220,15 +223,18 @@ function Node({ spot: { node: n, x, y, w, h }, now, main, repo, fold, open, toCh
       const word = lastWord(n.helper);
       const inside = (
         <>
-          <Top name={n.helper.title} state={n.helper.state} />
+          <span className="truncate text-sm font-medium">{n.helper.title}</span>
           <span className={`${word === null ? "line-clamp-2" : "line-clamp-1"} text-xs [overflow-wrap:anywhere]`}>{taskText(n.helper)}</span>
           {word !== null && <span className="truncate text-xs text-quiet">{word}</span>}
-          <span className="mt-auto truncate text-xs text-quiet tabular-nums">{usedText(n.helper, now)}</span>
+          <span className="mt-auto flex w-full items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-xs text-quiet tabular-nums">{n.earlier ? when(Date.parse(n.helper.startedAt)) : usedText(n.helper, now)}</span>
+            <StateMark state={n.helper.state} words={n.helper.waits ? STATE.waiting : undefined} />
+          </span>
         </>
       );
-      const all = { "data-node": n.id, title: [`${n.helper.title}: ${taskText(n.helper)}`, word].filter(Boolean).join("\n"), className: `${BOX} ${PRESS}`, style: place };
+      const all = { "data-node": n.id, title: [`${n.helper.title}: ${taskText(n.helper)}`, word, n.earlier && "Open what it did before"].filter(Boolean).join("\n"), className: `${BOX} ${n.earlier ? "border-dashed" : ""} ${PRESS}`, style: place };
       return (
-        <button type="button" {...all} onClick={() => open(n.id, n.threadId === null ? n.id : partAgent(n.threadId, n.id))}>
+        <button type="button" {...all} onClick={() => open(n.id, n.threadId === null ? n.helper.id : partAgent(n.threadId, n.helper.id))}>
           {inside}
         </button>
       );

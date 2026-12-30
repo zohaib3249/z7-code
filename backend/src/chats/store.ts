@@ -196,6 +196,7 @@ export function threadFromRow(r: Row): Thread {
     mode: modeNow(r.mode),
     runState: String(r.run_state) as ThreadRunState,
     badge: str(r.badge) as Thread["badge"],
+    ...(r.run_state === "running" && r.waits_json ? { waitsFor: json(r.waits_json) as string[] } : {}),
     agentType: str(r.agent_type),
     agentSnapshot: json(r.agent_snapshot_json),
     claudePid: num(r.claude_pid),
@@ -734,8 +735,8 @@ export class ChatStore {
       if (current.status === "queued" && isEnded(status) && (inLine || stateBefore !== "queued")) return { result: run, events };
       const state = inLine || status === "queued" ? "queued" : threadRunState(status, errorClass);
       const threadRow = this.db
-        .prepare(`UPDATE threads SET run_state = ?, badge = CASE WHEN badge = 'question' AND ? <> 'waiting' THEN ${RESTS} ELSE badge END, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND run_state <> ? RETURNING *`)
-        .get(state, state, at, run.threadId, state) as Row | undefined;
+        .prepare(`UPDATE threads SET run_state = ?, badge = CASE WHEN badge = 'question' AND ? <> 'waiting' THEN ${RESTS} ELSE badge END, waits_json = CASE WHEN ? IN ('running', 'waiting') THEN waits_json END, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND run_state <> ? RETURNING *`)
+        .get(state, state, state, at, run.threadId, state) as Row | undefined;
       if (threadRow) events.push({ type: "thread.upserted", threadId: run.threadId, payload: threadFromRow(threadRow) });
       return { result: run, events };
     });
@@ -873,6 +874,15 @@ export class ChatStore {
     const thread = this.getThread(threadId);
     const next = badge ?? (this.db.prepare(`SELECT ${RESTS} AS badge FROM threads WHERE id = ?`).get(threadId) as { badge: Thread["badge"] } | undefined)?.badge ?? null;
     if (thread && thread.badge !== next) this.updateThread(threadId, "badge = ?", [next]);
+  }
+
+  /** For whom its main agent only waits now; [] = for nobody. It says nothing about when the chat was used last. */
+  setWaits(threadId: string, names: readonly string[]): void {
+    const next = names.length === 0 ? null : JSON.stringify(names);
+    this.tx(() => {
+      const row = this.db.prepare("UPDATE threads SET waits_json = ? WHERE id = ? AND deleted_at IS NULL AND waits_json IS NOT ? RETURNING *").get(next, threadId, next) as Row | undefined;
+      return { result: undefined, events: row ? [{ type: "thread.upserted", threadId, payload: threadFromRow(row) }] : [] };
+    });
   }
 
   /** What is settled in a chat, and the plans: questions to the user and the calls of these tools, in order. */

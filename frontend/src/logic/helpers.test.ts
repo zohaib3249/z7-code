@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { HelperLine, HelperNote, Item } from "../../../shared/protocol.ts";
 import { boxText, helperRows, inTree, mainAgent, noteText, usedText } from "./helpers.ts";
 
-const line = (id: string, state: HelperLine["state"]): HelperLine => ({ id, parentId: null, askId: "m", name: "coder", title: "Coder", task: "", woken: false, asked: [], told: [], state, startedAt: "2026-12-23T10:00:00.000Z", endedAt: state === "done" ? "2026-12-23T10:02:00.000Z" : null, tokens: state === "done" ? 12_400 : null, dollars: null, files: [] });
+const line = (id: string, state: HelperLine["state"]): HelperLine => ({ id, parentId: null, askId: "m", name: "coder", title: "Coder", task: "", woken: false, before: null, asked: [], told: [], state, startedAt: "2026-12-23T10:00:00.000Z", endedAt: state === "done" ? "2026-12-23T10:02:00.000Z" : null, tokens: state === "done" ? 12_400 : null, dollars: null, files: [] });
 
 test("those that work stand first; how long and how much", () => {
   assert.deepEqual(inTree([line("a", "done"), line("b", "working"), line("c", "stopped"), line("d", "needs")]).map((r) => r.helper.id), ["b", "d", "c", "a"]);

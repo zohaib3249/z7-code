@@ -1,7 +1,7 @@
 // The main agent wakes one it started, and that one can ask it something. Claude Code is real in the last test, the service behind it is not.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ClaudeProvider } from "../providers/claude/provider.ts";
 import { createToolbox } from "../providers/claude/toolbox.ts";
@@ -15,8 +15,8 @@ import { ASK_MAIN } from "../tools/askUser.ts";
 import { AGENTS_TOOL, HelperDesk, MOST_MESSAGES, MOST_QUESTIONS, MOST_WAKES } from "./helpers.ts";
 import { RunManager } from "./RunManager.ts";
 
-/** "coder: Maya" -> "coder": which name one gets is not looked at here. */
-const noName = (title: string) => title.replace(/: \w+$/, "");
+/** "coder: Task one" -> "coder": which name one gets is not looked at here. */
+const noName = (title: string) => title.replace(/: .+$/, "");
 
 let n = 0;
 async function home(t: TestContext) {
@@ -53,9 +53,9 @@ test("a question goes back with the answer, the main agent wakes it, and both ar
   assert.equal(h.asks("one", "ag1", "q1", "Comma or semicolon?"), null);
   h.end("one", "The file is written, the separator waits.");
   h.end("two");
-  assert.match(h.helpers.back(h.threadId, "two")!, /^The user sees this agent as “coder: \w+”\.$/);
-  assert.match(h.helpers.back(h.threadId, "one")!, /^From Z7 Code: coder: \w+ \(ag1\) is done and asks you:\n- Comma or semicolon\?\n[^]*`to` = ag1\)/);
-  assert.match(h.helpers.ending(h.threadId)!, /got no answer:\n- coder: \w+ \(ag1\): Comma or semicolon\?/);
+  assert.match(h.helpers.back(h.threadId, "two")!, /^The user sees this agent as “coder: [\w -]+”\.$/);
+  assert.match(h.helpers.back(h.threadId, "one")!, /^From Z7 Code: coder: [\w -]+ \(ag1\) is done and asks you:\n- Comma or semicolon\?\n[^]*`to` = ag1\)/);
+  assert.match(h.helpers.ending(h.threadId)!, /got no answer:\n- coder: [\w -]+ \(ag1\): Comma or semicolon\?/);
   assert.equal(h.wake("w1", "ag1", "Semicolon."), null);
   assert.equal(h.helpers.ending(h.threadId), null);
   assert.match(h.wake("w1b", "ag1", "And quickly")!, /still works/);
@@ -133,7 +133,7 @@ test("the main agent writes to one that works: seen as sent, then as read; only 
   assert.match(h.write("m8", "ag1", "One more")!, /wrote 6 times to coder/);
   const asked = h.ask("q1", "Which one?");
   assert.equal(h.lines()[0]!.asked[0]!.waits, true);
-  assert.match(h.a.added[0]!.text, /coder: \w+ \(ag1\) asks you while it works[^]*Which one\?[^]*It waits for you/);
+  assert.match(h.a.added[0]!.text, /coder: [\w -]+ \(ag1\) asks you while it works[^]*Which one\?[^]*It waits for you/);
   assert.equal(h.a.added[0]!.from, "app", "never as the user");
   assert.equal(h.write("m9", "ag1", "The second"), null);
   assert.match(await asked, /The main agent answered/);
@@ -147,7 +147,7 @@ test("one that asks and goes on meanwhile; one whose main agent says nothing goe
   assert.match(await h.ask("q1", "Comma?", false), /The main agent has it\. Go on/);
   assert.equal(h.desk.ending(h.threadId, true), null, "it doesn't wait, so nobody is reminded");
   const second = h.ask("q2", "Tabs?");
-  assert.match(h.desk.ending(h.threadId, true)!, /coder: \w+ \(ag1\) asked you something and waits/);
+  assert.match(h.desk.ending(h.threadId, true)!, /coder: [\w -]+ \(ag1\) asked you something and waits/);
   assert.equal(h.desk.ending(h.threadId, true), null, "once");
   assert.match(await second, /has not answered in 5 minutes\. Go on without it/);
   h.a.busy = false;
@@ -167,21 +167,27 @@ test("a word of the user or their Stop lets one go on that waits for the main ag
   assert.match(h.write("m1", "ag1", "Go on anyway")!, /the user stopped coder/);
 });
 
-test("what needs the result of another waits for it: a plan, the code, then tests and a review; one kind works side by side", async (t) => {
+test("two may overlap when one only reads; else the user says so; where nobody is there it waits", async (t) => {
   const h = await working(t);
-  const may = (name: string) => h.call("Agent", { subagent_type: name }, `try-${name}`);
+  const uses = { planner: ["read"], reviewer: ["read"], coder: ["read", "change", "commands"], "ui-designer": ["read", "change"], tester: ["read", "commands"] };
+  h.db.prepare("UPDATE threads SET agent_snapshot_json = ? WHERE id = ?").run(JSON.stringify({ name: "lead", title: "Team", helpers: Object.entries(uses).map(([name, u]) => ({ name, title: name[0]!.toUpperCase() + name.slice(1), uses: u })) }), h.threadId);
+  const call = (name: string, helper: string | null = null) => ({ tool: "Agent", input: { subagent_type: name, description: "Refund tests: run them" }, cwd: "/", helper, callId: `try-${name}` });
+  const asks = (name: string) => h.desk.asksFirst(h.threadId, call(name));
+  const blocked = (name: string) => h.call("Agent", { subagent_type: name }, `try-${name}`);
   h.start("plan", "ag0", "planner");
-  assert.match(may("coder")!, /planner: \w+ still works[^]*you are told then/);
-  assert.equal(may("Explore"), null);
-  h.end("plan");
-  assert.equal(may("coder"), null);
+  assert.deepEqual([asks("coder"), asks("tester")], [null, null], "a plan is only read");
   h.start("one", "ag1");
-  assert.equal(may("coder"), null);
-  assert.equal(may("ui-designer"), null);
-  assert.match(may("tester")!, /coder: \w+ still works/);
-  assert.match(may("reviewer")!, /coder: \w+ still works/);
+  assert.deepEqual(["planner", "reviewer", "coder", "ui-designer", "Explore"].map(asks), [null, null, null, null, null]);
+  const asked = asks("tester")!;
+  assert.equal(asked.words, "start Tester: Refund tests now");
+  assert.match(asked.reason, /^coder: [\w -]+ still works\. Tester: Refund tests may see work that is only half done\./i);
+  assert.equal(h.desk.asksFirst(h.threadId, call("tester", "coder")), null, "one that another agent starts waits for nobody");
+  assert.equal(blocked("tester"), null, "it is asked, not refused");
+  h.db.prepare("UPDATE runs SET source = 'schedule' WHERE thread_id = ?").run(h.threadId);
+  assert.match(blocked("tester")!, /^Blocked: coder: [\w -]+ still works/i);
+  assert.equal(blocked("reviewer"), null);
   h.end("one");
-  assert.deepEqual([may("tester"), may("reviewer")], [null, null]);
+  assert.deepEqual([asks("tester"), blocked("tester")], [null, null]);
 });
 
 test("the main agent reads a file again that one is changing, before it adds its part, and that one hears of it; it looks how far they are only now and then", async (t) => {
@@ -192,7 +198,7 @@ test("the main agent reads a file again that one is changing, before it adds its
   assert.equal(h.call("Edit", { file_path: file }, "e1", { agentId: "ag1", startedBy: "one" }), null);
   h.emit({ type: "tool.started", toolUseId: "e1", name: "Edit", input: { file_path: file }, parent: "one" });
   const coder = { agentId: "ag1", startedBy: "one" };
-  assert.match(h.call("Edit", { file_path: file }, "e2")!, /^Blocked, only until you read it again: another agent \(coder: \w+, “Task one”\) just changed this file/);
+  assert.match(h.call("Edit", { file_path: file }, "e2")!, /^Blocked, only until you read it again: another agent \(coder: [\w -]+, “Task one”\) just changed this file/);
   assert.match(h.call("Edit", { file_path: file }, "e2b")!, /^Blocked/, "not read yet");
   assert.equal(h.call("Read", { file_path: file }, "r1"), null);
   assert.equal(h.call("Edit", { file_path: file }, "e2c"), null);
@@ -202,12 +208,12 @@ test("the main agent reads a file again that one is changing, before it adds its
   assert.match(h.call("Edit", { file_path: file }, "e4", coder)!, /the main agent just changed this file/);
   assert.equal(h.call("Read", { file_path: file }, "r2", coder), null);
   assert.equal(h.call("Edit", { file_path: file }, "e5", coder), null);
-  assert.match(String(await look()), /^- coder: \w+ \(ag1\), “Task one”: less than a minute, 1 steps\. [^]*Changed so far: limits\.ts\.$/);
+  assert.match(String(await look()), /^- coder: [\w -]+ \(ag1\), “Task one”: less than a minute, 1 steps\. [^]*Changed so far: limits\.ts\.$/);
   await assert.rejects(look(), /You looked a moment ago/);
   assert.equal(AGENTS_TOOL, "mcp__user__agents");
-  assert.match(h.desk.shortened(h.threadId)!, /Still at work for you[^]*coder: \w+ \(ag1\), “Task one”/);
+  assert.match(h.desk.shortened(h.threadId)!, /Still at work for you[^]*coder: [\w -]+ \(ag1\), “Task one”/);
   h.end("one");
-  assert.match(h.call("Write", { file_path: file }, "e3")!, /another agent \(coder: \w+, “Task one”\) also changes \S*limits\.ts, which you changed before/);
+  assert.match(h.call("Write", { file_path: file }, "e3")!, /another agent \(coder: [\w -]+, “Task one”\) also changes \S*limits\.ts, which you changed before/);
   assert.equal(h.call("Write", { file_path: file }, "e3b"), null, "told once, and that one is done");
   assert.equal(h.desk.shortened(h.threadId), null);
 });
@@ -239,7 +245,7 @@ async function real(t: TestContext, { lead, coder, tester, answerMs, tokens }: {
   const send = async (text: string) => runs.dispatch({ commandId: text, threadId: thread.id, text });
   const over = (what: string) => until(() => !["running", "waiting", "queued"].includes(h.store.getThread(thread.id)!.runState), `the answer to ${what}`, 45_000).catch((e: Error) => { throw new Error(`${e.message}; ${h.store.getThread(thread.id)!.runState}; ${JSON.stringify(desk.list(thread.id))}`); });
   const items = () => h.store.getSnapshot(thread.id, { window: false })!.items;
-  return { ...h, folder, threadId: thread.id, desk, send, over, items, of: (name: string) => api.requests.filter((r) => is(r, name)), last, runs: () => runs, restart: async () => { await runs.shutdown(); make(); }, list: () => desk.list(thread.id).filter((x) => x.state !== "failed"), idOf: (name = "Coder") => desk.list(thread.id).map((x) => (h.store.getItem(x.id)!.payload as { title: string; agentId?: string })).find((p) => p.title === name)!.agentId! };
+  return { ...h, config, folder, threadId: thread.id, desk, send, over, items, of: (name: string) => api.requests.filter((r) => is(r, name)), last, runs: () => runs, restart: async () => { await runs.shutdown(); make(); }, list: () => desk.list(thread.id).filter((x) => x.state !== "failed"), idOf: (name = "Coder") => desk.list(thread.id).map((x) => (h.store.getItem(x.id)!.payload as { title: string; agentId?: string })).find((p) => p.title === name)!.agentId! };
 }
 const start = (type = "coder", more = {}): ApiBlock => ({ tool: "Agent", input: { subagent_type: type, description: `Task of the ${type}`, prompt: `Do the ${type}'s part`, ...more } });
 const write = (to: string, message: string): ApiBlock => ({ tool: "SendMessage", input: { to, summary: message, message } });
@@ -297,7 +303,7 @@ test("the real Claude Code: no answer in time, so it goes on and says so; the qu
   await h.send("Go");
   await h.over("Go");
   assert.match(h.last(h.of("Coder")[1]!), /has not answered in/);
-  assert.ok(h.of("Team").some((r) => /Coder: \w+ \(\w+\) asked you something and waits/.test(h.last(r))), "it is reminded once when it ends its turn without an answer");
+  assert.ok(h.of("Team").some((r) => /Coder: [\w -]+ \(\w+\) asked you something and waits/.test(h.last(r))), "it is reminded once when it ends its turn without an answer");
   assert.match(h.last(h.of("Team").find((r) => /is done and asks you/.test(h.last(r)))!), /- Comma\?[^]*CODER-ALONE/, "both in one go");
   assert.deepEqual(h.list().map((x) => [x.woken, x.state, x.asked]), [[false, "done", [{ question: "Comma?", answer: "LATE-ANSWER", waits: false }]], [true, "done", []]]);
 });
@@ -330,9 +336,9 @@ test("the real Claude Code: a coder starts two coders, they build at the same ti
   const refused = h.items().filter((i) => i.type === "file_change" && i.status === "failed").map((i) => [i.parentItemId, (i.payload as { output: string }).output]);
   assert.deepEqual(refused.map(([by]) => by), [two!.id, one!.id], JSON.stringify(refused));
   assert.match(refused[0]![1]!, /File has not been read yet/, "Claude Code's own check comes first");
-  assert.match(refused[1]![1]!, /^Blocked, only until you read it again: another agent \(Coder: \w+, “Part 2”\) just changed this file/);
+  assert.match(refused[1]![1]!, /^Blocked, only until you read it again: another agent \(Coder: [\w -]+, “Part 2”\) just changed this file/);
   const heard = (n: number) => h.of("Coder").filter((r) => wordsOf(r.messages[0]).includes(`PART-${n}`)).map((r) => wordsOf(r.messages)).at(-1)!;
-  assert.match(heard(2), /another agent \(Coder: \w+, “Part 1”\) also changes \S*same\.txt, which you changed before/);
+  assert.match(heard(2), /another agent \(Coder: [\w -]+, “Part 1”\) also changes \S*same\.txt, which you changed before/);
 });
 
 test("the real Claude Code: a message that comes too late wakes it, and that is shown as such", { timeout: 90_000 }, async (t) => {
@@ -381,6 +387,42 @@ test("the real Claude Code: the user is answered while helpers work; Stop ends t
   await new Promise((r) => setTimeout(r, 1500));
   assert.equal(h.of("Coder").length + h.of("Team").length, calls, "nobody goes on");
 });
+
+for (const [how, more] of [["beside the main agent", {}], ["while the main agent waits for it", { run_in_background: false }]] as const)
+  test(`the real Claude Code: stopped by the user while it works ${how}, then woken: the same agent goes on with all it knew`, { timeout: 90_000 }, async (t) => {
+    let after = false;
+    const h = await real(t, {
+      lead: (last) => (/^Go$/m.test(last) ? start("coder", more) : /^Go on with it$/m.test(last) ? write(h.idOf(), "CARRY-ON") : { text: "I wait." }),
+      coder: (last) => (after ? { text: "CODER-CARRIED-ON" } : /coder's part/.test(last) ? slow(0) : slow(30)),
+    });
+    await h.send("Go");
+    await until(() => h.of("Coder").length === 2, "it is in the middle of its work", 20_000);
+    await until(() => h.store.getThread(h.threadId)?.waitsFor?.join() === "Coder: Task", "the chat says for whom it waits", 5_000);
+    await h.runs().stop(h.threadId);
+    await h.over("the stop");
+    assert.equal(h.list()[0]!.state, "stopped");
+    assert.equal(h.store.getThread(h.threadId)?.waitsFor, undefined);
+    const calls = h.of("Coder").length + h.of("Team").length;
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal(h.of("Coder").length + h.of("Team").length, calls, "nobody goes on");
+    after = true;
+    assert.match(h.desk.earlier(h.threadId)!, new RegExp(`- Coder: [\\w -]+ \\(${h.idOf()}\\), stopped in the middle: “Task of the coder”`));
+    if (how === "beside the main agent") {
+      // As one is that was stopped with an older version of the app.
+      await h.restart();
+      const [meta] = readdirSync(h.config, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(`agent-${h.idOf()}.meta.json`));
+      const path = join(h.config, meta!);
+      writeFileSync(path, JSON.stringify({ ...(JSON.parse(readFileSync(path, "utf8")) as object), stoppedByUser: true }));
+    }
+    await h.send("Go on with it");
+    await h.over("the next answer");
+    assert.deepEqual(h.list().map((x) => [x.woken, x.state]), [[false, "stopped"], [true, "done"]], JSON.stringify(h.store.getItem(h.list().at(-1)!.id)!.payload));
+    assert.equal(h.list()[1]!.before, h.list()[0]!.id, "the page knows what it goes on from");
+    const woken = h.of("Coder").at(-1)!;
+    assert.match(h.last(woken), /CARRY-ON/);
+    assert.match(wordsOf(woken.messages), /coder's part/, "it still knows its task");
+    assert.equal(woken.messages.filter((m) => m.role === "assistant").length >= 1, true, "and what it did");
+  });
 
 test("the real Claude Code: woken after a restart and after the chat was shortened; nobody else is written to", { timeout: 120_000 }, async (t) => {
   let used = 10;

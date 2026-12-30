@@ -180,6 +180,8 @@ export type ProviderEvent =
   | { type: "tool.done"; toolUseId: string; output: string; isError: boolean; data?: unknown; /** A helper that was ended before it was done. */ stopped?: true }
   /** What the main agent wrote with this call to a helper that works (`SendMessage`) is with that one now. */
   | { type: "message.arrived"; toolUseId: string }
+  /** The main agent had its say. Until it says or does something again, only the helpers it started work. */
+  | { type: "main.rests" }
   /** Claude Code's name for the helper that this call started. */
   | { type: "helper.named"; toolUseId: string; agentId: string }
   /** What a helper cost, an estimate from what Claude Code counted. Comes when the whole turn is over. */

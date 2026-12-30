@@ -1,6 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { newAgentName } from "../../../shared/agentNames.ts";
 import { MessageMapper } from "../providers/claude/mapMessages.ts";
 import type { ProviderEvent } from "../providers/types.ts";
 import type { HelperPayload, ToolPayload } from "./types.ts";
@@ -54,7 +53,7 @@ test("tool kinds: edits, to-do list, anything else", () => {
   assert.deepEqual(start("TodoWrite", { todos: [{ content: "one", status: "in_progress", activeForm: "doing" }] }), ["todo_list", null, { todos: [{ text: "one", status: "in_progress" }] }]);
   assert.deepEqual(start("TodoWrite", { todos: "broken" })[2], { todos: [] });
   assert.equal(start("WebFetch", { url: "x" })[0], "tool_call");
-  assert.deepEqual(start("Agent", { prompt: "x", description: "Look", subagent_type: "Explore" }), ["subagent", "Look", { name: "Explore", title: "Searcher", who: newAgentName("t1", new Set()), task: "Look", prompt: "x", result: null, lastAction: null, actions: 0, dollars: null }]);
+  assert.deepEqual(start("Agent", { prompt: "x", description: "Look", subagent_type: "Explore" }), ["subagent", "Look", { name: "Explore", title: "Searcher", who: "Look", task: "Look", prompt: "x", result: null, lastAction: null, actions: 0, dollars: null }]);
 });
 
 test("a to-do list keeps its list when the tool finishes", () => {
@@ -75,7 +74,7 @@ test("a helper is one line; what it says and does hangs below it; it fails or is
   const step = items.apply({ type: "tool.started", toolUseId: "c", name: "Bash", input: { command: "ls -la\nx" }, parent: "h" });
   assert.deepEqual(saves(step), [["r1:h", null, "running", "subagent"], ["r1:c", "r1:h", "running", "command"]]);
   assert.ok(step[0]?.op === "save");
-  assert.deepEqual({ ...(step[0].item.payload as HelperPayload) }, { name: "points-investigator", title: "Points investigator", who: newAgentName("t1", new Set()), task: "Find it", prompt: "Look for it", result: null, lastAction: "Runs ls -la", actions: 1, dollars: null });
+  assert.deepEqual({ ...(step[0].item.payload as HelperPayload) }, { name: "points-investigator", title: "Points investigator", who: "It", task: "Find it", prompt: "Look for it", result: null, lastAction: "Runs ls -la", actions: 1, dollars: null });
   assert.deepEqual(saves(items.apply({ type: "message.done", itemId: "m:text:0", text: "Hm", parent: "h" })), [["r1:m:text:0", "r1:h", "completed", "assistant_message"]]);
   assert.deepEqual(items.apply({ type: "tool.started", toolUseId: "td", name: "TodoWrite", input: { todos: [] }, parent: "h" }).length, 2, "its own list is not the chat's");
   const [done] = items.apply({ type: "tool.done", toolUseId: "h", output: "Found it.\nagentId: a1 (use SendMessage)\n<usage>total_tokens: 5</usage>", isError: false });
@@ -88,6 +87,27 @@ test("a helper is one line; what it says and does hangs below it; it fails or is
   assert.ok(cost?.op === "save" && (cost.item.payload as HelperPayload).dollars === 0.12);
   items.apply({ ...call, toolUseId: "h2" });
   assert.ok(saves(items.closeOpen("cancelled")).some(([id, , status]) => id === "r1:h2" && status === "cancelled"));
+});
+
+test("the main agent waits for those it started until it says something, and a helper for its own", () => {
+  const items = new ProviderItems({ id: "r", threadId: "t" }, { titleOf: (n) => n });
+  const start = (id: string, name: string, description: string, parent?: string) => items.apply({ type: "tool.started", toolUseId: id, name: "Agent", input: { subagent_type: name, description, prompt: "x" }, ...(parent === undefined ? {} : { parent }) });
+  const done = (id: string) => items.apply({ type: "tool.done", toolUseId: id, output: "ok", isError: false });
+  const action = (ops: ItemOp[], id: string) => ops.flatMap((o) => (o.op === "save" && o.item.id === `r:${id}` ? [(o.item.payload as HelperPayload).lastAction] : [])).at(-1);
+  start("a", "Coder", "Refund fix: go");
+  start("b", "Tester", "Parcels: go");
+  assert.deepEqual(items.waitsFor(), [], "it still does something");
+  items.apply({ type: "main.rests" });
+  assert.deepEqual(items.waitsFor(), ["Coder: Refund fix", "Tester: Parcels"]);
+  assert.equal(action(start("c", "Tester", "Login: go", "a"), "a"), "Waits for Tester: Login");
+  assert.equal(action(start("d", "Tester", "Sign up: go", "a"), "a"), "Waits for 2 agents");
+  assert.equal(action(done("c"), "a"), "Waits for Tester: Sign up");
+  assert.equal(action(done("d"), "a"), null);
+  items.apply({ type: "tool.started", toolUseId: "x", name: "Read", input: { file_path: "a" }, parent: "a" });
+  done("b");
+  assert.deepEqual(items.waitsFor(), ["Coder: Refund fix"]);
+  items.apply({ type: "text.delta", itemId: "m", text: "Well" });
+  assert.deepEqual(items.waitsFor(), []);
 });
 
 test("a page of the team that is read is called by its name", () => {

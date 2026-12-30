@@ -38,7 +38,7 @@ test("in any chat: they are listed with their state and time, and one gets what 
   assert.match((h.check("two", "c2") as { note: string }).note, /^Message from the user, sent in Z7 Code: Only the tests$/);
   assert.equal(h.check("two", "c3"), null, "once");
   const [a, b] = h.list().map((x) => x.title) as [string, string];
-  assert.match(`${a} ${b}`, /^Searcher: \w+ Searcher: \w+$/);
+  assert.match(`${a} ${b}`, /^Searcher: [\w -]+ Searcher: [\w -]+$/);
   assert.notEqual(a, b);
   assert.deepEqual([h.helpers.back(h.threadId, "one"), h.helpers.back(h.threadId, "two")], [`The user sees this agent as “${a}”.`, `From Z7 Code: while ${b} worked, the user wrote to it: Only the tests\n\nThe user sees this agent as “${b}”.`], "the main agent hears whose words they were");
   h.end("one");
@@ -68,7 +68,7 @@ test("too late: the main agent gets it; an archived chat says so and nothing is 
   h.end("one");
   const id = h.idOf(0);
   await h.helpers.tell(h.threadId, "n1", id, "Look at limits.ts too");
-  assert.match(h.messages()[1]!.text, /^About what Searcher: \w+ did \(“Task of one”\): Look at limits\.ts too$/);
+  assert.match(h.messages()[1]!.text, /^About what Searcher: [\w -]+ did \(“Task of one”\): Look at limits\.ts too$/);
   await h.runs.archive(h.threadId, true);
   await assert.rejects(h.helpers.tell(h.threadId, "n2", id, "More"), /archived/);
   assert.deepEqual(h.helpers.view(h.threadId, id).notes.map((x) => x.id), ["n1"]);
@@ -139,7 +139,7 @@ test("one that a helper started: it gets its own words, its questions are its ow
   deeper("two");
   deeper("three");
   const first = h.helpers.items(h.threadId, h.idOf(0))[0] as { payload: { lastAction: string; actions: number } };
-  assert.deepEqual([first.payload.lastAction, first.payload.actions], ["Waits for a helper: Task of three", 2]);
+  assert.deepEqual([first.payload.lastAction, first.payload.actions], ["Waits for 2 agents", 2]);
   const check = (id: string, callId: string, tool = "Read") => h.rounds().check(h.threadId, { tool, input: { file_path: "x" }, cwd: h.a.opts.cwd, helper: "Explore", helperId: `agent-${id}`, callId, startedBy: id });
   // Three of a kind run, and none of these calls is known yet.
   await h.helpers.tell(h.threadId, "n1", h.idOf(2), "Only the tests");

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { atWork } from "../../../../shared/states.ts";
 import type { Pull, PullView } from "../../../../shared/team.ts";
 import { leftText } from "../../logic/copies.ts";
 import { dayText } from "../../logic/day.ts";
@@ -29,6 +30,7 @@ import { Back, type InOne, PullTabs } from "./PullTabs.tsx";
 import { usePull } from "./usePull.ts";
 import { WriteWords } from "./WriteWords.tsx";
 
+type Waits = { waitsFor: readonly string[] | undefined };
 interface Props {
   client: WsClient;
   data: ThreadData;
@@ -283,7 +285,7 @@ function Own({ client, data, connected, early = null, repo, answer, waits, draft
         </div>
       )}
       {pull?.state === "open" && <ReviewLine client={client} pull={pull} />}
-      {pull?.state === "open" && <Open {...part} view={view} pull={pull} working={working} early={early} />}
+      {pull?.state === "open" && <Open {...part} waitsFor={data.thread.waitsFor} view={view} pull={pull} working={working} early={early} />}
       {pull?.state === "merged" && <Merged {...part} pull={pull} here={view.here !== null} waits={waits} />}
       {pull?.state === "closed" && <p className="text-quiet">It was closed without a merge. The branch is still there, so you can open a new one.</p>}
       {view.earlier && (
@@ -291,7 +293,7 @@ function Own({ client, data, connected, early = null, repo, answer, waits, draft
           This branch had pull request {view.earlier.number} before (merged {dayText(view.earlier.mergedAt)}). <Outside url={view.earlier.url}>Open on GitHub</Outside>
         </p>
       )}
-      {(!pull || pull.state === "closed") && view.problem === null && <NewPull {...part} view={view} working={working} />}
+      {(!pull || pull.state === "closed") && view.problem === null && <NewPull {...part} waitsFor={data.thread.waitsFor} view={view} working={working} />}
       {view.here && view.here.commits > 0 && pull?.state !== "merged" && <Reach client={client} threadId={threadId} />}
       {pull && pull.state === "open" && <Checks {...part} pull={pull} working={working} />}
       {pull && <Comments {...part} pull={pull} comments={view.comments} />}
@@ -308,7 +310,7 @@ function Reach({ client, threadId }: { client: WsClient; threadId: string }) {
 }
 
 /** What is only on this computer, or only on GitHub. */
-function Differences({ view, working, push, ...part }: Part & { view: PullView; working: boolean; /** An open pull request gets new commits. */ push: boolean }) {
+function Differences({ view, working, push, ...part }: Part & Waits & { view: PullView; working: boolean; /** An open pull request gets new commits. */ push: boolean }) {
   const who = useWho();
   const { client, threadId, repo, connected, refresh, toChat } = part;
   const send = useOnce();
@@ -332,7 +334,7 @@ function Differences({ view, working, push, ...part }: Part & { view: PullView; 
           <p className={LINE_TEXT}>
             {many(here.unsaved, "changed file")} {here.unsaved === 1 ? "is" : "are"} not committed, so {here.unsaved === 1 ? "it stays" : "they stay"} on this computer.
           </p>
-          {working ? <span className="text-sm text-quiet">{who} is working</span> : (
+          {working ? <span className="text-sm text-quiet">{atWork(who, part.waitsFor)}</span> : (
             <AskClaude {...part} task="commit">
               Let {who} commit
             </AskClaude>
@@ -397,7 +399,7 @@ function Differences({ view, working, push, ...part }: Part & { view: PullView; 
   );
 }
 
-function NewPull({ view, working, ...part }: Part & { view: PullView; working: boolean }) {
+function NewPull({ view, working, ...part }: Part & Waits & { view: PullView; working: boolean }) {
   const { client, threadId, repo, connected, refresh } = part;
   const [title, setTitle, forgetTitle] = useKept(`pull:${threadId}${repo && `:${repo}`}:title`, view.title);
   const [text, setText, forgetText] = useKept(`pull:${threadId}${repo && `:${repo}`}:text`, view.text);
@@ -486,7 +488,7 @@ function NewPull({ view, working, ...part }: Part & { view: PullView; working: b
   );
 }
 
-function Open({ view, pull, working, early, ...part }: Part & { view: PullView; pull: Pull; working: boolean; early: string | null }) {
+function Open({ view, pull, working, early, ...part }: Part & Waits & { view: PullView; pull: Pull; working: boolean; early: string | null }) {
   const who = useWho();
   const stop = inTheWay(pull);
   return (

@@ -61,6 +61,8 @@ export interface Thread {
   mode: ChatMode | null;
   runState: ThreadRunState;
   badge: ThreadBadge | null;
+  /** Its main agent does nothing until one of these is done: the agents it started, by name. Left out = it works itself. */
+  waitsFor?: string[];
   agentType: string | null;
   agentSnapshot: unknown | null;
   claudePid: number | null;

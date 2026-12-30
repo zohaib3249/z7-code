@@ -69,7 +69,7 @@ export function PartView({ client, data, older, part, connected, draft, focus, s
         </div>
         <p className="text-quiet [overflow-wrap:anywhere]">{part.title}</p>
       </header>
-      <Scroller asking={running?.status === "waiting"} working={running !== undefined} older={older} cut={data.cut === true} live={connected}>
+      <Scroller asking={running?.status === "waiting"} working={running !== undefined} waitsFor={thread.waitsFor} older={older} cut={data.cut === true} live={connected}>
         <OpenPath value={thread.worktreePath === null ? null : opener}>
           <OfChat client={client} threadId={thread.id} peek={false} open={(artifact) => inPart({ tab: "artifacts", artifact, version: null })}>
             <Rows client={client} rows={rows} data={data} connected={connected} clone={null} takeBack={null} onOpenPull={() => inPart({ tab: "pull" })} onOpenChanges={() => inPart({ tab: "changes" })} onOpenPlan={(plan) => inPart({ tab: "plan", plan })} onOpenAgent={(agent) => inPart({ tab: "agents", agent })} />

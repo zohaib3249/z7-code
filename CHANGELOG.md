@@ -6,7 +6,11 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
-- **Agents have names,** like “Coder: Maya”, so you can tell several of the same kind apart.
+- **Stopped agents go on.** An agent that was stopped, or was done, goes on with everything it knew instead of a new one starting from nothing. This also works for agents you stopped before.
+- **The agent graph connects them.** An agent that goes on hangs under what it did before.
+- **Agents that only read start at once.** A planner or reviewer no longer fails because a coder is still at work. Where one agent could see half-finished work of another, you are asked, and a yes starts it.
+- **You see who is waited for.** While Claude only waits for its agents, the chat, the left bar and the graph say so.
+- **Agents are named after their work,** like “Coder: Refund fix”, so you can tell several of the same kind apart.
 - **See agents talk.** What they write to each other stands together in the chat: who wrote to whom, when, and each answer under its question.
 - **Changes are easier to read.** The changed files are a tree with folders you can fold, in each repo. Press a file and its before and after opens in Code, where Accept goes on to the next one.
 - **See all changes on one page.** It fills the window: the files on the left, all changes with coloured code on the right. Fold a file, a folder or a whole repo. Back, Close or Esc brings you back.

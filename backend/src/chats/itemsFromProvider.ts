@@ -1,4 +1,4 @@
-import { newAgentName } from "../../../shared/agentNames.ts";
+import { agentsText, freeName, fullName, nameFromWork } from "../../../shared/agentNames.ts";
 import type { ModelTokens, ProviderEvent } from "../providers/types.ts";
 import type { RulesGiven } from "../rules/notes.ts";
 import type { ItemInput } from "./store.ts";
@@ -17,6 +17,10 @@ export interface TextTarget {
 }
 
 /** `again` = the how manieth card for the same request. */
+/** What a helper does while one it started works. */
+export const WAITS = "Waits for ";
+const waitsText = (names: readonly string[]): string | null => (names.length === 0 ? null : WAITS + agentsText(names));
+
 export const cardId = (runId: string, requestId: string, again: number) => `${runId}:approval:${requestId}${again === 0 ? "" : `:${again}`}`;
 
 /** What to do with the timeline. `append` and `finish` go to the stream buffer, `save` straight to the store. */
@@ -46,6 +50,8 @@ export class ProviderItems {
   private readonly people: readonly Pick<HelperPayload, "who" | "agentId">[];
   private steps: TodoListPayload["todos"];
   private stepsShown = false;
+  /** The main agent had its say and does nothing for now. */
+  private rests = false;
 
   /** `steps` = the chat's list so far; Claude goes on with it. */
   constructor(run: { id: string; threadId: string }, { titleOf = (name) => name, pageOf = () => null, givenWith = () => null, steps = [], people = [] }: { titleOf?: (helper: string) => string; pageOf?: (path: string) => string | null; givenWith?: (callId: string) => RulesGiven | null; steps?: TodoListPayload["todos"]; people?: readonly Pick<HelperPayload, "who" | "agentId">[] } = {}) {
@@ -57,8 +63,20 @@ export class ProviderItems {
     this.steps = steps.filter((s) => s.id !== undefined).map(({ id, text, status }) => ({ id: id!, text, status }));
   }
 
+  /** The helpers the main agent only waits for now, by name. */
+  waitsFor(): string[] {
+    return this.rests ? this.working(null) : [];
+  }
+  private working(parent: string | null): string[] {
+    const by = parent === null ? undefined : this.idOf(parent);
+    return [...this.helpers.values()].filter((h) => h.status === "running" && h.parentItemId === by).map((h) => fullName(h.payload));
+  }
+
   /** `about` = what the card of a request says; `again` = the how manieth card for the same request. */
   apply(e: ProviderEvent, about?: Partial<ApprovalPayload>, again = 0): ItemOp[] {
+    if (e.type === "main.rests") this.rests = true;
+    // A message that came too late wakes a helper without a word of the main agent.
+    else if (e.type === "text.delta" || e.type === "thinking.delta" || ((e.type === "message.done" || e.type === "tool.started") && !e.parent && !(e.type === "tool.started" && "wakes" in e.input))) this.rests = false;
     switch (e.type) {
       case "text.delta":
       case "thinking.delta": {
@@ -102,7 +120,7 @@ export class ProviderItems {
           const ops = this.helperStarted(e.toolUseId, e.input, parent);
           const by = parent === null ? undefined : this.helpers.get(parent);
           if (!by) return ops;
-          by.payload = { ...by.payload, actions: by.payload.actions + 1, lastAction: doing(e.name, str(e.input.description)) };
+          by.payload = { ...by.payload, actions: by.payload.actions + 1, lastAction: waitsText(this.working(parent)) };
           return [{ op: "save", item: by }, ...ops];
         }
         const item = { ...this.toolItem(e.toolUseId, e.name, e.input), ...(parent === null ? {} : { parentItemId: this.idOf(parent) }) };
@@ -124,7 +142,10 @@ export class ProviderItems {
         if (helper) {
           helper.status = e.stopped ? "cancelled" : e.isError || NOT_WOKEN.test(e.output) ? "failed" : "completed";
           helper.payload = { ...helper.payload, lastAction: null, result: helperResult(e.output).slice(0, MAX_TOOL_OUTPUT), endedAt: now() };
-          return [{ op: "save", item: helper }];
+          const by = [...this.helpers.values()].find((h) => h.id === helper.parentItemId && h.status === "running" && h.payload.lastAction?.startsWith(WAITS));
+          if (!by) return [{ op: "save", item: helper }];
+          by.payload = { ...by.payload, lastAction: waitsText(this.working(by.nativeId!)) };
+          return [{ op: "save", item: helper }, { op: "save", item: by }];
         }
         const item = this.openTools.get(e.toolUseId);
         if (!item) return [];
@@ -181,6 +202,7 @@ export class ProviderItems {
       }
       case "notice":
         return [{ op: "save", item: { id: `${this.run.id}:${e.id}`, threadId: this.run.threadId, runId: this.run.id, type: "notice", status: "completed", text: e.text, payload: {} } }];
+      case "main.rests":
       case "tool.writing":
       case "session.ready":
       case "turn.done":
@@ -264,9 +286,11 @@ export class ProviderItems {
 
   private helperStarted(toolUseId: string, input: Record<string, unknown>, parent: string | null): ItemOp[] {
     const name = str(input.subagent_type) ?? "general-purpose";
-    const task = str(input.description) ?? "";
+    const woken = typeof input.wakes === "string";
+    const said = str(input.description) ?? "";
+    const { who: ofWork, task } = woken ? { who: "", task: said } : nameFromWork(said);
     const others = [...this.people, ...[...this.helpers.values()].map((h) => h.payload)];
-    const who = typeof input.wakes === "string" ? others.findLast((p) => p.agentId === input.wakes)?.who : newAgentName(this.run.threadId, new Set(others.flatMap((p) => p.who ?? [])));
+    const who = woken ? others.findLast((p) => p.agentId === input.wakes)?.who : ofWork === "" ? undefined : freeName(ofWork, new Set(others.flatMap((p) => p.who ?? [])));
     const item = {
       id: this.idOf(toolUseId),
       threadId: this.run.threadId,

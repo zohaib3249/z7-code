@@ -10,6 +10,7 @@ type ApprovalEvent = Extract<ProviderEvent, { type: "approval.requested" | "appr
 /** Claude's open questions "may I do this?" of one process. Each waits until the user answers or Claude takes it back. */
 export class Approvals {
   private readonly open = new Map<string, { toolName: string; input: Record<string, unknown>; settle: (result: PermissionResult) => void }>();
+  private ending = false;
   private readonly tell: (event: ApprovalEvent) => void;
   private readonly inTurn: () => boolean;
   private readonly whereOf: (callId: string) => Pick<ToolCall, "cwd" | "helper" | "above">;
@@ -24,6 +25,7 @@ export class Approvals {
   /** Claude calls this for anything its permission mode does not already allow. */
   readonly canUseTool: CanUseTool = async (toolName, input, { toolUseID, signal, blockedPath }) => {
     const deny = (message: string): PermissionResult => ({ behavior: "deny", message, toolUseID });
+    if (this.ending) return new Promise(() => {});
     if (signal.aborted || !this.inTurn() || this.open.has(toolUseID)) return deny(NOBODY_THERE);
     return new Promise<PermissionResult>((resolve) => {
       const withdraw = () => {
@@ -56,5 +58,13 @@ export class Approvals {
       settle({ behavior: "deny", message: NOBODY_THERE, toolUseID: requestId, interrupt: true });
       this.tell({ type: "approval.closed", requestId });
     }
+  }
+
+  /** The process is about to end: the user sees no question any more, and who asked gets no answer. With a "no" it would go on. */
+  leave(): void {
+    this.ending = true;
+    const asked = [...this.open.keys()];
+    this.open.clear();
+    for (const requestId of asked) this.tell({ type: "approval.closed", requestId });
   }
 }

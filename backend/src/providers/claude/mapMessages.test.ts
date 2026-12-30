@@ -209,7 +209,7 @@ test("one that works in the background is open until it is back, and the turn un
   const mapper = new MessageMapper();
   mapper.startTurn("run-1");
   const said = (...messages: SDKMessage[]) => messages.flatMap((x) => mapper.map(x));
-  assert.deepEqual(said(...ours([assistant("a", [call("t1")]), began("t1"), launched("t1"), assistant("b", [{ type: "text", text: "I wait." }]), result({ total_cost_usd: 1 })])).map((e) => e.type), ["tool.started", "message.done"]);
+  assert.deepEqual(said(...ours([assistant("a", [call("t1")]), began("t1"), launched("t1"), assistant("b", [{ type: "text", text: "I wait." }]), result({ total_cost_usd: 1 })])).map((e) => e.type), ["tool.started", "message.done", "main.rests"]);
   assert.equal(mapper.activeTurn, "run-1");
   assert.deepEqual(said(back("t1")), [{ type: "tool.done", toolUseId: "t1", output: "Finished", isError: false }]);
   assert.deepEqual(said(assistant("c", [{ type: "text", text: "All done." }]), goesOn({ total_cost_usd: 3 })).map((e) => e.type), ["message.done"]);

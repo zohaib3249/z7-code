@@ -1,3 +1,4 @@
+import { agentsText } from "../../../shared/agentNames.ts";
 import { STATE } from "../../../shared/states.ts";
 import { notHere } from "../../../shared/notHere.ts";
 import type { Choice } from "./pick.ts";
@@ -190,7 +191,7 @@ export function search(query: string, { local, plain, remote, parts }: ReturnTyp
 export type Tone = "busy" | "done" | "ask" | "bad" | "quiet";
 
 /** The mark next to a chat; null = nothing going on. */
-export function chatMark({ runState: state, badge }: Pick<Thread, "runState"> & { badge?: Thread["badge"] }): { text: string; tone: Tone } | null {
+export function chatMark({ runState: state, badge, waitsFor }: Pick<Thread, "runState"> & { badge?: Thread["badge"]; waitsFor?: Thread["waitsFor"] }): { text: string; tone: Tone } | null {
   if (badge === "question" && state !== "running" && state !== "queued") return { text: "Question", tone: "ask" };
   if (badge === "plan" && (state === "finished" || state === "idle")) return { text: "Plan ready", tone: "ask" };
   if (badge === "fixing" && (state === "running" || state === "queued")) return { text: "Fixing", tone: "busy" };
@@ -200,6 +201,7 @@ export function chatMark({ runState: state, badge }: Pick<Thread, "runState"> & 
   if (badge === "auto" && (state === "finished" || state === "idle")) return { text: STATE.working, tone: "busy" };
   switch (state) {
     case "running":
+      if (waitsFor?.length) return { text: `Waiting for ${waitsFor.length === 1 ? "an agent" : agentsText(waitsFor)}`, tone: "busy" };
       return { text: STATE.working, tone: "busy" };
     case "queued":
       return { text: STATE.waiting, tone: "quiet" };
@@ -218,7 +220,7 @@ export function chatMark({ runState: state, badge }: Pick<Thread, "runState"> & 
 }
 
 /** The same while nobody knows how it is now. */
-export const pastText = ({ text, tone }: { text: string; tone: Tone }): string => (text === STATE.working || text === "Fixing" ? "Was working" : tone === "ask" && text === STATE.needs ? "Needed you" : text);
+export const pastText = ({ text, tone }: { text: string; tone: Tone }): string => (tone === "busy" && (text === STATE.working || text === "Fixing" || text.startsWith("Waiting for ")) ? "Was working" : tone === "ask" && text === STATE.needs ? "Needed you" : text);
 
 /** Then a chat nobody touched stands small at the end. */
 const RESTS_MS = 12 * 3_600_000;

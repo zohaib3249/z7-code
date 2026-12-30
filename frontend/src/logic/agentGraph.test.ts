@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { AskLine, HelperLine, PartLine } from "../../../shared/protocol.ts";
-import { count, layoutTree, nextTo, together, type TreePicture, treesOf } from "./agentGraph.ts";
+import { type AgentNode, count, layoutTree, nextTo, together, type TreePicture, treesOf } from "./agentGraph.ts";
 
 const at = (s: number) => new Date(Date.UTC(2026, 11, 23, 10) + s * 1000).toISOString();
 const ask = (id: string, from = 0): AskLine => ({ id, source: "user", text: "Do it", state: "working", startedAt: at(from), endedAt: null });
 /** `to` = null: it still works. */
-const agent = (id: string, from: number, to: number | null, parentId: string | null = null, askId = "m"): HelperLine => ({ id, parentId, askId, name: "coder", title: id, task: "", woken: false, asked: [], told: [], state: to === null ? "working" : "done", startedAt: at(from), endedAt: to === null ? null : at(to), tokens: null, dollars: null, files: [] });
+const agent = (id: string, from: number, to: number | null, parentId: string | null = null, askId = "m"): HelperLine => ({ id, parentId, askId, name: "coder", title: id, task: "", woken: false, before: null, asked: [], told: [], state: to === null ? "working" : "done", startedAt: at(from), endedAt: to === null ? null : at(to), tokens: null, dollars: null, files: [] });
 const draw = (helpers: HelperLine[], room = 520, parts: PartLine[] = []) => layoutTree(treesOf({ asks: [ask("m")], helpers, parts })[0]!, room);
 const overlaps = ({ spots }: TreePicture) => spots.flatMap((a, i) => spots.slice(i + 1).filter((b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).map((b) => `${a.node.id} on ${b.node.id}`));
 const spot = (p: TreePicture, id: string) => p.spots.find((s) => s.node.id === id)!;
@@ -25,6 +25,19 @@ test("started together stand side by side, later ones below, each under the one 
     assert.ok(p.spots.every((s) => !(w.x2 > s.x && w.x2 < s.x + s.w && w.turn > s.y && w.turn < s.y + s.h)), "and turns beside no node");
   }
   assert.deepEqual(p.wires.filter((w) => w.works).map((w) => w.id), ["m main", "c"]);
+});
+
+test("one that is woken hangs on what it did before, also when that was for another message", () => {
+  const again = (id: string, before: string, from: number, askId = "m"): HelperLine => ({ ...agent(id, from, null, null, askId), woken: true, before });
+  const all = [agent("a", 0, 30), again("a2", "a", 50), agent("new", 210, null, null, "n"), again("a3", "a2", 205, "n"), again("a4", "a3", 300, "n")];
+  const [first, second] = treesOf({ asks: [ask("m"), ask("n", 200)], helpers: all, parts: [] });
+  const shape = (n: AgentNode): unknown => [n.id, ...n.kids.map(shape)];
+  assert.deepEqual(shape(first!), ["m", ["m main", ["a", ["a2"]]]]);
+  assert.deepEqual(shape(second!), ["n", ["n main", ["a3 before", ["a3", ["a4"]]], ["new"]]]);
+  assert.equal(count(second!), 3, "what it did before is not counted again");
+  const p = layoutTree(second!, 520);
+  assert.deepEqual(overlaps(p), []);
+  assert.deepEqual(p.wires.map((w) => w.id).sort(), ["a3", "a3 before", "a4", "n main", "new"], "each has a line");
 });
 
 test("a new agent or an end moves none of those before", () => {

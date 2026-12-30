@@ -25,6 +25,8 @@ const TOOLS_TIMEOUT_MS = 60_000;
 const SETTLE_MS = 1_500;
 /** So long an answer stays open for a helper that is about to be woken by a message that came too late. */
 const WAKE_MS = 5_000;
+/** So long Claude Code gets to write down what was said before the user's Stop ends it. */
+const SAVE_MS = 300;
 const CONTEXT_TIMEOUT_MS = 5_000;
 
 export interface ClaudeSessionDeps {
@@ -107,6 +109,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
   private process: ClaudeProcess | undefined;
   private closing: Promise<void> | undefined;
   private ended = false;
+  private stopped = false;
 
   private constructor(opts: SessionOptions, deps: ClaudeSessionDeps) {
     super();
@@ -292,10 +295,21 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
 
   async interrupt(): Promise<void> {
     if (this.ended || this.closing) return;
-    this.approvals.closeAll();
+    // Helpers in the background are left alone by it, so they end with the process: that way they can be woken later.
+    // One that was only just asked for is not known to work yet, but it would.
+    const busy = this.wakes.busy || this.starts.size > 0;
+    if (busy) {
+      this.stopped = true;
+      this.approvals.leave();
+    } else this.approvals.closeAll();
     this.mapper.stop();
     this.wakes.letGo();
     await this.query.interrupt();
+    if (!busy) return;
+    // Closing it the usual way takes away its input first. Who waits for an answer takes that as a "no", and goes on.
+    await new Promise((done) => setTimeout(done, SAVE_MS));
+    this.process?.kill();
+    await this.close();
   }
 
   close(): Promise<void> {
@@ -348,6 +362,12 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
     await this.process?.exited;
     this.ended = true;
     this.approvals.closeAll();
+    // It was ended with its helpers by the user's Stop: that answer is over, with what it cost so far.
+    if (this.stopped) {
+      // Its main agent may have come to its end just after the Stop, but its helpers did not.
+      this.mapper.stop();
+      for (const event of this.mapper.over()) this.tell(event);
+    }
     const turnId = this.mapper.activeTurn;
     const failure = this.mapper.sessionFailure ?? { kind: "provider_error", message: STOPPED_EARLY_MESSAGE };
     this.mapper.endTurn();
@@ -360,7 +380,14 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
     this.deliver("exit");
   }
 
-  private tell(event: ProviderEvent): void {
+  /** Calls of the main agent that started or woke a helper, until it is back. */
+  private readonly starts = new Set<string>();
+  private tell(said: ProviderEvent): void {
+    let event = said;
+    if (event.type === "tool.started" && event.name === "Agent" && !event.parent) this.starts.add(event.toolUseId);
+    else if (event.type === "turn.done") this.starts.clear();
+    // Whatever Claude Code says to end the call: it was the user who stopped it.
+    else if (event.type === "tool.done" && this.starts.delete(event.toolUseId) && this.stopped) event = { ...event, stopped: true };
     this.hear(event);
     // What is half written is of no use to the chat itself.
     if (event.type !== "tool.writing") this.deliver("event", event);

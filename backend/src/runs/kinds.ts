@@ -58,6 +58,9 @@ export function kindOf(tool: string, input: Record<string, unknown>, cwd: string
       return { key: `${tool} ${String(input.repo).trim().toLowerCase()}`, words: `reading ${String(input.repo).trim()} from GitHub` };
     case "mcp__user__add_folder":
       return { key: `${tool} ${[input.folder, input.branch ?? ""].map((v) => String(v).trim().toLowerCase()).join(" ")}`, words: `working in ${String(input.folder).trim()}${input.branch ? ` on the branch ${String(input.branch).trim()}` : ""}` };
+    case "Agent":
+    case "Task":
+      return { key: "Agent beside others", words: "agents that start while others still work" };
     default:
       return tool.startsWith("mcp__") ? { key: tool, words: "using this tool" } : exact("exactly this");
   }

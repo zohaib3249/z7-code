@@ -210,11 +210,19 @@ chat / No, Stop.
   - `ask_main`: the main agent has the question right away. The agent waits, 5 minutes at most, or goes on (`wait: "no"`). With no answer it goes on
     alone and says so; the question then goes back with its answer. A word of the user, or their Stop, lets one that waits go on.
   - The main agent can look how far they are (`agents`), once a minute at most.
-  - A plan, the code, and tests or a review never overlap when the main agent starts them; in Auto no step is over while an agent works.
+  - Who only reads (planner, reviewer) starts at any time. Code beside tests: the user is asked and says yes or no (asked for by the user on 30 Dec);
+    where nobody is there to be asked, it waits. In Auto no step is over while an agent works.
   - Seen in the chat, in the open agent, in the list, and as one line in the graph. In the chat what they write stands together as one
     talk: who wrote to whom, when, and an answer right under its question (`ui/chat/Talk.tsx`). Long ones are cut, "Show all" opens them.
-  - Each agent has a name, "Coder: Maya" (asked for by the user on 29 Dec; `shared/agentNames.ts`). No two in a chat have the same one, and
-    it keeps it when it is woken. The main agent is told the names, so it uses them too. Agents from before have only their kind.
+  - Each agent is named after its work, "Coder: Refund fix" (asked for by the user on 30 Dec; `shared/agentNames.ts`). The one that starts it
+    gives the name; without one the app makes it from the task. No two in a chat have the same one ("Refund fix 2"), and it keeps it when it
+    is woken. The main agent is told the names, so it uses them too.
+  - One that was stopped is woken like one that is done, with all it knew (asked for by the user on 30 Dec). Claude Code refuses that for ever once its
+    own interrupt reached an agent, so Stop ends the process instead, and the mark is taken off agents stopped before (`providers/claude/resume.ts`).
+    With each message the main agent is told which agents the chat has, so it goes on with one of them instead of starting a new one.
+  - In the graph a woken one hangs under what it did before, also when that was for an earlier message: then that one is there again, dashed.
+  - While the main agent does nothing but wait for them, the chat, the left bar, the graph and the inbox say so ("Claude is waiting for Coder: Refund fix"),
+    and the same for an agent that waits for its own (asked for by the user on 30 Dec; `main.rests`, `threads.waits_json`).
   At most 3 wakes, 3 questions and 6 messages per agent in one answer; an answer to a question always gets through. Not between two helpers, and
   not to other chats. The main agent doesn't write to one that the user stopped. What an agent writes is never the user's yes.
 - **Checklist** (tab on the right, in every chat, also without a repo; asked for by the user on 23 Dec; `checklist/checklist.ts`): one list

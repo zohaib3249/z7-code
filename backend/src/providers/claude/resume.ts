@@ -1,3 +1,5 @@
+import { readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { findSession } from "./sessions/files.ts";
 import { endBefore, lastMessages } from "./sessions/read.ts";
 
@@ -53,6 +55,28 @@ export async function findResumePoint(sessionId: string, env?: NodeJS.ProcessEnv
   } catch (err) {
     console.error(`could not read claude's history ${sessionId}; resuming at its end`, err);
     return undefined;
+  }
+}
+
+/**
+ * A stop used to mark every helper that worked as stopped by the user, and Claude Code then never wakes it again, though all it did is
+ * there. In this app the user or the main agent decides that, so the mark goes. Only while no Claude has the session open.
+ */
+export async function mayGoOn(sessionId: string, env?: NodeJS.ProcessEnv): Promise<void> {
+  try {
+    const file = await findSession(sessionId, env);
+    if (file === null) return;
+    const folder = join(file.path.replace(/\.jsonl$/, ""), "subagents");
+    for (const name of await readdir(folder).catch(() => [])) {
+      if (!name.endsWith(".meta.json")) continue;
+      const path = join(folder, name);
+      const { stoppedByUser, ...about } = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+      if (stoppedByUser !== true) continue;
+      await writeFile(`${path}.z7`, JSON.stringify(about));
+      await rename(`${path}.z7`, path);
+    }
+  } catch (err) {
+    console.error(`could not look at the helpers of ${sessionId}; one that was stopped may not go on`, err);
   }
 }
 

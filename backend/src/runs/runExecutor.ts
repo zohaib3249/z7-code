@@ -605,6 +605,7 @@ class Timeline {
 
   apply(e: ProviderEvent): void {
     this.writeAll(this.items.apply(e));
+    this.waits(this.items.waitsFor());
     if (e.type === "reply.flagged") this.partFlagged(e);
     try {
       this.checklist?.heard(this.run, e);
@@ -612,6 +613,14 @@ class Timeline {
       console.error(`could not keep the checklist of chat ${this.run.threadId}`, err);
     }
     if (e.type === "tool.started" || e.type === "tool.done") this.lines?.look(this.items.currentStep(), e.type === "tool.done");
+  }
+
+  private waited: string | null = null;
+  private waits(names: readonly string[]): void {
+    const now = names.join("\n");
+    if (now === this.waited) return;
+    this.waited = now;
+    this.store.setWaits(this.run.threadId, names);
   }
 
   private partFlagged({ itemIds, model }: Extract<ProviderEvent, { type: "reply.flagged" }>): void {

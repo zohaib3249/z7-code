@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { titleOf } from "../../../shared/agentName.ts";
+import { agentsText } from "../../../shared/agentNames.ts";
 import { pullState, STATE } from "../../../shared/states.ts";
 import type { RepoName } from "../../../shared/work.ts";
 import { repoKey } from "../git/remote.ts";
@@ -154,7 +155,7 @@ export class AutomationPages {
     const since = midnight.toISOString();
     const names = new Map(store.automations().map((a) => [a.id, a.fields.title]));
     const working = store.runs({ states: ["working"] });
-    const busy = db.prepare("SELECT id, title, run_state FROM threads WHERE (run_state IN ('running', 'queued') OR badge = 'auto') AND run_state <> 'waiting' AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 50").all() as { id: string; title: string; run_state: string }[];
+    const busy = db.prepare("SELECT id, title, run_state, waits_json FROM threads WHERE (run_state IN ('running', 'queued') OR badge = 'auto') AND run_state <> 'waiting' AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 50").all() as { id: string; title: string; run_state: string; waits_json: string | null }[];
     const ofRuns = new Set(store.runs({ since }).map((r) => r.threadId));
     const chats = db
       .prepare("SELECT t.id, t.title FROM threads t WHERE t.deleted_at IS NULL AND t.run_state NOT IN ('running', 'queued', 'waiting') AND t.badge IS NOT 'auto' AND EXISTS (SELECT 1 FROM runs r WHERE r.thread_id = t.id AND r.status = 'completed' AND r.completed_at >= ?) ORDER BY t.updated_at DESC LIMIT 100")
@@ -162,7 +163,7 @@ export class AutomationPages {
     return {
       now: [
         ...working.map((r) => ({ id: r.id, title: names.get(r.automationId) ?? "Automation", said: r.said, href: r.threadId ? chat(r.threadId) : null })),
-        ...busy.filter((t) => !working.some((r) => r.threadId === t.id)).map((t) => ({ id: t.id, title: t.title, said: t.run_state === "queued" ? STATE.waiting : STATE.working, href: chat(t.id) })),
+        ...busy.filter((t) => !working.some((r) => r.threadId === t.id)).map((t) => ({ id: t.id, title: t.title, said: t.run_state === "queued" ? STATE.waiting : t.run_state === "running" && t.waits_json !== null ? `Waiting for ${agentsText(JSON.parse(t.waits_json) as string[])}` : STATE.working, href: chat(t.id) })),
       ],
       done: [
         ...store.runs({ states: ["done"] }, 200).filter((r) => (r.endedAt ?? "") >= since).map((r) => ({ id: r.id, said: r.said, href: r.data.href ?? (r.threadId ? chat(r.threadId) : null) })),

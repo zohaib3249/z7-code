@@ -80,6 +80,8 @@ test("marks, ages, and what is said when the list from GitHub is not good", () =
   assert.deepEqual(marked("question", ["idle", "waiting", "running"]), ["Question", "Question", chatMark({ runState: "running" })?.text]);
   assert.deepEqual([marked("fixing", ["running", "finished"]), marked("ready", ["finished", "running"])], [["Fixing", "Finished"], ["Ready to merge", "Working"]]);
   assert.deepEqual(marked("plan", ["finished", "waiting"]), ["Plan ready", "Needs you"]);
+  const waits = (waitsFor: string[], runState: "running" | "waiting" = "running") => chatMark({ runState, waitsFor })?.text;
+  assert.deepEqual([waits(["Coder: Refund fix"]), waits(["Coder: A", "Tester: B"]), waits([]), waits(["Coder: A"], "waiting")], ["Waiting for an agent", "Waiting for 2 agents", "Working", "Needs you"]);
   const now = Date.parse("2026-01-10T00:00:00Z");
   assert.deepEqual([30, 90, 7200, 100_000, 300_000].map((s) => age(new Date(now - s * 1000).toISOString(), now)), ["just now", "1 min ago", "2 h ago", "yesterday", "3 days ago"]);
   const account = (state: "ok" | "signed-out" | "unreachable", hidden = false) => ({ host: "github.com", login: "me", state, repos: 1, hidden });

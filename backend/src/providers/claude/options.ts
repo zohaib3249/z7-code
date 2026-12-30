@@ -133,6 +133,8 @@ export function buildQueryOptions(opts: SessionOptions, deps: QueryDeps): Option
     includePartialMessages: true,
     // What helpers write is shown when their line is opened.
     forwardSubagentText: true,
+    // Else a stop marks each helper as stopped for good, and Claude Code never wakes it again. `ClaudeSession.interrupt` ends them.
+    perTaskStopAffordance: true,
     thinking: { type: "adaptive", display: "summarized" },
     settings: {
       showThinkingSummaries: true,

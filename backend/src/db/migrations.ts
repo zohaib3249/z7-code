@@ -1037,6 +1037,8 @@ export const migrations: readonly string[] = [
     next_json TEXT
   );
   `,
+  // The agents its main agent only waits for now, by name.
+  `ALTER TABLE threads ADD COLUMN waits_json TEXT;`,
 ];
 
 /** What this app writes. */

@@ -17,6 +17,7 @@ import { pathInside, readText, UnreadableFile, writeText } from "../skills/files
 import { ALWAYS_FINE, asStarted } from "../skills/forClaude.ts";
 import { ASK_MAIN, ASK_USER } from "../tools/askUser.ts";
 import { CODE_MAP } from "../codemap/tool.ts";
+import { PROBLEMS } from "../language/tool.ts";
 import { MEMORY } from "../memory/tool.ts";
 import { CHAT_NOTES } from "../workspace/chatNotes.ts";
 import { gitDataOf, innerHere } from "../git/inner.ts";
@@ -78,7 +79,7 @@ export class Guard {
       if (!again) this.stopped(threadId, thread?.projectId ?? null, call.helper ? (agent?.helpers.find((h) => h.name === call.helper)?.title ?? titleOf(call.helper)) : (agent?.title ?? whoAnswers(thread?.model ?? "")), verdict);
       return verdict;
     }
-    if (!thread || ALWAYS_FINE.includes(call.tool) || call.tool === ASK_USER || call.tool === ASK_MAIN || call.tool === "SendMessage" || call.tool === CHAT_NOTES || call.tool === MEMORY || call.tool === CODE_MAP) return verdict;
+    if (!thread || ALWAYS_FINE.includes(call.tool) || call.tool === ASK_USER || call.tool === ASK_MAIN || call.tool === "SendMessage" || call.tool === CHAT_NOTES || call.tool === MEMORY || call.tool === CODE_MAP || call.tool === PROBLEMS) return verdict;
     const limit = this.limits.reached(threadId);
     const first = limit || verdict.decision !== "allow" || this.free.all ? null : this.asksFirst(threadId, call);
     if (first) return { ...verdict, decision: "ask", words: first.words, reason: first.reason, unsure: first.reason };

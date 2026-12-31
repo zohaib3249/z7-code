@@ -11,6 +11,7 @@ import { ARTIFACTS_LINE, IS_ARTIFACT_TOOL } from "../artifacts/tool.ts";
 import { APP_LOOK } from "../doing/names.ts";
 import { LOOK, USE_PAGE } from "../preview/look.ts";
 import { CODE_MAP, CODE_MAP_TEXT, codeMapElsewhere } from "../codemap/tool.ts";
+import { PROBLEMS } from "../language/tool.ts";
 import { MEMORY } from "../memory/tool.ts";
 import { CHAT_NOTES, HELPER_NOTES_TEXT } from "../workspace/chatNotes.ts";
 import { ADD_FOLDER } from "../workspace/folders.ts";
@@ -262,7 +263,7 @@ export function agentRefusal(agent: SessionAgent | null, call: Pick<ToolCall, "t
   if (call.tool === WORKFLOWS) return who.uses.includes("commands") ? null : `Blocked: ${who.title} may not ${WORDS.commands}. Say in your answer which workflow should be run.`;
   if (call.tool === SERVERS) return who.uses.includes("commands") || (call.helper === null && agent.servers) ? null : `Blocked: ${who.title} may not ${WORDS.commands}. Say in your answer what has to be looked up on which server.`;
   if (call.tool === APP_LOOK) return who.uses.includes("read") ? null : `Blocked: ${who.title} may not ${WORDS.read}. Say in your answer what you need to know about the app.`;
-  if (call.tool === CODE_MAP) return who.uses.includes("read") ? null : `Blocked: ${who.title} may not ${WORDS.read}. Say in your answer what you need to know about the code.`;
+  if (call.tool === CODE_MAP || call.tool === PROBLEMS) return who.uses.includes("read") ? null : `Blocked: ${who.title} may not ${WORDS.read}. Say in your answer what you need to know about the code.`;
   if (call.tool === GET_REPO) return who.uses.includes("read") ? null : `Blocked: ${who.title} may not ${WORDS.read}. Say in your answer which code is needed.`;
   if (call.tool === ADD_FOLDER && call.helper !== null && agent.addsFolders) return (who as SessionHelper).tests === undefined ? null : `Blocked: ${who.title} was started by a helper. Say in your answer what has to change and where.`;
   if (CHAT_TOOLS.includes(call.tool) || call.tool === ADD_FOLDER) return call.helper === null ? null : "Blocked: only the main agent of the chat does this. Say it in your answer.";

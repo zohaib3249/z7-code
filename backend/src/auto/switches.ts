@@ -39,19 +39,25 @@ interface Kept {
   next: Next | null;
 }
 interface Open {
-  ask: Omit<SwitchAsk, "leftMs">;
+  ask: Omit<SwitchAsk, "leftMs" | "late">;
   until: number;
-  settle: (yes: boolean | null) => void;
+  settle: (yes: boolean | null | "late") => void;
+}
+/** Not answered in time. It stands there until the user's next message. */
+interface Late {
+  ask: Open["ask"];
+  next: Next;
 }
 
 /**
  * The chat's own agent can suggest that another agent, or another way of working, fits better now. The user has a few
- * seconds to say yes; without one it goes on as it is. With a yes the chat really switches as soon as the answer ends, as
+ * seconds to say yes; without one it goes on as it is, and a yes after that still counts. With a yes the chat really switches as soon as the answer ends, as
  * if the user had picked it, and goes on by itself in the same conversation.
  */
 export class Switches {
   private readonly deps: { db: DatabaseSync; store: ChatStore; bus: ChatBus; changes: Changes; agents: Pick<Agents, "list">; chats: () => Pick<Chats, "set">; runs: () => Pick<RunManager, "dispatch">; askMs?: number; /** The user switched questions off. */ quiet?: () => boolean };
   private readonly open = new Map<string, Open>();
+  private readonly late = new Map<string, Late>();
 
   constructor(deps: Switches["deps"]) {
     this.deps = deps;
@@ -74,15 +80,37 @@ export class Switches {
   /** What the user is asked right now. */
   view(threadId: string): SwitchAsk | null {
     const open = this.open.get(threadId);
-    return open ? { ...open.ask, leftMs: Math.max(0, open.until - Date.now()) } : null;
+    if (open) return { ...open.ask, leftMs: Math.max(0, open.until - Date.now()), late: false };
+    const late = this.late.get(threadId);
+    return late && this.fits(threadId, late.next) ? { ...late.ask, leftMs: 0, late: true } : null;
   }
   answer(threadId: string, id: string, yes: boolean): void {
     const open = this.open.get(threadId);
+    const late = this.late.get(threadId);
+    if (late?.ask.id === id) return this.afterwards(threadId, late.next, yes);
     if (open?.ask.id !== id) {
       if (yes) throw new AppError("conflict", "The time to switch was over, so it went on as before. You can still pick another agent or mode under the message box.");
       return;
     }
     open.settle(yes);
+  }
+
+  private afterwards(threadId: string, next: Next, yes: boolean): void {
+    this.drop(threadId);
+    if (!yes) return;
+    if (!this.fits(threadId, next)) throw new AppError("conflict", "This chat was changed in the meantime, so it did not switch. Pick the agent or mode under the message box.");
+    this.write(threadId, { ...this.read(threadId), no: false, next });
+    const last = this.deps.db.prepare("SELECT status FROM runs WHERE thread_id = ? AND status <> 'cancelled' ORDER BY ordinal DESC LIMIT 1").get(threadId) as { status: string } | undefined;
+    // While it still answers, it switches when that ends.
+    if (last === undefined || ["completed", "failed", "interrupted"].includes(last.status)) this.over(threadId);
+  }
+  private drop(threadId: string): void {
+    if (this.late.delete(threadId)) this.deps.changes.tell("auto");
+  }
+  /** The user changed nothing about the chat since it was suggested. */
+  private fits(threadId: string, { was }: Next): boolean {
+    const thread = this.deps.store.getThread(threadId);
+    return thread !== null && thread !== undefined && thread.mode === was.mode && thread.agentType === was.agent && thread.archivedAt === null;
   }
 
   tool(threadId: string): OwnTool {
@@ -134,19 +162,26 @@ export class Switches {
     if (this.deps.quiet?.() === true) return NO_SWITCH;
 
     const now = titleOf(thread);
-    const yes = await this.asks(threadId, { id: randomUUID(), agent: agent?.title ?? null, mode, now, why: given.why.trim().slice(0, 300) }, signal);
-    if (yes) {
-      this.write(threadId, { ...kept, next: { agent: agent?.name ?? thread.agentType, mode: mode ?? thread.mode ?? "auto", was: { agent: thread.agentType, mode: thread.mode }, next: given.next.trim() } });
+    const ask = { id: randomUUID(), agent: agent?.title ?? null, mode, now, why: given.why.trim().slice(0, 300) };
+    const after: Next = { agent: agent?.name ?? thread.agentType, mode: mode ?? thread.mode ?? "auto", was: { agent: thread.agentType, mode: thread.mode }, next: given.next.trim() };
+    const yes = await this.asks(threadId, ask, signal);
+    if (yes === true) {
+      this.write(threadId, { ...kept, next: after });
       return `${AGREED}. It switches as soon as your answer ends. End it now: no more steps, and at most one sentence to the user.`;
     }
     this.write(threadId, { ...kept, no: true });
+    if (yes === "late") {
+      this.late.set(threadId, { ask, next: after });
+      this.deps.changes.tell("auto");
+      return `The user didn't say yes in time, so it stays as it is. The card stays in the chat, and when they press Switch it goes on by itself with what you wrote. Go on with the work now as ${now}, as far as you may here, and don't suggest it again. If nothing is left to do here, end your answer and point to the card in one sentence; don't ask them to switch by hand.`;
+    }
     return `${yes === null ? "The user didn't say yes in time" : "The user said no"}, so it stays as it is. Go on with the work now as ${now}, as far as you may here, and don't suggest it again.`;
   }
 
-  /** Null = no answer in time. */
-  private asks(threadId: string, ask: Open["ask"], signal?: AbortSignal): Promise<boolean | null> {
+  /** Null = it was stopped, "late" = no answer in time. */
+  private asks(threadId: string, ask: Open["ask"], signal?: AbortSignal): Promise<boolean | null | "late"> {
     return new Promise((resolve) => {
-      const settle = (yes: boolean | null) => {
+      const settle = (yes: boolean | null | "late") => {
         clearTimeout(timer);
         signal?.removeEventListener("abort", gone);
         this.open.delete(threadId);
@@ -154,7 +189,7 @@ export class Switches {
         resolve(yes);
       };
       const gone = () => settle(null);
-      const timer = setTimeout(gone, this.askMs);
+      const timer = setTimeout(() => settle("late"), this.askMs);
       this.open.set(threadId, { ask, until: Date.now() + this.askMs, settle });
       signal?.addEventListener("abort", gone, { once: true });
       this.deps.changes.tell("auto");
@@ -166,6 +201,8 @@ export class Switches {
     const { status, source, errorClass } = e.payload;
     const ended = status === "completed" || status === "failed" || status === "interrupted" || status === "cancelled";
     if (ended && status !== "cancelled") this.open.get(e.threadId)?.settle(null);
+    // Their next message says how it goes on.
+    if (status === "starting" && source === "user") this.drop(e.threadId);
     const kept = this.read(e.threadId);
     if (status === "completed") return void (kept.next && this.over(e.threadId));
     // Stopped or broken off: then nothing switches. What was cut off by a restart or a limit goes on, and so does this.
@@ -179,7 +216,7 @@ export class Switches {
     if (!thread || !kept.next) return;
     const { agent, mode, was, next } = kept.next;
     // The user changed something in the meantime: theirs counts.
-    if (thread.mode !== was.mode || thread.agentType !== was.agent || thread.archivedAt !== null) return this.write(threadId, { ...kept, next: null });
+    if (!this.fits(threadId, kept.next)) return this.write(threadId, { ...kept, next: null });
     try {
       this.deps.chats().set(threadId, mode, agent);
       // In the same mode the user is asked for the same things as before.

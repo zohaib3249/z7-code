@@ -83,15 +83,44 @@ test("a no, or no answer in time: it goes on as it is, and doesn't ask again bef
   const asked = h.to("planner", { say: null });
   const ask = h.switches().view(h.id)!;
   assert.deepEqual([ask.agent, ask.mode, ask.now, ask.why, ask.leftMs > 0 && ask.leftMs <= 80], ["Planner", null, "Team", "It fits", true]);
-  assert.match(await asked, /^The user didn't say yes in time, so it stays as it is\. Go on with the work now as Team/);
-  assert.throws(() => h.switches().answer(h.id, ask.id, true), /The time to switch was over/);
-  await assert.rejects(h.to("coder"), /don't suggest it again/);
+  assert.match(await asked, /^The user didn't say yes in time, so it stays as it is\. The card stays .* Go on with the work now as Team/);
+  assert.deepEqual([h.switches().view(h.id)!.id, h.switches().view(h.id)!.late], [ask.id, true], "it stays there");
+  await assert.rejects(h.to("coder", { say: null }), /don't suggest it again/);
   a.complete("ok");
   await h.done();
   assert.deepEqual([h.agent(), h.texts()], [["lead", "Team"], ["One"]]);
   await h.send("Two");
   await answering(h, /Two/);
+  assert.equal(h.switches().view(h.id), null, "their next message takes it away");
+  assert.throws(() => h.switches().answer(h.id, ask.id, true), /The time to switch was over/);
   assert.match(await h.to("planner", { say: false }), /^The user said no/);
+});
+
+test("a yes after the time was over: at once when nothing runs, else when the answer ends; not when the user changed the chat", async (t) => {
+  const h = home(t, "lead", 60);
+  h.switches().start();
+  await h.send("One");
+  const a = await answering(h, /One/);
+  await h.to(null, { mode: "plan", next: "WORK-IT-OUT", say: null });
+  a.complete("ok");
+  await until(() => h.store.getThread(h.id)!.runState === "finished", "the answer");
+  h.switches().answer(h.id, h.switches().view(h.id)!.id, true);
+  const b = await answering(h, /WORK-IT-OUT/);
+  assert.deepEqual([h.store.getThread(h.id)!.mode, h.switches().view(h.id)], ["plan", null]);
+  await until(() => !h.switches().waits(h.id), "it is given");
+  await h.to(null, { mode: "auto", next: "BUILD-IT", say: null });
+  h.switches().answer(h.id, h.switches().view(h.id)!.id, true);
+  assert.deepEqual([h.store.getThread(h.id)!.mode, h.switches().waits(h.id)], ["plan", true], "it still answers");
+  b.complete("ok");
+  const c = await answering(h, /BUILD-IT/);
+  assert.equal(h.store.getThread(h.id)!.mode, "auto");
+  await until(() => !h.switches().waits(h.id), "it is given");
+  await h.to("planner", { say: null });
+  h.chats.set(h.id, "auto", "reviewer");
+  assert.equal(h.switches().view(h.id), null);
+  c.complete("ok");
+  await h.done();
+  assert.equal(h.agent()[0], "reviewer");
 });
 
 test("another mode, alone or with an agent", async (t) => {

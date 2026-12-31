@@ -57,6 +57,8 @@ export interface SwitchAsk {
   why: string;
   /** Without a yes it goes on as it is after this. */
   leftMs: number;
+  /** The time is over and it went on, but the user can still say yes. */
+  late: boolean;
 }
 /** How the answer of the tool begins when they said yes. */
 export const AGREED = "The user agreed";

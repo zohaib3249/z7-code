@@ -10,5 +10,6 @@ test("an agent's name in the line that says who took over", () => {
 test("the card says what changes, and what happens without an answer", () => {
   const words = switchWords({ agent: "Planner", mode: "plan", now: "Team" });
   assert.deepEqual([words.title, words.after(4), words.after(0)], ["Switch to Planner in Detail mode?", "Team goes on without switching in 4 s", "Team goes on without switching"]);
+  assert.match(words.late, /^Team went on .* You can still switch/);
   assert.equal(switchWords({ agent: null, mode: "debug", now: "Team" }).title, "Switch to Debug mode?");
 });

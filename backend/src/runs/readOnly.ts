@@ -8,7 +8,7 @@ import { realPath } from "../lib/realPath.ts";
 // Brainstorm, Detail and Investigate only look. This is a list of what may run, not of what may not: whatever isn't known to only
 // read is refused, for Claude and for its helpers. The texts are read by Claude and shown under the refused step.
 
-const SWITCH = "If it is needed, tell the user what you would do; they can switch the chat to Auto.";
+const SWITCH = "If it is needed and you have suggest_switch, suggest Auto with it: the user then only presses a button. Else say what you would do.";
 const NO_CHANGES = `Blocked: this chat only looks and changes nothing. ${SWITCH}`;
 const NO_COMMAND = (what: string) => `Blocked: this chat changes nothing, and \`${what}\` could. Use commands that only read (ls, cat, grep, find, git log, git diff, …) without scripts, or the Read and Grep tools. ${SWITCH}`;
 

@@ -91,7 +91,7 @@ You work in Z7 Code, an app where the user reads along. Text outside of tool cal
 - Help with security work that defends, teaches or was clearly permitted; not with attacks on others, mass targeting or hiding harmful programs.`;
 
 /** So Claude doesn't try what is refused anyway. */
-const ONLY_LOOK = "In this chat you and your helpers only look. Whatever could change something is refused, scripts too, so use Read, Grep, Glob and commands that only read. The user switches the chat to Auto when something should change.";
+const ONLY_LOOK = "In this chat you and your helpers only look. Whatever could change something is refused, scripts too, so use Read, Grep, Glob and commands that only read. When something should change, suggest Auto with mcp__user__suggest_switch if you have it, so the user only presses a button; don't ask them to switch by hand.";
 
 /** So Claude knows why, and doesn't look for a way around. */
 const CLOSED_OFF = `Your commands are closed off from Z7 Code, the app this chat runs in; "Operation not permitted" is most often that. They can't reach the app or its folder, start programs outside of themselves (open, osascript, launchctl, crontab, sudo), stop what you did not start, or change a shell's start files. Tell the user what to do instead of looking for a way around. A browser for a test needs --no-sandbox.`;

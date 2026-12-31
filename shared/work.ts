@@ -393,6 +393,15 @@ export interface LineComment {
   text: string;
 }
 
+/** A program of the computer that can open a file. */
+export interface OutsideApp {
+  /** Where it is. */
+  app: string;
+  name: string;
+  /** The one a double-click takes. */
+  usual: boolean;
+}
+
 export interface FileRow {
   name: string;
   path: string;
@@ -696,6 +705,10 @@ export interface WorkMethods {
   /** The same `id` again changes it. */
   "comments.save": { params: { threadId: string; comment: LineComment }; result: Record<string, never> };
   "comments.remove": { params: { threadId: string; id: string }; result: Record<string, never> };
+  /** Where the chat's files are on the computer, and what its file manager is asked for ("Show in Finder"); null = it has none. */
+  "outside.where": { params: { threadId: string }; result: { root: string | null; show: string | null } };
+  "outside.apps": { params: { threadId: string; path: string }; result: { apps: OutsideApp[] } };
+  "outside.open": { params: { threadId: string; paths: string[]; how: "show" | { app: string } }; result: Record<string, never> };
   /** One folder of the chat's copy; "" = the top. */
   "files.list": { params: { threadId: string; path: string; ignored: boolean; /** Else a very long one is cut. */ all?: boolean }; result: FolderView };
   /** What is in an archive. `more` = how many are not in `entries`. */
@@ -720,7 +733,7 @@ export interface WorkMethods {
   "code.room": { params: { threadId: string; into: string; names: string[] }; result: { names: string[] } };
   /** `own` = into a new folder with its name; else beside it. `path` = where it is now. `skipped` = left out, as it was not safe. */
   "code.unpack": { params: { threadId: string; path: string; own: boolean }; result: { path: string; folder: boolean; skipped: number } };
-  "code.trash": { params: { threadId: string; path: string }; result: Record<string, never> };
+  "code.trash": { params: { threadId: string; paths: string[] }; result: Record<string, never> };
   "code.state": { params: { threadId: string }; result: CommitState };
   "code.stage": { params: { threadId: string; paths: string[]; on: boolean }; result: Record<string, never> };
   "code.discard": { params: { threadId: string; paths: string[] }; result: Record<string, never> };

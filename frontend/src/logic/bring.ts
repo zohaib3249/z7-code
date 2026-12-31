@@ -2,10 +2,10 @@ import type { WsClient } from "../rpc/socket.ts";
 import { type Sent, topNames } from "./servers/upload.ts";
 import { pathIn } from "./tree.ts";
 
-/** A file or folder of a chat that was copied or cut in the list. */
+/** Files and folders of a chat that were copied or cut in the list. */
 export interface Held {
   threadId: string;
-  path: string;
+  paths: string[];
   cut: boolean;
 }
 export const HELD = "application/x-z7-files";
@@ -14,8 +14,8 @@ export const nowHeld = (): Held | null => held;
 export const hold = (next: Held | null): void => void (held = next);
 export function heldIn(text: string): Held | null {
   try {
-    const { threadId, path, cut } = JSON.parse(text) as Partial<Held>;
-    return typeof threadId === "string" && typeof path === "string" ? { threadId, path, cut: cut === true } : null;
+    const { threadId, paths, cut } = JSON.parse(text) as Partial<Held>;
+    return typeof threadId === "string" && Array.isArray(paths) && paths.length > 0 && paths.every((p) => typeof p === "string") ? { threadId, paths, cut: cut === true } : null;
   } catch {
     return null;
   }

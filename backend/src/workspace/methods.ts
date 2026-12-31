@@ -1,4 +1,5 @@
 import { registerApiModelMethods } from "../providers/api/methods.ts";
+import { Outside } from "./outside.ts";
 import { isProvider } from "../providers/install.ts";
 import { addedTo } from "../chats/attachments.ts";
 import { shortStep } from "../chats/short.ts";
@@ -382,6 +383,19 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
     if (!Array.isArray(paths) || paths.length > 200) throw new AppError("bad_request", RELOAD_MESSAGE);
     return { versions: editing.versions(looked(text(threadId)), paths.map(text)) };
   }, ours);
+  const outside = new Outside((threadId) => work.files.at(threadId));
+  registry.register("outside.where", (params) => outside.where(text(fields(params).threadId)), ours);
+  registry.register("outside.apps", (params) => {
+    const { threadId, path } = fields(params);
+    if (typeof path !== "string" || path.length > 4096) throw new AppError("bad_request", RELOAD_MESSAGE);
+    return outside.apps(text(threadId), path);
+  }, ours);
+  registry.register("outside.open", async (params) => {
+    const { threadId, paths, how } = fields(params);
+    if (!Array.isArray(paths) || paths.length === 0 || paths.length > 500 || !paths.every((p) => typeof p === "string" && p.length <= 4096)) throw new AppError("bad_request", RELOAD_MESSAGE);
+    await outside.open(text(threadId), paths as string[], how === "show" ? how : { app: text(fields(how).app) });
+    return {};
+  }, ours);
   registry.register("code.create", (params) => {
     const { threadId, path, kind } = fields(params);
     if (kind !== "file" && kind !== "folder") throw new AppError("bad_request", RELOAD_MESSAGE);
@@ -406,7 +420,9 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
   }, ours);
   registry.register("code.unpack", (params) => editing.unpack(used(text(fields(params).threadId)), text(fields(params).path), fields(params).own === true), ours);
   registry.register("code.trash", async (params) => {
-    await editing.trash(used(text(fields(params).threadId)), text(fields(params).path));
+    const { threadId, paths } = fields(params);
+    if (!Array.isArray(paths) || paths.length === 0 || paths.length > 5000) throw new AppError("bad_request", RELOAD_MESSAGE);
+    await editing.trash(used(text(threadId)), ...paths.map(text));
     return {};
   }, ours);
   const { commits, reviews } = work;

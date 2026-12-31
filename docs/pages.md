@@ -391,7 +391,7 @@ Ruff and Oxlint are fetched when first needed, pinned by checksum, and only stan
 - **Files:** tree with new file, new folder, rename, move by dragging, duplicate, delete (to the Mac's Trash), copy path,
   copy, cut and paste (also into another chat; Option while dragging copies), files and folders from the computer by paste, drop or "Add files" (`logic/bring.ts`,
   `/api/code-file`, any size; `.git` and `.DS_Store` stay out; never replaces: a taken name gets "copy"),
-  hidden and ignored files on demand. Colour and letter say what differs from the last commit, a quiet letter what this branch committed. The
+  ignored files paler, hidden on demand. Several are picked with Cmd or Shift. "Show in Finder" and "Open with" (`workspace/outside.ts`; only on the computer itself, only programs macOS names for the file). Colour and letter say what differs from the last commit, a quiet letter what this branch committed. The
   open file is shown in it. Keys as in VS Code. Cmd+P opens by name (Cmd+P, Enter = the file before), Cmd+Shift+P or `>` lists what can be done.
 - **Editor:** several open files as tabs, two side by side with a line to drag, save (Cmd+S) and save all, unsaved mark, find and replace, go to
   line, folding, several cursors, colours for all usual languages, problems and completion for TypeScript, JavaScript, JSON,

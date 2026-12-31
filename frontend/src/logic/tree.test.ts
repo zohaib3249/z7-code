@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ChangedWhat, FileRow, FolderView } from "../../../shared/protocol.ts";
-import { FileTree, movedTo, onScreen, treeLines, type Folder, type Naming } from "./tree.ts";
+import { FileTree, movedTo, onScreen, treeLines, type Folder, type Naming, onePick, outermost, pickMore } from "./tree.ts";
 
 const row = (path: string, kind: "file" | "folder" = "file", ignored = false): FileRow => ({ name: path.split("/").at(-1)!, path, kind, ignored, secret: false });
 const view = (rows: FileRow[], patch: Partial<FolderView> = {}): FolderView => ({ state: "ready", rows, hidden: 0, more: 0, ...patch });
@@ -57,7 +57,7 @@ test("the tree asks again when files change, keeps what is open, and forgets a f
   tree.reveal("a/1.ts");
   tree.toggle("node_modules");
   await settle();
-  assert.deepEqual(asked.map((p) => [p.path, p.ignored]), [["", false], ["a", false], ["node_modules", true]]);
+  assert.deepEqual(asked.map((p) => [p.path, p.ignored]), [["", true], ["a", true], ["node_modules", true]]);
   assert.deepEqual([...new FileTree(client, "t", storage).getState().open], ["a", "node_modules"]);
   delete disk.a;
   delete disk.node_modules;
@@ -67,4 +67,26 @@ test("the tree asks again when files change, keeps what is open, and forgets a f
   changed[0]!("files");
   await settle();
   assert.deepEqual([...tree.getState().open], []);
+});
+
+test("several are picked with Cmd and with Shift, and what is inside of a picked folder goes with it", () => {
+  const rows = ["a", "a/1", "a/2", "b", "c"];
+  const two = pickMore(onePick("a/1"), rows, "b", "add");
+  assert.deepEqual([...two.all], ["a/1", "b"]);
+  assert.deepEqual([...pickMore(two, rows, "a/1", "add").all], ["b"]);
+  const range = pickMore(onePick("b"), rows, "a/1", "range");
+  assert.deepEqual([[...range.all], range.at, range.from], [["a/1", "a/2", "b"], "a/1", "b"]);
+  assert.deepEqual([...pickMore(range, rows, "c", "range").all], ["b", "c"]);
+  assert.deepEqual([...pickMore(onePick(null), rows, "c", "range").all], ["c"]);
+  assert.deepEqual(outermost(["a/1", "a", "ab", "b"]), ["a", "ab", "b"]);
+});
+
+test("files git leaves out are listed until the user hides them", () => {
+  const saved = new Map<string, string>([["z7:tree:t", '{"open":["a"],"ignored":false}']]);
+  const storage = { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v) };
+  const client = { status: "connecting" as const, onStatus: () => () => {}, onChanged: () => () => {}, request: (async () => ({})) as never };
+  const tree = new FileTree(client, "t", storage);
+  assert.equal(tree.getState().ignored, true);
+  tree.showIgnored(false);
+  assert.equal(new FileTree(client, "t", storage).getState().ignored, false);
 });

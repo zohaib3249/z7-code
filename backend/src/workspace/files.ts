@@ -196,6 +196,12 @@ export class ChatFiles {
     throw new AppError("conflict", found.state === "none" ? "This chat has no files yet. They come with its first message." : "The files of this chat are gone. Its folder was deleted from this computer.");
   }
 
+  /** Its folder on the computer; null = there is none now. */
+  at(threadId: string): string | null {
+    const found = this.root(threadId);
+    return found.state === "ready" ? found.root : null;
+  }
+
   private root(threadId: string): Found {
     const thread = this.store.getThread(threadId);
     if (!thread) throw threadNotFound();

@@ -7,6 +7,7 @@ import { type Count, countText } from "../../logic/language.ts";
 import { nameOf } from "../../logic/tree.ts";
 import { rawHref, viewerOf } from "../../logic/viewer.ts";
 import type { WsClient } from "../../rpc/socket.ts";
+import type { Outside } from "./outside.ts";
 import { Blank, Button, Dialog, ErrorText, IconButton, Popover, type MenuItem } from "../bits.tsx";
 import { Icon } from "../icons.tsx";
 import type { Lines } from "./ChangeThis.tsx";
@@ -46,6 +47,7 @@ export interface PaneTools {
   closers: Map<number, (paths: readonly string[]) => void>;
   /** The line at the bottom of the page, for what there is to say about the open file. */
   status: HTMLElement | null;
+  outside: Outside;
   /** What is wrong in each file. */
   problems: ReadonlyMap<string, Count>;
   /** Of an open file, as it is right now; null = it is not looked at any more. */
@@ -94,7 +96,7 @@ export function Pane({ desk, threadId, group, at, focused, docs, unsaved, git, s
   const { active } = group;
   const doc = useCalm(active, active === null ? undefined : docs.get(active));
   const [asking, setAsking] = useState<string[] | null>(null);
-  const [menu, setMenu] = useState<{ path: string; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ path: string; x: number; y: number; items?: MenuItem[] } | null>(null);
   const names = useMemo(() => tabNames(group.tabs), [group.tabs]);
   const close = useCallback(
     (paths: readonly string[]) => {
@@ -133,6 +135,7 @@ export function Pane({ desk, threadId, group, at, focused, docs, unsaved, git, s
     const all = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=tab]")];
     all[(all.indexOf(document.activeElement as HTMLElement) + step + all.length) % all.length]?.focus();
   };
+  const spotOf = useRef({ x: 0, y: 0 });
   const items = (path: string): MenuItem[] => [
     { text: "Close", onPick: () => close([path]) },
     ...(group.tabs.length > 1 ? [{ text: "Close the others", onPick: () => close(group.tabs.filter((t) => t !== path)) }] : []),
@@ -143,7 +146,9 @@ export function Pane({ desk, threadId, group, at, focused, docs, unsaved, git, s
     { text: "Show in the list", onPick: () => tools.reveal(path, false) },
     ...(git.has(path) ? [{ text: "What changed in it", onPick: () => tools.compare(path) }] : []),
     { text: "Its history", onPick: () => openHistory(path) },
-    { text: "Copy path", onPick: () => void navigator.clipboard.writeText(path) },
+    ...tools.outside.items(path, (items) => setMenu({ ...spotOf.current, path, items })),
+    { text: "Copy path", onPick: () => void navigator.clipboard.writeText(tools.outside.full(path)) },
+    { text: "Copy path inside the project", onPick: () => void navigator.clipboard.writeText(path) },
   ];
   return (
     <section aria-label={at === 0 ? "Open files" : "Open files, second side"} className="flex min-w-0 flex-1 flex-col" onFocusCapture={() => desk.focus(at)} onPointerDownCapture={() => desk.focus(at)}>
@@ -165,7 +170,8 @@ export function Pane({ desk, threadId, group, at, focused, docs, unsaved, git, s
                 onDrop={drop}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  setMenu({ path, x: e.clientX, y: e.clientY });
+                  spotOf.current = { x: e.clientX, y: e.clientY };
+                  setMenu({ path, ...spotOf.current });
                 }}
                 onAuxClick={(e) => e.button === 1 && close([path])}
                 ref={on ? (el) => el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined}
@@ -205,7 +211,7 @@ export function Pane({ desk, threadId, group, at, focused, docs, unsaved, git, s
           onClose={() => setAsking(null)}
         />
       )}
-      {menu && <Popover label={menu.path} items={items(menu.path)} at={menu} onClose={() => setMenu(null)} />}
+      {menu && <Popover label={menu.path} items={menu.items ?? items(menu.path)} key={menu.items ? "apps" : "all"} at={menu} onClose={() => setMenu(null)} />}
     </section>
   );
 }

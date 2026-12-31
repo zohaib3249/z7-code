@@ -23,6 +23,7 @@ import { later } from "../later.tsx";
 import { type Command, editorCommands, inTurn, lookCommands } from "./commands.ts";
 import { editorNow, loadEditor } from "./editor.ts";
 import { keyName, MAC, Pane, type PaneTools } from "./Panes.tsx";
+import { useOutside } from "./outside.ts";
 import { Problems } from "./Problems.tsx";
 import { QuickOpen } from "./QuickOpen.tsx";
 import { Commits, Row } from "./Commits.tsx";
@@ -264,7 +265,9 @@ export function CodePage({ client, data, place, visible, show, folders, seeAll, 
             ...(work.has(active) ? [{ id: "compare", text: "Show what changed in this file", run: () => compare(active) }] : []),
             { id: "history", text: "Show the history of this file", run: () => openHistory(active) },
             { id: "reveal", text: "Show this file in the list", run: () => reveal(active, false) },
-            { id: "copy", text: "Copy the path of this file", run: () => void navigator.clipboard.writeText(active) },
+            { id: "copy", text: "Copy the path of this file", run: () => void navigator.clipboard.writeText(outside.full(active)) },
+            { id: "copy.inside", text: "Copy the path inside the project", run: () => void navigator.clipboard.writeText(active) },
+            ...(outside.here ? [{ id: "outside", text: outside.here, run: () => void outside.open([active], "show") }] : []),
             ...(view?.state === "text" && !view.secret && !locked ? [{ id: "ask", text: "Ask in chat about this file", run: () => askAbout(active, null) }, { id: "change", text: `Tell ${who} what to change in this file`, run: () => setChanging({ path: active, lines: null }) }] : []),
           ]),
       ...(editor?.getModel() ? editorCommands(editor) : []),
@@ -280,7 +283,8 @@ export function CodePage({ client, data, place, visible, show, folders, seeAll, 
       ...lookCommands(!wide),
     ];
   };
-  const tools: PaneTools = { client, problems: wrong, found, say: sayStable, showProblems: () => list("problems"), ask: askAbout, change: (path, lines) => setChanging({ path, lines }), compare, reveal, editors: editors.current, closers: closers.current, status, starts };
+  const outside = useOutside(client, threadId, sayStable);
+  const tools: PaneTools = { client, outside, problems: wrong, found, say: sayStable, showProblems: () => list("problems"), ask: askAbout, change: (path, lines) => setChanging({ path, lines }), compare, reveal, editors: editors.current, closers: closers.current, status, starts };
   /** After a dialog gave the keyboard back to where it was. */
   const focusSoon = () => requestAnimationFrame(() => editors.current.get(desk.getState().focus)?.focus());
   /** The files as they were in turn when Ctrl went down, and which one is on the screen. */
@@ -401,6 +405,7 @@ export function CodePage({ client, data, place, visible, show, folders, seeAll, 
                 if (path === active) editors.current.get(focus)?.focus();
               }}
               onMoved={(from, to) => desk.moved(from, to)}
+              outside={outside}
               say={say}
             />
           </div>

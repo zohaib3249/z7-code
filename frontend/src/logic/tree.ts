@@ -8,6 +8,32 @@ export const pathIn = (folder: string, name: string) => (folder === "" ? name : 
 /** Where something is after `from` became `to`; null = it is not in there. */
 export const movedTo = (path: string, from: string, to: string): string | null => (path === from ? to : path.startsWith(`${from}/`) ? to + path.slice(from.length) : null);
 
+/** Of files and folders picked together, those that are not inside of another one of them. */
+export const outermost = (paths: Iterable<string>): string[] => {
+  const all = [...new Set(paths)];
+  return all.filter((p) => !all.some((o) => p.startsWith(`${o}/`)));
+};
+
+/** What is picked in the list: the one the keys start from, and all that belong together. */
+export interface Picks {
+  at: string | null;
+  /** Where a range begins. */
+  from: string | null;
+  all: ReadonlySet<string>;
+}
+export const onePick = (path: string | null): Picks => ({ at: path, from: path, all: new Set(path === null ? [] : [path]) });
+/** `rows` as they stand in the list. `add` = Cmd or Ctrl, `range` = Shift. */
+export function pickMore(now: Picks, rows: readonly string[], path: string, how: "add" | "range"): Picks {
+  if (how === "add") {
+    const all = new Set(now.all);
+    if (!all.delete(path)) all.add(path);
+    return { at: path, from: path, all };
+  }
+  const from = now.from !== null && rows.includes(now.from) ? now.from : path;
+  const [a, b] = [rows.indexOf(from), rows.indexOf(path)].sort((x, y) => x - y) as [number, number];
+  return { at: path, from, all: new Set(rows.slice(a, b + 1)) };
+}
+
 /** Something that is being named: new in `folder`, or `old` with another name. */
 export type Naming = { folder: string; kind: "file" | "folder"; old: null } | { folder: string; kind: "file" | "folder"; old: string };
 
@@ -75,7 +101,7 @@ export class FileTree {
     this.client = client;
     this.threadId = threadId;
     this.storage = storage;
-    this.state = { folders: new Map(), open: new Set(), ignored: false, ...this.saved() };
+    this.state = { folders: new Map(), open: new Set(), ignored: true, ...this.saved() };
   }
 
   /** Until `stop`. */
@@ -171,7 +197,7 @@ export class FileTree {
     this.state = { ...this.state, ...patch };
     if (patch.open || patch.ignored !== undefined) {
       try {
-        this.storage.setItem(this.key, JSON.stringify({ open: [...this.state.open], ignored: this.state.ignored }));
+        this.storage.setItem(this.key, JSON.stringify({ open: [...this.state.open], hideIgnored: !this.state.ignored }));
       } catch {
         // full: it is only not remembered
       }
@@ -184,8 +210,8 @@ export class FileTree {
   }
   private saved(): Partial<TreeState> {
     try {
-      const { open, ignored } = JSON.parse(this.storage.getItem(this.key) ?? "{}") as { open?: unknown; ignored?: unknown };
-      return { ...(Array.isArray(open) ? { open: new Set(open.filter((p) => typeof p === "string")) } : {}), ignored: ignored === true };
+      const { open, hideIgnored } = JSON.parse(this.storage.getItem(this.key) ?? "{}") as { open?: unknown; hideIgnored?: unknown };
+      return { ...(Array.isArray(open) ? { open: new Set(open.filter((p) => typeof p === "string")) } : {}), ignored: hideIgnored !== true };
     } catch {
       return {};
     }

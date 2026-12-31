@@ -13,6 +13,6 @@ test("only the top name changes when it was taken", () => {
 });
 test("strange words in the clipboard are no copied file", () => {
   assert.equal(heldIn(""), null);
-  assert.equal(heldIn('{"path":1}'), null);
-  assert.deepEqual(heldIn('{"threadId":"t","path":"a"}'), { threadId: "t", path: "a", cut: false });
+  assert.equal(heldIn('{"threadId":"t","paths":[1]}'), null);
+  assert.deepEqual(heldIn('{"threadId":"t","paths":["a"]}'), { threadId: "t", paths: ["a"], cut: false });
 });

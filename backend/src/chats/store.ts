@@ -180,6 +180,7 @@ export function projectFromRow(r: Row): Project {
     defaultModel: str(r.default_model),
     settingsUse: str(r.settings_use) as Project["settingsUse"],
     settingsHash: str(r.settings_hash),
+    setupFrom: str(r.setup_from),
     createdAt: String(r.created_at),
     updatedAt: String(r.updated_at),
     deletedAt: str(r.deleted_at),
@@ -347,6 +348,10 @@ export class ChatStore {
     const chats = this.db.prepare("SELECT id FROM threads WHERE project_id = ? AND worktree_path = ? AND deleted_at IS NULL").all(projectId, before.rootPath) as { id: string }[];
     for (const { id } of chats) this.updateThread(id, "worktree_path = ?", [rootPath]);
     return project;
+  }
+
+  setSetupFrom(projectId: string, path: string | null): Project {
+    return this.updateProject(projectId, "setup_from = ?", [path]);
   }
 
   /** This folder was in the list at some time. */

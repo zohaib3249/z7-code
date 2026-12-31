@@ -35,6 +35,7 @@ import { Elsewhere } from "./elsewhere.ts";
 import { Folders } from "./folders.ts";
 import { Copies } from "./copies.ts";
 import { ChatFiles } from "./files.ts";
+import { SetupFrom } from "./setupFrom.ts";
 import { Packages, readyText } from "./packages.ts";
 import { PlanBook } from "./plans.ts";
 import { Repos } from "./repos.ts";
@@ -78,6 +79,8 @@ export interface Work {
   pulls: Pulls;
   clones: Clones;
   setup: Setup;
+  /** Another folder a repo is set up in. */
+  setupFrom: SetupFrom;
   branches: Branches;
   /** What the copies of repos take up, and putting them away. */
   copies: Copies;
@@ -147,6 +150,7 @@ export function createWork({ db, store, team, dataDir, ghPath, claudePath, trash
   const setup: Setup = new Setup({ store, github, settings, clones, claude: () => claudeStatus(claudePath, asUsual()) });
   const packages = new Packages((copy, paths) => copies.keepPackages(copy, paths), { of: (copy) => branches.broughtTo(copy), keep: (copy, brought) => branches.keepBrought(copy, brought) });
   const branches: Branches = new Branches({ leaving: async (path) => void (await Promise.all([languages.leave(path), terminals.closeIn(path), previews.closeIn(path), packages.stop(path), runs?.closeIn(path), work.onLeave(path)])), packages, store, access, settings, changes, clones, ticketOf: (threadId) => team.tickets.of(threadId)?.key ?? null, nameFor: (text, signal) => nameBranch(text, { signal, executable: claudePath, env: asUsual(), spent: (dollars) => team.guard.limits.spent("branch name", dollars) }) });
+  const setupFrom = new SetupFrom({ store, changes, packages, nameAt: (folder) => repos.nameAt(folder), copiesOf: (projectId) => branches.copies(projectId).filter((c) => c.state === "ready").map((c) => c.path) });
   const asks = new Asks({ db, store, team });
   const elsewhere = new Elsewhere({ store, github, access, branches, settings, dataDir, map: team.repoMap, beside: () => team.beside() });
   // The folder with its long texts can be new since its process began.
@@ -212,6 +216,7 @@ export function createWork({ db, store, team, dataDir, ghPath, claudePath, trash
     branches,
     copies,
     packages,
+    setupFrom,
     attachments,
     contexts,
     asks,

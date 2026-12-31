@@ -42,6 +42,8 @@ export interface Project {
   settingsUse: "on" | "off" | null;
   /** What those files were when the user said yes. */
   settingsHash: string | null;
+  /** Another folder with the same repo, for what `rootPath` was never set up with. */
+  setupFrom: string | null;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;

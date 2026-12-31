@@ -301,4 +301,4 @@ export function leftOutText(all: readonly LeftOut[]): string | null {
   return `Left out from the launch file: ${parts.join(", ")}.`;
 }
 
-export const hasLaunch = (folder: string): boolean => existsSync(join(folder, ".vscode", "launch.json"));
+export const hasLaunch = (folder: string): boolean => ["launch.json", "tasks.json"].some((f) => existsSync(join(folder, ".vscode", f)));

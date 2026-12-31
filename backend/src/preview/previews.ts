@@ -22,7 +22,7 @@ import { isAppPort, locked, lockProblem } from "../lib/lock.ts";
 import { listProcesses, withDescendants } from "../lib/processTree.ts";
 import { Held, standIns } from "../programs/held.ts";
 import { type Program, Programs } from "../programs/programs.ts";
-import { bringNode, closedFor, halfOf, sameLock, type Packages } from "../workspace/packages.ts";
+import { bringNode, closedFor, halfOf, isCutOff, sameLock, setupFolders, type Packages } from "../workspace/packages.ts";
 import { Pythons } from "../workspace/pythons.ts";
 import { bringSettings, settingFiles, settingsClosed } from "../workspace/settingFiles.ts";
 import { cleanEnv } from "../workspace/terminals.ts";
@@ -73,6 +73,8 @@ interface Side {
   from: string | null;
   /** The user's own folder, when the chat works in a copy. */
   own: string | null;
+  /** Where the rest of its setup comes from (`setupFolders`). */
+  also: string[];
   state: PreviewSide["state"];
   command: PreviewCommand;
   plan: Plan | null;
@@ -122,7 +124,7 @@ export interface PreviewsDeps {
   snapshots: Snapshots;
   changes: Changes;
   dataDir: string;
-  packages?: Pick<Packages, "ready" | "kept" | "bringSettings" | "before"> | undefined;
+  packages?: Pick<Packages, "ready" | "kept" | "bringSettings" | "bringAll" | "before"> | undefined;
   programs?: Programs;
   pythons?: Pythons;
   /** Brings the code of repos inside the repo into a copy that was made without. What it says is for the user. */
@@ -172,15 +174,16 @@ export class Previews {
   async get(threadId: string): Promise<PreviewView> {
     const thread = this.thread(threadId);
     const folder = folderOf(thread);
-    const off = { command: this.commandOf(thread.projectId), offers: [], aside: [], asks: null, pythons: [], step: null, auto: false, hasPage: true, files: [], now: view(undefined), before: view(undefined), beforeIs: null, stopped: false };
+    const off = { command: this.commandOf(thread.projectId), offers: [], aside: [], asks: null, pythons: [], step: null, auto: false, hasPage: true, files: [], setup: null, now: view(undefined), before: view(undefined), beforeIs: null, stopped: false };
     if (folder.state !== "ready") return { ...off, folder: folder.state };
     const { path } = folder;
     const now = this.all.get(keyOf(path, "now"));
     const before = this.all.get(keyOf(path, "before"));
     for (const s of [now, before]) if (s) s.seen = Date.now();
     const own = this.ownFolder(thread, path);
+    const owns = this.setupOf(thread, path);
     const aside = own === null ? [] : await this.fill(threadId, path);
-    const [found, inner] = await Promise.all([this.find(path, own), own === null ? [] : emptyInner(path)]);
+    const [found, inner] = await Promise.all([this.find(thread, path), own === null ? [] : emptyInner(path)]);
     const saved = off.command;
     const picked = saved === null || isElsewhere(saved) ? null : planOf(path, saved, found);
     // Said once for the repo, but not in the files of this chat: another way is offered in its place.
@@ -201,14 +204,15 @@ export class Previews {
     return {
       folder: "ready",
       command,
-      offers: plans.map((p) => ({ id: p.id, kind: p.kind, name: p.name, command: p.command, programs: p.parts.map((x) => this.programView(path, own, x)), page: p.command.entry === undefined || p.parts.length === 0 || p.parts.some((x) => x.page), step: p.step, without: withoutText(p.without) })),
+      offers: plans.map((p) => ({ id: p.id, kind: p.kind, name: p.name, command: p.command, programs: p.parts.map((x) => this.programView(path, owns, x)), page: p.command.entry === undefined || p.parts.length === 0 || p.parts.some((x) => x.page), step: p.step, without: withoutText(p.without) })),
       aside,
       asks: best && this.asks(path, best),
       pythons: this.saidPythons(path, best),
       step: best?.step ?? null,
       auto: command !== null && !picked?.step && (picked === null || command.entry === undefined || picked.parts.some((p) => p.page)) && !(best && this.asks(path, best)),
       hasPage: found.hasPage,
-      files: own === null ? [] : (await settingFiles(own)).filter((f) => !existsSync(join(path, f))),
+      files: [...new Set((await Promise.all(owns.map(settingFiles))).flat())].filter((f) => !existsSync(join(path, f))),
+      setup: own === null ? null : { projectId: thread.projectId, own, from: owns[1] ?? null },
       now: view(now),
       before: view(before),
       // Several programs with ports of their own can't run twice, and a repo inside the repo has a past of its own.
@@ -225,7 +229,7 @@ export class Previews {
     if (this.commandOf(thread.projectId) !== null) return true;
     const folder = folderOf(thread);
     const path = folder.state === "ready" ? folder.path : this.deps.store.getProject(thread.projectId)?.rootPath;
-    return path !== undefined && isFolder(path) && (await this.find(path, this.ownFolder(thread, path))).hasPage;
+    return path !== undefined && isFolder(path) && (await this.find(thread, path)).hasPage;
   }
 
   async say(threadId: string, given: PreviewCommand): Promise<void> {
@@ -241,7 +245,7 @@ export class Previews {
     if (port !== null && isAppPort(port)) throw new AppError("bad_request", `Port ${port} belongs to Z7 Code itself. Write the port of the repo's page, or leave it empty.`);
     const at = folderOf(thread);
     if (at.state === "ready" && !isFolder(join(at.path, folder))) throw new AppError("bad_request", `There is no folder ${folder} in this repo.`);
-    if (entry !== undefined && at.state === "ready" && planOf(at.path, given, await this.find(at.path, this.ownFolder(thread, at.path))) === null) throw new AppError("bad_request", "This is not in the launch file any more. Pick another way to start.");
+    if (entry !== undefined && at.state === "ready" && planOf(at.path, given, await this.find(thread, at.path)) === null) throw new AppError("bad_request", "This is not in the launch file any more. Pick another way to start.");
     this.keep(thread.projectId, { ...given, command, folder });
     if (at.state === "ready") await this.closeIn(at.path);
     this.deps.changes.tell("preview");
@@ -278,7 +282,8 @@ export class Previews {
     let plan: Plan | null = null;
     if (withProgram) {
       if (own !== null) await this.fill(threadId, path);
-      plan = planOf(path, command, await this.find(path, own));
+      if (own !== null) await this.deps.packages?.bringAll(this.setupOf(thread, path), path, false, which === "now" && command.withFiles).catch((err: unknown) => console.error("the setup could not be brought", err));
+      plan = planOf(path, command, await this.find(thread, path));
       if (!plan) throw new AppError("conflict", "What was started here before is not in the launch file any more. Pick another way to start.");
       const gone = missing(path, plan, command, own === null ? [] : await emptyInner(path));
       if (gone !== null) throw new AppError("conflict", `${gone} Pick another way to start.`);
@@ -300,7 +305,7 @@ export class Previews {
     if (this.all.get(key)) return;
     const root = which === "now" ? path : join(this.beforeFolder, createHash("sha256").update(path).digest("hex").slice(0, 24));
     const from = which === "now" ? own : path;
-    const side: Side = { key, which, root, from, own, watch: undefined, told: 0, state: "copying", command, plan: plan && (root === path ? plan : moved(plan, path, root)), parts: [], taken: new Set(), installing: null, lines: [], notes: [], needs: null, mayInstall: install, problem: null, address: null, startedAt: new Date().toISOString(), seen: Date.now(), sha: was?.sha ?? null, proxy: null, over: new AbortController(), done: Promise.resolve(), closes: [] };
+    const side: Side = { key, which, root, from, own, also: which === "now" ? this.setupOf(thread, path).slice(1) : [], watch: undefined, told: 0, state: "copying", command, plan: plan && (root === path ? plan : moved(plan, path, root)), parts: [], taken: new Set(), installing: null, lines: [], notes: [], needs: null, mayInstall: install, problem: null, address: null, startedAt: new Date().toISOString(), seen: Date.now(), sha: was?.sha ?? null, proxy: null, over: new AbortController(), done: Promise.resolve(), closes: [] };
     this.all.set(key, side);
     this.deps.changes.tell("preview");
     side.done = this.run(side, path).catch((err: unknown) => {
@@ -322,9 +327,9 @@ export class Previews {
     const known = id === null ? undefined : s?.parts.find((r) => r.id === id && !r.step)?.part;
     if (id !== null && id !== "step" && !known) throw new AppError("conflict", "This does not run any more. Start the preview again.");
     const own = this.ownFolder(thread, folder.path);
-    const all = parts.length > 0 || command === null ? parts : (planOf(folder.path, command, await this.find(folder.path, own))?.parts ?? []);
+    const all = parts.length > 0 || command === null ? parts : (planOf(folder.path, command, await this.find(thread, folder.path))?.parts ?? []);
     const part = known ?? all.find((p) => p.page) ?? all[0];
-    const steps = (s?.plan ?? (command && planOf(folder.path, command, await this.find(folder.path, own))))?.stepIn;
+    const steps = (s?.plan ?? (command && planOf(folder.path, command, await this.find(thread, folder.path))))?.stepIn;
     const last = (part && id !== "step") || !steps ? undefined : tasksOf(steps)?.at(-1);
     if (last) return { cwd: last.cwd, env: last.env, text: (last.words[1] === "-c" ? last.words[2]! : last.words.map(inShell).join(" ")).replace(/[\r\n]+/g, " ") };
     if (!part || command === null) return { cwd: folder.path, env: {}, text: "" };
@@ -332,7 +337,7 @@ export class Previews {
     const port = String(part.port ?? (await freePort()));
     const words = part.python === null ? part.words : part.words.map((w, i) => (i === 0 ? part.python! : w));
     const text = (command.entry === undefined ? command.command : words.map(inShell).join(" ")).replaceAll("{port}", port);
-    const file = this.fileEnv({ root: folder.path, from: own }, part) ?? {};
+    const file = this.fileEnv({ root: folder.path, from: own, also: this.setupOf(thread, folder.path).slice(1) }, part) ?? {};
     const env = { ...file };
     for (const [k, v] of Object.entries(part.env)) env[k] = fillEnv(v, { ...cleanEnv(), ...env });
     return { cwd: part.cwd, env, text: text.replace(/[\r\n]+/g, " ") };
@@ -450,7 +455,7 @@ export class Previews {
     if (saved.command === "" && saved.entry === undefined) throw new AppError("conflict", "Nothing can run beside this page: it is only shown. Pick what to start under “Change how it starts”.");
     const { path } = folder;
     const own = this.ownFolder(thread, path);
-    const found = await this.find(path, own);
+    const found = await this.find(thread, path);
     const one = planOf(path, { ...saved, command: "", folder: "", port: null, entry: id }, found);
     if (!one || one.parts.length === 0) throw new AppError("conflict", "This is not in the repo any more. Pick another one.");
     const gone = missing(path, one, one.command, own === null ? [] : await emptyInner(path));
@@ -513,7 +518,7 @@ export class Previews {
     try {
       if (s.from !== null) await this.bring(s, s.from, [r.part]);
       const python = r.part.kind === "python" ? this.pythonOf(chatFolder, r.part) : null;
-      const need = this.needOf(s.root, null, r.part);
+      const need = this.needOf(s.root, [], r.part);
       if (need) {
         if (need.steps.length === 0 || !this.canInstall(s, need)) throw new Missing(need);
         r.first.push(`$ ${need.command}`);
@@ -606,8 +611,13 @@ export class Previews {
 
   // ---------- what there is to start ----------
 
-  private async find(path: string, own: string | null): Promise<Found> {
-    return findApps({ root: path, own, listed: await filesIn(path) });
+  private async find(thread: Thread, path: string): Promise<Found> {
+    return findApps({ root: path, owns: this.setupOf(thread, path), listed: await filesIn(path) });
+  }
+
+  /** Made by the app: what is half done in it may be made anew. */
+  private isCopy(root: string): boolean {
+    return this.deps.db.prepare("SELECT 1 FROM copies WHERE path = ?").get(root) !== undefined;
   }
 
   /** Once per copy, and again when it was not there. */
@@ -657,15 +667,15 @@ export class Previews {
     });
   }
 
-  private programView(root: string, own: string | null, p: Part): PreviewProgram {
-    const need = this.needOf(root, own, p);
+  private programView(root: string, owns: readonly string[], p: Part): PreviewProgram {
+    const need = this.needOf(root, owns, p);
     const python = p.kind === "python" ? this.pythonOf(root, p) : null;
-    const node = existsSync(join(p.cwd, "package.json")) ? (nodeModules(root, p.cwd) ?? (need === null && own !== null ? "node_modules" : null)) : null;
+    const node = existsSync(join(p.cwd, "package.json")) ? (nodeModules(root, p.cwd) ?? (need === null && owns.length > 0 ? "node_modules" : null)) : null;
     return { name: p.name, folder: p.folder, command: shown(root, p), page: p.page, port: p.port, uses: need ? null : python && "env" in python ? (python.env?.name ?? null) : node, needs: need && { text: need.text, command: need.command } };
   }
 
   /** What has to be installed before this can start. */
-  private needOf(root: string, own: string | null, p: Part): Need | null {
+  private needOf(root: string, owns: readonly string[], p: Part): Need | null {
     if (p.kind === "python") {
       const python = this.pythonOf(root, p);
       if ("ask" in python || (python.env === null && python.said) || (python.env !== null && !python.env.broken)) return null;
@@ -673,7 +683,7 @@ export class Previews {
     }
     // One file of a folder that asks for no packages runs as it is.
     if (p.words[0] === "node" && !/"(dev|peer|optional)?dependencies"\s*:\s*\{\s*"/i.test(readSmall(join(p.cwd, "package.json")))) return null;
-    const install = this.installOf(root, relative(root, p.cwd), own);
+    const install = this.installOf(root, relative(root, p.cwd), owns);
     if (!install) return null;
     const at = lockOf(repoAbove(root, p.cwd), p.cwd).folder;
     return { text: `${p.name} needs packages that are not installed yet. They go into ${relative(root, join(at, "node_modules"))}.`, steps: [install], at, env: {}, command: install.join(" ") };
@@ -697,12 +707,12 @@ export class Previews {
     if (s.which === "before" && parts.some((p) => missingOf(s.root, p) !== null)) throw new AppError("conflict", "The page was not there before.");
     // The chat's start may be bringing them right now.
     if (s.which === "now") await this.deps.packages?.ready(chatFolder);
-    if (from !== null && s.which === "now") s.closes = [...closedFor(from), ...settingsClosed(from)];
+    if (from !== null && s.which === "now") s.closes = [from, ...s.also].flatMap((f) => [...closedFor(f), ...settingsClosed(f)]);
     if (from !== null) await this.bring(s, from, parts);
     if (signal.aborted) return;
     // The files from before have no packages of their own in git; Python's are used where they are.
     const pythons = parts.map((p, i) => (p.kind === "python" ? this.pythonOf(s.which === "now" ? s.root : chatFolder, s.which === "now" ? p : moved(s.plan!, s.root, chatFolder).parts[i]!) : null));
-    const each = parts.map((p, i) => (s.which === "before" && pythons[i] ? null : this.needOf(s.root, null, p)));
+    const each = parts.map((p, i) => (s.which === "before" && pythons[i] ? null : this.needOf(s.root, [], p)));
     const never = (n: Need | null): n is Need => n !== null && (n.steps.length === 0 || !this.canInstall(s, n));
     // Picked one by one by the user: what is missing for one does not keep the others from starting.
     const alone = idsOf(s.command.entry) !== null && !each.every(never);
@@ -759,6 +769,8 @@ export class Previews {
     const python = /(^|\/)(python3?|uv|poetry|pipenv|conda)$/.test(need.steps[0]![0]!);
     // One that is shared with the user's folder gets its own first.
     if (python && s.which === "now") await this.deps.packages?.before(s.root, "pip install");
+    // npm takes what is there for whole, so what stopped halfway goes first.
+    if (!python && s.which === "now" && this.isCopy(s.root) && isCutOff(repoAbove(s.root, need.at), need.at)) await rm(join(need.at, "node_modules"), { recursive: true, force: true, maxRetries: 3 });
     const held = new Held();
     try {
       for (const step of need.steps) {
@@ -872,10 +884,10 @@ export class Previews {
   }
 
   /** Null = the file it names is not there. What is in it goes to its program and nowhere else. */
-  private fileEnv(s: Pick<Side, "root" | "from">, part: Part): Record<string, string> | null {
+  private fileEnv(s: Pick<Side, "root" | "from" | "also">, part: Part): Record<string, string> | null {
     if (part.envFile === null) return {};
     // Not in the copy: the user's own folder has it. Never one from outside of both.
-    for (const [root, path] of [[s.root, part.envFile], ...(s.from === null ? [] : [[s.from, join(s.from, relative(s.root, part.envFile))]])] as [string, string][]) {
+    for (const [root, path] of [[s.root, part.envFile], ...[...(s.from === null ? [] : [s.from]), ...s.also].map((f) => [f, join(f, relative(s.root, part.envFile!))])] as [string, string][]) {
       try {
         if (!realpathSync(path).startsWith(`${realpathSync(root)}/`) || statSync(path).size > 1024 * 1024) continue;
         return parseEnv(readFileSync(path, "utf8")) as Record<string, string>;
@@ -980,14 +992,14 @@ export class Previews {
     return new Promise(() => {});
   }
 
-  private installOf(root: string, folder: string, from: string | null): string[] | null {
+  private installOf(root: string, folder: string, owns: readonly string[]): string[] | null {
     const at = join(root, folder);
     if (!existsSync(join(at, "package.json"))) return null;
     const repo = repoAbove(root, at);
     const lock = lockOf(repo, at);
-    if (existsSync(join(at, "node_modules")) || existsSync(join(lock.folder, "node_modules"))) return null;
-    const theirs = from === null ? null : join(from, relative(root, repo));
-    if (theirs !== null && isFolder(join(theirs, relative(repo, lock.folder), "node_modules")) && sameLock(repo, theirs, lock.folder)) return null;
+    if ((existsSync(join(at, "node_modules")) || existsSync(join(lock.folder, "node_modules"))) && !(this.isCopy(root) && isCutOff(repo, at))) return null;
+    const has = (theirs: string) => isFolder(join(theirs, relative(repo, lock.folder), "node_modules")) && !isCutOff(theirs, join(theirs, relative(repo, lock.folder))) && sameLock(repo, theirs, lock.folder);
+    if (owns.some((f) => has(join(f, relative(root, repo))))) return null;
     return installCommand(lock.manager);
   }
 
@@ -1048,6 +1060,12 @@ export class Previews {
   private ownFolder(thread: Thread, path: string): string | null {
     const root = this.deps.store.getProject(thread.projectId)?.rootPath;
     return root === undefined || root === path || !isFolder(root) ? null : root;
+  }
+
+  /** Where a copy gets what git doesn't have, the user's own folder first. Empty = the chat works in that one itself. */
+  private setupOf(thread: Thread, path: string): string[] {
+    const project = this.deps.store.getProject(thread.projectId);
+    return !project || this.ownFolder(thread, path) === null ? [] : setupFolders(project);
   }
 
   private commandOf(projectId: string): PreviewCommand | null {

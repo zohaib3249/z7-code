@@ -117,6 +117,11 @@ setting or link kept with Code or UI is Auto), agent picker, branch list, attach
     (zsh and bash; else only the top one). They come last in PATH: agents can write there, so nothing may stand in for `git` or `ls`.
   - Node: a clone of `node_modules` when the lock file is the same, made beside the start; the first command waits for it. Not the
     same, or not ignored by git: nothing, and the chat says so once. The preview uses the same code.
+    An npm install that stopped halfway in a copy (no `.package-lock.json`, 15 minutes old) is replaced by the user's whole one, else installed anew.
+- Where it is set up (`backend/src/workspace/setupFrom.ts`): a repo can be here twice, fresh in the working folder and set up somewhere
+  else. The user says once per repo which other folder with the same origin to use (menu of the repo, or the preview; the home folder is
+  only looked through then). Copies get from there what the repo's own folder doesn't have: `.env`, Python, `node_modules`, launch file.
+  Copies that exist get it at once. The lock covers that folder too. Only what kinds of things are in it is shown, no values.
 - Settings files (`backend/src/workspace/settingFiles.ts`): before each answer a copy gets the `.env*`, `*.local.json` and
   `local_settings.py` of the user's folder that git leaves out, as links to the user's own, so there is one of each; the preview uses the
   same code. The lock keeps agents from writing through them; without the lock they are copied. One the user made in the copy stays. Not when the branch doesn't ignore it, through a link that leads
@@ -474,7 +479,7 @@ No mode of its own any more, a tab in every chat of a repo with a page. Live pre
   take turns. With a port and no command the page runs already: it is only shown, never ended, and has no "Before". Only a port is
   kept, so it is always this computer; the app's own ports are refused. Only our page can say or start it, no agent.
 - Needs a start command per repo: found, asked once, remembered. Port picked free.
-- What is found (`backend/src/preview/apps.ts`): what the user said; the starts of `.vscode/launch.json` by their own names, also those
+- What is found (`backend/src/preview/apps.ts`): what the user said; the starts of `.vscode/launch.json` by their own names (tasks that start something also without it), also those
   of several programs; every app in the repo, also in repos inside it that git leaves out (package.json, manage.py, uvicorn, flask,
   streamlit). "All apps" is the biggest start of the launch file with the web apps it forgot. What only joins a running program or needs
   the editor is left out, with one line. "All apps" names what it leaves out (never installed, or beside the project) and how to start it. Is an app's folder empty or its start file gone, nothing is started and the reason is said.

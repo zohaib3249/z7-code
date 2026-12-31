@@ -6,6 +6,7 @@ What is new in each version of Z7 Code, the newest first.
 
 ### New
 
+- **Say once where a project is set up.** When a repo is on your computer twice, its chats can take the `.env`, the installed packages and the VS Code launch file from the folder where you set it up. Find it under “Where it is set up” in the menu of the repo, or in the preview.
 - **Code finds what is wrong.** Errors and broken code rules are underlined while you type. The new Problems list shows them by file, for the open files or the whole project, and “Ask the chat to fix them” hands them to the agent. The project's own TypeScript, ESLint, Ruff and Python types decide.
 - **Linters for projects that have none.** Python gets Ruff, JavaScript and TypeScript get Oxlint. Each is fetched once, the first time you open such a file.
 - **Imports by themselves.** Suggestions come from the whole project and its packages and bring their import along. “Sort the imports” takes out the unused ones, and missing ones are added in one go.
@@ -19,6 +20,8 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
+- **The preview finds more of VS Code.** Tasks that start something are offered also when there is no launch file.
+- **An install that stopped halfway is put right.** Before, a page failed with an error about a missing or broken file. Now the chat's copy gets the whole packages again.
 - **A file you ask for lands in your project.** Agents write it straight there and tell you where it is. What they only need for a moment is called a temporary file in the chat.
 - **Set up once, used everywhere.** A chat's own copy of a repo uses the `.env` of your folder as it is, so a change there counts at once. Its terminal shares your Python environment too, and programs in `node_modules` run by their name. The first line of a terminal says what is ready. Agents can use all of it, but not change your `.env` or your Python packages.
 - **Files git ignores are listed too**, a little paler, as in VS Code. The box under the list hides them.

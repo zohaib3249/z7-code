@@ -353,6 +353,20 @@ export interface PreviewSide {
   /** It was not started because this is missing. Null = nothing is. */
   needs: { text: string; command: string } | null;
 }
+/** A folder with a repo, and what of its setup is in there, in the user's words. */
+export interface SetupFolder {
+  path: string;
+  has: string[];
+}
+export interface SetupFoldersView {
+  /** The repo's own folder. */
+  own: SetupFolder;
+  /** The other one that is used. */
+  from: string | null;
+  /** More folders on this computer with the same repo. */
+  found: SetupFolder[];
+}
+
 export interface PreviewView {
   /** None = the chat has no folder yet. */
   folder: "none" | "missing" | "ready";
@@ -374,6 +388,8 @@ export interface PreviewView {
   hasPage: boolean;
   /** Files that `withFiles` is about. */
   files: string[];
+  /** Where a copy gets its `.env`, packages and launch file. `from` = the folder beside the user's own one. Null = the chat works in the user's own folder. */
+  setup: { projectId: string; own: string; from: string | null } | null;
   now: PreviewSide;
   before: PreviewSide;
   /** What "Before" is. Null = nothing is different yet. */
@@ -798,6 +814,9 @@ export interface WorkMethods {
   /** Take a repo out of the list. Its folder and chats stay; opening the folder again brings them back. */
   "project.remove": { params: { projectId: string }; result: Record<string, never> };
   /** The folder of a repo was moved: this is where it is now. */
+  /** Looks through the home folder for the same repo. */
+  "project.setupFolders": { params: { projectId: string }; result: SetupFoldersView };
+  "project.setupFrom": { params: { projectId: string; path: string | null }; result: Record<string, never> };
   "project.moved": { params: { projectId: string; path: string }; result: Record<string, never> };
   "setup.get": { params: Record<string, never>; result: SetupView };
   /** Sign in with GitHub in the browser; a second call while one is open shows the same code. */

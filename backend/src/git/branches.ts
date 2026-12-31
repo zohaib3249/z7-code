@@ -14,7 +14,7 @@ import { KeyedLock } from "../lib/keyedLock.ts";
 import { realPath } from "../lib/realPath.ts";
 import type { SettingsStore } from "../settings/store.ts";
 import { tilde } from "../skills/places.ts";
-import type { Packages } from "../workspace/packages.ts";
+import { type Packages, setupFolders } from "../workspace/packages.ts";
 import type { Brought } from "../workspace/settingFiles.ts";
 import { gitProblem, type GitAccess } from "./access.ts";
 import type { Clones } from "./clones.ts";
@@ -62,7 +62,7 @@ export interface BranchesDeps {
   ticketOf?: ((threadId: string) => string | null) | undefined;
   changes?: Changes;
   /** What is installed in the user's folder, for its copies. */
-  packages?: Pick<Packages, "bring"> | undefined;
+  packages?: Pick<Packages, "bringAll"> | undefined;
   /** Repos that are not on this computer yet. */
   clones?: Pick<Clones, "coming" | "bring"> | undefined;
 }
@@ -329,13 +329,14 @@ export class Branches {
     const thread = this.deps.store.getThread(threadId);
     const copy = thread?.worktreePath ? this.copyAt(thread.worktreePath) : null;
     if (!thread || thread.workspaceKind !== "new" || copy?.state !== "ready" || !existsSync(join(copy.path, ".git"))) return [];
-    const { id, rootPath } = this.project(thread.projectId);
+    const project = this.project(thread.projectId);
+    const { id, rootPath } = project;
     if (!existsSync(join(rootPath, ".git"))) return [];
     const before = Object.keys(copy.inner ?? {}).length;
     const notes = await this.lock.run(id, () => this.fillCopy(id, copy.path, false));
     if (Object.keys(this.copyAt(copy.path)?.inner ?? {}).length === before) return notes;
     this.deps.changes?.tell("files");
-    return [...notes, ...((await this.deps.packages?.bring(rootPath, copy.path, false)) ?? [])];
+    return [...notes, ...((await this.deps.packages?.bringAll(setupFolders(project), copy.path, false)) ?? [])];
   }
 
   /** The user looks at a chat. Once for each since the app runs; what there is to say stands in the chat. */
@@ -416,7 +417,7 @@ export class Branches {
   /** The packages that are not in git. The copy counts as used. */
   private async furnish(project: Project, path: string, isNew: boolean): Promise<string[]> {
     this.used(path);
-    return (await this.deps.packages?.bring(project.rootPath, path, isNew)) ?? [];
+    return (await this.deps.packages?.bringAll(setupFolders(project), path, isNew)) ?? [];
   }
 
   /** Somebody works in it. */

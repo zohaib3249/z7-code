@@ -18,7 +18,7 @@ import { upTo } from "../preview/environment.ts";
 import { Held, standIns } from "../programs/held.ts";
 import type { Program, Programs } from "../programs/programs.ts";
 import type { ToolCall } from "../providers/types.ts";
-import { closedFor } from "../workspace/packages.ts";
+import { closedFor, setupFolders } from "../workspace/packages.ts";
 import { settingsClosed } from "../workspace/settingFiles.ts";
 import type { Pythons } from "../workspace/pythons.ts";
 import { cleanEnv } from "../workspace/terminals.ts";
@@ -173,8 +173,8 @@ export class Running {
     const verdict = guard.check(o.threadId, { tool: "Bash", input: { command: o.command }, cwd, helper: null }, null, { again: true });
     if (verdict.decision === "block") throw new AppError("conflict", `A guardrail stops this: ${verdict.title ?? verdict.reason}. Change the command, or the guardrail under Guardrails.`);
     // An install doesn't go into the user's own packages.
-    const own = thread.workspaceKind === "new" ? this.deps.store.getProject(thread.projectId)?.rootPath : undefined;
-    await this.run({ ...o, by, closed: [...guard.closed(thread, null).rules, ...(own === undefined ? [] : [...closedFor(own), ...settingsClosed(own)]), ...closed], wake }, root, cwd);
+    const own = thread.workspaceKind === "new" ? this.deps.store.getProject(thread.projectId) : null;
+    await this.run({ ...o, by, closed: [...guard.closed(thread, null).rules, ...(own ? setupFolders(own).flatMap((f) => [...closedFor(f), ...settingsClosed(f)]) : []), ...closed], wake }, root, cwd);
   }
 
   /** By the agent, after everything that is checked before a command of it (`asCommand`). */

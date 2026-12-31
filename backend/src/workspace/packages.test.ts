@@ -2,12 +2,12 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { locked } from "../lib/lock.ts";
 import { runGit } from "../test/fakeGitHub.ts";
-import { closedFor, isTiedTo, Packages, readyText, sharedFrom, venvsIn } from "./packages.ts";
+import { closedFor, isCutOff, isTiedTo, Packages, readyText, setupFolders, sharedFrom, venvsIn } from "./packages.ts";
 
 /** A repo with a real Python environment, and a copy of it. The folder's name has a space: paths in scripts must stand that. */
 function setup(t: TestContext, { files = {}, at = "", ignore = ".venv/\nnode_modules/\n" }: { files?: Record<string, string>; at?: string; ignore?: string } = {}) {
@@ -147,4 +147,56 @@ test("node_modules come as a clone when the lock file is the same, also those of
   assert.equal(readFileSync(join(s.own, "node_modules/x/i.js"), "utf8"), "theirs");
   assert.deepEqual(kept.flat().sort(), [".venv", "node_modules", "web/node_modules"]);
   assert.deepEqual(readdirSync(dirname(s.copy)), ["shop"], "nothing is left beside it");
+});
+
+const LOCK = JSON.stringify({ name: "web", lockfileVersion: 3 });
+
+test("what the user's own folder was never set up with comes from the other folder they named, the rest does not", async (t) => {
+  const s = setup(t, { ignore: ".venv/\nnode_modules/\n.env*\n", files: { "package.json": "{}", "package-lock.json": LOCK } });
+  const other = join(s.top, "work", "shop");
+  runGit(s.top, "clone", "-q", s.own, other);
+  s.put(join(s.own, ".env"), "A=own");
+  for (const name of [".env", ".env.local"]) s.put(join(other, name), "A=other");
+  s.put(join(other, "node_modules/x/i.js"), "x");
+  s.put(join(other, "node_modules/.package-lock.json"), "{}");
+  execFileSync("python3", ["-m", "venv", "--without-pip", join(other, ".venv")]);
+  const from = setupFolders({ rootPath: s.own, setupFrom: other });
+  assert.deepEqual([from, setupFolders({ rootPath: s.own, setupFrom: join(s.top, "gone") })], [[s.own, other], [s.own]]);
+  for (const isNew of [true, false]) {
+    await s.packages.bringAll(from, s.copy, isNew);
+    await s.packages.ready(s.copy);
+    assert.deepEqual([".env", ".env.local"].map((f) => readFileSync(join(s.copy, f), "utf8")), ["A=own", "A=other"]);
+    assert.equal(sharedFrom(s.its), s.venv, "its own Python goes before");
+    assert.ok(existsSync(join(s.copy, "node_modules/x/i.js")));
+  }
+  assert.equal(s.status(), "");
+  // Without one of its own the other's is used, also the next time.
+  rmSync(s.venv, { recursive: true });
+  for (const isNew of [false, false]) await s.packages.bringAll(from, s.copy, isNew);
+  assert.equal(sharedFrom(s.its), join(other, ".venv"));
+  if (lstatSync(join(s.copy, ".env.local")).isSymbolicLink()) assert.equal(readlinkSync(join(s.copy, ".env.local")), join(other, ".env.local"));
+});
+
+test("an npm install that stopped halfway in a copy is put right with the user's whole one; one that still runs is left alone", async (t) => {
+  const s = setup(t, { files: { "package.json": "{}", "package-lock.json": LOCK } });
+  s.put(join(s.own, "node_modules/x/i.js"), "whole");
+  s.put(join(s.own, "node_modules/.package-lock.json"), "{}");
+  s.put(join(s.copy, "node_modules/x/i.js"), "wh");
+  const got = async () => {
+    await s.packages.bringAll([s.own], s.copy, true);
+    await s.packages.ready(s.copy);
+    return readFileSync(join(s.copy, "node_modules/x/i.js"), "utf8");
+  };
+  assert.deepEqual([isCutOff(s.copy, s.copy), await got()], [false, "wh"], "it may still run");
+  const long = new Date(Date.now() - 60 * 60_000);
+  utimesSync(join(s.copy, "node_modules"), long, long);
+  assert.deepEqual([isCutOff(s.copy, s.copy), await got(), isCutOff(s.copy, s.copy)], [true, "whole", false]);
+  assert.deepEqual(readdirSync(dirname(s.copy)), ["shop"], "nothing is left beside it");
+  // The user's is no better: nothing is taken from it.
+  rmSync(join(s.own, "node_modules/.package-lock.json"));
+  rmSync(join(s.copy, "node_modules"), { recursive: true });
+  utimesSync(join(s.own, "node_modules"), long, long);
+  await s.packages.bringAll([s.own], s.copy, true);
+  await s.packages.ready(s.copy);
+  assert.equal(existsSync(join(s.copy, "node_modules")), false);
 });

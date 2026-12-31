@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
+import type { Project } from "../chats/types.ts";
 import { git } from "../git/git.ts";
 import { innerRepos } from "../git/inner.ts";
 import type { Closes } from "../guardrails/rules.ts";
@@ -69,39 +70,49 @@ export class Packages {
   /** Repos inside a copy → that copy. What is half done is kept beside it, or it would show among the changes. */
   private readonly outer = new Map<string, string>();
 
+  /** From each of these folders (`setupFolders`), what the ones before it don't have. */
+  async bringAll(from: readonly string[], copy: string, isNew: boolean, withFiles = true): Promise<string[]> {
+    const notes: string[] = [];
+    for (const [i, folder] of from.entries()) notes.push(...(await this.bring(folder, copy, isNew && i === 0, from.slice(0, i), withFiles)));
+    return [...new Set(notes)];
+  }
+
   /** Before each answer in a copy, for the repo and the repos inside it that have their code there. */
-  async bring(from: string, copy: string, isNew: boolean): Promise<string[]> {
+  async bring(from: string, copy: string, isNew: boolean, first: readonly string[] = [], /** `.env` and the like too. */ withFiles = true): Promise<string[]> {
     const inner = await innerRepos(from);
-    const notes = await this.bringTo(from, copy, isNew, inner);
+    const notes = await this.bringTo(from, copy, isNew, inner, first, withFiles);
     for (const rel of inner) {
       const to = join(copy, rel);
       if (!existsSync(join(to, ".git"))) continue;
       this.outer.set(to, copy);
-      notes.push(...(await this.bringTo(join(from, rel), to, isNew, inner.filter((r) => r.startsWith(`${rel}/`)).map((r) => r.slice(rel.length + 1)))));
+      notes.push(...(await this.bringTo(join(from, rel), to, isNew, inner.filter((r) => r.startsWith(`${rel}/`)).map((r) => r.slice(rel.length + 1)), first.map((f) => join(f, rel)), withFiles)));
     }
     return [...new Set(notes)];
   }
 
   /** Python is ready when this is done, Node comes beside; `before` waits for it. The result is for the user. */
-  private async bringTo(from: string, copy: string, isNew: boolean, inner: readonly string[]): Promise<string[]> {
+  private async bringTo(from: string, copy: string, isNew: boolean, inner: readonly string[], first: readonly string[], withFiles: boolean): Promise<string[]> {
     const notes: string[] = [];
-    await this.bringSettings(from, copy).catch((err: unknown) => console.error(`the settings files could not be brought to ${copy}`, err));
+    if (withFiles) await this.bringSettings(from, copy, first).catch((err: unknown) => console.error(`the settings files could not be brought to ${copy}`, err));
     try {
-      notes.push(...(await this.lock.run(copy, () => this.bringPython(from, copy, inner))));
+      notes.push(...(await this.lock.run(copy, () => this.bringPython(from, copy, inner, first))));
     } catch (err) {
       console.error(`the Python packages could not be brought to ${copy}`, err);
     }
     // It was made again: what came before went with it.
-    if (isNew) this.looked.delete(copy);
-    if (!this.looked.has(copy)) {
+    if (isNew) for (const key of this.looked.keys()) if (key.split("\0")[0] === copy) this.looked.delete(key);
+    const key = `${copy}\0${from}`;
+    if (!this.looked.has(key)) {
       const over = new AbortController();
-      const found = nodeFolders(from, copy).catch(() => []);
+      // One after the other: the second folder only gives what the first did not.
+      const before = this.lookedIn(copy).map((l) => l.done);
+      const found = Promise.all(before).then(() => nodeFolders(from, copy)).catch(() => []);
       const done = found
         .then(async (all) => {
           for (const at of all) if (at.same) this.kept(copy, await bringNode(copy, from, at.path, { strict: true, signal: over.signal, ignoredOnly: true, beside: this.besideOf(copy) }));
         })
         .catch((err: unknown) => console.error(`the packages could not be brought to ${copy}`, err));
-      this.looked.set(copy, { over, done });
+      this.looked.set(key, { over, done });
       if (isNew && (await found).some((f) => !f.same)) notes.push("This branch needs other packages than the ones installed in your folder, so they are not there yet. They are installed when the work needs them.");
     }
     return notes;
@@ -121,19 +132,23 @@ export class Packages {
   }
 
   /** The `.env` files of the user's folder that git leaves out. */
-  bringSettings(from: string, copy: string): Promise<void> {
+  bringSettings(from: string, copy: string, first: readonly string[] = []): Promise<void> {
     return this.lock.run(copy, async () => {
       const before = this.settings.of(copy);
-      const now = await bringSettings(from, copy, before, halfOf(this.besideOf(copy)));
+      const now = await bringSettings(from, copy, before, halfOf(this.besideOf(copy)), false, null, first);
       if (JSON.stringify(now) !== JSON.stringify(before)) this.settings.keep(copy, now);
     });
   }
 
   /** What is still on its way is there. */
   async ready(copy: string): Promise<void> {
-    await Promise.all(this.partsOf(copy).map((p) => this.looked.get(p)?.done));
+    await Promise.all(this.partsOf(copy).flatMap((p) => this.lookedIn(p)).map((l) => l.done));
   }
 
+  /** One for each folder something came from. */
+  private lookedIn(part: string): { over: AbortController; done: Promise<void> }[] {
+    return [...this.looked].flatMap(([key, l]) => (key.split("\0")[0] === part ? [l] : []));
+  }
   private besideOf(copy: string): string {
     return this.outer.get(copy) ?? copy;
   }
@@ -144,15 +159,15 @@ export class Packages {
   /** The folder goes away. */
   async stop(copy: string): Promise<void> {
     const parts = this.partsOf(copy);
-    for (const p of parts) this.looked.get(p)?.over.abort();
+    for (const l of parts.flatMap((p) => this.lookedIn(p))) l.over.abort();
     await this.ready(copy);
     for (const p of parts) {
-      this.looked.delete(p);
+      for (const key of [...this.looked.keys()]) if (key.split("\0")[0] === p) this.looked.delete(key);
       this.outer.delete(p);
     }
   }
 
-  private async bringPython(from: string, copy: string, inner: readonly string[]): Promise<string[]> {
+  private async bringPython(from: string, copy: string, inner: readonly string[], first: readonly string[]): Promise<string[]> {
     const notes: string[] = [];
     // Those of the repos inside are brought with them.
     const theirs = venvsIn(from).filter((rel) => !inner.some((i) => rel.startsWith(`${i}/`)));
@@ -166,6 +181,8 @@ export class Packages {
       const there = lstatSync(to, { throwIfNoEntry: false });
       const shared = there?.isDirectory() === true && sharedFrom(to) !== null;
       if ((there && !shared) || !isFolder(dirname(to))) continue;
+      // It has the one of another folder.
+      if (first.some((f) => existsSync(join(f, rel))) || (shared && first.length === 0 && !isSame(sharedFrom(to)!, source))) continue;
       const same = await sameNeeds(from, copy, dirname(rel), theirs.filter((r) => r !== rel).map(dirname));
       if (same && canShare(source) && !isTiedTo(source, from)) {
         if (!shared) link(source, to, this.besideOf(copy));
@@ -319,7 +336,7 @@ async function nodeFolders(from: string, copy: string): Promise<{ path: string; 
     const at = join(copy, dirname(path));
     if (existsSync(join(at, "package.json"))) folders.add(lockOf(copy, at).folder);
   }
-  return [...folders].filter((at) => existsSync(join(at, "package.json")) && !existsSync(join(at, "node_modules"))).map((path) => ({ path, same: sameLock(copy, from, path) }));
+  return [...folders].filter((at) => existsSync(join(at, "package.json")) && (!existsSync(join(at, "node_modules")) || isCutOff(copy, at))).map((path) => ({ path, same: sameLock(copy, from, path) }));
 }
 
 /**
@@ -329,9 +346,16 @@ async function nodeFolders(from: string, copy: string): Promise<{ path: string; 
 export async function bringNode(root: string, from: string, at: string, { strict, signal, ignoredOnly = false, beside = root }: { strict: boolean; signal: AbortSignal; ignoredOnly?: boolean; /** The copy that `root` lies in. */ beside?: string }): Promise<string[]> {
   const rel = relative(root, at);
   const source = join(from, rel);
-  if (!existsSync(join(at, "package.json")) || existsSync(join(at, "node_modules")) || !isFolder(join(source, "node_modules"))) return [];
+  if (!existsSync(join(at, "package.json")) || !isFolder(join(source, "node_modules")) || isCutOff(from, source)) return [];
+  const half = ignoredOnly && existsSync(join(at, "node_modules")) && isCutOff(root, at);
+  if (existsSync(join(at, "node_modules")) && !half) return [];
   // Other packages than these are worse than none.
   if (strict && !sameLock(root, from, at)) return [];
+  if (half) {
+    const old = halfOf(beside);
+    renameSync(join(at, "node_modules"), old);
+    await rm(old, { recursive: true, force: true, maxRetries: 3 });
+  }
   const mine = lockOf(root, at).folder;
   const brought: string[] = [];
   for (const path of await packageFolders(source)) {
@@ -353,6 +377,17 @@ export async function bringNode(root: string, from: string, at: string, { strict
   }
   return brought;
 }
+
+/** npm writes this file last of all. Without it an install stopped halfway: files are missing, or end in the middle. */
+export function isCutOff(root: string, folder: string): boolean {
+  const lock = lockOf(root, folder);
+  const at = join(lock.folder, "node_modules");
+  if (lock.file !== "package-lock.json" || !isFolder(at) || lstatSync(at).isSymbolicLink() || existsSync(join(at, ".package-lock.json"))) return false;
+  // npm before version 7 never wrote it, and one that runs now has not come to it.
+  const version = /"lockfileVersion"\s*:\s*(\d+)/.exec(readFileSync(join(lock.folder, lock.file), "utf8"))?.[1];
+  return Number(version) >= 2 && Date.now() - statSync(at).mtimeMs > INSTALLING_MS;
+}
+const INSTALLING_MS = 15 * 60_000;
 
 export function sameLock(root: string, from: string, folder: string): boolean {
   const { file } = lockOf(root, folder);
@@ -393,6 +428,10 @@ async function cloneTo(source: string, root: string, then: (at: string) => Promi
   }
 }
 
+/** The folders a copy of this repo is set up from: the user's own, then the one they picked for what is not there. */
+export const setupFolders = (project: Pick<Project, "rootPath" | "setupFrom">): string[] => [project.rootPath, ...(project.setupFrom !== null && isFolder(project.setupFrom) ? [project.setupFrom] : [])];
+
+const isSame = (a: string, b: string) => a === b || realpathSync(a) === realpathSync(b);
 const isFolder = (path: string) => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 const isFile = (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile() === true;
 function names(folder: string): string[] {

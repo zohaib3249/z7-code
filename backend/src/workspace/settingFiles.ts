@@ -44,12 +44,13 @@ export function settingsClosed(from: string): Closes[] {
  * Brings those of `from` that are missing in `to`, and puts them in place of what was brought before and never touched.
  * `anyway` = `to` is no repo, so nothing in it can be committed. `half` = a place beside it for a file that is not whole yet.
  */
-export async function bringSettings(from: string, to: string, before: Brought, half: string, anyway = false, /** The user's folder, when `from` is a copy with links to it. */ own: string | null = null): Promise<Brought> {
+export async function bringSettings(from: string, to: string, before: Brought, half: string, anyway = false, /** The user's folder, when `from` is a copy with links to it. */ own: string | null = null, /** Folders that go before `from`: what they have is not taken from here. */ first: readonly string[] = []): Promise<Brought> {
   const now: Brought = { ...before };
   const [source, target] = [realPath(from), realPath(to)];
   const linked = isLocked() && !anyway;
   for (const path of await settingFiles(from)) {
     try {
+      if (first.some((f) => existsSync(join(f, path)))) continue;
       const [a, b] = [join(from, path), join(to, path)];
       // A link that leads out of the repo, on either side.
       if (!(realpathSync(a).startsWith(source + sep) || (own !== null && realpathSync(a) === join(realPath(own), path))) || !existsSync(dirname(b)) || realPath(dirname(b)) !== dirname(join(target, path))) continue;

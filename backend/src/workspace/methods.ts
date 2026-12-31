@@ -89,6 +89,12 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
     await work.branches.repair(text(projectId));
     return {};
   });
+  registry.register("project.setupFolders", (params) => work.setupFrom.look(text(fields(params).projectId)));
+  registry.register("project.setupFrom", async (params) => {
+    const { projectId, path } = fields(params);
+    await work.setupFrom.set(text(projectId), path === null ? null : text(path));
+    return {};
+  });
   registry.register("setup.get", () => work.setup.view());
   registry.register("signIn.start", (params) => {
     const host = text(fields(params).host);

@@ -10,6 +10,7 @@ import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
 import { Blank, Button, ErrorText, Exact, IconButton, Menu, TextField } from "../bits.tsx";
 import { Select } from "../Select.tsx";
+import { SetupDialog } from "../SetupDialog.tsx";
 import { useAction, useAnswer, useOnce } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { NoFolder } from "./Changes.tsx";
@@ -67,6 +68,8 @@ export function PreviewPanel(props: Props) {
   if (view.command === null || setting)
     return (
       <HowToStart
+        // With another setup other starts are found: the best one is picked anew.
+        key={view.setup?.from ?? ""}
         client={client}
         threadId={threadId}
         view={view}
@@ -100,6 +103,7 @@ function HowToStart({ client, threadId, view, connected, onDone, onCancel }: { c
   const known = view.offers.find((o) => keyOf(o.command) === keyOf(now));
   const [own, setOwn] = useState(known === undefined);
   const save = useAction({ again: true });
+  const [asking, setAsking] = useState(false);
   const [port, setPort] = useState(first.port === null ? "" : String(first.port));
   const wanted = portOf(own ? port : "");
   // What is typed by hand with a port of its own stands alone.
@@ -108,6 +112,8 @@ function HowToStart({ client, threadId, view, connected, onDone, onCancel }: { c
   const needs = [...(own ? [] : (known?.programs ?? [])), ...ticked.flatMap((o) => o.programs)].flatMap((p) => p.needs ?? []).filter((n, i, all) => all.findIndex((o) => o.text === n.text) === i);
   const isEmpty = own && now.command.trim() === "" && port.trim() === "";
   return (
+    <>
+    {asking && view.setup && <SetupDialog client={client} projectId={view.setup.projectId} name={view.setup.own.split("/").at(-1)!} onClose={() => setAsking(false)} />}
     <form
       className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4"
       onSubmit={(e) => {
@@ -130,6 +136,12 @@ function HowToStart({ client, threadId, view, connected, onDone, onCancel }: { c
             <p key={a} className="[overflow-wrap:anywhere]">{a}</p>
           ))}
         </div>
+      )}
+      {view.setup && (
+        <p className="text-sm text-quiet [overflow-wrap:anywhere]">
+          {view.setup.from === null ? "Something missing, like the .env or your VS Code launch file?" : <>Set up as in <span className="font-mono text-xs">{view.setup.from}</span>.</>}{" "}
+          <button type="button" className="text-accent underline-offset-2 hover:underline" onClick={() => setAsking(true)}>{view.setup.from === null ? "Say where the project is set up" : "Change"}</button>
+        </p>
       )}
       {view.offers.length > 0 && (
         <label className="flex flex-col gap-1.5 text-sm">
@@ -205,9 +217,9 @@ function HowToStart({ client, threadId, view, connected, onDone, onCancel }: { c
         <label className="flex items-start gap-2.5">
           <input type="checkbox" checked={now.withFiles} onChange={(e) => setNow({ ...now, withFiles: e.target.checked })} className="mt-1" />
           <span>
-            Take the settings files from your own folder along
+            Take the settings files along
             <span className="block text-sm text-quiet [overflow-wrap:anywhere]">
-              {view.files.join(", ")}. The page often needs them. They are copied into this chat's folder and stay on this computer.
+              {view.files.join(", ")}. The page often needs them. They stay on this computer.
             </span>
           </span>
         </label>
@@ -224,6 +236,7 @@ function HowToStart({ client, threadId, view, connected, onDone, onCancel }: { c
         )}
       </div>
     </form>
+    </>
   );
 }
 

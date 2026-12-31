@@ -17,7 +17,8 @@ function setup() {
 function insertProjectRow(db: ReturnType<typeof openDb>, id: string): Project {
   const now = new Date().toISOString();
   db.prepare("INSERT INTO projects (id, title, root_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(id, id, `/tmp/${id}`, now, now);
-  return { id, title: id, rootPath: `/tmp/${id}`, defaultModel: null, settingsUse: null, settingsHash: null, createdAt: now, updatedAt: now, deletedAt: null };
+  return { id, title: id, rootPath: `/tmp/${id}`, defaultModel: null, settingsUse: null, settingsHash: null,
+    setupFrom: null, createdAt: now, updatedAt: now, deletedAt: null };
 }
 
 const count = (db: ReturnType<typeof openDb>, table: string) =>

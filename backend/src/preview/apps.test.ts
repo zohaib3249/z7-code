@@ -74,7 +74,7 @@ test("steps: of a group and of its entries, before an entry that only joins, bef
   const { entries, leftOut } = readLaunch(join(top, ".vscode/launch.json"), top, "l:");
   assert.deepEqual(entries.map((e) => [e.name, e.programs.length, e.steps.join()]), [["both", 1, "gen,db up"], ["api", 1, "db up"], ["join2", 0, "all"], ["web", 1, "npm: dev"]]);
   assert.deepEqual(leftOut.map((l) => l.name), ["join", "joins"]);
-  const plans = findApps({ root: top, own: null, listed: [] }).plans;
+  const plans = findApps({ root: top, owns: [], listed: [] }).plans;
   assert.deepEqual(plans.filter((p) => p.parts.length === 0).map((p) => [p.name, p.step]), [["join2", "all"], ["web", "npm: dev"], ["Start everything", "Start everything"]]);
   assert.deepEqual(readTask(join(top, ".vscode/tasks.json"), top, "npm: dev", "/bin/sh")!.map((x) => [x.words.join(" "), x.background]), [["npm run dev", { ready: "ready" }]]);
 });
@@ -90,7 +90,7 @@ test("a project of several repos: its launch entries, apps in the repos inside i
   const { top } = folder(t);
   const { root, git } = shopLike(top);
   const listed = git("ls-files").split("\n");
-  const { plans, hasPage, leftOut } = findApps({ root, own: null, listed });
+  const { plans, hasPage, leftOut } = findApps({ root, owns: [], listed });
   assert.equal(hasPage, true);
   assert.deepEqual(plans.map((p) => `${p.kind}: ${p.name}${p.step ? " (step)" : ""}: ${p.parts.map((x) => `${x.name}${x.page ? "*" : ""}`).join(", ")}`), [
     "all: All apps: Django*, Worker, shop-fe*",
@@ -108,7 +108,7 @@ test("a project of several repos: its launch entries, apps in the repos inside i
   assert.deepEqual(leftOut.map((l) => `${l.name}: ${l.why}`), ["Join Django: attach", "This file: asks"]);
   assert.deepEqual(plans[1]!.parts.map((p) => [p.folder, p.port, basename(p.envFile!)]), [["shop-be", 8000, ".env"], ["shop-be", null, ".env"]]);
   // Nothing is left out in silence: what stands beside, a program of the launch file, and an app that was never installed.
-  const without = () => findApps({ root, own: null, listed }).plans.find((p) => p.kind === "all")!;
+  const without = () => findApps({ root, owns: [], listed }).plans.find((p) => p.kind === "all")!;
   assert.deepEqual(withoutText(without().without), ["Not started with it: dash and Beat. Tick one below to start it too."]);
   renameSync(join(root, "shop-fe/node_modules"), join(top, "aside"));
   assert.deepEqual(without().parts.map((p) => p.name), ["Django", "Worker"]);
@@ -116,8 +116,8 @@ test("a project of several repos: its launch entries, apps in the repos inside i
   renameSync(join(top, "aside"), join(root, "shop-fe/node_modules"));
   // Without a launch file: the apps, and all of them together.
   rmSync(join(root, ".vscode"), { recursive: true });
-  assert.deepEqual(findApps({ root, own: null, listed }).plans.slice(0, 3).map((p) => [p.name, p.parts.length]), [["All apps", 3], ["shop-fe", 1], ["shop-fe (start)", 1]]);
-  assert.equal(findApps({ root, own: null, listed }).plans.find((p) => p.kind === "all")?.parts.map((p) => p.name).join(), "shop-fe,shop-be,dash");
+  assert.deepEqual(findApps({ root, owns: [], listed }).plans.slice(0, 3).map((p) => [p.name, p.parts.length]), [["All apps", 3], ["shop-fe", 1], ["shop-fe (start)", 1]]);
+  assert.equal(findApps({ root, owns: [], listed }).plans.find((p) => p.kind === "all")?.parts.map((p) => p.name).join(), "shop-fe,shop-be,dash");
 });
 
 test("single files that are web apps, and what is only a part of another app", (t) => {
@@ -129,7 +129,7 @@ test("single files that are web apps, and what is only a part of another app", (
   put("d/server.py", "print('no page')\n");
   put("b/templates/index.html");
   put("w/index.html");
-  assert.deepEqual(findApps({ root: top, own: null, listed: ["b/templates/index.html", "w/index.html"] }).plans.filter((p) => p.kind === "app").map((p) => `${p.command.folder}: ${p.command.command}`), ["c: python -m streamlit run app.py --server.port {port} --server.headless true", "b: python -m flask --app app run --port {port}", "a: python -m uvicorn pkg.main:api --port {port}", "w: "]);
+  assert.deepEqual(findApps({ root: top, owns: [], listed: ["b/templates/index.html", "w/index.html"] }).plans.filter((p) => p.kind === "app").map((p) => `${p.command.folder}: ${p.command.command}`), ["c: python -m streamlit run app.py --server.port {port} --server.headless true", "b: python -m flask --app app run --port {port}", "a: python -m uvicorn pkg.main:api --port {port}", "w: "]);
 });
 
 test("where the port stands in the words, and the same words with another one", (t) => {
@@ -219,4 +219,14 @@ test("what is not there is said before anything starts, in plain words", (t) => 
   put("fe/package.json");
   put("fe/manage.py");
   assert.deepEqual([missingOf(top, part("fe", "npm", "run", "x")), missingOf(top, part("fe", "python", "manage.py", "runserver")), missingOf(top, part("fe", "python", "-m", "x"))], [null, null, null]);
+});
+
+test("a launch file that is only where the project is set up is used with the copy's own tasks; tasks alone are enough", (t) => {
+  const [copy, other] = [folder(t), folder(t)];
+  copy.put(".vscode/tasks.json", JSON.stringify({ tasks: [{ label: "Start everything", type: "shell", command: "./up.sh" }] }));
+  const plans = (owns: string[]) => findApps({ root: copy.top, owns, listed: [] }).plans.map((p) => p.name);
+  assert.deepEqual(plans([]), ["Start everything"]);
+  other.put(".vscode/launch.json", JSON.stringify({ configurations: [{ name: "api", type: "node", request: "launch", program: "${workspaceFolder}/a.js", preLaunchTask: "Start everything" }] }));
+  const found = findApps({ root: copy.top, owns: [other.top], listed: [] }).plans;
+  assert.deepEqual(found.map((p) => [p.name, p.stepIn?.file, p.parts[0]?.words.join(" ")]), [["api", join(copy.top, ".vscode/tasks.json"), `node ${copy.top}/a.js`]]);
 });

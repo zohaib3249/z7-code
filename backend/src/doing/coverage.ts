@@ -23,7 +23,7 @@ export const NOT_HERE: Record<string, readonly MethodName[]> = {
     "debug.echo", "waiting.why", "decision.get", "docs.view", "files.archive", "files.find", "files.list", "files.read", "files.search", "folders.list", "given.get", "given.preview", "google.check", "google.get", "google.transcripts",
     "guardrails.list", "guardrails.stopped", "helpers.get", "helpers.items", "helpers.list", "inbox.about", "jira.board", "jira.check", "jira.get", "kube.contexts", "kube.namespaces", "kube.targets", "kube.variables",
     "limits.chat", "limits.program", "tools.calls", "codemap.places", "codemap.api", "codemap.unread", "codemap.group", "codemap.get", "codemap.file", "codemap.part", "codemap.find", "memory.all", "memory.list", "memory.ofChat", "memory.places", "models.list", "notes.list", "notices.list", "plans.check", "plans.get", "preview.get", "preview.has", "preview.seen", "programs.list", "project.settings",
-    "pull.changes", "pull.commits", "pull.file", "pull.revisions", "repos.map", "repos.refresh", "repos.state", "reviews.changes", "reviews.file", "reviews.fixed", "reviews.notes", "reviews.remarks",
+    "pull.changes", "pull.commits", "pull.file", "pull.revisions", "repos.map", "repos.refresh", "project.setupFolders", "repos.state", "reviews.changes", "reviews.file", "reviews.fixed", "reviews.notes", "reviews.remarks",
     "rules.count", "rules.get", "rules.list", "rules.newest", "sessions.bringing", "sessions.list", "sessions.look", "setup.get", "skills.list", "skillsRepo.look", "slack.channels", "slack.check", "slack.get",
     "version.get", "version.look", "team.counts", "thread.added", "thread.context", "thread.has", "thread.history", "thread.money", "thread.raw", "thread.rawHelper", "thread.step", "thread.rawText", "thread.usage", "ticket.chats", "later.list",
   ],
@@ -46,7 +46,7 @@ export const NOT_HERE: Record<string, readonly MethodName[]> = {
   "needs a look or a pick on the page": [
     "workflows.auto", "plugins.run", "plugins.stop",
     "inbox.mark", "mac.volume", "mac.rest", "computer.lid",
-    "preview.command", "preview.add", "preview.part", "preview.python", "preview.start", "preview.step", "preview.stop", "project.open", "project.moved", "sessions.bring", "sessions.copy", "sessions.open", "sessions.stop", "thread.fork", "thread.model",
+    "preview.command", "preview.add", "preview.part", "preview.python", "preview.start", "preview.step", "preview.stop", "project.open", "project.moved", "project.setupFrom", "sessions.bring", "sessions.copy", "sessions.open", "sessions.stop", "thread.fork", "thread.model",
     "artifacts.pin", "artifacts.goBack", "artifacts.bringBack", "code.rejectBack", "tools.test", "jobs.stop", "jobs.forget", "automations.written", "pull.written",
   ],
   "ends a card that runs: only the user": ["doing.stop"],

@@ -1044,6 +1044,8 @@ export const migrations: readonly Step[] = [
   // The agents its main agent only waits for now, by name.
   `ALTER TABLE threads ADD COLUMN waits_json TEXT;`,
   nameAgents,
+  // Another folder with the same repo that is set up: `.env`, packages and the launch file come from there too.
+  `ALTER TABLE projects ADD COLUMN setup_from TEXT;`,
 ];
 
 /** Those of a time when agents had no names, or first names that said nothing. */

@@ -19,6 +19,7 @@ import type { WsClient } from "../rpc/socket.ts";
 import { Brand, Button, Dialog, ErrorText, IconButton, Link, Menu, TextField, Tile, type MenuItem } from "./bits.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { FolderPicker } from "./FolderPicker.tsx";
+import { SetupDialog } from "./SetupDialog.tsx";
 import { goTo, Past, useAction, useAnswer, useNow, warmThread } from "./hooks.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { ProviderIcon } from "./ProviderIcon.tsx";
@@ -45,7 +46,7 @@ const MANY_HITS = 40;
 const isBusy = (t: Thread) => t.runState === "running" || t.runState === "waiting" || t.runState === "queued";
 
 /** What a dialog over the bar is about. */
-type Doing = { what: "rename" | "fork" | "archive" | "settle" | "delete"; chat: Thread; repo?: undefined; settled?: boolean } | { what: "remove" | "find"; repo: RepoRow };
+type Doing = { what: "rename" | "fork" | "archive" | "settle" | "delete"; chat: Thread; repo?: undefined; settled?: boolean } | { what: "remove" | "find" | "setup"; repo: RepoRow };
 
 export function Sidebar({ onGo, client, shell, route, places, onOpenRepo, onClose }: { /** Opens "Go to anything". */ onGo: () => void; client: WsClient; shell: ShellState; route: Route; /** Where a chat can start. */ places: readonly Choice[]; onOpenRepo: () => void; /** Set when it covers the page. */ onClose: (() => void) | null }) {
   const { data } = shell;
@@ -479,7 +480,7 @@ function Repo({ repo, route, onDo }: { repo: RepoRow; route: Route; onDo: (d: Do
           <span className="truncate text-sm">{name}</span>
           {extra && <Extra>{extra}</Extra>}
         </Link>
-        <Menu label={`More for ${name}`} className={ON_ROW} items={[...(repo.coming ? [] : [{ text: "Find its folder", onPick: () => onDo({ what: "find", repo }) }]), { text: "Remove from the list", onPick: () => onDo({ what: "remove", repo }) }]} />
+        <Menu label={`More for ${name}`} className={ON_ROW} items={[...(repo.coming ? [] : [{ text: "Find its folder", onPick: () => onDo({ what: "find", repo }) }, ...(missing ? [] : [{ text: "Where it is set up", onPick: () => onDo({ what: "setup", repo }) }])]), { text: "Remove from the list", onPick: () => onDo({ what: "remove", repo }) }]} />
       </div>
       {missing && (
         <div className="flex flex-col gap-2 py-1.5 pr-2 pl-9 text-sm">
@@ -679,6 +680,7 @@ function SearchHits({ client, query, hits, route, onDo }: { client: WsClient; qu
 }
 
 function Doings({ client, doing, route, onClose }: { client: WsClient; doing: Doing; route: Route; onClose: () => void }) {
+  if (doing.repo && doing.what === "setup") return <SetupDialog client={client} projectId={doing.repo.project.id} name={doing.repo.name} onClose={onClose} />;
   if (doing.repo && doing.what === "find") {
     const { project, name } = doing.repo;
     return (

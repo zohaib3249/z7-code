@@ -84,7 +84,7 @@ import { registerToolServerMethods } from "./tools/servers/methods.ts";
 import { mayUseRepoSettings } from "./tools/repoSettings.ts";
 import { ToolServers } from "./tools/servers/servers.ts";
 import type { SessionTool } from "./tools/servers/types.ts";
-import { closedFor, INSTALLS_PYTHON, PACKAGES_LINE, PACKAGES_TEXT } from "./workspace/packages.ts";
+import { closedFor, INSTALLS_PYTHON, PACKAGES_LINE, PACKAGES_TEXT, setupFolders } from "./workspace/packages.ts";
 import { settingsClosed } from "./workspace/settingFiles.ts";
 import { scriptsOf, scriptsText } from "./workspace/scripts.ts";
 import { foldersText } from "./workspace/folders.ts";
@@ -449,9 +449,10 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       // Where a repo that is not here goes when Claude gets it during the answer.
       const comes = !fetches || workingFolder === null ? [] : neighbours.filter((n) => n.github !== null && otherRepos.folderOf(n.name) === null).map((n) => join(workingFolder, n.github!.split("/").at(-1)!)).filter((f) => !existsSync(f));
       // A copy works with the Python packages of the user's own folder and must not change them.
-      const own = thread.workspaceKind === "new" ? (store.getProject(thread.projectId)?.rootPath ?? null) : null;
-      const theirs = own === null ? [] : closedFor(own);
-      const kept = own === null ? [] : settingsClosed(own);
+      const from = thread.workspaceKind === "new" ? store.getProject(thread.projectId) : null;
+      const owns = from ? setupFolders(from) : [];
+      const theirs = owns.flatMap(closedFor);
+      const kept = owns.flatMap(settingsClosed);
       const program = providerOf(thread.model);
       const scripts = project !== null && !noRepo && thread.interactionMode !== "plan" && snapshot.uses.includes("commands") ? scriptsOf(dataDir, project) : null;
       const mapText = noRepo || !snapshot.uses.includes("read") ? "" : codeMapText(codeMap.startText(thread.id, folder, project?.rootPath ?? null));

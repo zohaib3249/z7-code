@@ -81,11 +81,11 @@ function walk(root: string): { files: string[]; launches: string[] } {
   return { files, launches };
 }
 
-/** `own` = the user's own folder, when `root` is a copy of it: a launch file git leaves out is only there. `listed` = the files git knows. */
-export function findApps({ root, own, listed }: { root: string; own: string | null; listed: readonly string[] }): Found {
+/** `owns` = where `root`, a copy, gets its setup (`setupFolders`): a launch file git leaves out is only there. `listed` = the files git knows. */
+export function findApps({ root, owns, listed }: { root: string; owns: readonly string[]; listed: readonly string[] }): Found {
   const { files, launches } = walk(root);
   const guesses = guessAll(root, [...files, ...listed.filter((f) => /(^|\/)index\.html$/.test(f))]);
-  const title = basename(own ?? root);
+  const title = basename(owns[0] ?? root);
   const nameOf = (folder: string) => (folder === "" ? title : folder.split("/").at(-1)!);
   const seen = new Set<string>();
   const apps = guesses.slice(0, 24).map((g): Plan & { score: number } => {
@@ -99,11 +99,13 @@ export function findApps({ root, own, listed }: { root: string; own: string | nu
 
   const leftOut: LeftOut[] = [];
   const launched: Plan[] = [];
-  const elsewhere = own === null ? [] : walk(own).launches.filter((f) => !launches.includes(f) && isFolder(join(root, f)));
-  for (const [from, folder] of [...launches.map((f) => [root, f] as const), ...elsewhere.map((f) => [own!, f] as const)]) {
-    const file = join(from, folder, ".vscode", "launch.json");
+  const places = [root, ...owns];
+  const folders = new Set([...launches, ...owns.flatMap((o) => walk(o).launches).filter((f) => isFolder(join(root, f)))]);
+  for (const folder of folders) {
+    // Each from the first place that has it: tasks are often in git while the launch file is not.
+    const at = (name: string) => places.map((p) => join(p, folder, ".vscode", name)).find((f) => existsSync(f)) ?? join(root, folder, ".vscode", name);
+    const [file, tasks] = [at("launch.json"), at("tasks.json")];
     const workspace = join(root, folder);
-    const tasks = join(from, folder, ".vscode", "tasks.json");
     const read = readLaunch(file, workspace, `launch:${folder}`);
     leftOut.push(...read.leftOut);
     for (const e of read.entries) {

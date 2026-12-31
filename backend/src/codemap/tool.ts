@@ -113,7 +113,9 @@ export function codeMapTool({ map, here, beside = () => [], others, linked, mayR
     return { place: placeFor(asked), inside: "" };
   };
   const worldFor = async (place: MapPlace, view: View, named: string): Promise<World> => {
-    const all = named === "" ? linked(place.folder) : [placeFor(named)];
+    // A folder of this same repo is in its map already: pages and APIs in one repo find each other by themselves.
+    const other = named === "" ? null : (await placeOrFolder(named)).place;
+    const all = other === null || other.folder === place.folder ? linked(place.folder) : [other];
     const spots: Spot[] = [];
     for (const p of new Map(all.filter((o) => o.folder !== place.folder).map((o) => [o.folder, o])).values()) {
       // One that is still being looked through is left out, unless it was asked for.
@@ -158,7 +160,7 @@ export function codeMapTool({ map, here, beside = () => [], others, linked, mayR
       name: "show, code, uses, reach: its name (save), with its class (Orders.save), with its file (src/orders.py:save), or a line (src/orders.py:120)",
       path: "overview, tree: a folder or a file, from the top of the repo",
       repo: "Another repo by its name, another worktree by its full path, or a folder in this repo that is a project of its own. Left out: the folder of this chat",
-      with: "apis, pages, unused: the repo that belongs to this one, when pages and APIs are in two. Left out: those the user connected and those of this chat",
+      with: "apis, pages, unused: the repo that belongs to this one, when pages and APIs are in two. Left out: those the user connected and those of this chat. Not needed for two folders of one repo",
     },
     run: async (given) => {
       /** With several folders in one chat an answer says which it is about, or one is taken for the other. */
@@ -244,10 +246,15 @@ export function codeMapTool({ map, here, beside = () => [], others, linked, mayR
         }
         case "reach": {
           const { s, others } = one(view, name, isIn);
-          const { steps, files, tests, more } = await reach(view, s, 4);
+          const own = await reach(view, s, 4);
+          // A framework calls "validate" or "save" by itself: then it reaches whoever uses its class.
+          const holder = own.steps.length === 0 && own.files.size === 0 ? (view.byFile.get(s.path) ?? []).find((c) => c.id === s.parent && c.kind.startsWith("class")) : undefined;
+          const { steps, files, tests, more } = holder ? await reach(view, holder, 4) : own;
           const maybe = view.usersOf(s).filter((u) => !u.sure);
+          const many = `${files.size} other file${files.size === 1 ? "" : "s"}${more ? " at least" : ""}`;
+          const itself = `${fullName(view, s)} (${placeOf(s)})`;
           return [
-            steps.length === 0 && files.size === 0 ? `Nothing in this code depends on ${fullName(view, s)} (${placeOf(s)}) for certain.` : `${fullName(view, s)} (${placeOf(s)}) reaches ${files.size} other files${more ? " at least" : ""}.`,
+            steps.length === 0 && files.size === 0 ? `Nothing in this code depends on ${itself} for certain.` : holder ? `Nothing calls ${itself} by name; a framework or the class above it may. Its class ${fullName(view, holder)} reaches ${many}, and what follows is about that class.` : `${itself} reaches ${many}.`,
             ...steps.map((all, i) => `${block(i === 0 ? "Use it directly" : `${i + 1} steps away`, all.slice(0, MOST_LINES).map((u) => `${placeOf(u)} ${u.kind} ${fullName(view, u)}`))}${all.length > MOST_LINES ? `\n+${all.length - MOST_LINES} more` : ""}`),
             block("Maybe too, called on something of an unknown kind", userLines(view, maybe, 10)),
             tests.size === 0 ? "No test reaches it for certain." : block("Tests that reach it", [...tests].sort().slice(0, 20)),

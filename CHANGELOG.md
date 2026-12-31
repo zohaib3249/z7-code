@@ -23,6 +23,7 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
+- **The code map takes a folder for the other side too.** An agent that asked for the APIs of one folder together with the pages of another one in the same repo was told there is no such repo. And for code that only a framework calls, it now says who uses its class, not that nothing depends on it.
 - **“I take over” holds.** After it, Claude does only what you write: no tests, review or pull request by themselves, and no more questions about them. “Let Claude lead again” under Steps turns it back on. You can take over there at any time, too.
 - **Asked once.** When a step isn't finished you are asked about it one time. Changed notes and documents no longer start tests.
 - **Pages open with what they showed last.** They load again only when something changed, and pull requests show at once while GitHub is asked behind them. The new refresh button gets the newest right away.

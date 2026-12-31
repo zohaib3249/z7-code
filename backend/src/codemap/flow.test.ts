@@ -73,6 +73,22 @@ test("pages and APIs in two repos are read together when they are connected, or 
   assert.match(await ask("alone", { do: "pages", words: "/orders", with: "back" }), /\[back\] by ordersApi\.list/);
 });
 
+test("the other side may also be a folder: of this repo, or of another one", async (t) => {
+  const { ask, root } = home(t, { one: { ...under("be", BACK), ...under("fe", FRONT) }, back: under("api", BACK), alone: FRONT });
+  for (const repo of ["fe", join(root, "one/fe")]) for (const other of ["be", join(root, "one/be"), "one"]) {
+    assert.match(await ask("one", { do: "pages", words: "/orders", repo, with: other }), /GET\|POST \/api\/orders\/ by ordersApi\.list/);
+    assert.match(await ask("one", { do: "apis", words: "/api/orders/", repo: "be", with: repo }), /asked by: ordersApi\.list/);
+  }
+  assert.match(await ask("alone", { do: "pages", words: "/orders", with: join(root, "back/api") }), /\[back\] by ordersApi\.list/);
+  await assert.rejects(ask("one", { do: "apis", repo: "be", with: "nowhere" }), /"nowhere" is no repo here/);
+});
+
+test("what only a framework calls reaches whoever uses its class", async (t) => {
+  const { ask } = home(t, { one: { "forms.py": "class OrderForm(Form):\n    def validate(self, data):\n        return data\n\n\nclass Lost(Form):\n    def validate(self, data):\n        return data\n", "views.py": "from forms import OrderForm\n\n\ndef save(data):\n    return OrderForm(data)\n" } });
+  assert.match(await ask("one", { do: "reach", name: "OrderForm.validate" }), /^Nothing calls OrderForm\.validate \(forms\.py:2\) by name; .* reaches 1 other file, .*\nUse it directly:\nviews\.py:4 function save/);
+  assert.match(await ask("one", { do: "reach", name: "Lost.validate" }), /^Nothing in this code depends on Lost\.validate/);
+});
+
 test("things are found by other words, with a typo, and there is always the closest", async (t) => {
   const { ask } = home(t, { one: { ...under("be", BACK), ...under("fe", FRONT), "lib/a.ts": "export function signIn() {}\nexport function sendRefund() {}\nexport function getAddress() {}\nexport function logLine() {}\n" } });
   const first = async (words: string) => /(?:^|\n)\S+(?:\n \d+)? \w+[^:\n]*: (?:async )?(?:function |def |const )?(\w+)/.exec(await ask("one", { do: "find", words }))?.[1];

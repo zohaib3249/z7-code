@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { AppError } from "../lib/errors.ts";
 import type { ExecOptions, ExecResult } from "../lib/exec.ts";
 import { realPath } from "../lib/realPath.ts";
+import { stampOf } from "../lib/stamp.ts";
+import { Together } from "../lib/together.ts";
 import { gitProblem } from "./access.ts";
 import { git } from "./git.ts";
 import { comesBack } from "./inside.ts";
@@ -15,6 +18,10 @@ import { comesBack } from "./inside.ts";
 /** How far down they are looked for; again from each one that is found. Submodules are found at any depth. */
 const DEPTH = 3;
 const MOST = 30;
+/** So many folders are looked at in one go; then others have their turn. */
+const AT_ONCE = 200;
+/** Of so many repos it is remembered what is in their folders. */
+const REMEMBERED = 40;
 
 /** One of them in a chat's copy. */
 export interface InnerCopy {
@@ -38,10 +45,21 @@ const read = (file: string) => {
   }
 };
 
-function gitFolderOf(folder: string): string {
+/** The git data of this one worktree, with its index. */
+export function gitFolderOf(folder: string): string {
   const own = join(folder, ".git");
   const to = /^gitdir: (.+)$/m.exec(isFolder(own) ? "" : read(own))?.[1];
   return to === undefined ? own : resolve(folder, to);
+}
+
+/** The branch that is open there; null = none. */
+export async function branchAt(folder: string): Promise<string | null> {
+  const head = isRepo(folder) ? read(join(gitFolderOf(folder), "HEAD")) : "";
+  if (/^[0-9a-f]{40,64}$/.test(head)) return null;
+  const name = /^ref: refs\/heads\/(.+)$/.exec(head)?.[1];
+  // A newer kind of repo keeps it elsewhere and says so with this name.
+  if (name !== undefined && name !== ".invalid") return name;
+  return (await git(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"])).stdout.trim() || null;
 }
 
 /** Where the git data of a folder lies: the same for all worktrees of one repo. */
@@ -51,60 +69,126 @@ export function gitDataOf(folder: string): string {
   return realPath(common === "" ? dir : resolve(dir, common));
 }
 
-/** The places of submodules, whether they are filled or not. */
-export async function submodulesOf(root: string): Promise<string[]> {
-  if (!isRepo(root)) return [];
-  const r = await git(root, ["ls-files", "-s", "-z"], { maxBytes: 256 * 1024 * 1024 });
-  return r.stdout.split("\0").filter((l) => l.startsWith("160000 ")).map((l) => l.slice(l.indexOf("\t") + 1));
+const remotes = new Map<string, { stamp: string; at: number; text: string }>();
+/** Settings may take in other files, which are not looked at here. */
+const REMOTES_MS = 30_000;
+
+/** The addresses of its remotes, as `git config` writes them. Read again when the settings of the repo or of the user are others. */
+export async function remotesIn(root: string): Promise<string> {
+  const data = isRepo(root) ? gitDataOf(root) : null;
+  const files = data === null ? [] : [join(data, "config"), join(gitFolderOf(root), "config.worktree"), process.env.GIT_CONFIG_GLOBAL ?? join(homedir(), ".gitconfig"), join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "git/config")].map(stampOf);
+  const stamp = files.map((f) => f.text).join("\n");
+  const known = remotes.get(root);
+  if (known && files.length > 0 && known.stamp === stamp && Date.now() - known.at < REMOTES_MS) return known.text;
+  const r = await git(root, ["config", "--get-regexp", "^remote\\..*\\.url$"], { timeoutMs: 10_000 });
+  // 1 = there is none.
+  if ((r.code === 0 || r.code === 1) && files.length > 0 && !files.some((f) => f.fresh)) remember(remotes, root, { stamp, at: Date.now(), text: r.stdout }, REMEMBERED * 4);
+  return r.stdout;
 }
 
-/** Without git, so it can be asked often. `more` = the ones git knows of in a repo, at any depth. */
-function search(root: string, more: (repo: string) => readonly string[]): string[] {
+/** What stood in a folder, and its mark then. */
+interface Listed {
+  stamp: string;
+  /** Those that may hold repos. */
+  folders: readonly string[];
+  isRepo: boolean;
+}
+const listed = new Map<string, ReadonlyMap<string, Listed>>();
+const submodules = new Map<string, { stamp: string; paths: readonly string[] }>();
+const looks = new Together<readonly string[]>();
+/** The one kept last stands last. */
+function remember<T>(all: Map<string, T>, key: string, what: T, most: number): void {
+  all.delete(key);
+  all.set(key, what);
+  if (all.size > most) all.delete(all.keys().next().value!);
+}
+
+/** The places of submodules, whether they are filled or not. They stand in git's index, so it is only read when that is another one. */
+export async function submodulesOf(root: string): Promise<string[]> {
+  if (!isRepo(root)) return [];
+  const { text: stamp, fresh } = stampOf(join(gitFolderOf(root), "index"));
+  const known = submodules.get(root);
+  if (known && stamp !== "" && known.stamp === stamp) return [...known.paths];
+  const r = await git(root, ["ls-files", "-s", "-z"], { maxBytes: 256 * 1024 * 1024 });
+  const paths = r.stdout.split("\0").filter((l) => l.startsWith("160000 ")).map((l) => l.slice(l.indexOf("\t") + 1));
+  if (r.code === 0 && stamp !== "" && !fresh) remember(submodules, root, { stamp, paths }, REMEMBERED * 4);
+  return paths;
+}
+
+/**
+ * Asks for the submodules of each repo it finds, by its path; null = a moment to breathe. A folder is only read again when
+ * something in it came or went, also `.git`: else one look at its time is enough.
+ */
+function* search(root: string): Generator<string | null, string[], readonly string[]> {
+  if (!isRepo(root)) return [];
+  const before = listed.get(root);
+  const now = new Map<string, Listed>();
   const found = new Set<string>();
-  const look = (repo: string, over: readonly string[]): void => {
-    if (found.size >= MOST) return;
-    const mine = new Set(more(repo).map((path) => under(repo, path)).filter((rel) => isRepo(join(root, rel))));
-    const walk = (at: string, depth: number) => {
-      let entries;
+  let looked = 0;
+  const list = (at: string): Listed | null => {
+    const path = join(root, at);
+    const { text: stamp, fresh } = stampOf(path);
+    let mine = before?.get(at);
+    if (!mine || mine.stamp !== stamp) {
       try {
-        entries = readdirSync(join(root, at), { withFileTypes: true });
+        const entries = readdirSync(path, { withFileTypes: true });
+        mine = { stamp, folders: entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !comesBack(e.name)).map((e) => e.name), isRepo: entries.some((e) => e.name === ".git") && isRepo(path) };
       } catch {
-        return;
+        return null;
       }
-      for (const e of entries) {
-        if (!e.isDirectory() || e.name.startsWith(".") || comesBack(e.name)) continue;
-        const rel = under(at, e.name);
-        if (isRepo(join(root, rel))) mine.add(rel);
-        else if (depth < DEPTH) walk(rel, depth + 1);
+    }
+    if (!fresh) now.set(at, mine);
+    return mine;
+  };
+  function* look(repo: string, over: readonly string[]): Generator<string | null, void, readonly string[]> {
+    if (found.size >= MOST) return;
+    const more = yield repo;
+    const mine = new Set(more.map((path) => under(repo, path)).filter((rel) => isRepo(join(root, rel))));
+    function* walk(folders: readonly string[], at: string, depth: number): Generator<null, void, unknown> {
+      for (const name of folders) {
+        if (++looked % AT_ONCE === 0) yield null;
+        const rel = under(at, name);
+        // The last ones are not looked into.
+        const inIt = depth < DEPTH ? list(rel) : null;
+        if (inIt ? inIt.isRepo : isRepo(join(root, rel))) mine.add(rel);
+        else if (inIt) yield* walk(inIt.folders, rel, depth + 1);
       }
-    };
-    walk(repo, 1);
+    }
+    yield* walk(list(repo)?.folders ?? [], repo, 1);
     for (const rel of mine) {
       const data = gitDataOf(join(root, rel));
       // A worktree of the repo itself is no repo of its own.
       if (found.has(rel) || over.includes(data)) continue;
       found.add(rel);
-      look(rel, [...over, data]);
+      yield* look(rel, [...over, data]);
     }
-  };
-  if (isRepo(root)) look("", [gitDataOf(root)]);
+  }
+  yield* look("", [gitDataOf(root)]);
+  remember(listed, root, now, REMEMBERED);
   return [...found].sort();
 }
 
 /** Repos in this repo's folder, by their path in it, the outer ones first. */
 export async function innerRepos(root: string): Promise<string[]> {
-  const known = new Map<string, string[]>();
-  const all = new Set([""]);
-  // One found through git may hold others.
-  for (const repo of all) {
-    known.set(repo, await submodulesOf(join(root, repo)));
-    for (const rel of search(root, (r) => known.get(r) ?? [])) all.add(rel);
-  }
-  return [...all].filter((rel) => rel !== "").sort();
+  const found = await looks.run(root, async () => {
+    const all = search(root);
+    let step = all.next();
+    while (!step.done) {
+      if (step.value === null) await new Promise((r) => setImmediate(r));
+      step = all.next(step.value === null ? [] : await submodulesOf(join(root, step.value)));
+    }
+    return step.value;
+  });
+  return [...found];
 }
 
 /** The ones that are here, without asking git. */
-export const innerHere = (root: string): string[] => search(root, () => []);
+export function innerHere(root: string): string[] {
+  const all = search(root);
+  let step = all.next();
+  while (!step.done) step = all.next([]);
+  return step.value;
+}
 
 /** For Claude: which folders are repos of their own. "" = none. */
 export function innerText(root: string): string {

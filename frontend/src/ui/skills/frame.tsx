@@ -4,7 +4,7 @@ import { editsOf, type Edits } from "../../logic/agentForm.ts";
 import { HREF } from "../../logic/route.ts";
 import { recentProject } from "../../logic/sidebar.ts";
 import type { WsClient } from "../../rpc/socket.ts";
-import { Blank, Button, ErrorText, Link, PageBar } from "../bits.tsx";
+import { Blank, Bones, Button, ErrorText, Link, PageBar } from "../bits.tsx";
 import { goTo, useAnswer, useShell } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { Select } from "../Select.tsx";
@@ -82,11 +82,13 @@ export function SkillsFrame({ tab, repo, problem, action, children }: { tab: Ski
       </PageBar>
       {repo ? (
         children
-      ) : (
-        <Blank title={problem ? "This can’t be shown" : "Loading…"}>
+      ) : problem ? (
+        <Blank title="This can’t be shown">
           <ErrorText>{problem}</ErrorText>
-          {problem && <Button onClick={() => goTo(HREF[tab])}>Go to another repo</Button>}
+          <Button onClick={() => goTo(HREF[tab])}>Go to another repo</Button>
         </Blank>
+      ) : (
+        <Bones lines={8} className="max-w-[340px] p-5" />
       )}
     </div>
   );

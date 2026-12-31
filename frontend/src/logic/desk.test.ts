@@ -331,9 +331,11 @@ test("a file opened before the editor is there waits for it; one that can't come
   d.open("a.ts");
   await tick();
   assert.equal(d.getState().docs.get("a.ts")!.view, null);
+  assert.equal(d.getState().docs.get("a.ts")!.early, "one", "its text can be read already");
   assert.deepEqual(d.getState().groups[0]!.tabs, ["a.ts"], "its tab does not wait");
   come();
   await tick();
+  assert.equal(d.getState().docs.get("a.ts")!.early, null);
   assert.equal(d.bufferOf("a.ts")!.get(), "one");
   d.close("a.ts");
   w.editor = () => Promise.reject(new Error("away"));

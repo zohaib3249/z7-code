@@ -31,7 +31,13 @@ export const LOOKS: readonly Look[] = [
     const v = await ctx.read("pull.get", { threadId: ctx.threadId, ...inside(maybe(given, "repo")) });
     return { ...(v.not ? { not_possible: v.not } : {}), repo: v.on ? `${v.on.owner}/${v.on.name}` : null, branch: v.branch, goes_into: v.base, here: v.here, pull_request: v.pull && { number: v.pull.number, title: v.pull.title, state: pullState(v.pull).words, checks: v.pull.checkList.map((c) => `${c.name}: ${c.state}`) }, comments: v.comments.length, problem: v.problem };
   }),
-  look("pull_requests", "Pull requests", "pull.list", "All open pull requests of this repo, and branches without one", REPO, async (given, ctx) => {
+  look("pull_requests", "Pull requests", "pull.list", "All open pull requests of this repo, and branches without one; or the merged or closed ones, the last changed first", { "only?": "merged or closed (without being merged)", "words?": "With `only`: of the title, a branch, an author or a number", ...REPO }, async (given, ctx) => {
+    const only = maybe(given, "only");
+    if (only !== null) {
+      if (only !== "merged" && only !== "closed") throw wrong("`only` is one of: merged, closed.");
+      const past = await ctx.read("pull.more", { threadId: ctx.threadId, ...inside(maybe(given, "repo")), state: only, find: maybe(given, "words", 200) ?? "", after: null });
+      return { [only]: past.open.map((p) => ({ number: p.number, title: p.title, by: p.author, mine: p.mine, branch: p.branch, into: p.base, changed: p.updatedAt.slice(0, 10) })), ...(past.next === null ? {} : { there_are_older_ones: true }) };
+    }
     const l = await ctx.read("pull.list", { threadId: ctx.threadId, ...inside(maybe(given, "repo")) });
     return { repo: `${l.repo.owner}/${l.repo.name}`, main: l.main, open: l.open.map((p) => ({ number: p.number, title: p.title, by: p.author, mine: p.mine, branch: p.branch, into: p.base, state: pullState(p).words })), ...(l.more > 0 ? { not_listed: l.more } : {}), branches: l.branches.map((b) => b.name), problem: l.problem };
   }),

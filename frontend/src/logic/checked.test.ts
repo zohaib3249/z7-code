@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Checkpoint, Item, Run } from "../../../shared/protocol.ts";
-import { jobCard } from "./checked.ts";
+import { jobCard, type JobCard } from "./checked.ts";
 import { timeline } from "./timeline.ts";
 
 type CheckpointFile = Checkpoint["files"][number];
@@ -60,10 +60,29 @@ test("the card stands once, under the last change of the job, when all of it is 
   const run = (id: string, source: string, status = "completed") => ({ id, source, status, undoneAt: null, stopRequestedAt: null, errorText: null, errorClass: null, usage: null, model: null }) as unknown as Run;
   const said = (runId: string) => ({ id: `u${runId}`, runId, type: "user_message", text: "x", status: "completed", parentItemId: null, nativeId: null, payload: {} }) as unknown as Item;
   const after = (runId: string) => ({ runId, kind: "after", files: [f("src/a.ts")] }) as unknown as Checkpoint;
-  const cards = (items: Item[], runs: Run[]) => timeline(items, runs, [after("1"), after("2")]).flatMap((r) => (r.kind === "changes" ? [r.card === null ? null : r.card.checks.length] : []));
+  const cards = (items: Item[], runs: Run[]) => timeline(items, runs, [after("1"), after("2")]).flatMap((r) => (r.kind === "changes" ? [r.card === null || r.card === "coming" ? r.card : r.card.checks.length] : []));
   const items = [said("1"), wrote("src/a.ts"), said("2"), { ...ran("pnpm test"), runId: "2" } as Item];
   assert.deepEqual(cards(items, [run("1", "user"), run("2", "auto")]), [null, 1]);
   assert.deepEqual(cards(items, [run("1", "user"), run("2", "user")]), [0, 1]);
   assert.deepEqual(cards(items, [run("1", "user"), run("2", "auto", "running")]), [null], "it still works");
   assert.deepEqual(cards(items.slice(1), [run("1", "user"), run("2", "auto")]), [null, null], "older steps are not loaded");
+});
+
+test("the card of a finished job stays the same while something else is written, and is made anew when its own steps change", () => {
+  const run = (id: string, ordinal: number, status = "completed") => ({ id, ordinal, userItemId: `u${id}`, source: "user", status, undoneAt: null, stopRequestedAt: null, errorText: null, errorClass: null, usage: null, model: null }) as unknown as Run;
+  const said = (runId: string) => ({ id: `u${runId}`, runId, type: "user_message", text: "x", status: "completed", parentItemId: null, nativeId: null, payload: {} }) as unknown as Item;
+  const files = [{ runId: "1", kind: "after", files: [f("src/a.ts")] }] as unknown as Checkpoint[];
+  const card = (items: Item[], checkpoints = files) => timeline(items, [run("1", 1), run("2", 2, "running")], checkpoints).flatMap((r) => (r.kind === "changes" ? [r.card] : []))[0] as JobCard;
+  const text = (words: string) => ({ ...said("2"), id: "t", type: "assistant_message", text: words, status: "running" }) as Item;
+  const [one, test, two] = [said("1"), ran("pnpm test"), said("2")];
+  const first = card([one, test, two, text("a")]);
+  assert.equal(card([one, test, two, text("ab")]), first);
+  assert.equal(card([one, ran("pnpm test", "", "failed"), two]).checks[0]!.result, "failed");
+  assert.deepEqual(card([one, two]).missing, ["No tests were run"]);
+  assert.equal(card([one, two], [{ runId: "1", kind: "after", files: [f("README.md")] }] as unknown as Checkpoint[]), null);
+});
+
+test("of an output that was cut, what all of it said counts", () => {
+  const cut = (said: string | null) => ({ ...ran("pnpm test", "the beginning", "completed", {}, "shell"), payload: { tool: "shell", input: { command: "pnpm test; true" }, output: "1 passed", truncated: false, more: true, said } }) as unknown as Item;
+  assert.deepEqual([checks(cut("failed")), checks(cut(null)), checks(cut("none"))], [["tests failed"], ["tests unclear"], []]);
 });

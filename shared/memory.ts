@@ -27,10 +27,13 @@ export interface MemoryFact {
 
 export interface MemoryMethods {
   /** How many there are, for every repo of the list. */
-  "memory.places": { params: Record<string, never>; result: { app: number; repos: { projectId: string; title: string; count: number }[] } };
+  "memory.places": { params: Record<string, never>; result: { /** With those of single chats. */ all: number; app: number; repos: { projectId: string; title: string; count: number }[] } };
   "memory.list": { params: { level: "app" | "repo"; owner: string | null }; result: { facts: MemoryFact[] } };
-  /** All of it, the most important first, and the chats that keep something for themselves, the newest first. */
-  "memory.all": { params: Record<string, never>; result: { facts: MemoryFact[]; chats: { threadId: string; title: string }[] } };
+  /**
+   * All of it, or of one place (`at` = "app" for every repo, else a repo): place by place, the most important first. Only the first `most`
+   * with every word of `search`; `more` = how many come after them, `kept` = how many there are without the search. `chats` = whose own facts are among them, the newest first.
+   */
+  "memory.all": { params: { at: string | null; search: string; most: number }; result: { at: string | null; facts: MemoryFact[]; more: number; kept: number; chats: { threadId: string; title: string }[] } };
   /** Beside a chat: its own, and what it saved for later ones. */
   "memory.ofChat": { params: { threadId: string }; result: { chat: MemoryFact[]; saved: MemoryFact[]; repo: { projectId: string; title: string; count: number } | null; app: number } };
   /** By the user. `id` null = a new one. */

@@ -6,6 +6,7 @@ import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import { exec, type ExecResult } from "../lib/exec.ts";
 import { KeyedLock } from "../lib/keyedLock.ts";
+import { Together } from "../lib/together.ts";
 import { isSecretPath } from "../tools/guards.ts";
 import type { Editing } from "../workspace/editing.ts";
 import type { ChatFiles } from "../workspace/files.ts";
@@ -13,7 +14,7 @@ import { MAX_TEXT, plainLines, readText } from "../workspace/textFile.ts";
 import type { Branches } from "./branches.ts";
 import { lockedGit } from "../lib/lock.ts";
 import { git } from "./git.ts";
-import { innerRepos, partsIn, repoOf, under, within, withoutAdd } from "./inner.ts";
+import { gitFolderOf, innerRepos, partsIn, repoOf, under, within, withoutAdd } from "./inner.ts";
 import { inMark, NO_SECRETS, type Snapshots } from "./snapshots.ts";
 
 const SHOWN = 2000;
@@ -36,24 +37,34 @@ export interface CommitsDeps {
 export class Commits {
   private readonly deps: CommitsDeps;
   private readonly lock = new KeyedLock();
+  private readonly states = new Together<CommitState>();
 
   constructor(deps: CommitsDeps) {
     this.deps = deps;
   }
 
-  async state(threadId: string): Promise<CommitState> {
+  /** Asked by the page of the code, the review and the changes at once. */
+  state(threadId: string): Promise<CommitState> {
+    return this.states.run(threadId, () => this.look(threadId));
+  }
+
+  private async look(threadId: string): Promise<CommitState> {
     const root = this.deps.files.folderOf(threadId);
     const inner = await innerRepos(root);
-    const { branch, head, files } = await this.status(root, inner);
+    const one = async (rel: string) => {
+      const at = join(root, rel);
+      const { branch, head, files } = await this.status(at, partsIn(rel, inner));
+      return { state: { path: rel, head, branch, unsent: await this.unsent(at, await this.deps.branches.remoteAt(at), head), going: await this.going(at) }, its: files };
+    };
+    const [{ state: { path: _, ...outer }, its: files }, ...others] = (await Promise.all(["", ...inner].map(one))) as [Awaited<ReturnType<typeof one>>, ...Awaited<ReturnType<typeof one>>[]];
     const thread = this.deps.store.getThread(threadId)!;
     const repos: InnerState[] = [];
-    for (const path of inner) {
-      const at = join(root, path);
-      const its = await this.status(at, partsIn(path, inner));
-      repos.push({ path, head: its.head, branch: its.branch, unsent: await this.unsent(at, await this.deps.branches.remoteAt(at), its.head), going: await this.going(at) });
-      for (const f of its.files) files.push({ ...f, path: under(path, f.path), from: f.from === null ? null : under(path, f.from) });
+    for (const { state, its } of others) {
+      const { path } = state;
+      repos.push(state);
+      for (const f of its) files.push({ ...f, path: under(path, f.path), from: f.from === null ? null : under(path, f.from) });
     }
-    return { head, branch, chatBranch: thread.workspaceKind === "existing" ? null : thread.branch, files: files.slice(0, SHOWN), more: Math.max(0, files.length - SHOWN), unsent: await this.unsent(root, await this.deps.branches.remoteAt(root), head), going: await this.going(root), inner: repos };
+    return { ...outer, chatBranch: thread.workspaceKind === "existing" ? null : thread.branch, files: files.slice(0, SHOWN), more: Math.max(0, files.length - SHOWN), inner: repos };
   }
 
   private async unsent(root: string, remote: string | null, head: string | null): Promise<number | null> {
@@ -231,7 +242,7 @@ export class Commits {
   }
 
   private async going(root: string): Promise<CommitState["going"]> {
-    const dir = (await git(root, ["rev-parse", "--absolute-git-dir"])).stdout.trim();
+    const dir = existsSync(join(root, ".git")) ? gitFolderOf(root) : (await git(root, ["rev-parse", "--absolute-git-dir"])).stdout.trim();
     if (existsSync(join(dir, "MERGE_HEAD"))) return "merge";
     if (existsSync(join(dir, "rebase-merge")) || existsSync(join(dir, "rebase-apply"))) return "rebase";
     return existsSync(join(dir, "CHERRY_PICK_HEAD")) || existsSync(join(dir, "REVERT_HEAD")) ? "other" : null;

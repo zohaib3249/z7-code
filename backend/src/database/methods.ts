@@ -122,7 +122,8 @@ export function registerDatabaseMethods(registry: MethodRegistry, dbs: Databases
     return dbs.keep({ id: orNull(id), name: textOf(name), ...(about === undefined ? {} : { about: orNull(about, 10_000) ?? "" }), sql: textOf(sql, MAX_SQL), connectionId: orNull(connectionId), database: orNull(database) });
   });
   add("db.forget", (params) => (dbs.forget(idOf(params)), {}));
-  add("db.past", (params) => ({ past: dbs.past({ id: orNull(fields(params).id), text: textOf(fields(params).text) }) }));
+  add("db.past", (params) => dbs.past({ id: orNull(fields(params).id), text: textOf(fields(params).text), before: orNull(fields(params).before) }));
+  add("db.pastSql", (params) => ({ sql: dbs.pastSql(idOf(params)) }));
   add("db.ask", (params) => dbs.talks.start({ ...at(params), talk: textOf(fields(params).talk, 100), text: textOf(fields(params).text, 10_000), sql: orNull(fields(params).sql, 200_000), error: orNull(fields(params).error, 20_000) }));
   add("db.askWait", (params) => dbs.talks.wait(textOf(fields(params).askId), numberOf(fields(params).version)));
   add("db.askStop", (params) => (dbs.talks.stop(textOf(fields(params).askId)), {}));

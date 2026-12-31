@@ -7,6 +7,7 @@ import type { Ask, Jobs } from "../jobs/jobs.ts";
 import type { Job } from "../jobs/types.ts";
 import { AppError } from "../lib/errors.ts";
 import { KeyedLock } from "../lib/keyedLock.ts";
+import { readOnce } from "../lib/once.ts";
 import { quote } from "../lib/quote.ts";
 import type { RepoName } from "../../../shared/work.ts";
 import { HERE, RepoAges, type Since, sinceOf } from "./age.ts";
@@ -32,14 +33,14 @@ export class RepoUpdates {
 
   async state(): Promise<RepoState> {
     const { map, folderOf: here, notes } = this.deps;
-    const { repos } = map.whole();
+    const repos = readOnce(() => map.whole().repos.map((r) => ({ ...r, here: here(r.name) })));
     const updates = repos.flatMap((r) => {
       const job = this.last(r.name);
       // Merged and in the user's folder: the pages are from there now.
       const done = job?.result && r.readFrom && same(r.readFrom.commit, job.result.to);
       return !job || done ? [] : [{ name: r.name, job }];
     });
-    return { ages: await this.ages.of(repos.map((r) => ({ ...r, here: here(r.name) }))), updates, waiting: notes.waiting() };
+    return { ages: await this.ages.of(repos), updates, waiting: notes.waiting() };
   }
 
   private last(name: string): Job<null, RepoUpdate> | null {

@@ -73,6 +73,16 @@ export function registerPullMethods(registry: MethodRegistry, pull: ChatPull): v
   registry.register("pull.putAway", (p) => pull.putAway(id(fields(p).threadId)));
 
   registry.register("pull.list", (p) => pull.others.list(id(fields(p).threadId), repo(p), true));
+  registry.register("pull.more", (p) => {
+    const { threadId, state = "open", find, after } = fields(p);
+    if (state !== "open" && state !== "merged" && state !== "closed") throw reload();
+    return pull.others.more(id(threadId), repo(p), { state, find: free(find, 200).trim(), after: after === null ? null : textOf(after, 4_000) }, true);
+  });
+  registry.register("pull.branches", (p) => {
+    const { threadId, find, most } = fields(p);
+    if (typeof most !== "number" || !Number.isInteger(most) || most < 1) throw reload();
+    return pull.others.branches(id(threadId), repo(p), free(find, 200), most);
+  });
   registry.register("pull.one", (p) => pull.one(id(fields(p).threadId), repo(p), numberOf(p), true));
   registry.register("pull.from", (p) => pull.others.from(id(fields(p).threadId), repo(p), branch(fields(p).branch), fields(p).base ? branch(fields(p).base) : null));
   registry.register("pull.openFrom", (p) => {
@@ -81,7 +91,7 @@ export function registerPullMethods(registry: MethodRegistry, pull: ChatPull): v
   });
   registry.register("pull.write", (p) => pull.others.write(id(fields(p).threadId), repo(p), { branch: branch(fields(p).branch), base: branch(fields(p).base), commandId: id(fields(p).commandId) }));
   registry.register("pull.written", (p) => pull.others.written(id(fields(p).threadId), repo(p), branch(fields(p).branch)));
-  registry.register("pull.commits", (p) => pull.others.commits(...within(p)));
+  registry.register("pull.commits", (p) => pull.others.commits(...within(p), fields(p).before === undefined ? null : textOf(fields(p).before, 1_000)));
   registry.register("pull.revisions", (p) => pull.others.revisions(...within(p)));
   registry.register("pull.changes", (p) => pull.others.changes(...within(p), partOf(fields(p).part)));
   registry.register("pull.file", (p) => pull.others.file(...within(p), partOf(fields(p).part), textOf(fields(p).path, 4_000), fields(p).whole === true));

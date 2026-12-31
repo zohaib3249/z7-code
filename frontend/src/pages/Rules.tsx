@@ -3,8 +3,9 @@ import type { RuleRef, RuleRow } from "../../../shared/protocol.ts";
 import { ruleHref, rulesBase, whenText } from "../logic/ruleForm.ts";
 import { HREF } from "../logic/route.ts";
 import type { WsClient } from "../rpc/socket.ts";
-import { Blank, ButtonLink, ErrorText } from "../ui/bits.tsx";
+import { Blank, Bones, ButtonLink, ErrorText } from "../ui/bits.tsx";
 import { goTo, useAnswer } from "../ui/hooks.ts";
+import { useSearched } from "../ui/long.tsx";
 import { FIRST_PAGES, FirstPages, NoPagesYet } from "../ui/skills/FirstPages.tsx";
 import { Columns, Group, NO_REPO, Pick, RepoTitle, SkillsFrame, useSkillsRepo } from "../ui/skills/frame.tsx";
 import { NewRule, RuleEditor } from "../ui/skills/RuleEditor.tsx";
@@ -37,8 +38,12 @@ export function Rules({ client, rest }: { client: WsClient; rest: string[] }) {
     list.refresh();
     goTo(href);
   };
+  const at = (list: readonly RuleRow[]) => list.findIndex((r) => shown?.place === r.place && shown.path === r.path) + 1;
+  const words = (r: RuleRow) => `${r.title} ${r.path}`;
+  const wide = of("computer", "team");
   const team = of("teamRepo");
   const own = of("repo");
+  const [wides, owns, teams] = [useSearched(wide, words, "Search these rules", base, at(wide)), useSearched(own, words, "Search these rules", base, at(own)), useSearched(team, words, "Search these rules", base, at(team))];
   const helpers = (agents ?? []).filter((a) => a.place === "repo");
   const also = of("also");
 
@@ -65,26 +70,30 @@ export function Rules({ client, rest }: { client: WsClient; rest: string[] }) {
               <div className="px-3 empty:hidden">
                 <ErrorText>{list.error}</ErrorText>
               </div>
-              {!list.data && !list.error && <p className="px-3 text-quiet">Loading…</p>}
+              {!list.data && !list.error && <Bones lines={8} className="px-3" />}
               <div className="md:hidden">
                 <Pick href={`${base}/${WRITER}`} title="Rule writer" about="Say what agents should do differently" on={false} />
               </div>
               {list.data && (
                 <Group title="Global, every repo">
-                  {of("computer", "team").map((r) => row(r, r.title))}
-                  {of("computer", "team").length === 0 && <p className="px-3 py-1 text-sm text-quiet">None yet</p>}
+                  <div className="px-3 pb-2 empty:hidden">{wides.find}</div>
+                  {wides.shown.map((r) => row(r, r.title))}
+                  {wides.more}
+                  {wide.length === 0 && <p className="px-3 py-1 text-sm text-quiet">None yet</p>}
                 </Group>
               )}
               {list.data && projectId !== null && (
                 <Group title={<RepoTitle tab="rules" repo={repo} />}>
-                  {own.map((r) => row(r, r.path))}
+                  <div className="px-3 pb-2 empty:hidden">{owns.find}</div>
+                  {owns.shown.map((r) => row(r, r.path))}
+                  {owns.more}
                   {helpers.map((a) => (
                     <Pick key={a.name} href={`${HREF.agents}/${encodeURIComponent(projectId)}/repo/${encodeURIComponent(a.name)}`} title={`agents/${a.name}`} about="An agent" on={false} />
                   ))}
                   {own.length + helpers.length === 0 && <p className="px-3 py-1 text-sm text-quiet">None in its .code folder yet</p>}
                 </Group>
               )}
-              {team.length > 0 && <Group title={`${repo.name}, from the skills repo`}>{team.map((r) => row(r, r.path))}</Group>}
+              {team.length > 0 && <Group title={`${repo.name}, from the skills repo`}><div className="px-3 pb-2 empty:hidden">{teams.find}</div>{teams.shown.map((r) => row(r, r.path))}{teams.more}</Group>}
               <NoPagesYet client={client} repo={repo} />
               {also.length > 0 && <Group title="Also read">{also.map((r) => row(r, r.path))}</Group>}
             </>

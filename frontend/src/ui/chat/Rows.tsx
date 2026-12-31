@@ -153,7 +153,7 @@ export function Rows({ client, rows, data, connected, clone, takeBack, onOpenCha
       case "question":
         return <QuestionCard key={r.key} client={client} item={r.item} connected={connected} />;
       case "changes":
-        return <Changed key={r.key} client={client} run={r.run} files={r.files} card={r.card} connected={connected} onOpen={onOpenChanges} />;
+        return <Changed key={r.key} client={client} run={r.run} files={r.files} card={r.card === "coming" && !data.rest ? null : r.card} connected={connected} onOpen={onOpenChanges} />;
       case "until":
         return (
           <p key={r.key} className="flex items-center gap-3 text-xs text-quiet before:flex-1 before:border-t before:border-line after:flex-1 after:border-t after:border-line">
@@ -420,14 +420,34 @@ const Work = memo(
         }
         mark={now ? <Mark step={now} /> : refused > 0 ? <span className="shrink-0 text-sm text-bad">{refused === 1 ? "1 not allowed" : `${refused} not allowed`}</span> : undefined}
       >
-        {() => steps.map((s) => <StepLine key={s.item.id} step={s} />)}
+        {() => <StepLines steps={steps} />}
       </Fold>
     );
   },
   (a, b) => a.steps.length === b.steps.length && a.steps.every((s, i) => s.item === b.steps[i]!.item && s.asked === b.steps[i]!.asked),
 );
 
-function StepLine({ step }: { step: Step }) {
+/** So many of the steps are drawn at first, and with each press. */
+const STEPS = 200;
+/** The newest ones; those before them on a press. */
+function StepLines({ steps }: { steps: readonly Step[] }) {
+  // Counted from the start, so nothing goes away above while new ones come.
+  const [first, setFirst] = useState(() => (steps.length > STEPS * 1.5 ? steps.length - STEPS : 0));
+  return (
+    <>
+      {first > 0 && (
+        <Button look="quiet" className="self-start px-2!" onClick={() => setFirst(Math.max(0, first - STEPS))}>
+          Show {first > STEPS ? `${STEPS} of ${first.toLocaleString("en")}` : first} earlier {first === 1 ? "step" : "steps"}
+        </Button>
+      )}
+      {steps.slice(first).map((s) => (
+        <StepLine key={s.item.id} step={s} />
+      ))}
+    </>
+  );
+}
+
+const StepLine = memo(function StepLine({ step }: { step: Step }) {
   const { item } = step;
   if (item.type === "assistant_message") return <Reply text={item.text ?? ""} />;
   if (item.type === "subagent") return <Helper item={item as Item<HelperPayload>} steps={[]} />;
@@ -449,7 +469,7 @@ function StepLine({ step }: { step: Step }) {
       {outcome?.bad && <p className="pb-1 pl-[22px] text-xs text-bad [overflow-wrap:anywhere]">{outcome.text}</p>}
     </div>
   );
-}
+}, (a, b) => a.step.item === b.step.item && a.step.asked === b.step.asked);
 
 /** The file a step is about, in the editor. */
 function OpenStep({ item }: { item: Item }) {
@@ -528,9 +548,7 @@ function Helper({ item, steps }: { item: Item<HelperPayload>; steps: readonly St
             {prompt !== "" && (
               <Fold title={woken ? "What the main agent wrote to it" : "What it was asked"}>{() => <Reply text={prompt} />}</Fold>
             )}
-            {steps.map((s) => (
-              <StepLine key={s.item.id} step={s} />
-            ))}
+            <StepLines steps={steps} />
             {steps.length === 0 && running && <p className="text-quiet">It has not done anything yet.</p>}
             {result && (
               <div>

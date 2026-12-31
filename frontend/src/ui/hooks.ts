@@ -2,6 +2,7 @@ import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, 
 import type { ChangedWhat, MethodName, MethodParams, MethodResult, Project, RepoSettingsView } from "../../../shared/protocol.ts";
 import { Action, type ActionState } from "../logic/action.ts";
 import { Answers as Memory } from "../logic/answers.ts";
+import { Asker, chatOf, isAbout, type OnWay, sameOnWay } from "../logic/asking.ts";
 import { plainError } from "../logic/errors.ts";
 import { readRoute, type Route } from "../logic/route.ts";
 import { pastText } from "../logic/sidebar.ts";
@@ -153,17 +154,17 @@ export function useOnce() {
 }
 
 /** These show their last answer at once also when it may be old, while a new one is asked for; all others only when nothing changed since. Never for what is filled in or confirmed from it. */
-const AGAIN: ReadonlySet<MethodName> = new Set<MethodName>(["agents.list", "agreed.get", "artifacts.list", "artifacts.writing", "auto.get", "automations.needs", "changes.file", "changes.get", "checklist.counts", "checklist.get", "clone.get", "code.commitFiles", "code.log", "code.review", "code.reviewFile", "code.state", "comments.list", "helpers.get", "helpers.list", "inbox.feed", "later.list", "limits.chat", "limits.get", "memory.ofChat", "plans.get", "preview.has", "providers.list", "pull.changes", "pull.commits", "pull.file", "pull.get", "pull.list", "pull.one", "pull.revisions", "repos.list", "reviews.file", "terminal.list", "thread.context", "thread.has", "thread.money", "thread.usage", "ticket.chats", "ticket.of", "tools.calls", "workflows.get", "workflows.run", "workflows.runs"]);
+const AGAIN: ReadonlySet<MethodName> = new Set<MethodName>(["agents.list", "agreed.get", "artifacts.list", "artifacts.writing", "auto.get", "automations.began", "automations.list", "automations.needs", "backups.get", "branches.list", "changes.file", "changes.get", "checklist.counts", "checklist.get", "clone.get", "code.commitFiles", "code.log", "code.review", "code.reviewFile", "code.state", "comments.list", "computer.get", "copies.list", "db.about", "db.databases", "db.logins", "docker.agents", "extensions.list", "guardrails.list", "guardrails.stopped", "helpers.get", "helpers.items", "helpers.list", "inbox.feed", "jira.ticket", "later.list", "limits.chat", "limits.get", "mac.apps", "memory.all", "memory.ofChat", "memory.places", "plans.get", "plugins.list", "preview.has", "programs.list", "providers.list", "pull.changes", "pull.commits", "pull.file", "pull.get", "pull.list", "pull.more", "pull.one", "pull.revisions", "repos.list", "repos.map", "repos.state", "reviews.file", "rules.list", "servers.commands", "servers.list", "sessions.list", "skills.list", "skillsRepo.look", "terminal.list", "thread.context", "thread.has", "thread.money", "thread.usage", "ticket.chats", "ticket.of", "tools.calls", "workflows.get", "workflows.run", "workflows.runs"]);
 const answers = new Memory();
 const heard = new WeakSet<WsClient>();
 /** From the first question on, also for answers no page shows right now. */
 function hear(client: WsClient): void {
   if (heard.has(client)) return;
   heard.add(client);
-  client.onChanged((what) => answers.changed(what));
+  client.onChanged((what, chats) => answers.changed(what, chats));
 }
 /** The left list, and what stands beside a chat, are drawn from these too: this device keeps the last ones. */
-const LASTING: ReadonlySet<MethodName> = new Set<MethodName>(["auto.get", "checklist.counts", "helpers.list", "pull.get", "repos.list", "thread.has", "ticket.chats", "pull.list", "inbox.feed", "agents.list", "providers.list", "changes.get", "plans.get"]);
+const LASTING: ReadonlySet<MethodName> = new Set<MethodName>(["auto.get", "checklist.counts", "helpers.list", "pull.get", "repos.list", "thread.has", "ticket.chats", "pull.list", "inbox.feed", "agents.list", "providers.list", "changes.get", "plans.get", "automations.began", "automations.needs", "memory.places", "rules.list", "repos.map"]);
 export function lastAnswer<M extends MethodName>(method: M, params: MethodParams<M> | null): MethodResult<M> | undefined {
   const key = JSON.stringify([method, params]);
   if (!answers.has(key) && LASTING.has(method)) {
@@ -173,10 +174,45 @@ export function lastAnswer<M extends MethodName>(method: M, params: MethodParams
   return answers.get(key, AGAIN.has(method)) as MethodResult<M> | undefined;
 }
 
+/** False = this part of the page is there, but something else stands in front of it: it asks for nothing that changes meanwhile. */
+export const Seen = createContext(true);
+/** Told about also while another window is in front: from these come the notices. */
+const UNSEEN: ReadonlySet<MethodName> = new Set<MethodName>(["notices.list"]);
+const inFront = () => document.visibilityState === "visible";
+const onWay = new WeakMap<WsClient, ReturnType<typeof sameOnWay>>();
+/** `own` = see `Asker`. */
+function askFor<M extends MethodName>(client: WsClient, method: M, params: MethodParams<M>, topics: readonly ChangedWhat[], own: boolean): OnWay<MethodResult<M>> {
+  hear(client);
+  const same = onWay.get(client) ?? sameOnWay();
+  onWay.set(client, same);
+  return same(JSON.stringify([method, params, topics]), answers.mark(topics, chatOf(params)), own, () => client.request(method, params));
+}
+/** Tells a question when it is to be asked again. Returns how to stop. */
+function keepAsking(client: WsClient, asker: Asker, topics: readonly ChangedWhat[], chat: string | null): () => void {
+  const back = () => asker.back();
+  const off = client.onChanged((what, chats) => isAbout(what, chats, topics, chat) && asker.changed());
+  window.addEventListener("focus", back);
+  return () => {
+    asker.stop();
+    off();
+    window.removeEventListener("focus", back);
+  };
+}
+/** Calls `tell` now and whenever somebody can see this, or no longer. `back` = the page came to the front again. */
+export function useSeen(tell: (seen: boolean, back: boolean) => void, always = false): void {
+  const here = use(Seen);
+  useEffect(() => {
+    const look = (e?: Event) => tell(always || (here && inFront()), e !== undefined && inFront());
+    look();
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, [here, tell, always]);
+}
+
 /**
  * An answer from the server that is kept fresh: asked again when one of `about` changes, after a lost
- * connection and when the user comes back to the page. The old answer stays while a new one is on its way.
- * `params` null = nothing to ask yet.
+ * connection and when the user comes back to the page; when and how often, see `Asker`. The old answer stays while a new
+ * one is on its way. `params` null = nothing to ask yet. `refresh` = the user did something: it asks at once.
  */
 export function useAnswer<M extends MethodName>(client: WsClient, method: M, params: MethodParams<M> | null, about: readonly ChangedWhat[]): { data: MethodResult<M> | null; error: string | null; refresh: () => void } {
   const key = JSON.stringify([method, params, about]);
@@ -184,37 +220,49 @@ export function useAnswer<M extends MethodName>(client: WsClient, method: M, par
   const latest = useRef(0);
   /** The newest question that was answered. A later one may still be on its way: with a slow answer, one always is. */
   const answered = useRef(0);
+  const asker = useRef<Asker | null>(null);
+  const seen = useRef(true);
   const connected = useConnection(client) === "open";
-  const refresh = useCallback(() => {
-    const [m, p, topics] = JSON.parse(key) as [M, MethodParams<M> | null, ChangedWhat[]];
-    if (p === null) return;
-    const mine = ++latest.current;
-    hear(client);
-    const mark = answers.mark(topics);
-    client.request(m, p).then(
-      (data) => {
-        if (mine <= answered.current) return;
-        answered.current = mine;
-        const at = JSON.stringify([m, p]);
-        if (topics.length > 0 || AGAIN.has(m)) answers.keep(at, data, topics, mark);
-        if (LASTING.has(m)) kept.saveAnswer(at, data);
-        setState({ data, error: null });
-      },
-      (err: unknown) => mine === latest.current && setState((s) => ({ data: s.data, error: plainError(err) })),
-    );
-  }, [client, key]);
+  const refresh = useCallback(() => asker.current?.now(), []);
   useEffect(() => {
-    if (!connected) return;
-    refresh();
-    const topics = (JSON.parse(key) as [M, unknown, ChangedWhat[]])[2];
-    const off = client.onChanged((what) => what !== null && topics.includes(what) && refresh());
-    window.addEventListener("focus", refresh);
+    const [m, p, topics] = JSON.parse(key) as [M, MethodParams<M> | null, ChangedWhat[]];
+    if (!connected || p === null) return;
+    const mine = (asker.current = new Asker((own) => {
+      const mine = ++latest.current;
+      const { mark, answer } = askFor(client, m, p, topics, own);
+      return answer.then(
+        (data) => {
+          if (mine <= answered.current) return true;
+          answered.current = mine;
+          const at = JSON.stringify([m, p]);
+          if (topics.length > 0 || AGAIN.has(m)) answers.keep(at, data, topics, mark, chatOf(p));
+          if (LASTING.has(m)) kept.saveAnswer(at, data);
+          setState({ data, error: null });
+          return true;
+        },
+        (err: unknown) => {
+          if (mine === latest.current) setState((s) => ({ data: s.data, error: plainError(err) }));
+          return false;
+        },
+      );
+    }));
+    mine.see(seen.current);
+    mine.now();
+    const stop = keepAsking(client, mine, topics, chatOf(p));
     return () => {
       answered.current = ++latest.current;
-      off();
-      window.removeEventListener("focus", refresh);
+      stop();
+      asker.current = null;
     };
-  }, [client, key, connected, refresh]);
+  }, [client, key, connected]);
+  useSeen(
+    useCallback((is: boolean, back: boolean) => {
+      seen.current = is;
+      asker.current?.see(is);
+      if (back) asker.current?.back();
+    }, []),
+    UNSEEN.has(method),
+  );
   return { ...state, refresh };
 }
 
@@ -227,36 +275,55 @@ export function useAnswers<M extends "code.review" | "changes.get" | "comments.l
   const [of, setOf] = useState<Answers<MethodResult<M>>>(() => Object.fromEntries(threadIds.flatMap((id) => (answers.has(keyOf(id)) ? [[id, { data: answers.get(keyOf(id), true) as MethodResult<M>, error: null }]] : []))));
   const latest = useRef(new Map<string, number>());
   const answered = useRef(new Map<string, number>());
+  const askers = useRef(new Map<string, Asker>());
+  const seen = useRef(true);
   const connected = useConnection(client) === "open";
   const refresh = useCallback((only?: string) => {
-    for (const threadId of only === undefined ? ids.split(" ").filter(Boolean) : [only]) {
-      const mine = (latest.current.get(threadId) ?? 0) + 1;
-      latest.current.set(threadId, mine);
-      const put = (next: (was: { data: MethodResult<M> | null; error: string | null }) => { data: MethodResult<M> | null; error: string | null }) => setOf((s) => ({ ...s, [threadId]: next(s[threadId] ?? { data: null, error: null }) }));
-      client.request(method, { threadId } as MethodParams<M>).then(
-        (data) => {
-          if (mine <= (answered.current.get(threadId) ?? 0)) return;
-          answered.current.set(threadId, mine);
-          answers.keep(keyOf(threadId), data, [], "");
-          put(() => ({ data, error: null }));
-        },
-        (err: unknown) => mine === latest.current.get(threadId) && put(({ data }) => ({ data, error: plainError(err) })),
-      );
-    }
-  }, [client, method, ids, keyOf]);
+    for (const [id, asker] of askers.current) if (only === undefined || only === id) asker.now();
+  }, []);
   useEffect(() => {
     if (!connected) return;
-    const all = () => refresh();
-    all();
-    const off = client.onChanged((what) => what !== null && topics.split(" ").includes(what) && all());
-    window.addEventListener("focus", all);
-    const [asked, had] = [latest.current, answered.current];
+    const about = topics.split(" ").filter(Boolean) as ChangedWhat[];
+    const stops = ids.split(" ").filter(Boolean).map((threadId) => {
+      const asker = new Asker((own) => {
+        const mine = (latest.current.get(threadId) ?? 0) + 1;
+        latest.current.set(threadId, mine);
+        const put = (next: (was: { data: MethodResult<M> | null; error: string | null }) => { data: MethodResult<M> | null; error: string | null }) => setOf((s) => ({ ...s, [threadId]: next(s[threadId] ?? { data: null, error: null }) }));
+        return askFor(client, method, { threadId } as MethodParams<M>, about, own).answer.then(
+          (data) => {
+            if (mine <= (answered.current.get(threadId) ?? 0)) return true;
+            answered.current.set(threadId, mine);
+            answers.keep(keyOf(threadId), data, [], "");
+            put(() => ({ data, error: null }));
+            return true;
+          },
+          (err: unknown) => {
+            if (mine === latest.current.get(threadId)) put(({ data }) => ({ data, error: plainError(err) }));
+            return false;
+          },
+        );
+      });
+      askers.current.set(threadId, asker);
+      asker.see(seen.current);
+      asker.now();
+      return keepAsking(client, asker, about, threadId);
+    });
+    const [all, asked, had] = [askers.current, latest.current, answered.current];
     return () => {
       for (const [id, n] of asked) (asked.set(id, n + 1), had.set(id, n + 1));
-      off();
-      window.removeEventListener("focus", all);
+      for (const stop of stops) stop();
+      all.clear();
     };
-  }, [client, connected, refresh, topics]);
+  }, [client, connected, method, ids, keyOf, topics]);
+  useSeen(
+    useCallback((is: boolean, back: boolean) => {
+      seen.current = is;
+      for (const asker of askers.current.values()) {
+        asker.see(is);
+        if (back) asker.back();
+      }
+    }, []),
+  );
   return { of, refresh };
 }
 
@@ -276,8 +343,13 @@ export function useWidth(el: HTMLElement | null): number {
 export function useNow(ms = 30_000): number {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(timer);
+    const tick = () => !document.hidden && setNow(Date.now());
+    const timer = setInterval(tick, ms);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [ms]);
   return now;
 }

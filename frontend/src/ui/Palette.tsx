@@ -8,6 +8,7 @@ import { goTo, useNow } from "./hooks.ts";
 import { Icon } from "./icons.tsx";
 
 const WAIT_MS = 180;
+const NONE: readonly MessageHit[] = [];
 
 /** Every chat, page, setting and place to start, from the keyboard. */
 export function Palette({ client, data, places, here, onOpenRepo, onClose }: { client: WsClient; data: ShellSnapshot; places: readonly Choice[]; here: string | null; onOpenRepo: () => void; onClose: () => void }) {
@@ -21,7 +22,8 @@ export function Palette({ client, data, places, here, onOpenRepo, onClose }: { c
     const all = tree(data.projects, data.threads, null, null);
     return [...cards(all, false), ...cards(all, true)];
   }, [data]);
-  const groups = goTos({ words, chats, places, said, now, here });
+  // Not with every step of the arrows or the pointer.
+  const groups = useMemo(() => goTos({ words, chats, places, said, now, here }), [words, chats, places, said, now, here]);
   const rows = groups.flatMap((g) => g.rows);
   const on = Math.min(at, rows.length - 1);
   useEffect(() => {
@@ -101,5 +103,5 @@ function useSaid(client: WsClient, words: string): readonly MessageHit[] {
       clearTimeout(timer);
     };
   }, [client, asked]);
-  return asked.length >= 3 && found.words === asked ? found.hits : [];
+  return asked.length >= 3 && found.words === asked ? found.hits : NONE;
 }

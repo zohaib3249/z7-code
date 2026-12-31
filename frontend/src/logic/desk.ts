@@ -1,6 +1,7 @@
 import type { FileChanges, TextChange } from "../../../shared/language.ts";
 import type { LineEnds, OpenedFile } from "../../../shared/protocol.ts";
 import type { WsClient } from "../rpc/socket.ts";
+import { isAbout } from "./asking.ts";
 import type { Draft, Drafts } from "./drafts.ts";
 import { plainError } from "./errors.ts";
 import { applied } from "./language.ts";
@@ -20,6 +21,8 @@ export interface Doc {
   path: string;
   /** Null = on its way. */
   view: OpenedFile | null;
+  /** Its text, as long as the editor is still on its way. */
+  early: string | null;
   error: string | null;
   unsaved: boolean;
   /** `waiting` = as soon as the server is back. */
@@ -77,7 +80,7 @@ export interface DeskDeps {
 }
 
 const EMPTY: Group = { tabs: [], active: null, glance: null };
-const NEW: Omit<Doc, "path"> = { view: null, error: null, unsaved: false, saving: "no", gone: false, theirs: null, notKept: false };
+const NEW: Omit<Doc, "path"> = { view: null, early: null, error: null, unsaved: false, saving: "no", gone: false, theirs: null, notKept: false };
 
 /** The open files of a chat: what is on the disk, what the user wrote, and how the two come together. Nobody's text is ever dropped without a word. */
 export class Desk {
@@ -113,7 +116,7 @@ export class Desk {
     const { client } = this.deps;
     this.channel = this.deps.channel();
     this.offs.push(
-      client.onChanged((what) => what === "files" && this.check()),
+      client.onChanged((what, chats) => isAbout(what, chats, ["files"], this.deps.threadId) && this.check()),
       client.onStatus(() => client.status === "open" && this.back()),
     );
     this.channel.listen((news) => this.heard(news));
@@ -417,12 +420,16 @@ export class Desk {
     }
     const draft = (await this.kept).get(path);
     if (view.state === "text" || draft) {
+      const early = draft?.text ?? (view.state === "text" ? view.text : null);
+      const show = setTimeout(() => this.loads.get(path) === mine && this.state.docs.get(path)?.view === null && this.patch(path, { early }));
       try {
         await this.deps.ready?.();
       } catch (err) {
         console.error("no editor", err);
-        if (this.loads.get(path) === mine) this.patch(path, { error: "The editor could not be loaded. Check that Z7 Code is still running, then reload the page." });
+        if (this.loads.get(path) === mine) this.patch(path, { early: null, error: "The editor could not be loaded. Check that Z7 Code is still running, then reload the page." });
         return;
+      } finally {
+        clearTimeout(show);
       }
     }
     if (this.loads.get(path) !== mine || !this.state.docs.has(path)) return;
@@ -434,28 +441,28 @@ export class Desk {
           this.make(path, draft!.text);
         }
         const before = this.state.docs.get(path)!.view;
-        return this.patch(path, { view: before?.state === "text" ? before : { state: "text", text: "", version: "", sizeBytes: 0, older: false, ends: "lf", readOnly: null, secret: false }, gone: true, unsaved: this.state.docs.get(path)!.unsaved || !ours, error: null });
+        return this.patch(path, { early: null, view: before?.state === "text" ? before : { state: "text", text: "", version: "", sizeBytes: 0, older: false, ends: "lf", readOnly: null, secret: false }, gone: true, unsaved: this.state.docs.get(path)!.unsaved || !ours, error: null });
       }
       // It is something else now. Text of ours stays where it is until it is saved elsewhere or dropped.
       if (this.state.docs.get(path)!.unsaved) return this.patch(path, { error: "This is no longer a text file. Your text is still here: copy it to keep it." });
       this.buffers.get(path)?.close();
       this.buffers.delete(path);
-      return this.patch(path, { view, error: null, gone: false });
+      return this.patch(path, { view, early: null, error: null, gone: false });
     }
     if (!ours) {
       if (draft) {
         this.make(path, draft.text);
         this.bases.set(path, draft.base === view.version ? { version: view.version, text: view.text } : { version: draft.base, text: null });
-        this.patch(path, { view, error: null, gone: false, unsaved: true });
+        this.patch(path, { view, early: null, error: null, gone: false, unsaved: true });
         if (draft.base !== view.version) this.meet(path, view.text, view.version);
         else this.settle(path);
         return;
       }
       this.make(path, view.text);
       this.bases.set(path, { version: view.version, text: view.text });
-      return this.patch(path, { view, error: null, gone: false });
+      return this.patch(path, { view, early: null, error: null, gone: false });
     }
-    this.patch(path, { view, error: null, gone: false });
+    this.patch(path, { view, early: null, error: null, gone: false });
     this.meet(path, view.text, view.version);
   }
 

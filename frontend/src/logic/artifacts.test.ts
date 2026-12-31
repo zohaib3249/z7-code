@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ArtifactRow } from "../../../shared/protocol.ts";
-import { artifactHref, endingOf, fileNameOf, filtered, firstPart, lineIn, madeBy, numberIn, readCsv, readInside, svgAddress, tableRows, turned, withFiles } from "./artifacts.ts";
+import { artifactHref, endingOf, fileNameOf, filtered, firstPart, grown, lastPart, lineIn, madeBy, numberIn, readCsv, readInside, svgAddress, tableRows, turned, withFiles } from "./artifacts.ts";
 
 const id = "0b2f7c1e-1111-4222-8333-444455556666";
 
@@ -79,4 +79,12 @@ test("only a flow from left to right can be turned", () => {
   assert.equal(turned("%% orders\ngraph RL\n A-->B"), "%% orders\ngraph TB\n A-->B");
   assert.equal(turned("flowchart TD\n  A[LR]-->B"), null);
   assert.equal(turned("sequenceDiagram\n  A->>B: flowchart LR"), null);
+});
+
+test("while it is written: what is new goes behind, and only the end of a long one is shown", () => {
+  assert.deepEqual(grown({ turn: 1, text: "One " }, { turn: 1, from: 4, text: "two" }), { turn: 1, text: "One two" });
+  assert.deepEqual(grown({ turn: 1, text: "sk-1" }, { turn: 2, from: 0, text: "[taken out]" }), { turn: 2, text: "[taken out]" });
+  assert.equal(lastPart("short", 10), "short");
+  assert.equal(lastPart("# One\n\nold words\n\nnew", 12), "new");
+  assert.equal(lastPart("```js\na\n\nbbbbb", 8), "```\nbbbbb");
 });

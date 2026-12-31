@@ -4,6 +4,7 @@ import { plainError } from "../logic/errors.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { Button, Dialog, ErrorText, TextField } from "./bits.tsx";
 import { useAction } from "./hooks.ts";
+import { useScrolled } from "./long.tsx";
 
 interface BrowserProps {
   client: WsClient;
@@ -24,6 +25,7 @@ export function FolderBrowser({ client, label = "Folder", hint, start = null, di
   const [path, setPath] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const drawn = useScrolled(list?.folders.length ?? 0, list?.path);
   const latest = useRef(0);
   const at = useRef(onAt);
   at.current = onAt;
@@ -74,7 +76,7 @@ export function FolderBrowser({ client, label = "Folder", hint, start = null, di
           </Button>
         </form>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-2" aria-busy={loading}>
+      <div key={list?.path} onScroll={drawn.onScroll} className="min-h-0 flex-1 overflow-y-auto p-2" aria-busy={loading}>
         {error && (
           <div className="p-2">
             <ErrorText>{error}</ErrorText>
@@ -83,7 +85,7 @@ export function FolderBrowser({ client, label = "Folder", hint, start = null, di
         {!list && !error && <p className="p-2 text-quiet">Loading…</p>}
         {list?.folders.length === 0 && <p className="p-2 text-quiet">There are no folders in here.</p>}
         <ul>
-          {list?.folders.map((f) => (
+          {list?.folders.slice(0, drawn.most).map((f) => (
             <li key={f.path} className="flex items-center gap-2 rounded-md hover:bg-raised">
               <button type="button" disabled={disabled} onClick={() => void go(f.path)} className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left">
                 {f.name}

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FlowJob, FlowLine, FlowStep } from "../../../../shared/workflows.ts";
 import { plainError } from "../../logic/errors.ts";
-import { grouped, isGoing, isOpenStep, lasted, type Shown } from "../../logic/workflows.ts";
+import { addLines, grouped, isGoing, isOpenStep, lasted, type Shown } from "../../logic/workflows.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { ErrorText } from "../bits.tsx";
 import { useNow } from "../hooks.ts";
@@ -9,7 +9,7 @@ import { Icon } from "../icons.tsx";
 import { FlowSign } from "./Parts.tsx";
 
 const ASK_MS = 700;
-/** So many of a step are drawn before the user asks for all. */
+/** So many of a step are drawn, the last ones first, and so many more with each press. */
 const MOST = 1_500;
 const LINE: Record<FlowLine["kind"], string> = { out: "", command: "text-accent", group: "", end: "", error: "text-bad", warning: "text-ask", notice: "text-quiet" };
 
@@ -17,6 +17,7 @@ const LINE: Record<FlowLine["kind"], string> = { out: "", command: "text-accent"
 function useLog(client: WsClient, id: string, job: string, going: boolean): { of: ReadonlyMap<number, readonly FlowLine[]>; error: string | null } {
   const [state, setState] = useState<{ of: ReadonlyMap<number, readonly FlowLine[]>; error: string | null }>({ of: new Map(), error: null });
   const next = useRef(0);
+  const all = useRef(new Map<number, FlowLine[]>());
   useEffect(() => {
     let off = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -28,14 +29,10 @@ function useLog(client: WsClient, id: string, job: string, going: boolean): { of
           const got = await client.request("workflows.log", { id, job, from });
           if (off) return;
           next.current = got.next;
-          if (got.lines.length > 0)
-            setState((was) => {
-              const of = new Map(was.of);
-              const fresh = new Map<number, FlowLine[]>();
-              for (const l of got.lines) fresh.set(l.step, [...(fresh.get(l.step) ?? []), l]);
-              for (const [step, lines] of fresh) of.set(step, [...(of.get(step) ?? []), ...lines]);
-              return { of, error: null };
-            });
+          if (got.lines.length > 0) {
+            addLines(all.current, got.lines);
+            setState({ of: all.current, error: null });
+          }
           if (got.next === from) break;
         }
       } catch (err) {
@@ -87,19 +84,37 @@ export function JobLog({ client, id, job }: { client: WsClient; id: string; job:
 }
 
 function Lines({ lines, step }: { lines: readonly FlowLine[]; step: FlowStep }) {
-  const [all, setAll] = useState(false);
-  const cut = all ? 0 : Math.max(0, lines.length - MOST);
+  /** The first that is drawn, as long as not too many come after it. Null = the last ones, moving on while it grows. */
+  const [from, setFrom] = useState<{ line: number; most: number } | null>(null);
+  const cut = Math.max(0, from?.line ?? 0, lines.length - (from?.most ?? MOST));
+  const hold = (line: number) => setFrom({ line, most: lines.length - line + 3 * MOST });
   const box = useRef<HTMLDivElement>(null);
   /** Stays at the end while it grows, unless the user scrolled up. */
-  const atEnd = useRef(step.state === "running" || step.state === "failed");
+  const atEnd = useRef(step.state === "running" || step.state === "failed" || lines.length > MOST);
   useLayoutEffect(() => {
     if (atEnd.current && box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [lines.length]);
+  /** From the bottom: what is read stays where it is when older ones come above it. */
+  const held = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (held.current !== null && box.current) box.current.scrollTop = box.current.scrollHeight - held.current;
+    held.current = null;
+  }, [cut]);
+  const older = () => {
+    held.current = box.current!.scrollHeight - box.current!.scrollTop;
+    atEnd.current = false;
+    hold(Math.max(0, cut - MOST));
+  };
+  const scrolled = (el: HTMLElement) => {
+    atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+    if (!atEnd.current && from === null) hold(cut);
+    else if (atEnd.current && step.state === "running") setFrom(null);
+  };
   return (
-    <div ref={box} onScroll={(e) => (atEnd.current = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 24)} role="log" aria-label={`What “${step.name}” wrote`} aria-live="off" tabIndex={0} className="max-h-[60vh] overflow-y-auto border-t border-line bg-raised py-2 font-mono text-xs leading-5">
+    <div ref={box} onScroll={(e) => scrolled(e.currentTarget)} role="log" aria-label={`What “${step.name}” wrote`} aria-live="off" tabIndex={0} className="max-h-[60vh] overflow-y-auto [overflow-anchor:none] border-t border-line bg-raised py-2 font-mono text-xs leading-5">
       {cut > 0 && (
-        <button type="button" onClick={() => setAll(true)} className="px-4 pb-1 font-sans text-sm text-quiet underline underline-offset-2 hover:text-ink">
-          Show the {cut.toLocaleString("en")} lines before
+        <button type="button" onClick={older} className="px-4 pb-1 font-sans text-sm text-quiet underline underline-offset-2 hover:text-ink">
+          Show older ({cut.toLocaleString("en")} lines)
         </button>
       )}
       <Rows of={grouped(lines.slice(cut))} from={cut} />

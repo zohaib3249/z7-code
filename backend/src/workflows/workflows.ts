@@ -123,8 +123,12 @@ export class Workflows {
   }
 
   runs(projectId: string, { file, branch }: { file?: string | undefined; branch?: string | undefined } = {}): WorkflowMethods["workflows.runs"]["result"] {
-    const all = this.deps.db.prepare("SELECT * FROM workflow_runs WHERE project_id = ? AND (? IS NULL OR file = ?) AND (? IS NULL OR branch = ?) ORDER BY created_at DESC, number DESC").all(projectId, file ?? null, file ?? null, branch ?? null, branch ?? null) as unknown as Row[];
-    return { runs: all.slice(0, SHOWN).map(rowOf), more: Math.max(0, all.length - SHOWN) };
+    const of = "FROM workflow_runs WHERE project_id = ? AND (? IS NULL OR file = ?) AND (? IS NULL OR branch = ?)";
+    const which = [projectId, file ?? null, file ?? null, branch ?? null, branch ?? null];
+    // Without the jobs, which are most of a row.
+    const rows = this.deps.db.prepare(`SELECT id, number, project_id, file, name, event, branch, sha, title, unsaved, by_whom, state, note, created_at, started_at, ended_at ${of} ORDER BY created_at DESC, number DESC LIMIT ${SHOWN}`).all(...which) as unknown as Row[];
+    const { n } = this.deps.db.prepare(`SELECT count(*) AS n ${of}`).get(...which) as { n: number };
+    return { runs: rows.map(rowOf), more: n - rows.length };
   }
 
   private row(id: string): Row {

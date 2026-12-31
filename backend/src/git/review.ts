@@ -5,6 +5,7 @@ import type { ChangedFile, Review, ReviewDiff, ReviewDone, ReviewFile } from "..
 import type { Ask } from "../jobs/jobs.ts";
 import { AppError } from "../lib/errors.ts";
 import type { ExecResult } from "../lib/exec.ts";
+import { Together } from "../lib/together.ts";
 import { isSecretPath } from "../tools/guards.ts";
 import type { Editing } from "../workspace/editing.ts";
 import type { ChatFiles } from "../workspace/files.ts";
@@ -66,12 +67,19 @@ export class Reviews {
   private readonly deps: ReviewDeps;
   private readonly rejected: Rejected[] = [];
   private count = 0;
+  private readonly looks = new Together<Omit<Review, "rejected">>();
 
   constructor(deps: ReviewDeps) {
     this.deps = deps;
   }
 
   async get(threadId: string): Promise<Review> {
+    const now = await this.looks.run(threadId, () => this.look(threadId));
+    const last = this.rejected.findLast((r) => r.threadId === threadId);
+    return { ...now, rejected: last ? { id: last.id, path: last.files[0]!.path, files: last.files.filter((f) => f.before.kind !== "none").length || 1, at: last.at } : null };
+  }
+
+  private async look(threadId: string): Promise<Omit<Review, "rejected">> {
     const root = this.deps.files.folderOf(threadId);
     const [{ files: _, more: _more, ...state }, inner] = await Promise.all([this.deps.commits.state(threadId), innerRepos(root)]);
     const lists = { open: [] as ReviewFile[], accepted: [] as ReviewFile[] };
@@ -82,14 +90,12 @@ export class Reviews {
       seen[rel] = seenOf(accepted);
       for (const [list, its] of [[lists.open, open], [lists.accepted, accepted]] as const) for (const { modes: _m, shas: _s, ...f } of its) list.push({ ...f, path: under(rel, f.path), from: f.from === null ? null : under(rel, f.from) });
     }
-    const last = this.rejected.findLast((r) => r.threadId === threadId);
     return {
       ...state,
       open: lists.open.slice(0, SHOWN),
       accepted: lists.accepted.slice(0, SHOWN),
       more: Math.max(0, lists.open.length - SHOWN) + Math.max(0, lists.accepted.length - SHOWN),
       seen,
-      rejected: last ? { id: last.id, path: last.files[0]!.path, files: last.files.filter((f) => f.before.kind !== "none").length || 1, at: last.at } : null,
     };
   }
 

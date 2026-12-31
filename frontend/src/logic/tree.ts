@@ -1,5 +1,6 @@
 import type { FileRow, FolderView } from "../../../shared/protocol.ts";
 import type { WsClient } from "../rpc/socket.ts";
+import { Asker, isAbout } from "./asking.ts";
 import { plainError } from "./errors.ts";
 
 export const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
@@ -96,6 +97,8 @@ export class FileTree {
   private readonly threadId: string;
   private readonly storage: Pick<Storage, "getItem" | "setItem">;
   private readonly offs: (() => void)[] = [];
+  private asker: Asker | null = null;
+  private seen = true;
 
   constructor(client: Pick<WsClient, "request" | "onChanged" | "onStatus" | "status">, threadId: string, storage: Pick<Storage, "getItem" | "setItem">) {
     this.client = client;
@@ -106,13 +109,16 @@ export class FileTree {
 
   /** Until `stop`. */
   start(): void {
-    this.offs.push(this.client.onChanged((what) => what === "files" && this.refresh()));
+    const asker = (this.asker = new Asker(() => this.loadAll()));
+    asker.see(this.seen);
+    this.offs.push(() => asker.stop(), this.client.onChanged((what, chats) => isAbout(what, chats, ["files"], this.threadId) && asker.changed()));
     this.offs.push(this.client.onStatus(() => this.client.status === "open" && this.refresh()));
     this.refresh();
   }
 
   stop(): void {
     for (const off of this.offs.splice(0)) off();
+    this.asker = null;
   }
 
   getState = (): TreeState => this.state;
@@ -121,10 +127,24 @@ export class FileTree {
     return () => this.listeners.delete(listener);
   };
 
+  /** The user did something. */
   refresh = (): void => {
-    if (this.client.status !== "open") return;
-    for (const folder of ["", ...this.state.open]) void this.load(folder);
+    if (this.asker) this.asker.now();
+    else void this.loadAll();
   };
+
+  /** False = the list is not on the screen: what changes meanwhile is looked up when it is again. */
+  see(seen: boolean): void {
+    this.seen = seen;
+    this.asker?.see(seen);
+  }
+
+  /** The top folder first: the server answers the others from the same list. */
+  private async loadAll(): Promise<boolean> {
+    if (this.client.status !== "open") return false;
+    await Promise.all(["", ...this.state.open].map((folder) => this.load(folder)));
+    return true;
+  }
 
   toggle(folder: string, now = !this.state.open.has(folder)): void {
     if (now === this.state.open.has(folder)) return;

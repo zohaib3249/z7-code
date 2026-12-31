@@ -1,12 +1,31 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { ThreadData } from "../../rpc/threadStore.ts";
 
 const FRAMES = 20;
+/** One from further back, that is only here because it is not finished, is not drawn. */
+const has = (data: ThreadData | null, id: string) => data?.items.some((i) => i.id === id && i.position >= data.from) ?? false;
+
+/** The message that was read last time: loads older ones until it is there. True = it is on its way. */
+export function useBackTo(spot: string | null, data: ThreadData | null, live: boolean, older: () => Promise<void>): boolean {
+  const [over, setOver] = useState(spot === null);
+  const isHere = spot !== null && has(data, spot);
+  const cursor = data === null || !live ? undefined : data.cursor;
+  useEffect(() => {
+    if (over || spot === null || cursor === undefined) return;
+    if (isHere || cursor === null) return setOver(true);
+    let left = false;
+    older().catch(() => left || setOver(true));
+    return () => {
+      left = true;
+    };
+  }, [over, spot, isHere, cursor, older]);
+  return !over && !isHere && cursor !== null;
+}
 
 /** Goes to the message named in the address, once: loads older ones until it is there, brings it to the middle and lights it up for a moment. */
 export function useJump({ to, box, data, older, done }: { to: string | null; box: HTMLElement | null; data: ThreadData | null; older: () => Promise<void>; done: () => void }) {
-  const isHere = to !== null && (data?.items.some((i) => i.id === to) ?? false);
-  const cursor = data === null ? undefined : data.cursor;
+  const isHere = to !== null && has(data, to);
+  const cursor = data === null || data.cut ? undefined : data.cursor;
   useEffect(() => {
     if (to === null || box === null || cursor === undefined) return;
     if (!isHere) {

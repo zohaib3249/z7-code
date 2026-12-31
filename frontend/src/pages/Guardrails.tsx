@@ -1,12 +1,14 @@
-import { useDeferredValue, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { Guardrail, GuardLevel, StoppedAction } from "../../../shared/protocol.ts";
 import { dayText } from "../logic/day.ts";
 import { chatHref, HREF } from "../logic/route.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { FreeNote, useFree } from "../ui/Free.tsx";
 import { settingsHref } from "../logic/settingsPages.ts";
-import { Button, ErrorText, Link, TextField } from "../ui/bits.tsx";
+import { Bones, Button, ErrorText, Link, TextField } from "../ui/bits.tsx";
 import { useAnswer } from "../ui/hooks.ts";
+import { useSearched, useSteps } from "../ui/long.tsx";
+import { useTyped } from "../ui/pages.tsx";
 import { Select } from "../ui/Select.tsx";
 import { Hint, RepoTitle, SkillsFrame, useSkillsRepo } from "../ui/skills/frame.tsx";
 import { GuardDialog } from "../ui/skills/GuardDialog.tsx";
@@ -47,9 +49,20 @@ export function Guardrails({ client, rest }: { client: WsClient; rest: string[] 
       </li>
     );
   };
+  const words = (g: Guardrail) => `${g.title} ${g.note ?? ""} ${g.where ?? ""}`;
+  const parts = {
+    never: useSearched(all.filter((g) => g.level === "never"), words, "Search what is never allowed", projectId ?? ""),
+    ask: useSearched(all.filter((g) => g.level === "ask"), words, "Search what asks you first", projectId ?? ""),
+  };
   const part = (level: GuardLevel) => {
-    const mine = all.filter((g) => g.level === level);
-    return mine.length === 0 ? <li className="py-2.5 text-sm text-quiet">None</li> : mine.map(row);
+    const { find, shown, more } = parts[level];
+    return (
+      <>
+        {find && <li className="py-2.5">{find}</li>}
+        {shown.length === 0 ? <li className="py-2.5 text-sm text-quiet">{find ? "Nothing has these words." : "None"}</li> : shown.map(row)}
+        {more && <li className="py-1.5">{more}</li>}
+      </>
+    );
   };
   return (
     <SkillsFrame
@@ -77,7 +90,7 @@ export function Guardrails({ client, rest }: { client: WsClient; rest: string[] 
             <div className="pt-3 empty:hidden">
               <ErrorText>{list.error}</ErrorText>
             </div>
-            {!list.data && !list.error && <p className="pt-5 text-quiet">Loading…</p>}
+            {!list.data && !list.error && <Bones lines={8} className="px-1 pt-7" />}
             {list.data?.broken && (
               <div role="alert" className="mt-4 rounded-lg border border-ask p-4 [overflow-wrap:anywhere]">
                 <p className="text-ask">The guardrail file of {repo.name} can’t be read, so everything that changes something asks you first.</p>
@@ -133,7 +146,7 @@ function Test({ client, projectId }: { client: WsClient; projectId: string | nul
   const agents = useAnswer(client, "agents.list", { projectId }, ["agents", "settings", "repos"]).data?.agents.filter((a) => a.used && a.pick) ?? [];
   const [picked, setPicked] = useState("");
   const agent = agents.some((a) => a.name === picked) ? picked : "";
-  const action = useDeferredValue(typed.trim());
+  const action = useTyped(typed.trim(), 150);
   return (
     <section aria-label="Test an action" className="flex flex-col gap-3">
       <h2 className="px-1 font-medium">Test an action</h2>
@@ -175,6 +188,7 @@ function Stopped({ client }: { client: WsClient }) {
   const { data, error } = useAnswer(client, "guardrails.stopped", {}, ["guardrails"]);
   const [all, setAll] = useState(false);
   const stopped = data?.stopped ?? [];
+  const list = useSteps(stopped);
   const about = (s: StoppedAction) => [s.repo, dayText(s.at)].filter(Boolean).join(", ") + (s.times > 1 ? `, ${s.times} times` : "");
   return (
     <section aria-label="Stopped this week" className="flex flex-col">
@@ -183,7 +197,7 @@ function Stopped({ client }: { client: WsClient }) {
       {!data && !error && <p className="rows px-4 py-3 text-sm text-quiet">Loading…</p>}
       {data && stopped.length === 0 && <p className="rows px-4 py-3 text-sm text-quiet">Nothing was stopped.</p>}
       <ul className={stopped.length > 0 ? "rows" : ""}>
-        {stopped.slice(0, all ? undefined : 8).map((s) => (
+        {(all ? list.shown : stopped.slice(0, 8)).map((s) => (
           <li key={s.id} className="py-2.5">
             <p className="line-clamp-3 [overflow-wrap:anywhere]">
               {s.agent} tried to {s.words}
@@ -207,6 +221,7 @@ function Stopped({ client }: { client: WsClient }) {
           Show {stopped.length - 8} more
         </Button>
       )}
+      {all && list.more}
     </section>
   );
 }

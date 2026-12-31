@@ -1,4 +1,5 @@
 import type { ToolPayload } from "../../../shared/protocol.ts";
+import { firstPart } from "./artifacts.ts";
 import { visible } from "./tools.ts";
 import { sourceOf } from "./used.ts";
 
@@ -108,6 +109,7 @@ function mapBlocks(text: string): Block[] {
 /** What a text search found, by file. Null = it has another form. */
 function filesIn(text: string): Block[] | null {
   const out: Extract<Block, { kind: "file" }>[] = [];
+  const byPath = new Map<string, (typeof out)[number]>();
   const rest: string[] = [];
   let of = "";
   for (const l of text.split("\n")) {
@@ -121,8 +123,8 @@ function filesIn(text: string): Block[] | null {
     }
     const n = m ? Number(m[2]) : null;
     of = path;
-    let file = out.find((f) => f.path === path);
-    if (!file) out.push((file = { kind: "file", path, lines: [] }));
+    let file = byPath.get(path);
+    if (!file) (out.push((file = { kind: "file", path, lines: [] })), byPath.set(path, file));
     if (m) file.lines.push({ n, text: visible(l.slice(m[0].length)) });
   }
   if (out.length === 0 || rest.length > 3) return null;
@@ -191,4 +193,70 @@ function textBlocks({ tool, input, output }: Said, failed: boolean, folder: stri
   const rows = fieldsOf(jsonOf(output));
   if (rows) return [{ kind: "fields", rows }];
   return PAGES.has(tool) ? [{ kind: "page", text: visible(output) }] : plain;
+}
+
+/** How much of a long one is drawn. */
+export interface Room {
+  lines: number;
+  letters: number;
+}
+/** At first, and with every press on "Show more". */
+export const roomAfter = (presses: number): Room => ({ lines: 200 + 1_000 * presses, letters: 20_000 + 200_000 * presses });
+
+export function textIn(text: string, { lines, letters }: Room): string {
+  let at = -1;
+  for (let n = 0; n < lines; n++) {
+    at = text.indexOf("\n", at + 1);
+    if (at === -1) return text.slice(0, letters);
+  }
+  return text.slice(0, Math.min(at, letters));
+}
+
+/** The first of the blocks that have room together. `cut` = there is more. */
+export function blocksIn(blocks: readonly Block[], room: Room): { blocks: Block[]; cut: boolean } {
+  let { lines, letters } = room;
+  let cut = false;
+  const out: Block[] = [];
+  const some = <T>(rows: readonly T[], size: (row: T) => number): T[] => {
+    let n = 0;
+    while (n < rows.length && lines > 0 && letters > 0) {
+      lines -= 1;
+      letters -= size(rows[n]!);
+      n += 1;
+    }
+    if (n < rows.length) cut = true;
+    return n === rows.length ? (rows as T[]) : rows.slice(0, n);
+  };
+  for (const b of blocks) {
+    if (lines <= 0 || letters <= 0) return { blocks: out, cut: true };
+    switch (b.kind) {
+      case "code":
+        out.push({ ...b, lines: some(b.lines, (l) => l.text.length) });
+        break;
+      case "file":
+        lines -= 1;
+        out.push({ ...b, lines: some(b.lines, (l) => l.text.length) });
+        break;
+      case "lines":
+        out.push({ ...b, lines: some(b.lines, (l) => l.text.length) });
+        break;
+      case "fields":
+        out.push({ ...b, rows: some(b.rows, (r) => r.value?.length ?? 0) });
+        break;
+      case "links":
+        out.push({ ...b, links: some(b.links, () => 80) });
+        break;
+      case "page":
+      case "plain": {
+        const text = b.kind === "page" ? firstPart(b.text, letters) || b.text.slice(0, letters) : textIn(b.text, { lines, letters });
+        if (text.length < b.text.length) cut = true;
+        letters -= text.length;
+        out.push({ ...b, text });
+        break;
+      }
+      default:
+        out.push(b);
+    }
+  }
+  return { blocks: out, cut };
 }

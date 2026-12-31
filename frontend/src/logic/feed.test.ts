@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { FeedRow } from "../../../shared/protocol.ts";
-import { afterRow, countOf, groupsOf, inboxHref, readInbox, readShow } from "./feed.ts";
+import { afterRow, countOf, drawn, groupsOf, inboxHref, readInbox, readShow } from "./feed.ts";
 
 const NOW = new Date(2026, 11, 29, 15).getTime();
 const row = (key: string, hoursAgo: number, more: Partial<FeedRow> = {}): FeedRow => ({ key, from: "github", title: key, place: "", who: null, text: "", at: new Date(NOW - hoursAgo * 3600_000).toISOString(), named: false, needs: false, decisionId: null, watched: true, url: null, unread: false, archived: false, ...more });
@@ -14,6 +14,11 @@ test("what waits is on top, the rest under its day, what was put away stands apa
   assert.deepEqual(seen("named"), [["yesterday", "b"]]);
   assert.deepEqual(seen("archived"), [["today", "g"]]);
   assert.deepEqual([countOf(all, "needs"), countOf(all, "named")], [1, 1]);
+});
+
+test("only so many are drawn, but always the one that is open", () => {
+  const rows = Array.from({ length: 120 }, (_, i) => row(`r${i}`, 1));
+  assert.deepEqual([drawn(rows, 50, null).length, drawn(rows, 50, "r3").length, drawn(rows, 50, "r90").length, drawn(rows, 50, "elsewhere").length], [50, 50, 91, 50]);
 });
 
 test("the next one after this; the last one goes back to the one before", () => {

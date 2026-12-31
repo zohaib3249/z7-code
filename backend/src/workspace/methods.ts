@@ -5,7 +5,7 @@ import { addedTo } from "../chats/attachments.ts";
 import { shortStep } from "../chats/short.ts";
 import { threadUsage } from "../chats/usage.ts";
 import { type AutoStop, STOPS } from "../../../shared/auto.ts";
-import type { ChatFrom, ChatStart, LineComment, RepoName, TextQuery } from "../../../shared/work.ts";
+import type { ChatFrom, ChatStart, LineComment, PreviewView, RepoName, TextQuery } from "../../../shared/work.ts";
 import { type ChatStore, threadNotFound } from "../chats/store.ts";
 import { isSomething } from "../git/branches.ts";
 import { checkRepo } from "../git/clones.ts";
@@ -14,6 +14,7 @@ import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import { loopOf, loopProblem } from "../../../shared/commands.ts";
 import type { Laters } from "../later/laters.ts";
 import { AppError } from "../lib/errors.ts";
+import { Together } from "../lib/together.ts";
 import type { RunManager } from "../runs/RunManager.ts";
 import type { Team } from "../team.ts";
 import type { MethodRegistry } from "../ws/methods.ts";
@@ -286,9 +287,9 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
     return read();
   });
   registry.register("sessions.list", (params) => {
-    const { projectId } = fields(params);
+    const { projectId, here } = fields(params);
     const id = projectId === null ? null : text(projectId);
-    return work.sessions.all(id === null ? null : (away(id) ?? id));
+    return work.sessions.all(id === null ? null : (away(id) ?? id), here === true);
   }, { pageOnly: true });
   /** One that is only on GitHub is not in the list, so there it is as if none was named. */
   const sessionsRepo = (id: unknown) => (id === null || away(text(id)) ? null : text(id));
@@ -483,8 +484,16 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
   }, ours);
   registry.register("code.commitFiles", (params) => commits.filesIn(text(fields(params).threadId), text(fields(params).sha), fields(params).repo ? text(fields(params).repo) : ""), ours);
   registry.register("code.textAt", (params) => commits.textAt(text(fields(params).threadId), text(fields(params).path), text(fields(params).at)), ours);
-  registry.register("preview.has", async (params) => ({ page: await work.previews.has(text(fields(params).threadId)) }));
-  registry.register("preview.get", (params) => work.previews.get(text(fields(params).threadId)));
+  // Each looks through the folders of the repo, and is asked with every change of a file.
+  const [hasPage, previewOf] = [new Together<boolean>(), new Together<PreviewView>()];
+  registry.register("preview.has", async (params) => {
+    const threadId = text(fields(params).threadId);
+    return { page: await hasPage.run(threadId, () => work.previews.has(threadId)) };
+  });
+  registry.register("preview.get", (params) => {
+    const threadId = text(fields(params).threadId);
+    return previewOf.run(threadId, () => work.previews.get(threadId));
+  });
   // What is started here is a program of the repo.
   registry.register("preview.command", async (params) => {
     const { threadId, command } = fields(params);

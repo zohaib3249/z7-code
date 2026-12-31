@@ -4,7 +4,7 @@ import type { GitAccess } from "../git/access.ts";
 import { AppError } from "../lib/errors.ts";
 import { GitHubError, problemOf, signedOut } from "./api.ts";
 import type { GitHub } from "./github.ts";
-import { LOOK_QUERY, mayWrite, MINE_QUERY, NAMED_QUERY, OPEN_QUERY, READY_QUERY, STORY_QUERY, storyOf, TALKS_QUERY, TOO_BIG, pullOf, summaryOf, talkOf, type TalkNode, type Look, type Node, type OpenList, type StoryNode } from "./pullQuery.ts";
+import { type CommitNodes, commitsOf, FIND_QUERY, type FoundList, LOOK_QUERY, mayWrite, MINE_QUERY, NAMED_QUERY, nextOf, OLDER_QUERY, OPEN_QUERY, openOf, READY_QUERY, STORY_QUERY, storyOf, TALKS_QUERY, TOO_BIG, pullOf, summaryOf, talkOf, type TalkNode, type Look, type Node, type OpenList, type StoryNode } from "./pullQuery.ts";
 import type { LineWords, MergeStyle, NewPull, Pull, PullComment, PullRef, PullStory, PullSummary, Push, ReviewDraft, Talk } from "./pullTypes.ts";
 
 export interface PullsDeps {
@@ -22,6 +22,18 @@ const PULLS = ({ owner, name }: RepoName) => `repos/${enc(owner)}/${enc(name)}/p
 const ISSUES = ({ owner, name }: RepoName) => `repos/${enc(owner)}/${enc(name)}/issues`;
 const enc = encodeURIComponent;
 const MAX_LOG = 12_000;
+/** So long what was said there counts as new for a page. */
+const SAID_MS = 45_000;
+const KEPT_SAID = 50;
+/** For GitHub a merged one is closed too. */
+const IS = { open: "is:open", merged: "is:merged", closed: "is:closed is:unmerged" } as const;
+/** An open one as a list shows it. */
+export type OpenSummary = PullSummary & { base: string; fork: boolean };
+export interface OpenPage {
+  pulls: OpenSummary[];
+  /** Where the next page begins. Null = this was the last. */
+  next: string | null;
+}
 
 /**
  * Pull requests on GitHub, through `gh`. Reading is free; everything that writes takes the `commandId` of the click
@@ -30,6 +42,8 @@ const MAX_LOG = 12_000;
 export class Pulls {
   private readonly deps: PullsDeps;
   private readonly running = new Map<string, Promise<unknown>>();
+  /** What was said in each, as it was read last. */
+  private readonly said = new Map<string, { at: number; all: Promise<PullComment[]> }>();
 
   constructor(deps: PullsDeps) {
     this.deps = deps;
@@ -82,13 +96,45 @@ export class Pulls {
     return found ? { host: repo.host, owner: repo.owner, name: repo.name, number: found.number } : null;
   }
 
-  /** All open ones, the last changed first, and if this account may push there. */
-  openOf(repo: RepoName): Promise<{ pulls: (PullSummary & { base: string; fork: boolean })[]; total: number; mayPush: boolean }> {
+  /** Those in this state, the last changed first, and if this account may push there. `after` = `next` of the page before. */
+  listOf(repo: RepoName, state: PullSummary["state"], after: string | null = null): Promise<OpenPage & { total: number; mayPush: boolean }> {
     return this.each(repo, async (a) => {
-      const { repository: r } = await this.graph<OpenList>(a, OPEN_QUERY, { owner: repo.owner, name: repo.name });
+      const { repository: r } = await this.graph<OpenList>(a, OPEN_QUERY, { owner: repo.owner, name: repo.name, states: [state.toUpperCase()], after });
       if (!r) throw new GitHubError("gone", `GitHub does not show ${repo.owner}/${repo.name} to ${a.login}. It was removed, or the account has no access.`);
-      return { pulls: r.pullRequests.nodes.map((n) => ({ ...summaryOf(repo.host, n), base: n.baseRefName, fork: n.isCrossRepository })), total: r.pullRequests.totalCount, mayPush: mayWrite(r.viewerPermission) };
+      return { pulls: r.pullRequests.nodes.map((n) => openOf(repo.host, n)), next: nextOf(r.pullRequests.pageInfo), total: r.pullRequests.totalCount, mayPush: mayWrite(r.viewerPermission) };
     });
+  }
+
+  /** Those in this state with these words in the title; one word also finds a branch that begins so, an author and a number. */
+  async find(repo: RepoName, state: PullSummary["state"], words: string, after: string | null = null): Promise<OpenPage> {
+    // In quotes, so nothing that is typed becomes an order to look elsewhere.
+    const all = words.replace(/["\\]/g, " ").split(/\s+/).filter(Boolean);
+    if (all.length === 0) return { pulls: [], next: null };
+    const [word] = all;
+    const looks = [`${all.map((w) => `"${w}"`).join(" ")} in:title`, ...(all.length > 1 ? [] : [...(/^[\w./-]+$/.test(word!) ? [`head:${word}`] : []), ...(/^[\w-]+$/.test(word!) ? [`author:${word}`] : [])])];
+    // Each look has its own next page.
+    const places = after === null ? looks.map(() => "") : placesOf(after, looks.length);
+    const byNumber = after === null && all.length === 1 && /^\d{1,9}$/.test(word!) ? this.get({ host: repo.host, owner: repo.owner, name: repo.name, number: Number(word) }).catch(ifNone(null)) : null;
+    const read = this.each(repo, (a) =>
+      Promise.all(
+        looks.map(async (look, i): Promise<OpenPage> => {
+          const at = places[i];
+          if (at === null) return { pulls: [], next: null };
+          const asked = this.graph<FoundList>(a, FIND_QUERY, { owner: repo.owner, name: repo.name, q: `repo:${repo.owner}/${repo.name} is:pr ${IS[state]} sort:updated-desc ${look}`, after: at || null });
+          // Nobody has that name: GitHub calls it a mistake.
+          const got = await (i === 0 ? asked : asked.catch(ifNone(null)));
+          return got === null ? { pulls: [], next: null } : { pulls: got.search.nodes.filter((n) => n?.number !== undefined).map((n) => openOf(repo.host, n)), next: nextOf(got.search.pageInfo) };
+        }),
+      ),
+    );
+    const [pages, exact] = await Promise.all([read, byNumber]);
+    const found = new Map<number, OpenSummary>();
+    if (exact?.state === state) {
+      const { text: _, nodeId: _id, checkList: _all, styles: _ways, mayMerge: _may, ...one } = exact;
+      found.set(one.number, one);
+    }
+    for (const p of pages.flatMap((x) => x.pulls).sort((x, y) => y.updatedAt.localeCompare(x.updatedAt))) if (!found.has(p.number)) found.set(p.number, p);
+    return { pulls: [...found.values()], next: pages.some((p) => p.next !== null) ? JSON.stringify(pages.map((p) => p.next)) : null };
   }
 
   /** Its commits, and when they were replaced by others. */
@@ -97,6 +143,15 @@ export class Pulls {
       const data = await this.graph<{ repository: { pullRequest: StoryNode | null } | null }>(a, STORY_QUERY, { owner: ref.owner, name: ref.name, number: ref.number });
       if (!data.repository?.pullRequest) throw new GitHubError("gone", "This pull request is not on GitHub any more.");
       return storyOf(data.repository.pullRequest);
+    });
+  }
+
+  /** A hundred commits before those of the story. `before` = its `older`. */
+  olderCommits(ref: PullRef, before: string): Promise<Pick<PullStory, "commits" | "older">> {
+    return this.each(ref, async (a) => {
+      const data = await this.graph<{ repository: { pullRequest: { commits: CommitNodes } | null } | null }>(a, OLDER_QUERY, { owner: ref.owner, name: ref.name, number: ref.number, before });
+      if (!data.repository?.pullRequest) throw new GitHubError("gone", "This pull request is not on GitHub any more.");
+      return commitsOf(data.repository.pullRequest.commits);
     });
   }
 
@@ -128,11 +183,47 @@ export class Pulls {
   /** Oldest first. `since` = only what is new or changed from then on. */
   comments(ref: PullRef, since: string | null = null): Promise<PullComment[]> {
     const from = since === null ? "" : `&since=${enc(since)}`;
-    return this.each(ref, async (a) => {
+    const work = this.each(ref, async (a) => {
       const [talk, lines, reviews] = await Promise.all([this.pages(a, `${ISSUES(ref)}/${ref.number}/comments?per_page=100${from}`), this.pages(a, `${PULLS(ref)}/${ref.number}/comments?per_page=100${from}`), this.pages(a, `${PULLS(ref)}/${ref.number}/reviews?per_page=100`)]);
       const out = [...talk.map((c) => commentOf("talk", c)), ...lines.map((c) => commentOf("line", c)), ...reviews.filter((r) => r.state !== "PENDING").map((c) => commentOf("review", c))];
       return out.filter((c) => (c.text !== "" || (c.verdict !== null && c.verdict !== "comment")) && (since === null || c.updatedAt >= since)).sort((x, y) => x.at.localeCompare(y.at));
     });
+    const key = saidKey(ref);
+    if (since === null) {
+      const now = { at: Date.now(), all: work };
+      this.said.delete(key);
+      this.said.set(key, now);
+      if (this.said.size > KEPT_SAID) this.said.delete(this.said.keys().next().value!);
+      work.catch(() => this.said.get(key) === now && this.said.delete(key));
+      return work;
+    }
+    const known = this.said.get(key);
+    if (!known) return work;
+    // Something the pages were not told yet.
+    return work.then(async (news) => {
+      const had = new Set((await known.all.catch(() => [])).map((c) => `${c.id} ${c.updatedAt}`));
+      if (this.said.get(key) === known && news.some((c) => !had.has(`${c.id} ${c.updatedAt}`))) this.said.delete(key);
+      return news;
+    });
+  }
+  /** For a page: as it was read within the last moments. What the user writes shows at once all the same. */
+  commentsSoon(ref: PullRef): Promise<PullComment[]> {
+    const known = this.said.get(saidKey(ref));
+    return known && Date.now() - known.at < SAID_MS ? known.all : this.comments(ref);
+  }
+  /** The next look asks GitHub. Without one: for all of them. */
+  forgetSaid(ref?: PullRef): void {
+    if (ref) this.said.delete(saidKey(ref));
+    else this.said.clear();
+  }
+  private async writing<T>(ref: PullRef, work: () => Promise<T>): Promise<T> {
+    this.forgetSaid(ref);
+    try {
+      return await work();
+    } finally {
+      // Read while it was on its way: maybe without it.
+      this.forgetSaid(ref);
+    }
   }
 
   /** The changes, as Git writes them. */
@@ -176,20 +267,20 @@ export class Pulls {
   async reply(ref: PullRef, { text, to, commandId }: { text: string; to: Pick<PullComment, "id" | "kind" | "replyTo"> | null; commandId: string }): Promise<PullComment> {
     const body = checked(text, "Write something first.");
     const line = to?.kind === "line" ? (to.replyTo ?? to.id).split(":")[1]! : null;
-    return this.each(ref, (a) =>
+    return this.writing(ref, () => this.each(ref, (a) =>
       this.once(
         commandId,
         `comment on ${ref.owner}/${ref.name} ${ref.number}`,
         async () => commentOf(line ? "line" : "talk", await this.write<Json>(a, "POST", line ? `${PULLS(ref)}/${ref.number}/comments/${line}/replies` : `${ISSUES(ref)}/${ref.number}/comments`, { body })),
         async (since) => (await this.comments(ref, since)).find((c) => same(c.author, a.login) && c.text.trim() === body.trim()) ?? null,
       ),
-    );
+    ));
   }
 
   review(ref: PullRef, { verdict, text, comments, headSha, commandId }: ReviewDraft & { /** What was read; comments belong to it. */ headSha: string; commandId: string }): Promise<{ url: string }> {
     const event = { approve: "APPROVE", changes: "REQUEST_CHANGES", comment: "COMMENT" }[verdict];
     const body = text.trim() || (verdict === "approve" ? "" : comments.length > 0 ? "Please see the comments." : "");
-    return this.each(ref, (a) =>
+    return this.writing(ref, () => this.each(ref, (a) =>
       this.once(
         commandId,
         `review of ${ref.owner}/${ref.name} ${ref.number}`,
@@ -209,13 +300,13 @@ export class Pulls {
           return mine ? { url: str(mine.html_url) } : null;
         },
       ),
-    );
+    ));
   }
 
   /** One comment on a line, at once and without a review around it. */
   say(ref: PullRef, { comment, headSha, commandId }: { comment: LineWords; headSha: string; commandId: string }): Promise<PullComment> {
     checked(comment.text, "Write something first.");
-    return this.each(ref, (a) =>
+    return this.writing(ref, () => this.each(ref, (a) =>
       this.once(
         commandId,
         `comment on a line of ${ref.owner}/${ref.name} ${ref.number}`,
@@ -228,7 +319,7 @@ export class Pulls {
         },
         async (since) => (await this.comments(ref, since)).find((c) => c.kind === "line" && same(c.author, a.login) && c.path === comment.path && c.text.trim() === comment.text.trim()) ?? null,
       ),
-    );
+    ));
   }
 
   /** This click arrived already. */
@@ -415,6 +506,22 @@ function said(err: unknown, known: readonly (readonly [RegExp, string])[]): unkn
   return found ? new GitHubError("refused", found[1], err.said) : err;
 }
 
+const saidKey = ({ host, owner, name, number }: PullRef) => `${host}/${owner}/${name}#${number}`.toLowerCase();
+/** Nothing there is an answer too. That GitHub is away, or wants a pause, is none. */
+const ifNone = <T>(none: T) => (err: unknown): T => {
+  if (err instanceof GitHubError && ["gone", "refused", "other"].includes(err.kind)) return none;
+  throw err;
+};
+/** Null = that look is at its end. */
+function placesOf(after: string, many: number): (string | null)[] {
+  try {
+    const all: unknown = JSON.parse(after);
+    if (Array.isArray(all) && all.length === many && all.every((p) => p === null || typeof p === "string")) return all;
+  } catch {
+    // Below.
+  }
+  throw new AppError("bad_request", "The list could not go on from here. Search again.");
+}
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 function checked(text: string, message: string): string {

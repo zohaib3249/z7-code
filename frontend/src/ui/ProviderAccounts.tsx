@@ -4,9 +4,13 @@ import { PROVIDERS, type ProviderId, setUpKey } from "../../../shared/providers.
 import { rememberAccount } from "../logic/lastAccount.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { Button, Dialog, ErrorText, Menu, TextField } from "./bits.tsx";
-import { Shell, sizeFor } from "./code/Terminals.tsx";
+import { sizeFor } from "./code/termSize.ts";
 import { useAction, useAnswer } from "./hooks.ts";
 import { Icon } from "./icons.tsx";
+import { later } from "./later.tsx";
+
+/** Big, and only needed to sign in. */
+const Shell = later(() => import("./code/Terminals.tsx").then((m) => m.Shell));
 
 /** The others have no way to be told where another sign-in is. */
 export const hasAccounts = (id: ProviderId) => id !== "cursor" && id !== "antigravity" && id !== "grok";

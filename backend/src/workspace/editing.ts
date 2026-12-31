@@ -11,6 +11,7 @@ import { AppError } from "../lib/errors.ts";
 import { exec } from "../lib/exec.ts";
 import { isSecretPath } from "../tools/guards.ts";
 import { unpackInto } from "./archives.ts";
+import { chatsAt } from "./chatsAt.ts";
 import { type ChatFiles, partsOf, readStart } from "./files.ts";
 import { endsOf, MAX_TEXT, plainLines, readText, versionOf, withLineEnds, writeText } from "./textFile.ts";
 
@@ -237,7 +238,9 @@ export class Editing {
 
   private changed(threadId: string, ...paths: string[]): void {
     this.deps.wrote?.(threadId, paths);
-    this.deps.changes.tell("files");
+    const { store } = this.deps;
+    const folder = store.getThread(threadId)?.worktreePath;
+    this.deps.changes.tell("files", folder ? chatsAt(store.db, [folder]) : undefined);
   }
 
   private isArchived(threadId: string): boolean {

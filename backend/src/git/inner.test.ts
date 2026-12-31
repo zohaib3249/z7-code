@@ -8,7 +8,7 @@ import type { ChatFrom } from "../../../shared/work.ts";
 import { fakeGitHub, runGit } from "../test/fakeGitHub.ts";
 import { put, withInner } from "../test/innerRepo.ts";
 import { isSomething } from "./branches.ts";
-import { emptyInner, innerRepos } from "./inner.ts";
+import { branchAt, emptyInner, innerHere, innerRepos, remotesIn, submodulesOf } from "./inner.ts";
 
 const ok = new AbortController().signal;
 const REPOS = ["", "fe", "be", "tool"];
@@ -254,4 +254,72 @@ test("the commits of a repo inside are pushed by themselves; the user's repo kee
   assert.deepEqual(s.own().map((r) => r[1]), before.map((r) => r[1]), "settings");
   assert.equal((await s.branches.leftover(path, id))!.commits, 0, "what is on GitHub does not keep the copy");
   await assert.rejects(s.branches.push(id, "be"), /not on GitHub/);
+});
+
+test("what is remembered of a folder: repos that come and go are seen at once, wherever they are", async (t) => {
+  const s = fakeGitHub(t);
+  const root = join(s.dir, "remembered");
+  const other = join(s.dir, "other");
+  for (const at of [root, other]) {
+    mkdirSync(at);
+    runGit(at, "init", "-q", "-b", "main");
+    put(at, { "a.txt": "a\n", "apps/web/x.ts": "x\n" });
+    runGit(at, "add", ".");
+    runGit(at, "commit", "-qm", "one");
+  }
+  /** Long enough ago that it is remembered, and asked twice, so it is. */
+  const calm = async () => (await new Promise((r) => setTimeout(r, 150)), await innerRepos(root), await innerRepos(root));
+  const is = async (all: string[], why: string) => {
+    assert.deepEqual(await innerRepos(root), all, why);
+    await calm();
+    assert.deepEqual([await innerRepos(root), innerHere(root)], [all, all], why);
+  };
+  await calm();
+  await is([], "none yet");
+  runGit(join(root, "apps/web"), "init", "-q");
+  await is(["apps/web"], "made in a folder that was there");
+  runGit(root, "clone", "-q", other, "apps/deep/new");
+  await is(["apps/deep/new", "apps/web"], "with folders of its own");
+  runGit(root, "clone", "-q", other, "apps/deep/new/lib/z");
+  await is(["apps/deep/new", "apps/deep/new/lib/z", "apps/web"], "in one that was found");
+  rmSync(join(root, "apps/web/.git"), { recursive: true });
+  renameSync(join(root, "apps/deep/new"), join(root, "apps/moved"));
+  await is(["apps/moved", "apps/moved/lib/z"], "gone and moved");
+
+  // Deeper than is looked: only git knows of it.
+  runGit(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", other, "a/b/c/d/e");
+  assert.deepEqual([await submodulesOf(root), await innerRepos(root)], [["a/b/c/d/e"], ["a/b/c/d/e", "apps/moved", "apps/moved/lib/z"]]);
+  await calm();
+  runGit(root, "submodule", "deinit", "-q", "-f", "a/b/c/d/e");
+  assert.deepEqual(await innerRepos(root), ["apps/moved", "apps/moved/lib/z"]);
+  await calm();
+  runGit(root, "-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init");
+  assert.deepEqual(await innerRepos(root), ["a/b/c/d/e", "apps/moved", "apps/moved/lib/z"]);
+  await calm();
+  runGit(root, "rm", "-q", "-f", "--cached", "a/b/c/d/e");
+  assert.deepEqual([await submodulesOf(root), await innerRepos(root)], [[], ["apps/moved", "apps/moved/lib/z"]]);
+  const mine = await innerRepos(root);
+  mine.reverse();
+  assert.deepEqual(await innerRepos(root), ["apps/moved", "apps/moved/lib/z"], "whoever got it may change it");
+});
+
+test("the open branch and the addresses of a repo, also after they changed", async (t) => {
+  const s = fakeGitHub(t);
+  const root = join(s.dir, "said");
+  mkdirSync(root);
+  runGit(root, "init", "-q", "-b", "main");
+  put(root, { "a.txt": "a\n" });
+  runGit(root, "add", ".");
+  runGit(root, "commit", "-qm", "one");
+  assert.deepEqual([await branchAt(root), await remotesIn(root)], ["main", ""]);
+  await new Promise((r) => setTimeout(r, 150));
+  await remotesIn(root);
+  runGit(root, "remote", "add", "origin", "https://github.com/me/shop.git");
+  assert.equal(await remotesIn(root), "remote.origin.url https://github.com/me/shop.git\n");
+  runGit(root, "worktree", "add", "-q", "-b", "feature/x", join(s.dir, "said-2"));
+  assert.deepEqual([await branchAt(join(s.dir, "said-2")), await remotesIn(join(s.dir, "said-2"))], ["feature/x", "remote.origin.url https://github.com/me/shop.git\n"]);
+  runGit(root, "switch", "-q", "--detach");
+  assert.equal(await branchAt(root), null);
+  runGit(root, "init", "-q", "--ref-format=reftable", "-b", "new", "../table");
+  assert.equal(await branchAt(join(s.dir, "table")), "new");
 });

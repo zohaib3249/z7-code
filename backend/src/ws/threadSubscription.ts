@@ -1,7 +1,7 @@
 import type { SubEndReason, SubMsg } from "../../../shared/protocol.ts";
 import type { ChatBus } from "../chats/bus.ts";
 import { decideThreadResume } from "../chats/history.ts";
-import { shortStep } from "../chats/short.ts";
+import { shortEvent, shortStep } from "../chats/short.ts";
 import type { ChatStore } from "../chats/store.ts";
 import type { StreamBuffer } from "../chats/streamBuffer.ts";
 import type { ChatEvent, ItemDelta, OpenThreadSnapshot } from "../chats/types.ts";
@@ -83,10 +83,10 @@ export function openThreadSub(
     const high = store.highWater();
     const exists = store.getThread(threadId) !== null;
     const plan = exists
-      ? decideThreadResume({ afterSeq, high, stats: afterSeq === undefined ? null : store.replayStats(threadId, afterSeq, high) })
+      ? decideThreadResume({ afterSeq, high, stats: afterSeq === undefined ? null : store.replayStats(threadId, afterSeq, high), latest: () => store.latestStats(threadId, afterSeq!, high) })
       : ({ mode: "snapshot" } as const);
     if (plan.mode === "snapshot") {
-      const snap = store.openSnapshot(threadId); // of a long chat its newest messages; the page asks for the others with thread.history
+      const snap = store.openSnapshot(threadId); // of a long chat its newest messages; the page asks for older ones with thread.history
       if (!snap) {
         end("not-found", THREAD_NOT_FOUND_MESSAGE);
         return { close };
@@ -94,8 +94,8 @@ export function openThreadSub(
       conn.send({ t: "snapshot", sub: id, seq: high, data: { ...snap, items: snap.items.map(shortStep), streaming: stream.streaming(threadId) } satisfies OpenThreadSnapshot });
     } else {
       // Capped at `high`: anything newer is in the buffer and is sent once, after `synced`.
-      for (const ev of store.eventsSince(threadId, afterSeq!, { through: high })) {
-        conn.send({ t: "event", sub: id, seq: ev.seq, event: ev });
+      for (const ev of plan.mode === "latest" ? store.latestSince(threadId, afterSeq!, high) : store.eventsSince(threadId, afterSeq!, { through: high })) {
+        conn.send({ t: "event", sub: id, seq: ev.seq, event: shortEvent(ev) });
       }
       // Text the client missed was never an event: send what is being written whole, from offset 0.
       for (const s of stream.streaming(threadId)) conn.send({ t: "delta", sub: id, target: "item", id: s.id, offset: 0, chunk: s.text });

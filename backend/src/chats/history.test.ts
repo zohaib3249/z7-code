@@ -133,6 +133,10 @@ test("decideThreadResume table", () => {
     ["below prune point", { afterSeq: 4, high: 50, stats: { ...ok, prunedThrough: 5 } }, "snapshot"],
     ["thread created after cursor", { afterSeq: 4, high: 50, stats: { ...ok, hasCreate: true } }, "snapshot"],
   ];
+  const many = { afterSeq: 1, high: 9000, stats: { ...ok, count: 5000 } };
+  assert.equal(decideThreadResume({ ...many, latest: () => ({ count: 200, bytes: 1000 }) }).mode, "latest");
+  assert.equal(decideThreadResume({ ...many, latest: () => ({ count: 1001, bytes: 1000 }) }).mode, "snapshot");
+  assert.equal(decideThreadResume({ ...many, latest: () => ({ count: 200, bytes: 5_000_000 }) }).mode, "snapshot");
   for (const [name, input, mode] of cases) assert.equal(decideThreadResume(input).mode, mode, name);
 });
 
@@ -150,6 +154,7 @@ test("a long chat opens with the newest messages of the main agent and what is n
   const open = store.openSnapshot(thread.id)!;
   assert.equal(open.rest, true);
   assert.deepEqual([open.items.length, open.items[0]!.id, open.items.at(-1)!.id], [121, waits.id, helper.id]);
+  assert.deepEqual([open.from, open.agents], [waits.position, []], "it is drawn from the question on");
   const all = store.getSnapshot(thread.id, { window: false })!.items.map((i) => i.id);
   const seen: string[] = [];
   let cursor = open.historyCursor;
@@ -169,4 +174,30 @@ test("a short chat opens whole", () => {
   const open = store.openSnapshot(thread.id)!;
   assert.deepEqual([open.items.length, open.rest, open.historyCursor], [24, false, null]);
   assert.equal(store.openSnapshot("nope"), null);
+});
+
+test("a long chat: agents from further back come by name only, and what is not finished does not move where it begins", () => {
+  const { store } = newStore();
+  const thread = seedThread(store);
+  const { run } = store.sendMessage({ commandId: "c", threadId: thread.id, text: "go", status: "queued" });
+  const put = (more: object) => store.upsertItem({ threadId: thread.id, runId: run.id, type: "assistant_message", status: "completed", text: "x", payload: {}, ...more });
+  const agent = (status: string) => put({ type: "subagent", status, payload: { title: "Coder", agentId: status, prompt: "long", result: "long", tokens: [] } });
+  const [done, works] = [agent("completed"), agent("running")];
+  const main = Array.from({ length: 400 }, () => put({}));
+  const open = store.openSnapshot(thread.id)!;
+  assert.deepEqual([open.from, open.items[0]!.id], [main.at(-120)!.position, works.id]);
+  assert.deepEqual(open.agents.map(({ id, payload }) => [id, payload]), [[done.id, { title: "Coder", agentId: "completed", prompt: "", result: null, tokens: [] }]]);
+});
+
+test("latestSince: of each thing that changed only what it is now, also that it was taken out", () => {
+  const { store } = newStore();
+  const thread = seedThread(store);
+  const { run } = store.sendMessage({ commandId: "c", threadId: thread.id, text: "go", status: "queued" });
+  const from = store.highWater();
+  const item = store.upsertItem({ threadId: thread.id, runId: run.id, type: "assistant_message", status: "running", text: "a", payload: {} });
+  for (const text of ["ab", "abc"]) store.upsertItem({ id: item.id, threadId: thread.id, runId: run.id, type: "assistant_message", status: "running", text, payload: {} });
+  store.renameThread(thread.id, "new");
+  const all = store.latestSince(thread.id, from, store.highWater());
+  assert.deepEqual(all.map((e) => [e.type, e.type === "item.upserted" ? e.payload.text : null]), [["item.upserted", "abc"], ["thread.upserted", null]]);
+  assert.equal(store.latestStats(thread.id, from, store.highWater()).count, 2);
 });

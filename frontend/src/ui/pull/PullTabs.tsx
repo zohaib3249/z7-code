@@ -1,8 +1,9 @@
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import type { PullAbout } from "../../../../shared/protocol.ts";
 import type { Pull, PullPart, Revision } from "../../../../shared/team.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
-import { many, revisionText, SECTIONS, type Section, shortSha } from "../../logic/pull.ts";
+import { revisionText, SECTIONS, type Section, shortSha } from "../../logic/pull.ts";
+import { rowsOf } from "../../logic/pages.ts";
 import { placeWords } from "../../logic/reviews.ts";
 import { chatHref } from "../../logic/route.ts";
 import { age } from "../../logic/sidebar.ts";
@@ -13,6 +14,7 @@ import { PlusMinus } from "../chat/Changed.tsx";
 import { goTo, useAnswer, useNow, useOnce } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { Outside } from "../inbox/DecisionView.tsx";
+import { MorePages, usePages } from "../pages.tsx";
 import { ChangesPane } from "../reviews/ChangesPane.tsx";
 import { Said } from "../reviews/parts.tsx";
 import { type MarkedLines, InPage, PullFiles, PullPage } from "../reviews/PullFiles.tsx";
@@ -59,7 +61,7 @@ export function PullTabs({ overview, ...one }: InOne & { overview: ReactNode }) 
         <span className="flex-1" />
         {(section === "overview" || section === "files") && <AskMenu {...one} of={null} />}
       </div>
-      {section === "overview" ? overview : section === "files" ? <Files key={pull.number} {...one} /> : section === "commits" ? <Commits key={item} {...one} /> : <Revisions key={item} {...one} />}
+      {section === "overview" ? overview : section === "files" ? <Files key={pull.number} {...one} /> : section === "commits" ? <Commits {...one} /> : <Revisions key={item} {...one} />}
     </>
   );
 }
@@ -101,12 +103,21 @@ const NOWHERE = { path: null, place: null };
 function Commits(one: InOne) {
   const { client, threadId, repo, pull, item, go } = one;
   const { data, error, refresh } = useAnswer(client, "pull.commits", { threadId, repo, number: pull.number, headSha: pull.headSha }, []);
+  const list = usePages(`${keyOf(pull)}@${pull.headSha}`, data, (before) => client.request("pull.commits", { threadId, repo, number: pull.number, headSha: pull.headSha, before }), (p) => p.older ?? null);
   const now = useNow();
+  // The newest first, page by page.
+  const commits = rowsOf(list.pages, (p) => [...p.commits].reverse(), (c) => c.sha);
+  const commit = item === null ? null : commits.find((c) => c.sha === item);
+  // One that was opened by its address can be an old one.
+  const looking = item !== null && !commit && list.more && list.error === null;
+  const { open: more, busy } = list;
+  useEffect(() => {
+    if (looking && !busy) more();
+  }, [looking, busy, more]);
   if (!data) return <Wait error={error} again={refresh} />;
-  const commit = item === null ? null : data.commits.find((c) => c.sha === item);
   if (item !== null) {
     return (
-      <div className="flex flex-col gap-3 px-5 pt-2 pb-4 *:first:self-start">
+      <div key={item} className="flex flex-col gap-3 px-5 pt-2 pb-4 *:first:self-start">
         <Back onClick={() => go("commits")}>All commits</Back>
         <div className="flex flex-col gap-1.5">
           <h3 className="text-base font-medium [overflow-wrap:anywhere]">{commit ? visible(commit.subject) : `Commit ${shortSha(item)}`}</h3>
@@ -115,6 +126,10 @@ function Commits(one: InOne) {
               {visible(commit.author)}, {age(commit.at, now)}, <span className="font-mono">{shortSha(commit.sha)}</span>
               {commit.merge && ". It brings another branch in"}
             </p>
+          ) : looking ? (
+            <p className="text-sm text-quiet">Loading…</p>
+          ) : list.error !== null ? (
+            <ErrorText>{list.error}</ErrorText>
           ) : (
             <p className="text-sm text-quiet">It is not in this pull request any more: its commits were replaced.</p>
           )}
@@ -129,9 +144,9 @@ function Commits(one: InOne) {
   }
   return (
     <div className="flex flex-col gap-3 px-5 py-4">
-      {data.commits.length === 0 && <p className="text-sm text-quiet">It has no commits.</p>}
+      {commits.length === 0 && <p className="text-sm text-quiet">It has no commits.</p>}
       <ul className="rows empty:hidden">
-        {[...data.commits].reverse().map((c) => (
+        {commits.map((c) => (
           <li key={c.sha} className="px-0!">
             <button type="button" onClick={() => go("commits", c.sha)} className="mx-0! flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-hover">
               <span className="min-w-0 flex-1">
@@ -145,7 +160,7 @@ function Commits(one: InOne) {
           </li>
         ))}
       </ul>
-      {data.more > 0 && <p className="text-sm text-quiet">{many(data.more, "older commit")} {data.more === 1 ? "is" : "are"} not listed. Look at them on GitHub.</p>}
+      <MorePages of={list} className="-ml-3">Show older</MorePages>
     </div>
   );
 }

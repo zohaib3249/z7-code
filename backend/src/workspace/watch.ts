@@ -1,7 +1,7 @@
 import { watch, type FSWatcher } from "node:fs";
 
 /** Folders of the pages that are open; the longest unused one goes first. */
-const MAX_WATCHED = 8;
+const MAX_WATCHED = 16;
 const QUIET_MS = 300;
 const AT_LEAST_EVERY_MS = 2000;
 export const NOISE = /(^|[/\\])(\.git|node_modules)([/\\]|$)/;
@@ -40,6 +40,10 @@ export class FolderWatch {
       return;
     }
     if (this.watched.size > this.how.most) this.drop(this.watched.keys().next().value!);
+  }
+
+  watches(folder: string): boolean {
+    return this.watched.has(folder);
   }
 
   /** It is watched, and nothing happened that was not told yet. */

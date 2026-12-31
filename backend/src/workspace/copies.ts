@@ -9,6 +9,7 @@ import type { Branches } from "../git/branches.ts";
 import { PACKAGES } from "../git/inside.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
+import { cloneAt, worktreesOf } from "../lib/clone.ts";
 import { exec } from "../lib/exec.ts";
 import { realPath } from "../lib/realPath.ts";
 import type { Previews } from "../preview/previews.ts";
@@ -162,7 +163,14 @@ export class Copies {
   private async places(): Promise<Place[]> {
     const projects = this.deps.store.listProjects();
     const own = new Set(projects.map((p) => realPath(p.rootPath)));
-    const all = await Promise.all(projects.filter((p) => existsSync(join(p.rootPath, ".git"))).map(async (project) => (await this.deps.branches.placesOf(project.id)).map((p) => ({ ...p, project }))));
+    const copied = new Set((this.deps.db.prepare("SELECT DISTINCT project_id AS id FROM copies").all() as { id: string }[]).map((c) => c.id));
+    /** Most repos have no copy, and git need not be started to see that. */
+    const has = ({ id, rootPath }: Project) => {
+      if (!existsSync(join(rootPath, ".git"))) return false;
+      const data = copied.has(id) ? null : cloneAt(rootPath)?.data;
+      return data == null || worktreesOf(data).length > 0;
+    };
+    const all = await Promise.all(projects.filter(has).map(async (project) => (await this.deps.branches.placesOf(project.id)).map((p) => ({ ...p, project }))));
     return all.flat().filter((p) => !own.has(realPath(p.path)));
   }
 

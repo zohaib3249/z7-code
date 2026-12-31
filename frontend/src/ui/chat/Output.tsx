@@ -2,10 +2,10 @@ import { type ReactNode, use, useEffect, useMemo, useState } from "react";
 import type { Item, ToolPayload } from "../../../../shared/protocol.ts";
 import { plainError } from "../../logic/errors.ts";
 import { Highlighted } from "../../logic/highlight.ts";
-import { type Block, blocksOf } from "../../logic/output.ts";
+import { type Block, blocksIn, blocksOf, roomAfter, textIn } from "../../logic/output.ts";
 import { OpenPath, pathInText } from "../../logic/paths.ts";
 import { inputParts, outputNote, visible } from "../../logic/tools.ts";
-import { Bones, ErrorText, Exact } from "../bits.tsx";
+import { Bones, Button, ErrorText, Exact } from "../bits.tsx";
 import { type Picture, Pictures } from "../Pictures.tsx";
 import { Coloured } from "./Coloured.tsx";
 
@@ -32,16 +32,20 @@ function Whole({ item, folder, page }: { item: Item<ToolPayload>; folder: string
   const { tool, input, output, pictures } = payload;
   const [asItCame, setAsItCame] = useState(false);
   const blocks = useMemo(() => blocksOf({ tool, input, output, ...(pictures ? { pictures } : {}) }, status === "failed", folder, item.id), [tool, input, output, pictures, status, folder, item.id]);
-  const same = blocks.every((b) => b.kind === "plain" && b.text === visible(output ?? ""));
+  const plain = useMemo(() => visible(output ?? ""), [output]);
+  const same = blocks.every((b) => b.kind === "plain" && b.text === plain);
   const onlyPictures = blocks.length > 0 && blocks.every((b) => b.kind === "pictures");
   // The names of the tools say it all.
-  const parts = !asItCame && blocks[0]?.kind === "tools" ? [] : inputParts(input);
+  const given = useMemo(() => inputParts(input), [input]);
+  const parts = !asItCame && blocks[0]?.kind === "tools" ? [] : given;
+  const [presses, setPresses] = useState(0);
+  const some = useMemo(() => blocksIn(blocks, roomAfter(presses)), [blocks, presses]);
   return (
     <>
       {parts.map((p, i) => (
         <div key={i}>
           <p className="mb-1 text-xs text-quiet">{p.label}</p>
-          <Exact>{p.text}</Exact>
+          <LongText text={p.text} />
         </div>
       ))}
       {output === null ? (
@@ -56,10 +60,29 @@ function Whole({ item, folder, page }: { item: Item<ToolPayload>; folder: string
               </button>
             )}
           </p>
-          {output !== "" && (asItCame ? <Exact className="max-h-96 overflow-y-auto">{visible(output)}</Exact> : <Blocks blocks={blocks} page={page} />)}
+          {output !== "" && (asItCame ? <LongText text={plain} className="max-h-96 overflow-y-auto" /> : <Blocks blocks={some.blocks} page={page} />)}
+          {!asItCame && some.cut && <More onClick={() => setPresses(presses + 1)} />}
           {outputNote(payload) && <p className="text-quiet">{outputNote(payload)}</p>}
         </div>
       )}
+    </>
+  );
+}
+
+const More = ({ onClick }: { onClick: () => void }) => (
+  <Button look="quiet" className="self-start px-2!" onClick={onClick}>
+    Show more
+  </Button>
+);
+
+/** Only its beginning is drawn until more is wanted. */
+function LongText({ text, className = "" }: { text: string; className?: string }) {
+  const [presses, setPresses] = useState(0);
+  const some = textIn(text, roomAfter(presses));
+  return (
+    <>
+      <Exact className={className}>{some}</Exact>
+      {some.length < text.length && <More onClick={() => setPresses(presses + 1)} />}
     </>
   );
 }

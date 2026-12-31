@@ -14,10 +14,11 @@ import { WriteWords } from "./WriteWords.tsx";
 export function NewFrom({ branch, pick, open, ...part }: Part & { branch: string | null; pick: (branch: string) => void; open: (number: number) => void }) {
   const { client, threadId, repo } = part;
   const list = useAnswer(client, "pull.list", { threadId, repo }, []).data;
+  const branches = useAnswer(client, "pull.branches", { threadId, repo, find: "", most: 1_000 }, []).data?.branches ?? list?.branches ?? [];
   const [base, setBase] = useState<string | null>(null);
   const { data, error, refresh } = useAnswer(client, "pull.from", branch === null ? null : { threadId, repo, branch, base }, ["pulls", "files"]);
   const now = data?.branch === branch ? data : null;
-  const names = [...new Set([...(branch === null ? [] : [branch]), ...(list?.branches ?? []).map((b) => b.name)])];
+  const names = [...new Set([...(branch === null ? [] : [branch]), ...branches.map((b) => b.name)])];
   return (
     <section aria-label="New pull request" className="flex flex-col gap-4 px-5 py-5">
       <h2 className="text-base font-medium">New pull request</h2>

@@ -1,6 +1,6 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { RepoMap } from "../rules/repoMap.ts";
 import { skillsHome } from "../test/skillsHome.ts";
@@ -100,4 +100,24 @@ test("a repo.yml that names a skill that is not there, or can't be read, is said
     assert.deepEqual(r.used, ["postgres", "add-a-page"], bad);
     assert.match(r.why, /Until that is fixed this repo gets all shared skills\.$/);
   }
+});
+
+test("a skill that was read is read again when its file is another one, a file comes or goes, or it is a link now", (t) => {
+  const { skills, put, dir } = setup(t);
+  const now = () => skills.list(null).skills.map((s) => [s.name, s.description]);
+  const files = () => skills.used(null).find((s) => s.name === "postgres")!.files;
+  assert.deepEqual([now(), now()], [[["postgres", "Databases"]], [["postgres", "Databases"]]]);
+  put("team/global/skills/postgres/SKILL.md", text("Datenbank"));
+  assert.deepEqual(now(), [["postgres", "Datenbank"]], "as long as before");
+  put("team/global/skills/postgres/examples/a.sql", "x");
+  assert.deepEqual(files(), ["examples/a.sql"]);
+  put("team/global/skills/postgres/examples/b.sql", "x");
+  assert.deepEqual(files(), ["examples/a.sql", "examples/b.sql"]);
+  const at = join(dir, "team/global/skills/postgres");
+  rmSync(join(at, "examples/a.sql"));
+  assert.deepEqual(files(), ["examples/b.sql"]);
+  put("secret.md", text("Not ours"));
+  rmSync(join(at, "SKILL.md"));
+  symlinkSync(join(dir, "secret.md"), join(at, "SKILL.md"));
+  assert.deepEqual(now(), []);
 });

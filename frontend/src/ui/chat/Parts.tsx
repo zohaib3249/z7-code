@@ -5,7 +5,8 @@ import { OpenPath } from "../../logic/paths.ts";
 import { asksUser, partAgent, type Place, placeText } from "../../logic/parts.ts";
 import { chatHref, chatViewHref, readChatView, type ChatView } from "../../logic/route.ts";
 import { chatMark } from "../../logic/sidebar.ts";
-import { isActive, timeline } from "../../logic/timeline.ts";
+import { rowsOf } from "../../logic/loaded.ts";
+import { isActive } from "../../logic/timeline.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
 import { OfChat } from "../artifacts/Card.tsx";
@@ -43,7 +44,7 @@ export function showIn(threadId: string, show: Show): Show {
 /** The agent of another repo, beside the chat it works for: all it did, and a box to write to it. */
 export function PartView({ client, data, older, part, connected, draft, focus, show }: { client: WsClient; data: ThreadData; older: (() => Promise<void>) | null; part: PartLine; connected: boolean; draft: ChatDraft; focus: boolean; show: Show }) {
   const { thread, runs } = data;
-  const rows = useMemo(() => timeline(data.items, data.runs, data.checkpoints), [data]);
+  const rows = useMemo(() => rowsOf(data), [data]);
   const drawn = useNewest(rows, older);
   const running = runs.find(isActive);
   const textOf = useMarkText();

@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Checkpoint, Run } from "../../../../shared/protocol.ts";
 import type { Check, JobCard } from "../../logic/checked.ts";
 import type { WsClient } from "../../rpc/socket.ts";
-import { Button, Dialog, ErrorText } from "../bits.tsx";
+import { Bones, Button, Dialog, ErrorText } from "../bits.tsx";
 import { useAction } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 
@@ -68,7 +68,7 @@ function Checked({ card, onOpen }: { card: JobCard; onOpen: () => void }) {
 }
 
 /** What one answer changed, and a way to take it back. */
-export function Changed({ client, run, files, card, connected, onOpen }: { client: WsClient; run: Run; files: Checkpoint["files"]; card: JobCard | null; connected: boolean; onOpen: () => void }) {
+export function Changed({ client, run, files, card, connected, onOpen }: { client: WsClient; run: Run; files: Checkpoint["files"]; card: JobCard | "coming" | null; connected: boolean; onOpen: () => void }) {
   const [overlaps, setOverlaps] = useState<string[] | null>(null);
   const undo = useAction({ again: true });
   const undone = run.undoneAt !== null;
@@ -91,7 +91,7 @@ export function Changed({ client, run, files, card, connected, onOpen }: { clien
         {undo.phase !== "ready" ? "One moment…" : undone ? "Put back" : "Undo"}
       </Button>
     </div>
-    {card && !undone && <Checked card={card} onOpen={onOpen} />}
+    {card && !undone && (card === "coming" ? <Bones lines={2} className="py-1" /> : <Checked card={card} onOpen={onOpen} />)}
       <ErrorText>{overlaps === null ? undo.error : null}</ErrorText>
       {overlaps !== null && (
         <Dialog title={undone ? "Some of these lines changed since" : "Some of these lines changed again since"} onClose={() => setOverlaps(null)}>

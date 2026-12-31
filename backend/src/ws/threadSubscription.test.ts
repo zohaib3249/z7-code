@@ -143,7 +143,7 @@ test("race: a commit right before the high-water read is in the catch-up only, n
 
 // ---------- step 7: replay path ----------
 
-test("replay: at head → nothing; 10 missed → 10 events; 200 missed → snapshot; above head → snapshot; below prune → snapshot", () => {
+test("replay: at head → nothing; 10 missed → 10 events; 200 missed about one thing → the last of them; above head → snapshot; below prune → snapshot", () => {
   const { db, store, bus } = newStore();
   const thread = seedThread(store);
   for (let i = 0; i < 220; i++) store.renameThread(thread.id, `t${i}`);
@@ -162,7 +162,9 @@ test("replay: at head → nothing; 10 missed → 10 events; 200 missed → snaps
   assert.deepEqual(ten.slice(0, 10).map((m) => m.t === "event" && m.seq), Array.from({ length: 10 }, (_, i) => high - 9 + i));
   assert.equal(ten.at(-1)!.t, "synced");
 
-  assert.deepEqual(run(high - 200).map((m) => m.t), ["snapshot", "synced"]);
+  const last = run(high - 200);
+  assert.deepEqual(last.map((m) => [m.t, "seq" in m && m.seq]), [["event", high], ["synced", high]]);
+  assert.equal(last[0]!.t === "event" && last[0]!.event.type === "thread.upserted" && last[0]!.event.payload.title, "t219");
   assert.deepEqual(run(high + 5).map((m) => m.t), ["snapshot", "synced"]);
 
   db.prepare("INSERT INTO meta (key, value) VALUES (?, ?)").run(META_PRUNED_THROUGH, String(high - 5));

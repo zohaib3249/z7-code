@@ -436,7 +436,7 @@ test("errors: plain words, the database's own beside them, the place, and never 
 test("nothing of a password is kept", { skip }, async () => {
   await app.sure(ask, "CREATE ROLE temp1 PASSWORD 'hunter22'; DROP ROLE temp1");
   await app.run(ask, "SELECT 'just this one'");
-  const past = app.dbs.past({ id: null, text: "" });
+  const { past } = app.dbs.past({ id: null, text: "" });
   assert.ok(past.some((p) => p.sql.includes("just this one")));
   const everything = JSON.stringify(["db_connections", "db_past", "db_saved"].map((t) => app.db.prepare(`SELECT * FROM ${t}`).all())) + JSON.stringify(app.dbs.connections.list());
   assert.ok(!everything.includes("hunter22") && !everything.includes(JSON.stringify(PASSWORD).slice(1, -1)) && !everything.includes(PASSWORD));

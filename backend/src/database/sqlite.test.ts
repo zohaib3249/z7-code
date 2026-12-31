@@ -177,6 +177,16 @@ test("the history keeps the last 2,000", () => {
   for (let i = 0; i < 2_100; i += 1) add.run(`select ${i}`);
   return app.run(ask, "SELECT 'the newest'").then(() => {
     assert.equal((app.db.prepare("SELECT count(*) AS n FROM db_past").get() as { n: number }).n, 2_000);
-    assert.equal(app.dbs.past({ id: ask, text: "NEWEST" })[0]!.sql, "SELECT 'the newest'");
+    const pages = [app.dbs.past({ id: null, text: "" })];
+    while (pages.at(-1)!.more) pages.push(app.dbs.past({ id: null, text: "", before: pages.at(-1)!.past.at(-1)!.id }));
+    const all = pages.flatMap((p) => p.past);
+    assert.deepEqual([pages.length, pages[0]!.past.length, all.length, new Set(all.map((p) => p.id)).size], [10, 200, 2_000, 2_000]);
+    const long = `select '${"x".repeat(5_000)}'`;
+    add.run(long);
+    const [row] = app.dbs.past({ id: null, text: "" }).past;
+    assert.deepEqual([row!.sql, row!.cut], [long.slice(0, 300), true]);
+    assert.equal(app.dbs.pastSql(row!.id), long);
+    assert.throws(() => app.dbs.pastSql("1"), /not in the list any more/);
+    assert.equal(app.dbs.past({ id: ask, text: "NEWEST" }).past[0]!.sql, "SELECT 'the newest'");
   });
 });

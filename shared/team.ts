@@ -6,7 +6,7 @@ import type { GuardLevel, GuardrailList, GuardVerdict, StoppedAction } from "../
 import type { DecisionAnswer, DecisionRow, FeedMark, FeedView } from "../backend/src/inbox/types.ts";
 import type { DocsDraft, DocsView, Given, RuleAsked, RuleFields, RuleIdea, RuleFile, RuleList, RuleRef, RuleSaved, RulesNews, RepoState, RepoUpdate } from "../backend/src/rules/types.ts";
 import type { Settings, SettingsSaved, SettingsView } from "../backend/src/settings/types.ts";
-import type { ArtifactFile, ArtifactPage, ArtifactRow, ArtifactSaved, ArtifactSpot, ArtifactView, ArtifactWriting } from "../backend/src/artifacts/types.ts";
+import type { ArtifactFile, ArtifactMore, ArtifactPage, ArtifactRow, ArtifactSaved, ArtifactSpot, ArtifactView, ArtifactWriting } from "../backend/src/artifacts/types.ts";
 import type { Job } from "../backend/src/jobs/types.ts";
 import type { Agent, AgentAsked, AgentDraft, AgentFields, AgentList, AgentRef, AgentSaved, SkillList } from "../backend/src/skills/types.ts";
 import type { Automation, AutomationDraft, AutomationFields, AutomationsView, CodePlace, Connected, NeedsView, PullAbout, PullChanges, PullDraft, PullRemark, RepoNote, ReviewFix, TodayView, WatchedEvent, WatchedView } from "../backend/src/automations/types.ts";
@@ -18,8 +18,8 @@ import type { GoogleTranscripts, GoogleView } from "../backend/src/google/types.
 import type { SlackChannel, SlackFound, SlackView } from "../backend/src/slack/types.ts";
 import type { Attachment } from "./work.ts";
 import type { MergeStyle } from "../backend/src/github/pullTypes.ts";
-import type { NewFrom, OnePull, OwnGoAlong, PartChanges, PullCommit, PullPart, PullTask, PullView, PullWords, PutAway, RepoPulls, Revisions } from "../backend/src/pull/types.ts";
-export type { ArtifactFile, ArtifactKind, ArtifactPage, ArtifactRow, ArtifactSaved, ArtifactSpot, ArtifactVersion, ArtifactView, ArtifactWriting } from "../backend/src/artifacts/types.ts";
+import type { NewFrom, OnePull, OwnGoAlong, MorePulls, PartChanges, PullCommit, PullPart, PullTask, PullView, PullWords, PutAway, RepoPulls, Revisions } from "../backend/src/pull/types.ts";
+export type { ArtifactFile, ArtifactKind, ArtifactMore, ArtifactPage, ArtifactRow, ArtifactSaved, ArtifactSpot, ArtifactVersion, ArtifactView, ArtifactWriting } from "../backend/src/artifacts/types.ts";
 export type { CheckState, MergeStyle, Pull, PullCheck } from "../backend/src/github/pullTypes.ts";
 export type { BranchState, CommentWork, InnerPull, CommitLine, FreeBranch, NewFrom, OnePull, OpenPull, OwnGoAlong, PartChanges, PullCommit, PullPart, PullTalk, PullTask, PullView, PullWords, PutAway, RepoPulls, Revision, Revisions } from "../backend/src/pull/types.ts";
 import type { Notice } from "../backend/src/notices/types.ts";
@@ -270,6 +270,10 @@ export interface TeamMethods extends DatabaseMethods {
   /** The user wants the newest: the next look asks GitHub. */
   "pull.again": { params: { threadId: string; repo?: string; number?: number | null }; result: Record<string, never> };
   "pull.list": { params: { threadId: string; repo?: string }; result: RepoPulls };
+  /** The next page of the open ones, or (`find` not "") those that fit it, also when the list doesn't have them yet. `after` = `next` of the page before. */
+  "pull.more": { params: { threadId: string; repo?: string; /** Not said = the open ones. */ state?: "open" | "merged" | "closed"; find: string; after: string | null }; result: MorePulls };
+  /** The first `most` branches without one that fit `find`. */
+  "pull.branches": { params: { threadId: string; repo?: string; find: string; most: number }; result: Pick<RepoPulls, "branches" | "moreBranches"> };
   "pull.one": { params: { threadId: string; repo?: string; number: number }; result: OnePull };
   /** What a new one from this branch would send. `base` null = into the main branch. */
   "pull.from": { params: { threadId: string; repo?: string; branch: string; base: string | null }; result: NewFrom };
@@ -278,8 +282,8 @@ export interface TeamMethods extends DatabaseMethods {
   /** Claude writes title and text; nothing is sent. Changes come as topic "jobs". */
   "pull.write": { params: { threadId: string; repo?: string; branch: string; base: string; commandId: string }; result: Job<null, PullWords> };
   "pull.written": { params: { threadId: string; repo?: string; branch: string }; result: { job: Job<null, PullWords> | null } };
-  /** `headSha` = its newest commit as the page knows it. Oldest first. */
-  "pull.commits": { params: { threadId: string; repo?: string; number: number; headSha: string }; result: { commits: PullCommit[]; more: number } };
+  /** `headSha` = its newest commit as the page knows it. Oldest first, the newest hundred; `before` = `older` of the page before. */
+  "pull.commits": { params: { threadId: string; repo?: string; number: number; headSha: string; before?: string }; result: { commits: PullCommit[]; older: string | null } };
   "pull.revisions": { params: { threadId: string; repo?: string; number: number; headSha: string }; result: Revisions };
   "pull.changes": { params: { threadId: string; repo?: string; number: number; headSha: string; part: PullPart }; result: PartChanges };
   "pull.file": { params: { threadId: string; repo?: string; number: number; headSha: string; part: PullPart; path: string; whole?: boolean }; result: FileDiff };
@@ -293,6 +297,8 @@ export interface TeamMethods extends DatabaseMethods {
   "artifacts.files": { params: { id: string; version: number }; result: { files: (ArtifactFile & { data: string })[] } };
   /** What Claude writes in this chat right now. */
   "artifacts.writing": { params: { threadId: string }; result: { writing: ArtifactWriting[] } };
+  /** Its text from the letter `from` on; `turn` = the one the page has, 0 = nothing yet. Null = it is over. */
+  "artifacts.writingText": { params: { threadId: string; callId: string; turn: number; from: number }; result: { more: ArtifactMore | null } };
   /** One made of a component, put together for the closed frame. */
   "artifacts.page": { params: { id: string; version: number }; result: ArtifactPage };
   /** The port of the closed frame. */

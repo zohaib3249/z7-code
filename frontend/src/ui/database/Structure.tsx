@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { DbColumn, DbConnection } from "../../../../shared/database.ts";
 import { quoteName, tableName } from "../../logic/database/sql.ts";
 import { openQuery, openTable, type TableTab } from "../../logic/database/tabs.ts";
-import { Button, Menu } from "../bits.tsx";
+import { Bones, Button, Menu } from "../bits.tsx";
 import { SMALL, useBench, useCatalog } from "./desk.tsx";
 import { ColumnDialog, IndexDialog, ruleStart, useTask } from "./Dialogs.tsx";
 import { Failed } from "./TableTab.tsx";
@@ -33,7 +33,7 @@ export function Structure({ tab, connection }: { tab: TableTab; connection: DbCo
   const { data, error } = catalog.tableOf(id, database, schema, name);
   const [dialog, setDialog] = useState<{ column: DbColumn | null } | "index" | null>(null);
   useEffect(() => void catalog.loadTable(id, database, schema, name, true), [catalog, id, database, schema, name]);
-  if (!data) return error ? <Failed title="The structure can’t be shown" error={error} onAgain={() => void catalog.loadTable(id, database, schema, name, true)} /> : <p className="p-4 text-sm text-quiet">Loading…</p>;
+  if (!data) return error ? <Failed title="The structure can’t be shown" error={error} onAgain={() => void catalog.loadTable(id, database, schema, name, true)} /> : <Bones className="p-4" />;
   const { kind, may } = connection.fields;
   const can = may !== "read" && tab.object === "table";
   const at = { schema, table: name };

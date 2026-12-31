@@ -1,10 +1,11 @@
-import { useEffect, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import type { DbConnection, DbValue } from "../../../../shared/database.ts";
 import { doubt, ENCRYPTS, formOf, KINDS, MAYS, VALUE_NAMES, VALUES, type ValueName } from "../../logic/database/form.ts";
 import { lastFailure, stateWord } from "../../logic/database/steps.ts";
 import { openManage, type AboutTab as About } from "../../logic/database/tabs.ts";
 import { timeText } from "../../logic/repoAge.ts";
 import { Blank, Button } from "../bits.tsx";
+import { useAgain } from "../again.ts";
 import { useAnswer } from "../hooks.ts";
 import { SMALL, Stage, useBench, useCatalog, useTabs } from "./desk.tsx";
 import { PortLine, StepList } from "./State.tsx";
@@ -36,14 +37,10 @@ export function AboutTab({ tab }: { tab: About }) {
   const c = connections.find((x) => x.id === tab.connectionId);
   const tabs = useTabs(desk);
   const catalog = useCatalog();
-  const { data, refresh } = useAnswer(desk.client, "db.about", { id: tab.connectionId }, ["databases"]);
+  const answer = useAnswer(desk.client, "db.about", { id: tab.connectionId }, ["databases"]);
+  const { data } = answer;
   // Sessions come and go without a word from the server.
-  const live = c?.state === "on";
-  useEffect(() => {
-    if (!live) return;
-    const timer = setInterval(() => document.hidden || refresh(), 5_000);
-    return () => clearInterval(timer);
-  }, [live, refresh]);
+  useAgain(answer, 5_000, c?.state === "on");
   if (!c) return <Blank title="This connection is gone"><p className="text-quiet">It was removed. Close this tab.</p></Blank>;
   const { fields, id } = c;
   const { way } = fields;

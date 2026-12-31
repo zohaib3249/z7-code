@@ -9,6 +9,7 @@ import type { WsClient } from "../../rpc/socket.ts";
 import { Confirm } from "../Confirm.tsx";
 import { Button, Dialog, ErrorText, Link } from "../bits.tsx";
 import { useAnswer } from "../hooks.ts";
+import { useSearched } from "../long.tsx";
 import { Select } from "../Select.tsx";
 import { Row, useSave } from "./bits.tsx";
 
@@ -51,6 +52,7 @@ export function CopiesDialog({ client, onClose }: { client: WsClient; onClose: (
   /** Why one stayed, below it. */
   const [stayed, setStayed] = useState<Record<string, string>>({});
   const copies = data?.copies ?? [];
+  const list = useSearched(byRepo(copies).flatMap((r) => r.copies), (c) => `${c.repo} ${c.branch ?? ""} ${c.path} ${c.chats.map((t) => t.title).join(" ")}`, "Search by repo, branch or chat");
   const safe = copies.filter(isSafe);
   const total = totalOf(copies);
   const remove = async (which: CopyRow[]) => {
@@ -92,7 +94,9 @@ export function CopiesDialog({ client, onClose }: { client: WsClient; onClose: (
             {said}
           </p>
         )}
-        {byRepo(copies).map((r) => (
+        {list.find && <div>{list.find}</div>}
+        {copies.length > 0 && list.found.length === 0 && <p className="text-quiet">No copy has these words.</p>}
+        {byRepo(list.shown).map((r) => (
           <section key={r.id} aria-label={r.repo}>
             <h3 className="mb-1 text-sm font-medium">{r.repo}</h3>
             <ul>
@@ -102,6 +106,7 @@ export function CopiesDialog({ client, onClose }: { client: WsClient; onClose: (
             </ul>
           </section>
         ))}
+        {list.more}
       </div>
       {asked && about && (
         <Confirm title={`Remove the copy of ${nameOf(asked)}?`} yes={about.lost ? "Delete and remove" : "Remove"} work={() => remove([asked])} onClose={() => setAsked(null)}>

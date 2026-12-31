@@ -1,56 +1,29 @@
 import { followExtensions } from "../logic/extensions.ts";
 import { isKey, isSecond } from "../logic/keys.ts";
-import { useEffect, useMemo, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Choice } from "../logic/pick.ts";
 import { ChatDraft, moveDraft } from "../logic/newChat.ts";
 import { uploadFile } from "../logic/upload.ts";
 import { HREF, newChatHref, type Route } from "../logic/route.ts";
-import { Agents } from "../pages/Agents.tsx";
-import { Artifacts } from "../pages/Artifacts.tsx";
-import { Guardrails } from "../pages/Guardrails.tsx";
-import { Inbox } from "../pages/Inbox.tsx";
-import { Limits } from "../pages/Limits.tsx";
-import { NewChat, PlainNewChat } from "../pages/NewChat.tsx";
-import { Repos } from "../pages/Repos.tsx";
-import { Rules } from "../pages/Rules.tsx";
-import { Settings } from "../pages/Settings.tsx";
-import { Setup } from "../pages/Setup.tsx";
 import { notHere, readNotHere } from "../../../shared/notHere.ts";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import type { Project } from "../../../shared/protocol.ts";
 import { isThere, placeToKeep, type Start } from "../logic/lastPlace.ts";
 import { onDevice } from "../logic/devices.ts";
-import { recentProject, startPlaces, startsIn, tree } from "../logic/sidebar.ts";
+import { recentProject, sameChoices, startPlaces, startsIn, tree } from "../logic/sidebar.ts";
 import { kept } from "../rpc/kept.ts";
 import type { ConnectionStatus, WsClient } from "../rpc/socket.ts";
 import { Blank, Brand, Button, ErrorText, IconButton, Link } from "./bits.tsx";
 import { ComputerLine } from "./ComputerLine.tsx";
-import { ChatPage } from "./chat/ChatPage.tsx";
+import { DeviceAsks } from "./DeviceAsks.tsx";
 import { Fence } from "./Fence.tsx";
 import { FolderPicker } from "./FolderPicker.tsx";
-import { DeviceAsks } from "./settings/Devices.tsx";
 import { goTo, Past, useAnswer, useAway, useConnection, useQuery, useRoute, useShell } from "./hooks.ts";
-import { later } from "./later.tsx";
 import { Notices } from "./Notices.tsx";
+import { ChatPage, NewChat, PAGES, PlainNewChat, Setup, warmPages } from "./pageParts.tsx";
 import { Palette } from "./Palette.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { Tooltip } from "./Tooltip.tsx";
-
-const Databases = later(() => import("../pages/Databases.tsx").then((m) => m.Databases));
-const Servers = later(() => import("../pages/Servers.tsx").then((m) => m.Servers));
-
-/** Pages that stand on their own. `rest` = the address after the page's own. */
-const PAGES: Record<Extract<Route, { rest: string[] }>["page"], ComponentType<{ client: WsClient; rest: string[]; draftOf: (about: string) => ChatDraft }>> = {
-  inbox: Inbox,
-  artifacts: Artifacts,
-  databases: Databases,
-  servers: Servers,
-  repos: Repos,
-  agents: Agents,
-  rules: Rules,
-  guardrails: Guardrails,
-  limits: Limits,
-  settings: Settings,
-};
 
 export function App({ client, start }: { client: WsClient; /** How it was opened. */ start: Start }) {
   const route = useRoute();
@@ -84,19 +57,26 @@ export function App({ client, start }: { client: WsClient; /** How it was opened
   const [menu, setMenu] = useState(false);
   useEffect(() => setMenu(false), [route]);
   const [drafts] = useState(() => new Map<string, ChatDraft>());
-  const draftOf = (about: string) => {
+  const draftOf = useCallback((about: string) => {
     let draft = drafts.get(about);
     if (!draft) drafts.set(about, (draft = new ChatDraft(about, uploadFile, sessionStorage, undefined, kept.drafts)));
     return draft;
-  };
+  }, [drafts]);
   useEffect(() => {
     const heard = (e: StorageEvent) => e.storageArea === localStorage && drafts.forEach((d) => d.heard(e.key));
     window.addEventListener("storage", heard);
     return () => window.removeEventListener("storage", heard);
   }, [drafts]);
-  const openRepo = () => setPicking(true);
+  // The same ones each time: the left bar is only drawn again when something in it changed.
+  const openRepo = useCallback(() => setPicking(true), []);
+  const openGo = useCallback(() => setGoing(true), []);
+  const openMenu = useCallback(() => setMenu(true), []);
+  const closeMenu = useCallback(() => setMenu(false), []);
   const { data } = shell;
-  const repos = useAnswer(client, "repos.list", {}, ["repos"]).data;
+  const isLive = shell.status === "live";
+  // What is open goes first.
+  useEffect(() => (isLive ? warmPages() : undefined), [isLive]);
+  const repos = useAnswer(client, "repos.list", {}, ["repos", "settings"]).data;
   const localOf = (projectId: string) => repos?.local.find((l) => l.projectId === projectId);
   const nameOf = (p: Project) => localOf(p.id)?.github?.name ?? p.title;
   /** What the server knows a repo by: until it is on this computer that is its name on GitHub. */
@@ -110,11 +90,12 @@ export function App({ client, start }: { client: WsClient; /** How it was opened
     const { local, remote } = tree(data.projects, [], repos, null);
     return [...local.map((r) => ({ value: r.coming && r.github ? notHere(r.github) : r.project.id, label: r.extra ? `${r.name}, ${r.extra}` : r.name })), ...remote.map(({ repo }) => ({ value: notHere(repo), label: `${repo.name}, ${repo.owner}`, note: "On GitHub, not on this computer yet" }))];
   }, [data?.projects, repos]);
-  const places = useMemo(() => (data ? startPlaces(data, repos) : []), [data, repos]);
+  const placesBefore = useRef<Choice[]>([]);
+  const places = useMemo(() => (placesBefore.current = sameChoices(placesBefore.current, data ? startPlaces(data, repos) : [])), [data, repos]);
   /** Beside the folder that was used last. */
-  const recent = data ? data.projects.find((p) => p.id === recentProject(data))?.rootPath : undefined;
+  const recent = useMemo(() => data?.projects.find((p) => p.id === recentProject(data))?.rootPath, [data]);
   const startFolder = recent?.replace(/\/[^/]+$/, "") || null;
-  const newChat = newChatHref(data ? startsIn(data) : WITHOUT_REPO);
+  const newChat = useMemo(() => newChatHref(data ? startsIn(data) : WITHOUT_REPO), [data]);
   const settings = useAnswer(client, "settings.get", {}, ["settings"]).data?.settings;
   /** Finished just now; the settings we hold may still say otherwise. */
   const [passed, setPassed] = useState(false);
@@ -163,7 +144,7 @@ export function App({ client, start }: { client: WsClient; /** How it was opened
   /** On a phone. A chat has these controls in its own first row. */
   const top = (
     <div className={`${alone ? "hidden" : "flex"} items-center gap-1 border-b border-line px-2 py-1 md:hidden`}>
-      <IconButton icon="menu" label="Show repos and chats" onClick={() => setMenu(true)} />
+      <IconButton icon="menu" label="Show repos and chats" onClick={openMenu} />
       <Brand />
     </div>
   );
@@ -185,7 +166,7 @@ export function App({ client, start }: { client: WsClient; /** How it was opened
     if (route.page === "chat") {
       const projectId = data?.threads.find((t) => t.id === route.threadId)?.projectId;
       const project = data?.projects.find((p) => p.id === projectId);
-      return <ChatPage top={top} openMenu={() => setMenu(true)} key={route.threadId} client={client} threadId={route.threadId} project={project} repoId={projectId === undefined ? undefined : repoIdOf(projectId)} name={project ? nameOf(project) : projectId === WITHOUT_REPO ? "Without a repo" : "…"} threads={data?.threads ?? []} repos={toConnect} draft={draftOf(`chat:${route.threadId}`)} draftOf={draftOf} spot={spot} />;
+      return <ChatPage top={top} openMenu={openMenu} key={route.threadId} client={client} threadId={route.threadId} project={project} repoId={projectId === undefined ? undefined : repoIdOf(projectId)} name={project ? nameOf(project) : projectId === WITHOUT_REPO ? "Without a repo" : "…"} threads={data?.threads ?? []} repos={toConnect} draft={draftOf(`chat:${route.threadId}`)} draftOf={draftOf} spot={spot} />;
     }
     if (route.page === "setup") return (
       <Setup
@@ -234,7 +215,7 @@ export function App({ client, start }: { client: WsClient; /** How it was opened
       <Notices client={client} data={data} setting={settings?.setupDone ? settings.notices : undefined} />
       <div className="flex min-h-0 flex-1">
         <div className={`${alone ? "hidden" : menu ? "flex" : "hidden md:flex"} w-full shrink-0 flex-col md:w-[272px]`}>
-          <Sidebar onGo={() => setGoing(true)} client={client} shell={shell} route={route} places={places} onOpenRepo={openRepo} onClose={menu ? () => setMenu(false) : null} />
+          <Sidebar onGo={openGo} client={client} shell={shell} route={route} places={places} onOpenRepo={openRepo} onClose={menu ? closeMenu : null} />
         </div>
         <main className={`${menu ? "hidden md:flex" : "flex"} min-w-0 flex-1 flex-col bg-page ${alone ? "" : "md:overflow-clip md:border-l md:border-line"}`}>
           {route.page !== "chat" && top}

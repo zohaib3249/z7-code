@@ -9,9 +9,10 @@ import { imageType } from "../chats/attachments.ts";
 import { type ChatStore, threadNotFound } from "../chats/store.ts";
 import type { Copy } from "../git/branches.ts";
 import { git } from "../git/git.ts";
-import { innerRepos, under } from "../git/inner.ts";
+import { innerOf, innerRepos, under } from "../git/inner.ts";
 import { NO_SECRETS } from "../git/snapshots.ts";
 import { AppError } from "../lib/errors.ts";
+import { Together } from "../lib/together.ts";
 import { isPlainFolder } from "../lib/folders.ts";
 import { isSecretPath } from "../tools/guards.ts";
 import { entriesOf, readEntry } from "./archives.ts";
@@ -41,9 +42,8 @@ export class ChatFiles {
     if (found.state !== "ready") return { state: found.state, rows: [], hidden: 0, more: 0 };
     const at = this.locate(found.root, path);
     if (at === null || at === "outside" || !at.stat.isDirectory()) throw new AppError("not_found", "This folder is no longer there.");
-    const listed = await git(at.real, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { maxBytes: 256 * 1024 * 1024 });
     // Without git's word on it, everything is shown.
-    const known = listed.code === 0 ? new Set(listed.stdout.split("\0").map((p) => p.split("/")[0]!)) : null;
+    const known = await namesIn(at.real, join(found.root, innerOf(found.root, at.real)));
     const rows: FileRow[] = [];
     let hidden = 0;
     for (const entry of readdirSync(at.real, { withFileTypes: true })) {
@@ -254,9 +254,26 @@ function filesWithoutGit(root: string): string[] {
   return out;
 }
 
+const listings = new Together<readonly string[] | null>();
+/** The first names below a folder that git knows or would take; null = git can't say. Open folders are asked for together: the list of their whole repo has them all. */
+async function namesIn(folder: string, repo: string): Promise<ReadonlySet<string> | null> {
+  const at = listings.waits(repo) ? repo : folder;
+  const all = await listings.run(at, async () => {
+    const r = await git(at, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { maxBytes: 256 * 1024 * 1024 });
+    return r.code === 0 ? r.stdout.split("\0") : null;
+  });
+  if (all === null) return null;
+  const start = at === folder ? "" : `${folder.slice(repo.length + 1)}/`;
+  return new Set(all.filter((p) => p.startsWith(start)).map((p) => p.slice(start.length).split("/")[0]!));
+}
+
+const lists = new Together<readonly string[]>();
 /** What git knows or would take, also in the repos inside. */
 export async function filesOfAll(root: string): Promise<string[]> {
   if (isPlainFolder(root)) return filesWithoutGit(root);
+  return [...(await lists.run(root, () => listAll(root)))];
+}
+async function listAll(root: string): Promise<string[]> {
   const inner = await innerRepos(root);
   const all = await Promise.all(["", ...inner].map(async (rel) => {
     const r = await git(join(root, rel), ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"], { maxBytes: 256 * 1024 * 1024 });

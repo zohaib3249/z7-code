@@ -90,3 +90,28 @@ test("files git leaves out are listed until the user hides them", () => {
   tree.showIgnored(false);
   assert.equal(new FileTree(client, "t", storage).getState().ignored, false);
 });
+
+test("the list asks again for its own chat only, and only while it is on the screen", async () => {
+  let asked = 0;
+  const changed: ((what: ChangedWhat | null, chats?: readonly string[]) => void)[] = [];
+  const client = { status: "open" as const, onStatus: () => () => {}, onChanged: (fn: (typeof changed)[number]) => (changed.push(fn), () => {}), request: (async () => (asked++, view([]))) as never };
+  const settle = () => new Promise((r) => setTimeout(r, 5));
+  const tree = new FileTree(client, "t", { getItem: () => null, setItem: () => {} });
+  tree.start();
+  await settle();
+  changed[0]!("files", ["other"]);
+  await settle();
+  assert.equal(asked, 1);
+  tree.see(false);
+  changed[0]!("files", ["t"]);
+  changed[0]!("files");
+  await settle();
+  assert.equal(asked, 1);
+  tree.see(true);
+  await settle();
+  assert.equal(asked, 2);
+  tree.refresh();
+  await settle();
+  assert.equal(asked, 3, "the user's own act");
+  tree.stop();
+});

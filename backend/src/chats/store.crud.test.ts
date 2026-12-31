@@ -11,7 +11,7 @@ test("create project + thread → project.upserted then thread.upserted with inc
     model: "claude-opus-4-1",
     runtimeMode: "approval-required",
     workspaceKind: "new",
-    agentSnapshot: { tools: ["Read"] },
+    agentSnapshot: { title: "Coder", tools: ["Read"] },
   });
 
   const rows = db.prepare("SELECT seq, type, entity_id, thread_id, project_id FROM events ORDER BY seq").all().map((r) => ({ ...r }));
@@ -27,11 +27,19 @@ test("create project + thread → project.upserted then thread.upserted with inc
   assert.equal(thread.interactionMode, "default");
   assert.equal(thread.worktreeState, "none");
   assert.equal(thread.claudeSessionReady, false);
-  assert.deepEqual(thread.agentSnapshot, { tools: ["Read"] });
+  assert.deepEqual(thread.agentSnapshot, { title: "Coder", tools: ["Read"] });
   assert.deepEqual(store.getThread(thread.id), thread);
-  // stored payload is the full row
+  // The full row, but of the agent only its name: the page needs no more.
   const payload = JSON.parse((db.prepare("SELECT payload_json FROM events WHERE type = 'thread.upserted'").get() as { payload_json: string }).payload_json);
-  assert.deepEqual(payload, thread);
+  const page = { ...thread, agentSnapshot: { title: "Coder" } };
+  assert.deepEqual(payload, page);
+  assert.deepEqual(seen[1]!.payload, page);
+  assert.deepEqual(store.getShellSnapshot().threads, [page]);
+  assert.deepEqual(store.openSnapshot(thread.id)!.thread, page);
+  // One from before has all of it stored.
+  db.prepare("UPDATE events SET payload_json = ? WHERE type = 'thread.upserted'").run(JSON.stringify(thread));
+  assert.deepEqual(store.shellEventsSince(0)[1]!.payload, page);
+  assert.deepEqual(store.eventsSince(thread.id, 0)[0]!.payload, page);
 });
 
 test("list, rename, archive and unarchive threads", () => {

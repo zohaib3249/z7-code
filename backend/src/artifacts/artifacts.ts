@@ -2,11 +2,11 @@ import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { basename } from "node:path";
 import type { ChatStore } from "../chats/store.ts";
-import type { ToolPayload } from "../chats/types.ts";
+import type { Thread, ToolPayload } from "../chats/types.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import { takeOutSecrets } from "./secrets.ts";
-import { type ArtifactFile, type ArtifactKind, type ArtifactRow, type ArtifactSaved, type ArtifactVersion, type ArtifactView, type ArtifactWriting, KINDS } from "./types.ts";
+import { type ArtifactFile, type ArtifactKind, type ArtifactMore, type ArtifactRow, type ArtifactSaved, type ArtifactVersion, type ArtifactView, type ArtifactWriting, KINDS } from "./types.ts";
 import { fieldsSoFar } from "./writing.ts";
 
 export const MAX_TEXT = 5_000_000;
@@ -20,6 +20,9 @@ const KEEP_MS = 30 * 24 * 3600_000;
 /** How often what is being written is kept, and shown. */
 const KEEP_WRITING_MS = 2_000;
 const SHOW_WRITING_MS = 350;
+/** A long one is read again and again as it grows, so both come less often: a second more for so many letters. */
+const SLOWER_PER = 300_000;
+const slower = (json: string) => (json.length / SLOWER_PER) * 1_000;
 
 export const CREATE = "create";
 export const UPDATE = "update";
@@ -36,6 +39,16 @@ interface Writing {
   tool: string;
   json: string;
   keptAt: number;
+  read?: Read;
+}
+/** What is in `json`, read once for everybody who asks. */
+interface Read {
+  json: string;
+  got: ReturnType<typeof fieldsSoFar>;
+  /** Without secrets; null = the text has not begun. */
+  text: string | null;
+  /** Counts up when something before the end is different: a key is only known as one when it is there. */
+  turn: number;
 }
 
 const GONE = () => new AppError("not_found", "This artifact is not there any more.");
@@ -50,6 +63,7 @@ export class Artifacts {
   private readonly changes: Changes;
   private readonly writing = new Map<string, Writing>();
   private telling: NodeJS.Timeout | null = null;
+  private readonly grown = new Set<string>();
 
   constructor({ db, chats, changes }: { db: DatabaseSync; chats: ChatStore; changes: Changes }) {
     this.db = db;
@@ -112,9 +126,11 @@ export class Artifacts {
   /** `json` = what the call holds so far. */
   write(threadId: string, callId: string, tool: string, json: string): void {
     const before = this.writing.get(callId);
-    const w: Writing = { threadId, tool, json, keptAt: before?.keptAt ?? Date.now() };
+    const w: Writing = { threadId, tool, json, keptAt: before?.keptAt ?? Date.now(), ...(before?.read && { read: before.read }) };
     this.writing.set(callId, w);
-    if (Date.now() - w.keptAt >= KEEP_WRITING_MS) {
+    // Whether there is something to see beside the chat is asked with the others.
+    if (!before) this.changes.tell("artifacts", [threadId]);
+    if (Date.now() - w.keptAt >= KEEP_WRITING_MS + slower(json)) {
       w.keptAt = Date.now();
       // Not worth stopping Claude for.
       try {
@@ -123,16 +139,20 @@ export class Artifacts {
         console.error("what Claude writes could not be kept", err);
       }
     }
+    this.grown.add(threadId);
     this.telling ??= setTimeout(() => {
       this.telling = null;
-      this.changes.tell("writing");
-    }, SHOW_WRITING_MS).unref();
+      this.changes.tell("writing", [...this.grown]);
+      this.grown.clear();
+    }, SHOW_WRITING_MS + slower(json)).unref();
   }
   /** The call is complete, and the tool does the rest. */
   written(callId: string): void {
-    if (!this.writing.delete(callId)) return;
+    const w = this.writing.get(callId);
+    if (!w) return;
+    this.writing.delete(callId);
     this.db.prepare("DELETE FROM artifact_writing WHERE call_id = ?").run(callId);
-    this.changes.tell("writing");
+    this.over(w.threadId);
   }
   /** The answer is over. What was not finished is kept as far as it got. */
   answerEnded(threadId: string): void {
@@ -140,18 +160,35 @@ export class Artifacts {
       if (w.threadId !== threadId) continue;
       this.writing.delete(callId);
       this.keepUnfinished(callId, w);
-      this.changes.tell("writing");
+      this.over(threadId);
     }
+  }
+  private over(threadId: string): void {
+    this.changes.tell("writing", [threadId]);
+    this.changes.tell("artifacts", [threadId]);
   }
   nowWriting(threadId: string): ArtifactWriting[] {
     return [...this.writing].flatMap(([callId, w]) => {
       if (w.threadId !== threadId) return [];
-      const got = fieldsSoFar(w.json);
+      const { got, text } = readOf(w);
       const known = got.id === undefined ? null : this.row(got.id);
       // A small replacement is over before anybody could look.
-      if (got.text === undefined || (w.tool === UPDATE && known === null)) return [];
-      return [{ callId, id: known?.id ?? null, title: got.title ?? known?.title ?? "New artifact", kind: known?.kind ?? (KINDS.find((k) => k === got.kind) ?? "document"), language: got.language ?? known?.language ?? null, text: takeOutSecrets(got.text).text }];
+      if (text === null || (w.tool === UPDATE && known === null)) return [];
+      return [{ callId, id: known?.id ?? null, title: got.title ?? known?.title ?? "New artifact", kind: known?.kind ?? (KINDS.find((k) => k === got.kind) ?? "document"), language: got.language ?? known?.language ?? null, size: text.length }];
     });
+  }
+  /** Only what the page does not have yet, see `ArtifactMore`. */
+  writingText(threadId: string, callId: string, turn: number, from: number): ArtifactMore | null {
+    const w = this.writing.get(callId);
+    if (!w || w.threadId !== threadId) return null;
+    const now = readOf(w);
+    const text = now.text ?? "";
+    const at = turn === now.turn && from <= text.length ? from : 0;
+    return { turn: now.turn, from: at, text: text.slice(at) };
+  }
+  /** Whether a chat has any, or gets one now. */
+  hasAny(threadId: string): boolean {
+    return [...this.writing.values()].some((w) => w.threadId === threadId) || this.db.prepare("SELECT 1 FROM artifacts a WHERE a.deleted_at IS NULL AND (a.thread_id = ? OR EXISTS (SELECT 1 FROM artifact_versions x WHERE x.artifact_id = a.id AND x.thread_id = ?)) LIMIT 1").get(threadId, threadId) !== undefined;
   }
 
   private keepUnfinished(callId: string, { threadId, tool, json }: Writing): void {
@@ -185,7 +222,12 @@ export class Artifacts {
     const rows = this.db
       .prepare(`${ROWS} WHERE a.deleted_at IS ${deleted ? "NOT NULL" : "NULL"}${threadId === undefined ? "" : " AND (a.thread_id = ? OR EXISTS (SELECT 1 FROM artifact_versions x WHERE x.artifact_id = a.id AND x.thread_id = ?))"} ORDER BY a.pinned_at IS NULL, a.updated_at DESC, a.rowid DESC`)
       .all(...(threadId === undefined ? [] : [threadId, threadId])) as Row[];
-    return rows.map((r) => this.show(r));
+    // Many are of the same few chats.
+    const chats = new Map<string, Thread | null>();
+    return rows.map((r) => this.show(r, (id) => {
+      if (!chats.has(id)) chats.set(id, this.chats.getThread(id));
+      return chats.get(id)!;
+    }));
   }
   /** Of a chat's repo, for Claude. */
   ofRepo(threadId: string): ArtifactRow[] {
@@ -303,9 +345,9 @@ export class Artifacts {
     const r = this.db.prepare(`${ROWS} WHERE a.id = ?`).get(id) as Row | undefined;
     return r ? this.show(r) : null;
   }
-  private show(r: Row): ArtifactRow {
+  private show(r: Row, chatOf = (id: string): Thread | null => this.chats.getThread(id)): ArtifactRow {
     const threadId = r.thread_id as string | null;
-    const thread = threadId === null ? null : this.chats.getThread(threadId);
+    const thread = threadId === null ? null : chatOf(threadId);
     const gone = threadId !== null && (!thread || thread.deletedAt !== null);
     return {
       id: r.id as string,
@@ -356,6 +398,14 @@ const ROWS = `SELECT a.*, v.size, v.start, v.unfinished,
   (SELECT version FROM artifact_pictures p WHERE p.artifact_id = a.id AND p.dark = 0) AS light,
   (SELECT version FROM artifact_pictures p WHERE p.artifact_id = a.id AND p.dark = 1) AS dark
   FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id AND v.n = a.version`;
+
+function readOf(w: Writing): Read {
+  const before = w.read;
+  if (before?.json === w.json) return before;
+  const got = fieldsSoFar(w.json);
+  const text = got.text === undefined ? null : takeOutSecrets(got.text).text;
+  return (w.read = { json: w.json, got, text, turn: before?.text == null ? (before?.turn ?? 1) : before.turn + (text?.startsWith(before.text) ? 0 : 1) });
+}
 
 function kindOf(kind: string): ArtifactKind {
   const found = KINDS.find((k) => k === kind.trim().toLowerCase());

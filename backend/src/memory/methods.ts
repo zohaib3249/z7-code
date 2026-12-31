@@ -17,9 +17,17 @@ function placeOf(level: unknown, owner: unknown): { level: MemoryLevel; owner: s
 
 export function registerMemoryMethods(registry: MethodRegistry, memory: Memory): void {
   const { store } = memory;
-  registry.register("memory.places", () => ({ app: memory.count({ level: "app", owner: "" }), repos: store.listProjects().filter((p) => p.id !== WITHOUT_REPO).map((p) => ({ projectId: p.id, title: p.title, count: memory.count({ level: "repo", owner: p.id }) })) }));
+  registry.register("memory.places", () => {
+    const { all, app, repos } = memory.counts();
+    return { all, app, repos: store.listProjects().filter((p) => p.id !== WITHOUT_REPO).map((p) => ({ projectId: p.id, title: p.title, count: repos.get(p.id) ?? 0 })) };
+  });
   registry.register("memory.list", (params) => ({ facts: memory.list(placeOf(fields(params).level, fields(params).owner)) }));
-  registry.register("memory.all", () => memory.all());
+  registry.register("memory.all", (params) => {
+    const { at, search, most } = fields(params);
+    if (numberOf(most) < 1) throw reload();
+    const of = at === null ? null : textOf(at);
+    return { at: of, ...memory.all({ at: of === null ? null : of === "app" ? { level: "app", owner: "" } : store.listProjects().some((p) => p.id === of) ? { level: "repo", owner: of } : null, search: typeof search === "string" ? search.slice(0, 200) : "", most: Math.min(numberOf(most), 2_000) }) };
+  });
   registry.register("memory.ofChat", (params) => {
     const threadId = textOf(fields(params).threadId);
     const thread = store.getThread(threadId);

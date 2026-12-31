@@ -1,4 +1,5 @@
 import { readdirSync, realpathSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { LocalRepo, RepoList, RepoName } from "../../../shared/work.ts";
 import type { ChatStore } from "../chats/store.ts";
@@ -48,9 +49,13 @@ export class Repos {
     this.lookInWorkingFolder();
     const accounts = github.accounts();
     const hosts = [...new Set(["github.com", ...accounts.map((a) => a.host)])];
+    const stored = this.storedKeys();
     const local = await Promise.all(store.listProjects().map(async (p): Promise<LocalRepo> => {
       const coming = this.deps.isComing?.(p.id) ?? false;
-      return { projectId: p.id, coming, missing: !coming && !isRepo(p.rootPath) && !this.isPlain(p), ...(!coming && this.isPlain(p) ? { plain: true as const } : {}), github: await this.look(p, hosts), accounts: [] };
+      const key = stored.get(p.id) ?? null;
+      const there = isRepo(p.rootPath);
+      const plain = !coming && !there && nameIn(key) === null && isPlainFolder(p.rootPath);
+      return { projectId: p.id, coming, missing: !coming && !there && !plain, ...(plain ? { plain: true as const } : {}), github: there ? await this.look(p, hosts, key) : nameIn(key), accounts: [] };
     }));
     const here = new Map<string, LocalRepo[]>();
     for (const l of local) if (l.github) here.set(repoKey(l.github), [...(here.get(repoKey(l.github)) ?? []), l]);
@@ -60,11 +65,6 @@ export class Repos {
       return !mine;
     });
     return { local, remote, accounts, ghMissing: github.ghMissing, checkedAt: github.checkedAt(), refreshing: github.refreshing };
-  }
-
-  /** Only a folder, without git. One that was a repo on GitHub and lost its git is not one: then something is wrong. */
-  private isPlain(project: Project): boolean {
-    return isPlainFolder(project.rootPath) && this.storedName(project) === null;
   }
 
   /** The one of the list that is this repo on GitHub; one that is really there first. */
@@ -93,7 +93,7 @@ export class Repos {
     const twin = store.listProjects().find((p) => p.rootPath === now);
     if (twin && store.listThreads({ projectId: twin.id, includeArchived: true }).length > 0) throw new AppError("conflict", `${now} is already in the list as another repo. Pick the folder this repo was moved to, or remove this one from the list.`);
     const before = this.storedName(project);
-    const found = await this.nameOf(now, ["github.com", ...this.deps.github.accounts().map((a) => a.host)]);
+    const found = await this.nameOf(now, () => ["github.com", ...this.deps.github.accounts().map((a) => a.host)]);
     if (before && (!found || repoKey(found) !== repoKey(before))) throw new AppError("conflict", `${now} is a different repo, not ${before.owner}/${before.name}. Pick the folder this repo was moved to.`);
     if (twin) {
       // Moved inside the working folder, it was added by itself as a new repo. Its place is free for this one.
@@ -116,12 +116,13 @@ export class Repos {
     } catch {
       return false; // the settings page says so
     }
+    const known = new Set((store.db.prepare("SELECT root_path AS path FROM projects").all() as { path: string }[]).map((r) => r.path));
     for (const name of names) {
       // Names with a dot are not for people; a clone that is not ready yet has one.
       if (name.startsWith(".") || !isRepo(join(folder, name))) continue;
       try {
         const path = realpathSync(join(folder, name));
-        if (store.knowsFolder(path)) continue;
+        if (known.has(path)) continue;
         store.createProject({ title: basename(path), rootPath: path });
         added = true;
       } catch (err) {
@@ -133,33 +134,67 @@ export class Repos {
 
   /** What a folder is on GitHub, also one that is not in the list. */
   async nameAt(folder: string): Promise<RepoName | null> {
-    return isRepo(folder) ? this.nameOf(folder, ["github.com", ...this.deps.github.accounts().map((a) => a.host)]) : null;
+    return isRepo(folder) ? this.nameOf(folder, () => ["github.com", ...this.deps.github.accounts().map((a) => a.host)]) : null;
   }
 
   /** Its name on GitHub, kept for when the folder is gone: then it is the only way to know the repo again. */
-  private async look(project: Project, hosts: string[]): Promise<RepoName | null> {
-    if (!isRepo(project.rootPath)) return this.storedName(project);
-    const name = await this.nameOf(project.rootPath, hosts);
+  private async look(project: Project, hosts: string[], stored: string | null): Promise<RepoName | null> {
+    const name = await this.nameOf(project.rootPath, () => hosts);
     const key = name && `${name.host}/${name.owner}/${name.name}`;
-    this.deps.store.db.prepare("UPDATE projects SET repo_key = ? WHERE id = ? AND repo_key IS NOT ?").run(key, project.id, key);
+    if (key !== stored) this.deps.store.db.prepare("UPDATE projects SET repo_key = ? WHERE id = ? AND repo_key IS NOT ?").run(key, project.id, key);
     return name;
   }
 
-  private async nameOf(rootPath: string, hosts: string[]): Promise<RepoName | null> {
+  private async nameOf(rootPath: string, hostsNow: () => string[]): Promise<RepoName | null> {
     const stamp = statSync(join(rootPath, ".git/config"), { throwIfNoEntry: false })?.mtimeMs ?? statSync(join(rootPath, ".git"), { throwIfNoEntry: false })?.mtimeMs;
     if (stamp === undefined) return null;
     const known = this.names.get(rootPath);
     if (known?.stamp === stamp) return known.name;
-    const r = await git(rootPath, ["config", "--get-regexp", "^remote\\..*\\.url$"], { timeoutMs: 10_000 });
-    const urls = r.stdout.split("\n").filter(Boolean).map((line) => ({ origin: line.startsWith("remote.origin.url "), url: line.slice(line.indexOf(" ") + 1) }));
+    const urls = plainRemotes(await readFile(join(rootPath, ".git/config"), "utf8").catch(() => null)) ?? (await this.askGit(rootPath));
+    const hosts = hostsNow();
     const name = urls.sort((a, b) => Number(b.origin) - Number(a.origin)).map((u) => parseRemote(u.url, hosts)).find((n) => n !== null) ?? null;
     this.names.set(rootPath, { stamp, name });
     return name;
   }
 
-  private storedName(project: Project): RepoName | null {
-    const { repo_key: key } = this.deps.store.db.prepare("SELECT repo_key FROM projects WHERE id = ?").get(project.id) as { repo_key: string | null };
-    const [host, owner, name] = key?.split("/") ?? [];
-    return host && owner && name ? { host, owner, name } : null;
+  private async askGit(rootPath: string): Promise<Remote[]> {
+    const r = await git(rootPath, ["config", "--get-regexp", "^remote\\..*\\.url$"], { timeoutMs: 10_000 });
+    return r.stdout.split("\n").filter(Boolean).map((line) => ({ origin: line.startsWith("remote.origin.url "), url: line.slice(line.indexOf(" ") + 1) }));
   }
+
+  private storedName(project: Project): RepoName | null {
+    return nameIn(this.storedKeys().get(project.id) ?? null);
+  }
+  private storedKeys(): Map<string, string | null> {
+    return new Map((this.deps.store.db.prepare("SELECT id, repo_key AS key FROM projects").all() as { id: string; key: string | null }[]).map((r) => [r.id, r.key]));
+  }
+}
+
+interface Remote {
+  origin: boolean;
+  url: string;
+}
+/** The addresses in a repo's settings file, read without starting git: that takes long for hundreds of repos. Null = there is something in it that only git understands. */
+export function plainRemotes(text: string | null): Remote[] | null {
+  if (text === null || /^\s*\[include/im.test(text)) return null;
+  const out: Remote[] = [];
+  let remote: string | null = null;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s*\[/.test(line)) {
+      const isRemote = /^\s*\[\s*remote\b/i.test(line);
+      const name = /^\s*\[remote "([^"\\\]]+)"\]\s*$/.exec(line)?.[1] ?? null;
+      if (isRemote && name === null) return null;
+      remote = name;
+    } else if (remote !== null && /^\s*url\b/i.test(line)) {
+      const url = /^\s*url\s*=\s*([^\s"\\#;]+)\s*$/i.exec(line)?.[1];
+      if (url === undefined) return null;
+      out.push({ origin: remote === "origin", url });
+    }
+  }
+  return out;
+}
+
+function nameIn(key: string | null): RepoName | null {
+  const [host, owner, name] = key?.split("/") ?? [];
+  return host && owner && name ? { host, owner, name } : null;
 }

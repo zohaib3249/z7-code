@@ -5,6 +5,7 @@ import { readNotHere } from "../../../shared/notHere.ts";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import type { ChatStore } from "../chats/store.ts";
 import { AppError } from "../lib/errors.ts";
+import { once } from "../lib/once.ts";
 import { git } from "../git/git.ts";
 import { parseRemote } from "../git/remote.ts";
 import type { SettingsStore } from "../settings/store.ts";
@@ -39,6 +40,9 @@ export class Places {
 
   /** The most general first. `projectId` null = only what holds for every repo; one that is not here yet goes by its name. */
   all(projectId: string | null): Place[] {
+    return once(`places:${projectId}`, () => this.look(projectId));
+  }
+  private look(projectId: string | null): Place[] {
     const { settings, dataDir } = this.deps;
     const { teamRepo } = settings.get();
     const out: Place[] = [{ place: "computer", root: dataDir }];
@@ -83,7 +87,7 @@ export class Places {
   /** The folder of this repo under `repos/`: named like on GitHub. Only a repo that is not there goes by its folder here. */
   private teamName(teamRepo: string, given: string): string | null {
     const name = given.toLowerCase();
-    return namesIn(join(teamRepo, "repos"), "folders").find((t) => t.toLowerCase() === name) ?? null;
+    return once(`repos:${teamRepo}`, () => namesIn(join(teamRepo, "repos"), "folders")).find((t) => t.toLowerCase() === name) ?? null;
   }
 
   /** After a file was written: is it shared yet, and is this copy of the repo up to date? */
@@ -113,7 +117,10 @@ export function remoteUrl(repo: string): string | null {
 }
 
 /** Every repo on GitHub this folder is a checkout of: a fork has two. "owner/name" in small letters, by the name of the remote. */
-export function remotesOf(repo: string): Map<string, string> {
+export function remotesOf(repo: string): ReadonlyMap<string, string> {
+  return once(`remotes:${repo}`, () => readRemotes(repo));
+}
+function readRemotes(repo: string): Map<string, string> {
   try {
     const text = readFileSync(join(gitFolder(repo), "config"), "utf8");
     return new Map([...text.matchAll(/\[remote "([^"\n]+)"\]([^[]*)/g)].flatMap(([, remote, rest]) => {

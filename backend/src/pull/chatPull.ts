@@ -488,8 +488,11 @@ export class ChatPull {
   }
 
   /** The user wants the newest now. */
-  again(threadId: string, rel: string, number: number | null): Promise<void> {
-    return this.forget(threadId, rel, number);
+  async again(threadId: string, rel: string, number: number | null): Promise<void> {
+    // Also from a chat without a branch of its own.
+    const there = await this.others.at(threadId, rel);
+    if (typeof there !== "string") this.others.forget(there.repo);
+    await this.forget(threadId, rel, number);
   }
 
   /** What is known, also when it is not new. Then GitHub is asked behind it, and the pages hear when something is different. */
@@ -539,6 +542,7 @@ export class ChatPull {
     if (number !== null) {
       const ref = await this.others.ref(threadId, rel, number);
       this.others.forget(ref);
+      this.deps.work.pulls.forgetSaid(ref);
       // It can be the one of a chat too.
       for (const [key, read] of this.known) if (read.pull && pullKey(read.pull) === pullKey(ref)) {
         read.at = 0;
@@ -551,6 +555,7 @@ export class ChatPull {
       const key = keyOf(at.repo, at.branch);
       const known = this.known.get(key);
       if (known) known.at = 0;
+      if (known?.pull) this.deps.work.pulls.forgetSaid(known.pull);
       this.reading.delete(key);
     }
     this.deps.team.changes.tell("pulls");

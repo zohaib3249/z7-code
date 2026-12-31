@@ -42,6 +42,14 @@ export interface RawEntry {
   letters: number;
   at: string | null;
   bad?: boolean;
+  /** Around the first word that was looked for, when it stands further down in the text. */
+  found?: string;
+}
+export type RawShows = "all" | RawEntry["role"];
+/** What of it is wanted. Words are looked for in all of each text, big and small letters alike. */
+export interface RawAsk {
+  shows: RawShows;
+  words: string;
 }
 /** An agent that another one started. */
 export interface RawHelper {
@@ -49,21 +57,47 @@ export interface RawHelper {
   name: string;
   at: string;
 }
+/** One stretch of the raw context, the newest page of it. All numbers count only what was asked for. */
+export interface RawPart {
+  /** The instructions and tools at its beginning: always all of them. */
+  head: RawEntry[];
+  /** The newest of the talk, oldest first. */
+  entries: RawEntry[];
+  /** So many older ones of the talk are left. */
+  left: number;
+  parts: number;
+  letters: number;
+  /** The first of the talk: something else = the older pages are no longer true either. */
+  first: string | null;
+  /** When it began and ended. */
+  from: string | null;
+  to: string | null;
+}
 export interface RawContext {
   /** What the model has in view now, oldest first. */
-  entries: RawEntry[];
+  now: RawPart;
   /** What was said or sent earlier and is no longer in view: made shorter, taken back, or changed since. Oldest first. */
-  past: RawEntry[];
-  /** Each has a context of its own; it is read when it is opened. In the order they began. */
+  past: RawPart;
+  /** Each has a context of its own; it is read when it is opened. In the order they began. All of them, whatever is asked for. */
   helpers: RawHelper[];
   /** `sent` = what the program wrote down as sent. `app` = what the app knows of the chat: this program shows no more. */
   from: "sent" | "app";
+  /** Nothing was said yet. */
+  empty: boolean;
+  /** What this is the answer to. */
+  asked: RawAsk;
 }
+/** `hits` = so many of its parts are what is asked for. 0 = only its name is. */
+export type RawFound = RawHelper & { hits: number };
 
 export interface ContextMethods {
-  "thread.raw": { params: { threadId: string }; result: RawContext };
+  "thread.raw": { params: { threadId: string } & Partial<RawAsk>; result: RawContext };
+  /** The next page before `at`, or after it. Null = from the end, or from the start. `of` is a part of the chat, or a helper by its id. */
+  "thread.rawMore": { params: { threadId: string; of: "now" | "past" | { helper: string }; to: "older" | "newer"; at: string | null } & Partial<RawAsk>; result: { entries: RawEntry[]; left: number } };
   /** All that one helper had in view, from start to end. */
-  "thread.rawHelper": { params: { threadId: string; helper: string }; result: { entries: RawEntry[] } };
+  "thread.rawHelper": { params: { threadId: string; helper: string } & Partial<RawAsk>; result: { part: RawPart; asked: RawAsk } };
+  /** The helpers that have what is asked for: all they had in view is read. */
+  "thread.rawFind": { params: { threadId: string } & Partial<RawAsk>; result: { helpers: RawFound[]; asked: RawAsk } };
   /** All of one entry; `helper` = it is one of its. */
   "thread.rawText": { params: { threadId: string; id: string; helper?: string }; result: { text: string } };
   /** Null = there is nothing in view yet. */

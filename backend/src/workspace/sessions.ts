@@ -109,8 +109,8 @@ export class Sessions {
 
   // ---------- which there are ----------
 
-  /** All of them, but not those the app began itself. `repo` = whose are wanted; one that is only on GitHub by its name. */
-  async all(repo: string | RepoName | null): Promise<ClaudeSessions> {
+  /** All of them, but not those the app began itself. `repo` = whose are wanted; one that is only on GitHub by its name; `onlyHere` = the others are only counted. */
+  async all(repo: string | RepoName | null, onlyHere = false): Promise<ClaudeSessions> {
     const { store } = this.deps;
     const [found, look] = await Promise.all([this.list.all(), this.places()]);
     const project = typeof repo === "string" ? store.getProject(repo) : null;
@@ -119,14 +119,29 @@ export class Sessions {
     const chats = this.chats();
     const places = new Map<string, SessionPlace>();
     const sessions: ClaudeSessionLine[] = [];
+    // Thousands ran in the same few folders: each is looked at once.
+    const folders = new Map<string, { folder: string; gone: boolean }>();
+    const at = (given: string) => {
+      const known = folders.get(given);
+      if (known) return known;
+      const folder = realPath(given);
+      const is = { folder, gone: !existsSync(folder) };
+      folders.set(given, is);
+      return is;
+    };
     let temporary = 0;
+    let elsewhere = 0;
     for (const s of found) {
       if (s.begunBy !== null && OURS.includes(s.begunBy)) continue;
-      const folder = realPath(s.folder);
+      const { folder, gone } = at(s.folder);
       const belongs = await look.of(folder);
       const here = isHere(belongs);
       if (this.isTemporary(folder) && !(here && root && this.isTemporary(root))) {
         temporary += 1;
+        continue;
+      }
+      if (onlyHere && !here) {
+        elsewhere += 1;
         continue;
       }
       const place = tilde(belongs.place);
@@ -134,9 +149,9 @@ export class Sessions {
         const home = look.homeOf(belongs);
         places.set(place, { folder: place, repo: home?.title ?? null, goes: home ? "repo" : belongs.at ? "new" : "none" });
       }
-      sessions.push({ id: s.id, title: s.title, lastUsedAt: s.lastUsedAt, folder: tilde(folder), place, here, gone: !existsSync(folder), branch: s.branch, messages: s.messages, threadId: chats.get(s.id) ?? null });
+      sessions.push({ id: s.id, title: s.title, lastUsedAt: s.lastUsedAt, folder: tilde(folder), place, here, gone, branch: s.branch, messages: s.messages, threadId: chats.get(s.id) ?? null });
     }
-    return { root: root && tilde(root), sessions, places: [...places.values()], temporary };
+    return { root: root && tilde(root), sessions, elsewhere, places: [...places.values()], temporary };
   }
 
   private chats(): Map<string, string> {

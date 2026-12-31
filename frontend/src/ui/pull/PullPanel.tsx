@@ -19,7 +19,7 @@ import { Icon } from "../icons.tsx";
 import { Outside } from "../inbox/DecisionView.tsx";
 import { useKept } from "../inbox/kept.ts";
 import { Touches } from "../chat/Changes.tsx";
-import { AllPulls } from "./AllPulls.tsx";
+import { AllPulls, type PullKind } from "./AllPulls.tsx";
 import { StartList, useGroups } from "./StartList.tsx";
 import { ReviewLine } from "./AskMenu.tsx";
 import { GoAlong } from "./GoAlong.tsx";
@@ -191,6 +191,8 @@ export function PullPanel(props: Props) {
   const repos = own.data ? reposOf(own.data) : [];
   const works = own.data ? worksOf(own.data) : [];
   const [picked, setPicked] = useState<string | null>(null);
+  // Stays while one of them is looked at.
+  const [kind, setKind] = useState<PullKind>("open");
   const first = (works.find((r) => !isIn(r)) ?? works[0])?.path ?? null;
   // It stays there when that one is merged.
   useEffect(() => setPicked((was) => was ?? first), [first]);
@@ -206,6 +208,10 @@ export function PullPanel(props: Props) {
   if (start && several)
     return (
       <StartList
+        client={client}
+        threadId={data.thread.id}
+        kind={kind}
+        setKind={setKind}
         groups={groups}
         left={left}
         problem={problem}
@@ -223,19 +229,23 @@ export function PullPanel(props: Props) {
           <Select aria-label="Repo" className="max-w-full" value={repo} options={repos.map((r) => ({ value: r.path, label: repoText(r) }))} onPick={(path) => pick(path)} />
         </div>
       )}
-      {repo === "" ? <Shown {...props} several={several} repo="" answer={own} waits={works.filter((r) => !isIn(r)).map((r) => r.path || "the repo itself")} /> : <Inner key={repo} {...props} several={several} repo={repo} waits={works.filter((r) => !isIn(r)).map((r) => r.path || "the repo itself")} />}
+      {repo === "" ? <Shown {...props} kind={kind} setKind={setKind} several={several} repo="" answer={own} waits={works.filter((r) => !isIn(r)).map((r) => r.path || "the repo itself")} /> : <Inner key={repo} {...props} kind={kind} setKind={setKind} several={several} repo={repo} waits={works.filter((r) => !isIn(r)).map((r) => r.path || "the repo itself")} />}
     </>
   );
 }
 
+interface Kinds {
+  kind: PullKind;
+  setKind: (kind: PullKind) => void;
+}
 /** The one of this chat. */
 const OWN = { at: "one", number: null, section: "overview", item: null } as const;
 
-const Inner = (props: Props & { several: boolean; repo: string; waits: readonly string[] }) => <Shown {...props} answer={usePull(props.client, props.data.thread.id, props.repo, true)} />;
+const Inner = (props: Props & Kinds & { several: boolean; repo: string; waits: readonly string[] }) => <Shown {...props} answer={usePull(props.client, props.data.thread.id, props.repo, true)} />;
 
 /** The chat's own, or what the address names: all of the repo, a new one, another one. */
-function Shown(props: Props & { /** There is a list of all to go back to. */ several: boolean; repo: string; answer: ReturnType<typeof usePull>; waits: readonly string[] }) {
-  const { client, data, connected, toChat, repo, answer, pr, show, draft, several } = props;
+function Shown(props: Props & Kinds & { /** There is a list of all to go back to. */ several: boolean; repo: string; answer: ReturnType<typeof usePull>; waits: readonly string[] }) {
+  const { client, data, connected, toChat, repo, answer, pr, show, draft, several, kind, setKind } = props;
   const view = answer.data;
   const read = readPullPlace(pr);
   const place = read.at === "start" ? OWN : read;
@@ -264,7 +274,7 @@ function Shown(props: Props & { /** There is a list of all to go back to. */ sev
         </div>
       )}
       {place.at === "all" ? (
-        <AllPulls {...part} own={own} open={open} make={(branch) => go({ at: "new", branch })} />
+        <AllPulls {...part} kind={kind} setKind={setKind} own={own} open={open} make={(branch) => go({ at: "new", branch })} />
       ) : place.at === "new" ? (
         <NewFrom {...part} branch={place.branch} pick={(branch) => go({ at: "new", branch })} open={open} />
       ) : isOwn ? (

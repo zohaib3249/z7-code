@@ -20,6 +20,8 @@ const PATIENCE_MS = 50_000;
 const MOST_VIEWS = 6;
 const IDLE_MS = 60_000;
 const CALM_MS = 60_000;
+/** What a page shows is made again at most this often. */
+const PAGE_MS = 5_000;
 /** The text for the start of a chat may be so old: making it takes a moment in a big repo. */
 const ABOUT_MS = 10 * 60_000;
 const SWEEP_MS = 6 * 60 * 60_000;
@@ -35,6 +37,11 @@ interface Folder {
   /** Files that say what packages are called and used. */
   named: string[];
   view: View | null;
+  /** What pages show, and when it was made. It may be a moment old: they are told as soon as they may ask for a newer one. */
+  page: { view: View; named: readonly string[]; at: number; usedAt: number } | null;
+  /** The next one is being made. */
+  making: Promise<void> | null;
+  telling: NodeJS.Timeout | undefined;
   usedAt: number;
   /** When its text for new chats was made. */
   toldAt: number;
@@ -51,6 +58,7 @@ export interface CodeMapDeps {
   tell(): void;
   /** Shorter in tests. */
   patienceMs?: number;
+  pageMs?: number;
 }
 
 /**
@@ -173,15 +181,15 @@ export class CodeMap {
     return about;
   }
 
-  /** The code of a folder as it is now. `calm` = for a page, which is told of every change: it needs no look at all files each time. */
+  /** The code of a folder as it is now. `calm` = for a page, which is told of changes: it may get one that is some seconds old. */
   async view(folder: string, calm = false): Promise<{ view: View; named: readonly string[] }> {
-    const before = this.known.get(folder);
-    if (calm && before?.view && before.going === null && Date.now() - before.lookedAt < CALM_MS && this.watch.isQuiet(folder)) {
-      before.usedAt = Date.now();
-      return { view: before.view, named: before.named };
+    const page = this.known.get(folder)?.page;
+    if (calm && page && this.isGood(folder)) {
+      page.usedAt = Date.now();
+      return page;
     }
     this.watch.look(folder);
-    const reading = this.fresh(folder);
+    const reading = calm ? this.makePage(folder) : this.fresh(folder);
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<"late">((r) => (timer = setTimeout(() => r("late"), this.deps.patienceMs ?? PATIENCE_MS)));
     const first = await Promise.race([reading.then(() => "ready" as const), late]).finally(() => clearTimeout(timer));
@@ -193,20 +201,67 @@ export class CodeMap {
     const id = this.store.isRead(folder);
     if (id === null) throw new AppError("not_found", "This folder is not there any more.");
     state.usedAt = Date.now();
-    if (!state.view) {
-      state.view = new View(this.store, id, folder, state.named);
-      const open = [...this.known.values()].filter((f) => f.view).sort((a, b) => b.usedAt - a.usedAt);
-      for (const f of open.slice(MOST_VIEWS)) f.view = null;
+    const got = calm && state.page ? state.page : { view: (state.view ??= new View(this.store, id, folder, state.named)), named: state.named };
+    const open = [...this.known.values()].filter((f) => f.view || f.page).sort((a, b) => b.usedAt - a.usedAt);
+    for (const f of open.slice(MOST_VIEWS)) f.view = f.page = null;
+    return got;
+  }
+
+  /** What a page got last is still so, or so new that it has to do for now. */
+  private isGood(folder: string): boolean {
+    const { page, view, going, lookedAt } = this.known.get(folder)!;
+    const now = Date.now();
+    if (!page || !this.watch.watches(folder)) return false;
+    return now - page.at < (this.deps.pageMs ?? PAGE_MS) || (page.view === view && going === null && now - lookedAt < CALM_MS && this.watch.isQuiet(folder));
+  }
+
+  /** One for all that a page asks at once. Agents that ask meanwhile come after it. */
+  private makePage(folder: string): Promise<void> {
+    const state = this.stateOf(folder);
+    return (state.making ??= this.inTurn(state, async () => {
+      await this.compare(folder, state);
+      const id = this.over ? null : this.store.isRead(folder);
+      if (id === null) return;
+      state.view = state.page?.view === state.view && state.view ? state.view : await this.inPieces(View.inPieces(this.store, id, folder, state.named));
+      const now = Date.now();
+      state.page = { view: state.view, named: state.named, at: now, usedAt: now };
+    }).finally(() => (state.making = null)));
+  }
+
+  private async inPieces<T>(work: Generator<void, T, void>): Promise<T> {
+    for (;;) {
+      const { done, value } = work.next();
+      if (done) return value as T;
+      await new Promise((r) => setImmediate(r));
+      if (this.over) throw new Error("the app closes");
     }
-    return { view: state.view, named: state.named };
+  }
+
+  /** Something is different: said once a page would get to see it. */
+  private tellPages(state: Folder): void {
+    const now = Date.now();
+    if (state.page && now - state.page.usedAt > IDLE_MS) state.page = null;
+    clearTimeout(state.telling);
+    const wait = state.page ? state.page.at + (this.deps.pageMs ?? PAGE_MS) - now : 0;
+    if (wait <= 0) this.deps.tell();
+    else state.telling = setTimeout(() => this.over || this.deps.tell(), wait + 1).unref();
+  }
+
+  private stateOf(folder: string): Folder {
+    const state = this.known.get(folder) ?? { going: null, done: 0, total: 0, named: [], view: null, page: null, making: null, telling: undefined, usedAt: 0, toldAt: 0, lookedAt: 0 };
+    this.known.set(folder, state);
+    return state;
   }
 
   /** Compared with the disk. Asked twice at once, the second one looks after the first: a file may have changed in between. */
   private fresh(folder: string, only: ReadonlySet<string> | null = null): Promise<void> {
-    const state = this.known.get(folder) ?? { going: null, done: 0, total: 0, named: [], view: null, usedAt: 0, toldAt: 0, lookedAt: 0 };
-    this.known.set(folder, state);
+    const state = this.stateOf(folder);
+    return this.inTurn(state, () => this.compare(folder, state, only));
+  }
+
+  private inTurn(state: Folder, work: () => Promise<void>): Promise<void> {
     const before = state.going;
-    const mine: Promise<void> = (before === null ? Promise.resolve() : before.catch(() => {})).then(() => this.compare(folder, state, only)).finally(() => {
+    const mine: Promise<void> = (before === null ? Promise.resolve() : before.catch(() => {})).then(work).finally(() => {
       if (state.going === mine) state.going = null;
       state.total = 0;
     });
@@ -243,7 +298,8 @@ export class CodeMap {
     if (gone.length > 0) store.atOnce(() => gone.forEach((p) => store.drop(id, p)));
     [state.done, state.total] = [0, changed.length];
     if (changed.length > 0) {
-      this.deps.tell();
+      // How far it is only shows when it takes a while.
+      if (changed.length > AT_ONCE) this.deps.tell();
       await this.read(folder, id, state, changed);
     }
     const first = store.isRead(folder) === null;
@@ -256,10 +312,10 @@ export class CodeMap {
       if (differs) store.done(id);
       if (first || Date.now() - state.toldAt > ABOUT_MS) {
         state.toldAt = Date.now();
-        state.view = new View(store, id, folder, named);
+        state.view = await this.inPieces(View.inPieces(store, id, folder, named));
         store.setAbout(id, aboutText(state.view, folder, named));
       }
-      this.deps.tell();
+      this.tellPages(state);
     }
   }
 

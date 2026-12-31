@@ -3,7 +3,7 @@ import type { Cluster, ClusterDetail, ClusterRow } from "../../../../shared/serv
 import { CHANGES, deleteWill, typeName, type Change } from "../../logic/servers/kinds.ts";
 import { agoText, coresText, memoryText, podLine, thingText } from "../../logic/servers/view.ts";
 import type { WsClient } from "../../rpc/socket.ts";
-import { Button, Dialog, ErrorText, Exact, Menu, TextField } from "../bits.tsx";
+import { Bones, Button, Dialog, ErrorText, Exact, Menu, TextField } from "../bits.tsx";
 import { LOOK, monaco, placeIn } from "../code/monaco.ts";
 import { Confirm } from "../Confirm.tsx";
 import { useNow, useOnce } from "../hooks.ts";
@@ -50,7 +50,7 @@ export function ClusterDetails({ client, cluster, thing, over, say, onClose, onO
       <div role="tablist" className="tabs px-4">
         {tabs.map(([t, label]) => <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{label}</button>)}
       </div>
-      {error && !data ? <div className="flex flex-col items-start gap-3 p-4"><ErrorText>{error}</ErrorText><Button onClick={refresh}>Try again</Button></div> : !data ? <p className="p-4 text-sm text-quiet">Loading…</p> : tab === "about" ? (
+      {error && !data ? <div className="flex flex-col items-start gap-3 p-4"><ErrorText>{error}</ErrorText><Button onClick={refresh}>Try again</Button></div> : !data ? <Bones className="p-4" /> : tab === "about" ? (
         <About of={data} onOpen={onOpen} onLog={(c) => (setLog({ container: c, previous: false }), setTab("logs"))} onPort={(port) => void doing(say, async () => {
           const t = await client.request("cluster.openPort", { ...at, port });
           say(`Open on this computer at 127.0.0.1:${t.here}.`);
@@ -206,7 +206,7 @@ function Text({ client, cluster, thing, as, canEdit, say, onDone }: { client: Ws
   }, [text, as, thing.name]);
   useEffect(() => void editor.current?.updateOptions({ readOnly: !editing }), [editing, text]);
   if (error) return <div className="flex flex-col items-start gap-3 p-4"><ErrorText>{error}</ErrorText><Button onClick={refresh}>Try again</Button></div>;
-  if (text === undefined) return <p className="p-4 text-sm text-quiet">Loading…</p>;
+  if (text === undefined) return <Bones className="p-4" />;
   if (as === "about") return <div className="min-h-0 flex-1 overflow-auto p-4"><Exact className="text-xs! whitespace-pre! [overflow-wrap:normal]! w-max min-w-full">{text}</Exact></div>;
   return (
     <>

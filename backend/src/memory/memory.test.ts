@@ -148,3 +148,22 @@ test("an agent saves for every repo, also from a chat without one; a chat that w
   const alone = s.chat("Alone", { partOf: plain.id });
   await assert.rejects(s.use(alone.id, { do: "save", topic: "X", fact: "Y.", level: "app" }), /works alone/);
 });
+
+test("the page gets a part at a time: every place in its order, a search over all of it, and how many are left", (t) => {
+  const s = setup(t);
+  const own = s.chat("Own");
+  for (let i = 0; i < 5; i++) s.memory.save({ ...s.repo, topic: `Table ${i}`, text: i === 0 ? "It holds payouts." : "It holds orders.", by: "user" });
+  s.memory.save({ ...s.app, topic: "Commits", text: "Keep them small.", priority: "always", by: "user" });
+  s.memory.save({ level: "chat", owner: own.id, topic: "Payout try", text: "It did not work.", by: "agent" });
+  const part = (more: Parameters<typeof s.memory.all>[0]) => {
+    const got = s.memory.all(more);
+    return [got.facts.map((f) => f.topic), got.more, got.kept, got.chats.length];
+  };
+  assert.deepEqual(part({ most: 2 }), [["Commits", "Table 4"], 5, 7, 0]);
+  assert.deepEqual(part({ most: 7 })[3], 1, "a chat comes with its first fact");
+  assert.deepEqual(part({ search: " payout ", most: 1 }), [["Table 0"], 1, 7, 0], "also what is not shown yet is found");
+  assert.deepEqual(part({ at: s.repo, most: 2 }), [["Table 4", "Table 3"], 3, 5, 0]);
+  assert.deepEqual(part({ at: s.app, search: "zebra" }), [[], 0, 1, 0]);
+  const { all, app, repos } = s.memory.counts();
+  assert.deepEqual([all, app, repos.get(s.project.id)], [7, 1, 5]);
+});

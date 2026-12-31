@@ -22,7 +22,9 @@ export const readTab = (q: URLSearchParams): ServerTab => {
 };
 
 export const addressOf = ({ fields: f }: Pick<Server, "fields">) => `${f.user === "" ? "" : `${f.user}@`}${f.host}${f.port === 22 ? "" : `:${f.port}`}`;
-const byName = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true, sensitivity: "base" });
+const { compare: byName } = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+/** Names with numbers in them: 2 before 10. */
+export const { compare: natural } = new Intl.Collator("en", { numeric: true });
 function grouped<T>(all: readonly T[], nameOf: (t: T) => string): { name: string; all: T[] }[] {
   const by = new Map<string, T[]>();
   for (const t of all) by.set(nameOf(t), [...(by.get(nameOf(t)) ?? []), t]);

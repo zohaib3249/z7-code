@@ -692,8 +692,8 @@ export interface WorkMethods {
   /** One step with all its tool gave back. */
   "thread.step": { params: { threadId: string; itemId: string }; result: { item: Item } };
   "thread.history": { params: { threadId: string; cursor: string }; result: HistoryPage };
-  /** What was talked about with Claude on this computer outside of the app, newest first. `projectId` = the repo to look for; null = none. */
-  "sessions.list": { params: { projectId: string | null }; result: ClaudeSessions };
+  /** What was talked about with Claude on this computer outside of the app, newest first. `projectId` = the repo to look for; null = none. `here` = only those of that repo. */
+  "sessions.list": { params: { projectId: string | null; here: boolean }; result: ClaudeSessions };
   /**
    * Makes a chat of one, or finds the one it is already. `place` = where to go on when its folder is gone.
    * `projectId` null = in the repo it belongs to, which comes into the list, or without a repo.
@@ -890,6 +890,8 @@ export interface ClaudeSessions {
   /** The folder of the repo that was asked for, in short. */
   root: string | null;
   sessions: ClaudeSessionLine[];
+  /** How many there are of other repos and folders, when only those of the repo were asked for. */
+  elsewhere: number;
   /** Those of all sessions, by their `folder`. */
   places: SessionPlace[];
   /** How many ran in folders for temporary files, and are not in the list. */

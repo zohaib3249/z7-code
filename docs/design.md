@@ -32,6 +32,8 @@ A tool for work: calm, dense, exact. All of it is in `frontend/src/index.css` an
 - **Smooth** (24 Dec, asked for by the user): colours change in 0.15 s, menus and dialogs fade in, rows of the left bar slide to their
   new place (`ui/glide.ts`). A chat is fetched when the pointer rests on it, so it opens at once (`warmThread` in `ui/hooks.ts`), and a page
   shows its last answer while it asks again. Who asked the system for less motion gets none.
+- When a page asks again (`frontend/src/logic/asking.ts`): at once after the user's own act; after a change at most about once a
+  second, never twice at the same time, and not while nobody sees it. A change of files names the chats it is about.
 - **Corners** 4 for small marks, 6 for controls, 10 for cards, 20 for the box one writes a message in. The letters are the system's own font. **Letters** 12, 13, 14, 16 and 20 px, normal and medium.
 - **One family of controls**, 32 px high, 28 in dense rows, 40 for fingers: `Button` (main, plain, quiet; one main per place),
   `IconButton`, `Select`, `Switch` (counts at once), `Menu`, `Dialog`, `field` for writing, `segments` to pick one of a few,

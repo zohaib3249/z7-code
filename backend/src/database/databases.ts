@@ -507,7 +507,8 @@ export class Databases {
   }
 
   saved = () => this.kept.saved();
-  past = ({ id, text }: P<"db.past">) => this.kept.past(id, text);
+  past = ({ id, text, before = null }: P<"db.past">) => this.kept.past(id, text, before);
+  pastSql = (id: string) => this.kept.pastSql(id);
   keep(query: P<"db.keep">) {
     const saved = this.kept.keep(query);
     this.changes.tell("databases");

@@ -166,6 +166,8 @@ export interface PastCommand {
   place: string;
   where: string;
   command: string;
+  /** There is more of `command` or `result`. */
+  cut: boolean;
   /** The end of what it wrote. */
   result: string | null;
   /** "Asked you first", "Refused": what became of it, in words. */
@@ -450,7 +452,9 @@ export interface ServerMethods {
   /** Waits a bit when it still runs. */
   "servers.watchRun": { params: { runId: string }; result: CommandRun };
   "servers.stopRun": { params: { runId: string }; result: Nothing };
-  "servers.past": { params: { where: string | null; text: string }; result: { past: PastCommand[] } };
+  /** The newest first; `before` = the id of the last one of the page before. */
+  "servers.past": { params: { where: string | null; text: string; by: PastCommand["by"] | null; before?: number }; result: { past: PastCommand[]; more: boolean } };
+  "servers.pastOne": { params: { id: number }; result: PastCommand };
   "servers.clearPast": { params: Nothing; result: Nothing };
 
   "docker.look": { params: InDocker; result: DockerLook };

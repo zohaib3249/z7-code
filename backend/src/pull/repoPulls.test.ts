@@ -36,7 +36,7 @@ async function chat(t: TestContext, { pulls = [], answers = {} }: { pulls?: Reco
   };
   /** The app forgets what it read. */
   const fresh = () => {
-    for (const map of ["opens", "fetched", "stories", "sent"]) (others as unknown as Record<string, Map<string, unknown>>)[map]!.clear();
+    for (const map of ["opens", "fetched", "stories", "older", "sent"]) (others as unknown as Record<string, Map<string, unknown>>)[map]!.clear();
     (pull as unknown as { known: Map<string, unknown> }).known.clear();
   };
   const wrote = () => h.calls().filter((c) => c.args.includes("POST") || c.args.includes("PUT"));
@@ -102,6 +102,83 @@ test("a page gets what is known at once and hears when GitHub says something els
   await until(() => [...maps.others.opens.values()][0]!.at === 0, "it failed");
   const away = await h.others.list(h.threadId, "", true);
   assert.deepEqual([away.open.length, /GitHub/.test(away.problem!)], [1, true]);
+});
+
+test("merged and closed ones: each on its own, also searched, and none counts as open", async (t) => {
+  const one = (number: number, more: object) => ({ number, title: `Change ${number}`, author: "priya", updatedAt: `2026-12-0${number}T10:00:00Z`, headSha: "a".repeat(40), ...more });
+  const h = await chat(t, { pulls: [one(1, {}), one(2, { state: "merged" }), one(3, { state: "closed" }), one(4, { state: "merged" })] });
+  const numbers = async (state: "open" | "merged" | "closed", find = "") => (await h.others.more(h.threadId, "", { state, find, after: null }, true)).open.map((p) => `${p.number} ${p.state}`);
+  assert.deepEqual(await numbers("open"), ["1 open"]);
+  assert.deepEqual(await numbers("merged"), ["4 merged", "2 merged"]);
+  assert.deepEqual(await numbers("closed"), ["3 closed"]);
+  assert.deepEqual(await numbers("merged", "change"), ["4 merged", "2 merged"]);
+  assert.deepEqual(await numbers("closed", "3"), ["3 closed"], "by its number");
+  assert.deepEqual(await numbers("merged", "3"), []);
+  assert.deepEqual((await h.others.list(h.threadId, "", true)).open.map((p) => p.number), [1]);
+});
+
+test("more than one page: each is asked once a minute, “newest” starts over, and a search finds what is not loaded", async (t) => {
+  const at = (n: number) => new Date(Date.UTC(2026, 11, 1) - n * 60_000).toISOString();
+  const pulls = Array.from({ length: 120 }, (_, i) => ({ number: i + 1, title: i === 110 ? "Weekly export" : `Change ${i + 1}`, author: i === 111 ? "omar" : "priya", updatedAt: at(i), headSha: "a".repeat(40) }));
+  const h = await chat(t, { pulls });
+  h.change((w) => w.pulls!.forEach((p) => (p.branch = `part-${String(p.number)}`)));
+  const [id, rel] = [h.threadId, ""];
+  const first = await h.others.list(id, rel, true);
+  assert.deepEqual([first.open.length, first.more, first.open[0]!.number, first.next !== null], [50, 70, 1, true]);
+  const second = await h.others.more(id, rel, { find: "", after: first.next }, true);
+  const third = await h.others.more(id, rel, { find: "", after: second.next }, true);
+  assert.deepEqual([first, second, third].flatMap((p) => p.open.map((x) => x.number)), pulls.map((p) => p.number));
+  assert.equal(third.next, null);
+  const before = h.calls().length;
+  await h.others.more(id, rel, { find: "", after: first.next }, true);
+  assert.equal(h.calls().length, before, "each page is kept on its own");
+  h.edit(60, { title: "Renamed", updatedAt: at(59) });
+  await h.pull.again(id, rel, null);
+  assert.equal((await h.others.more(id, rel, { find: "", after: first.next }, true)).open.find((p) => p.number === 60)!.title, "Renamed");
+
+  const find = async (words: string) => (await h.others.more(id, rel, { find: words, after: null }, true)).open.map((p) => p.number);
+  assert.deepEqual(await find("weekly export"), [111]);
+  assert.deepEqual(await find("omar"), [112]);
+  assert.deepEqual(await find("part-118"), [118]);
+  assert.deepEqual(await find("119"), [119], "by its number");
+  assert.deepEqual(await find("999"), []);
+  assert.deepEqual(await find('nobody" repo:other/one "'), []);
+  const one = await h.others.more(id, rel, { find: "part-", after: null });
+  assert.equal(one.open.length, 50);
+  const next = await h.others.more(id, rel, { find: "part-", after: one.next });
+  assert.deepEqual([next.open[0]!.number, next.open.length], [51, 50]);
+  await assert.rejects(h.others.more(id, rel, { find: "part-", after: "nonsense" }), says(/Search again/));
+  // Away is not "nothing found".
+  h.change((w) => (w.refuse = [{ call: "graphql", say: "error connecting to api.github.com" }]));
+  await assert.rejects(find("something"), says(/GitHub/));
+});
+
+test("branches past the first thirty, and a search in all of them", async (t) => {
+  const h = await chat(t);
+  h.branch("base", { "a.ts": "1\n" });
+  for (let i = 0; i < 34; i += 1) h.git("branch", `more-${i}`, "base");
+  const list = await h.others.list(h.threadId, "");
+  assert.deepEqual([list.branches.length, list.moreBranches], [30, 5]);
+  const all = await h.others.branches(h.threadId, "", "", 60);
+  assert.deepEqual([all.branches.length, all.moreBranches], [35, 0]);
+  assert.deepEqual((await h.others.branches(h.threadId, "", "MORE-33", 30)).branches.map((b) => b.name), ["more-33"]);
+});
+
+test("commits past the newest hundred", async (t) => {
+  const h = await chat(t, { pulls: [{ number: 9, title: "Long", author: "priya", branch: "long" }] });
+  const other = join(h.dir, "long");
+  runGit(h.dir, "clone", "-q", "-b", "long", h.bare, other);
+  let tip = runGit(other, "rev-parse", "HEAD").trim();
+  const tree = runGit(other, "rev-parse", "HEAD^{tree}").trim();
+  for (let i = 2; i <= 104; i += 1) tip = runGit(other, "commit-tree", tree, "-p", tip, "-m", `Commit ${i}`).trim();
+  runGit(other, "push", "-q", "origin", `${tip}:long`);
+  const newest = await h.others.commits(h.threadId, "", 9, tip);
+  assert.deepEqual([newest.commits.length, newest.commits.at(-1)!.subject, newest.commits[0]!.subject], [100, "Commit 104", "Commit 5"]);
+  const before = await h.others.commits(h.threadId, "", 9, tip, newest.older);
+  assert.deepEqual([before.commits.slice(1).map((c) => c.subject), before.commits.length, before.older], [["Commit 2", "Commit 3", "Commit 4"], 4, null]);
+  const calls = h.calls().length;
+  await h.others.commits(h.threadId, "", 9, tip, newest.older);
+  assert.equal(h.calls().length, calls, "read once");
 });
 
 test("a new one from a branch that is only here: it says what is sent, and pushes with the click", async (t) => {
@@ -221,8 +298,8 @@ test("commits of one, each with its files and lines", async (t) => {
   const h = await sent(t);
   const { pull, mine } = await h.pull.one(h.threadId, "", 9);
   assert.deepEqual([pull.number, mine, pull.headSha], [9, false, h.three]);
-  const { commits, more } = await h.others.commits(h.threadId, "", 9, h.three);
-  assert.deepEqual([commits.map((c) => [c.sha, c.subject, c.merge]), more], [[[h.three, "All in one", false]], 0]);
+  const { commits, older } = await h.others.commits(h.threadId, "", 9, h.three);
+  assert.deepEqual([commits.map((c) => [c.sha, c.subject, c.merge]), older], [[[h.three, "All in one", false]], null]);
   const part = { commit: h.three };
   const changes = await h.others.changes(h.threadId, "", 9, h.three, part);
   assert.deepEqual([changes.files.map((f) => f.path), changes.plus, changes.minus], [["streak.ts"], 3, 0]);
@@ -277,7 +354,7 @@ test("where the list of what was sent is refused, the commits tell", async (t) =
 
 test("the steps from the commits alone", () => {
   const c = (sha: string, hour: number, minute = 0) => ({ sha, subject: sha, body: "", author: "p", at: at(hour, minute), plus: 1, minus: 0, parents: [] });
-  const story = (more: Partial<PullStory>): PullStory => ({ openedAt: at(10), author: "p", headSha: "d", branch: "b", baseSha: "0", fork: true, total: 4, commits: [c("a", 8), c("b", 9), c("c", 12), c("d", 12, 10)], replaced: [], ...more });
+  const story = (more: Partial<PullStory>): PullStory => ({ openedAt: at(10), author: "p", headSha: "d", branch: "b", baseSha: "0", fork: true, total: 4, older: null, commits: [c("a", 8), c("b", 9), c("c", 12), c("d", 12, 10)], replaced: [], ...more });
   const steps = (s: PullStory) => revisionsOf(s, null).revisions.map((r) => [r.to, r.commits?.length ?? null, r.forced]);
   assert.deepEqual(steps(story({})), [["b", 2, false], ["d", 2, false]]);
   assert.equal(revisionsOf(story({}), null).guessed, true);

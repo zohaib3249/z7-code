@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { Readable } from "node:stream";
 import type { Hono } from "hono";
 import { AppError } from "../lib/errors.ts";
+import { Together } from "../lib/together.ts";
 import { fields, reload, textOf } from "../skills/methods.ts";
 import type { MethodRegistry } from "../ws/methods.ts";
 import type { Workflows } from "./workflows.ts";
@@ -15,7 +16,12 @@ export function registerWorkflowMethods(registry: MethodRegistry, flows: Workflo
     return text;
   };
   const maybe = (v: unknown) => (v === undefined || v === null ? undefined : textOf(v, 250));
-  registry.register("workflows.get", (p) => flows.get(id(fields(p).projectId), maybe(fields(p).branch)));
+  // Asked by every chat of a repo when a file changes; each time git is started for it.
+  const looks = new Together<Awaited<ReturnType<Workflows["get"]>>>();
+  registry.register("workflows.get", (p) => {
+    const [projectId, branch] = [id(fields(p).projectId), maybe(fields(p).branch)];
+    return looks.run(JSON.stringify([projectId, branch ?? null]), () => flows.get(projectId, branch));
+  });
   registry.register("workflows.runs", (p) => flows.runs(id(fields(p).projectId), { file: maybe(fields(p).file), branch: maybe(fields(p).branch) }));
   registry.register("workflows.run", (p) => flows.run(id(fields(p).id), true));
   registry.register("workflows.log", (p) => {

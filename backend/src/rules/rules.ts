@@ -3,6 +3,7 @@ import { basename, dirname, isAbsolute, join, matchesGlob, relative } from "node
 import { titleOf as titleOfName } from "../../../shared/agentName.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
+import { once } from "../lib/once.ts";
 import { namesIn, pagesBelow, pathInside, readText, secretNote, UnreadableFile, versionOf, writeText } from "../skills/files.ts";
 import { FrontMatterError, readFrontMatter, writeFrontMatter } from "../skills/frontMatter.ts";
 import { tilde, type Place, type Places } from "../skills/places.ts";
@@ -242,6 +243,9 @@ export class Rules {
 
   /** Null = not there. Throws when it can't be used. */
   private load(at: Found): RuleFile | null {
+    return once(`rule:${at.place}:${join(at.root, ...at.parts)}`, () => this.loadNow(at));
+  }
+  private loadNow(at: Found): RuleFile | null {
     const file = join(at.root, ...at.parts);
     const text = readText(file);
     if (text === null) return null;
@@ -316,7 +320,7 @@ export function linesAbout(text: string, files: readonly string[]): string[] {
 }
 
 /** Its row in the repo's `index.md`. */
-const listed = ({ place, path, root }: Pick<Found, "place" | "path" | "root">): PageLine | undefined => (place === "teamRepo" ? readPageList(join(root, "index.md")).get(path) : undefined);
+const listed = ({ place, path, root }: Pick<Found, "place" | "path" | "root">): PageLine | undefined => (place === "teamRepo" ? once(`pages:${root}`, () => readPageList(join(root, "index.md"))).get(path) : undefined);
 
 /** When to open it, in a line. */
 function pageFor(r: Loaded): string {

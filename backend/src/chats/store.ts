@@ -24,12 +24,15 @@ import type {
   ChatEvent,
   Checkpoint,
   CheckpointFile,
+  HelperPayload,
   HistoryPage,
   InteractionMode,
   Item,
   ItemStatus,
   ItemType,
   NewChatEvent,
+  OpenThreadSnapshot,
+  PageThread,
   Project,
   Run,
   RunErrorClass,
@@ -221,6 +224,12 @@ export function threadFromRow(r: Row): Thread {
   };
 }
 
+/** Also for events from before, which still have all of it. */
+export function forPage(thread: Thread | PageThread): PageThread {
+  const title = (thread.agentSnapshot as { title?: unknown } | null)?.title;
+  return { ...thread, agentSnapshot: typeof title === "string" ? { title } : null };
+}
+
 export interface TxOutput<T> {
   result: T;
   events: NewChatEvent[];
@@ -236,6 +245,8 @@ function usageOf(reported: ModelTokens[], before: readonly ModelTokens[]): NonNu
   });
   return { used: used.filter((u) => u.input + u.output + u.cacheWritten + u.cacheRead > 0), reported };
 }
+
+const LATEST_SQL = "SELECT MAX(seq) FROM events WHERE thread_id = ? AND seq > ? AND seq <= ? GROUP BY entity_id";
 
 /**
  * All chat writes. Each write is one SQLite transaction that changes state rows and appends one
@@ -352,11 +363,6 @@ export class ChatStore {
 
   setSetupFrom(projectId: string, path: string | null): Project {
     return this.updateProject(projectId, "setup_from = ?", [path]);
-  }
-
-  /** This folder was in the list at some time. */
-  knowsFolder(rootPath: string): boolean {
-    return this.db.prepare("SELECT 1 FROM projects WHERE root_path = ?").get(rootPath) !== undefined;
   }
 
   renameProject(projectId: string, title: string): Project {
@@ -680,6 +686,10 @@ export class ChatStore {
   threadOfCommand(commandId: string): string | null {
     const row = this.db.prepare("SELECT thread_id FROM command_receipts WHERE command_id = ?").get(commandId) as { thread_id: string | null } | undefined;
     return row?.thread_id ?? null;
+  }
+
+  runsOf(threadId: string): Run[] {
+    return (this.db.prepare("SELECT * FROM runs WHERE thread_id = ? ORDER BY ordinal").all(threadId) as Row[]).map(runFromRow);
   }
 
   getRun(runId: string): Run | null {
@@ -1022,7 +1032,7 @@ export class ChatStore {
     const checkpoints = (this.db.prepare("SELECT * FROM checkpoints WHERE thread_id = ? ORDER BY captured_at, id").all(threadId) as Row[]).map(checkpointFromRow);
     if (opts.window === false) {
       const items = (this.db.prepare("SELECT * FROM items WHERE thread_id = ? ORDER BY position").all(threadId) as Row[]).map(itemFromRow);
-      const runs = (this.db.prepare("SELECT * FROM runs WHERE thread_id = ? ORDER BY ordinal").all(threadId) as Row[]).map(runFromRow);
+      const runs = this.runsOf(threadId);
       const more = items.length > 0 && this.hasUnread(threadId);
       return { thread, runs, items, checkpoints, hasMoreHistory: more, historyCursor: more ? encodeHistoryCursor(items[0]!.position) : null };
     }
@@ -1035,11 +1045,12 @@ export class ChatStore {
    * a question may wait there and its text may still grow. The steps of helpers are left out, as they can be hundreds in a row
    * with nothing to see. `rest` = the cursor leads through all steps, also those that are here already.
    */
-  openSnapshot(threadId: string): (ThreadSnapshot & { rest: boolean }) | null {
+  openSnapshot(threadId: string): Omit<OpenThreadSnapshot, "streaming"> | null {
     const { n } = this.db.prepare("SELECT COUNT(*) AS n FROM items WHERE thread_id = ?").get(threadId) as { n: number };
-    const thread = this.getThread(threadId);
-    if (!thread) return null;
-    if (n <= OPEN_WHOLE) return { ...this.getSnapshot(threadId, { window: false })!, rest: false };
+    const whole = this.getThread(threadId);
+    if (!whole) return null;
+    const thread = forPage(whole);
+    if (n <= OPEN_WHOLE) return { ...this.getSnapshot(threadId, { window: false })!, thread, rest: false, from: 0, agents: [] };
     const items = (this.db
       .prepare(
         `SELECT * FROM items WHERE id IN (
@@ -1048,10 +1059,18 @@ export class ChatStore {
          ) ORDER BY position`,
       )
       .all(threadId, threadId) as Row[]).map(itemFromRow);
-    const runs = (this.db.prepare("SELECT * FROM runs WHERE thread_id = ? ORDER BY ordinal").all(threadId) as Row[]).map(runFromRow);
+    const runs = this.runsOf(threadId);
     const checkpoints = (this.db.prepare("SELECT * FROM checkpoints WHERE thread_id = ? ORDER BY captured_at, id").all(threadId) as Row[]).map(checkpointFromRow);
     const { top } = this.db.prepare("SELECT MAX(position) AS top FROM items WHERE thread_id = ?").get(threadId) as { top: number };
-    return { thread, runs, items, checkpoints, hasMoreHistory: true, historyCursor: encodeHistoryCursor(top + 1), rest: true };
+    const newest = items.filter((i) => i.parentItemId === null).slice(-OPEN_FIRST)[0]?.position ?? 0;
+    // One that waits for the user is shown, and so is all that came after it.
+    const waits = items.find((i) => i.status === "pending" && i.parentItemId === null)?.position ?? newest;
+    const here = new Set(items.map((i) => i.id));
+    const agents = (this.db.prepare("SELECT * FROM items WHERE thread_id = ? AND type = 'subagent' ORDER BY position").all(threadId) as Row[])
+      .filter((r) => !here.has(String(r.id)))
+      .map(itemFromRow)
+      .map((i) => ({ ...i, text: null, payload: { ...(i.payload as HelperPayload), prompt: "", result: null, tokens: [] } }));
+    return { thread, runs, items, checkpoints, hasMoreHistory: true, historyCursor: encodeHistoryCursor(top + 1), rest: true, from: Math.min(newest, waits), agents };
   }
 
   /** The next part of what `openSnapshot` left out. */
@@ -1149,6 +1168,14 @@ export class ChatStore {
     return rows.map(eventFromRow);
   }
 
+  /** Of each thing that changed in between only its last event: what it is now. */
+  latestSince(threadId: string, afterSeq: number, high: number): ChatEvent[] {
+    return (this.db.prepare(`SELECT * FROM events WHERE seq IN (${LATEST_SQL}) ORDER BY seq`).all(threadId, afterSeq, high) as Row[]).map(eventFromRow);
+  }
+  latestStats(threadId: string, afterSeq: number, high: number): Pick<ReplayStats, "count" | "bytes"> {
+    return this.db.prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(length(CAST(payload_json AS BLOB))), 0) AS bytes FROM events WHERE seq IN (${LATEST_SQL})`).get(threadId, afterSeq, high) as { count: number; bytes: number };
+  }
+
   /** Size of a thread replay, measured before reading it (sockets decides replay vs snapshot). */
   replayStats(threadId: string, afterSeq: number, high: number): ReplayStats {
     const agg = this.db
@@ -1170,7 +1197,7 @@ export class ChatStore {
 
   /** Live projects and live threads (archived included; the UI groups them). Cursor = `highWater()`. */
   getShellSnapshot(): ShellSnapshot {
-    const threads = (this.db.prepare("SELECT * FROM threads WHERE deleted_at IS NULL ORDER BY updated_at DESC, id").all() as Row[]).map(threadFromRow);
+    const threads = (this.db.prepare("SELECT * FROM threads WHERE deleted_at IS NULL ORDER BY updated_at DESC, id").all() as Row[]).map((r) => forPage(threadFromRow(r)));
     return { projects: this.listProjects(), threads };
   }
 
@@ -1198,6 +1225,7 @@ export class ChatStore {
   private insertEvent(e: NewChatEvent, commandId: string | undefined): ChatEvent {
     const threadId = "threadId" in e ? e.threadId : null;
     const projectId = "projectId" in e ? e.projectId : null;
+    const payload = e.type === "thread.upserted" || e.type === "thread.deleted" ? forPage(e.payload) : e.payload;
     const row = this.db
       .prepare(
         `INSERT INTO events (thread_id, project_id, type, entity_id, payload_json, command_id, created_at)
@@ -1210,11 +1238,11 @@ export class ChatStore {
         threadId,
         e.type,
         e.payload.id,
-        JSON.stringify(e.payload),
+        JSON.stringify(payload),
         commandId ?? null,
         new Date().toISOString(),
       ) as { seq: number };
-    return { ...e, seq: row.seq } as ChatEvent;
+    return { ...e, payload, seq: row.seq } as ChatEvent;
   }
 }
 
@@ -1284,7 +1312,7 @@ export function eventFromRow(r: Row): ChatEvent {
   const seq = Number(r.seq);
   const type = String(r.type) as ChatEvent["type"];
   if (type === "project.upserted") return { seq, type, projectId: String(r.project_id), payload };
-  return { seq, type, threadId: String(r.thread_id), payload } as ChatEvent;
+  return { seq, type, threadId: String(r.thread_id), payload: type === "thread.upserted" || type === "thread.deleted" ? forPage(payload) : payload } as ChatEvent;
 }
 
 /** `runs_one_active` (unique on thread_id alone); `runs_thread_ordinal` reports "runs.thread_id, runs.ordinal". */

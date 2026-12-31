@@ -10,6 +10,7 @@ import { Select } from "../Select.tsx";
 import { Row, Section } from "./bits.tsx";
 
 const FEW = 12;
+const STEP = 40;
 
 /** What runs on this computer, and what the user can do with it, also from the phone. */
 export function ProgramsSection({ client }: { client: WsClient }) {
@@ -68,15 +69,16 @@ function Controls({ client, volume, refresh }: { client: WsClient; volume: Progr
 function Running({ client, rows, error, refresh }: { client: WsClient; rows: ProgramRow[] | null; error: string | null; refresh: () => void }) {
   const [which, setWhich] = useState<Which>("app");
   const [find, setFind] = useState("");
-  const [all, setAll] = useState(false);
+  /** How many are shown. */
+  const [most, setMost] = useState(FEW);
   const [ending, setEnding] = useState<{ row: ProgramRow; force: boolean } | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const found = rows && shownPrograms(rows, which, find);
-  const shown = found && (all ? found : found.slice(0, FEW));
+  const shown = found?.slice(0, most);
   return (
     <Section title="Running now" about="Apps and background services on this computer. What belongs to macOS itself is left out.">
       <div className="flex flex-wrap items-center gap-2 py-3">
-        <Select aria-label="What to show" className="text-sm" value={which} onPick={(w) => (setWhich(w), setAll(false))} options={choices(WHICH)} />
+        <Select aria-label="What to show" className="text-sm" value={which} onPick={(w) => (setWhich(w), setMost(FEW))} options={choices(WHICH)} />
         <TextField type="search" aria-label="Search what runs" placeholder="Name or port" value={find} onChange={(e) => setFind(e.target.value)} className="min-w-0 flex-[1_1_160px]" />
       </div>
       <p role="status" className="pb-3 text-sm text-quiet empty:hidden">{said}</p>
@@ -98,7 +100,7 @@ function Running({ client, rows, error, refresh }: { client: WsClient; rows: Pro
       ))}
       {found && shown && found.length > shown.length && (
         <div className="border-t border-line py-2">
-          <Button look="quiet" className="-ml-3" onClick={() => setAll(true)}>Show {found.length - shown.length} more</Button>
+          <Button look="quiet" className="-ml-3" onClick={() => setMost(most + STEP)}>{found.length - most <= STEP ? `Show ${found.length - most} more` : `Show more (${found.length - most} left)`}</Button>
         </div>
       )}
       {ending && <End client={client} {...ending} onClose={() => setEnding(null)} onSaid={(text) => (setSaid(text), refresh())} />}

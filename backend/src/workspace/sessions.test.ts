@@ -166,6 +166,12 @@ test("the same repo in another folder counts: its worktrees and inner folders to
   const elsewhere = save(s, join(s.dir, "Desktop/else"));
   const all = await s.work.sessions.all(s.project.id);
   assert.deepEqual(all.sessions.filter((l) => l.here).map((l) => l.id).sort(), [...ids].sort());
+  // The same without the lines of the others.
+  const only = await s.work.sessions.all(s.project.id, true);
+  const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
+  assert.deepEqual(only.sessions.toSorted(byId), all.sessions.filter((l) => l.here).toSorted(byId));
+  assert.deepEqual([only.elsewhere, only.root, only.places.map((p) => p.folder)], [1, all.root, [other]]);
+  assert.equal(all.elsewhere, 0);
   assert.deepEqual([all.root, new Set(all.sessions.map((l) => l.place))], [s.path, new Set([other, join(s.dir, "Desktop/else")])]);
   // The same without a clone of the app's own.
   assert.equal((await s.work.sessions.all({ host: "github.com", owner: "ME", name: "shop" })).sessions.filter((l) => l.here).length, 3);

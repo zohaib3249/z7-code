@@ -19,7 +19,7 @@ import type { Brought } from "../workspace/settingFiles.ts";
 import { gitProblem, type GitAccess } from "./access.ts";
 import type { Clones } from "./clones.ts";
 import { git } from "./git.ts";
-import { emptyInner, fillInner, gitDataOf, holdPointers, type InnerCopy, innerRepos, isElsewhere, partsIn, removeInner, repairInner, repoOf, submodulesOf, under, within, without } from "./inner.ts";
+import { emptyInner, fillInner, gitDataOf, holdPointers, type InnerCopy, innerRepos, isElsewhere, partsIn, remotesIn, removeInner, repairInner, repoOf, submodulesOf, under, within, without } from "./inner.ts";
 import { comesBack, inside, type Inside, together } from "./inside.ts";
 import { parseRemote, repoKey } from "./remote.ts";
 
@@ -909,8 +909,7 @@ export class Branches {
   }
 
   private async remote(root: string): Promise<Remote | null> {
-    const r = await git(root, ["config", "--get-regexp", "^remote\\..*\\.url$"], { timeoutMs: 10_000 });
-    const all = r.stdout.split("\n").filter(Boolean).map((line) => {
+    const all = (await remotesIn(root)).split("\n").filter(Boolean).map((line) => {
       const at = line.indexOf(" ");
       return { name: line.slice("remote.".length, at - ".url".length), repo: parseRemote(line.slice(at + 1), ["github.com", ...this.deps.access.hosts()]) };
     });

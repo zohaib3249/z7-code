@@ -3,10 +3,13 @@ import { ImportPaths } from "./imports.ts";
 import type { Bring, MapStore, Sym, Use } from "./store.ts";
 import { Apis, type Api, keyOf } from "./apis.ts";
 import { Data } from "./data.ts";
+import { groupsOf } from "./groups.ts";
 import { DIMS } from "./meaning.ts";
 import { FAMILY, isTestFile, langOf } from "./types.ts";
 
 const DEEPEST = 6;
+/** So many files are looked at in one go. */
+const PIECE = 200;
 const OWN = new Set(["Self", "static", "parent", "base", "this", "self", "cls", "super", "super()"]);
 
 export interface User {
@@ -41,7 +44,30 @@ export class View {
   /** Methods written beside their type: Go, Rust, and C++ in another file. */
   private beside: Map<string, Sym[]> | null = null;
 
-  constructor(store: MapStore, folder: number, root: string, named: readonly string[]) {
+  /** With all that a page asks for first. It takes a moment in a big repo, so others get their turn between two pieces. */
+  static *inPieces(store: MapStore, folder: number, root: string, named: readonly string[]): Generator<void, View, void> {
+    const files = store.files(folder).map((f) => f.path);
+    const symbols: Sym[][] = [];
+    const imports: Bring[][] = [];
+    for (let i = 0; i < files.length; i += PIECE) {
+      const range = [files[i]!, files[Math.min(files.length, i + PIECE) - 1]!] as const;
+      symbols.push(store.symbols(folder, "f.path BETWEEN ? AND ?", ...range));
+      imports.push(store.imports(folder, "f.path BETWEEN ? AND ?", ...range));
+      yield;
+    }
+    const view = new View(store, folder, root, named, { symbols: symbols.flat(), imports: imports.flat() });
+    yield;
+    void view.addresses;
+    yield;
+    view.linked();
+    yield;
+    yield* view.counting();
+    groupsOf(view);
+    yield;
+    return view;
+  }
+
+  constructor(store: MapStore, folder: number, root: string, named: readonly string[], known?: { symbols: readonly Sym[]; imports: readonly Bring[] }) {
     this.store = store;
     this.manifests = named.filter((n) => !/[tj]sconfig|libs\.versions/.test(n));
     this.folder = folder;
@@ -49,13 +75,13 @@ export class View {
     this.files = new Set(files);
     for (const f of files) push(this.folders, dirname(f), f);
     this.paths = new ImportPaths(root, files, named);
-    for (const s of store.symbols(folder)) {
+    for (const s of known?.symbols ?? store.symbols(folder)) {
       // Files with the same content share their symbols; what one stands in is the same in each.
       this.byId.set(s.id, s);
       push(this.byFile, s.path, s);
       push(this.byName, s.name, s);
     }
-    for (const i of store.imports(folder)) push(this.imports, i.path, i);
+    for (const i of known?.imports ?? store.imports(folder)) push(this.imports, i.path, i);
   }
 
   named(name: string): Sym[] {
@@ -156,8 +182,17 @@ export class View {
 
   /** How many files name it, its own too. */
   countAll(name: string): number {
-    this.counts ??= new Map(this.store.all<{ name: string; n: number }>("SELECT u.name, COUNT(*) AS n FROM (SELECT DISTINCT name, blob FROM uses) u WHERE u.blob IN (SELECT blob FROM files WHERE folder = ?) GROUP BY u.name", this.folder).map((r) => [r.name, r.n]));
-    return this.counts.get(name) ?? 0;
+    if (!this.counts) for (const _ of this.counting());
+    return this.counts!.get(name) ?? 0;
+  }
+  private *counting(): Generator<void, void, void> {
+    const blobs = [...new Set(this.store.files(this.folder).map((f) => f.blob))];
+    const counts = new Map<string, number>();
+    for (let i = 0; i < blobs.length; i += PIECE) {
+      for (const name of this.store.namesIn(blobs.slice(i, i + PIECE))) counts.set(name, (counts.get(name) ?? 0) + 1);
+      yield;
+    }
+    this.counts = counts;
   }
 
   /** Without its own. */

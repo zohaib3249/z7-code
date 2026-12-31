@@ -11,7 +11,8 @@ import { insertMention } from "../../logic/mention.ts";
 import { terminalCommand } from "../../logic/claudeSessions.ts";
 import { fitting, hasGit, placesOf, placeText, wholePull } from "../../logic/parts.ts";
 import { OpenPath } from "../../logic/paths.ts";
-import { isActive, timeline } from "../../logic/timeline.ts";
+import { rowsOf } from "../../logic/loaded.ts";
+import { isActive } from "../../logic/timeline.ts";
 import { openTab, sideTabs, type Filled } from "../../logic/tabs.ts";
 import { Who } from "../../logic/who.ts";
 import { kept, type Spot } from "../../rpc/kept.ts";
@@ -21,7 +22,7 @@ import { SwitchCard } from "./SwitchCard.tsx";
 import { AutoAsk, AutoBar, HaltButton, HaltError, PauseButton } from "../auto/InChat.tsx";
 import { OfChat, WritingCards } from "../artifacts/Card.tsx";
 import { Blank, Bones, Button, ErrorText, IconButton, Link, Menu, type MenuItem } from "../bits.tsx";
-import { goTo, Past, useAction, useAnswer, useConnection, useQuery, useThread, useWidth } from "../hooks.ts";
+import { goTo, Past, Seen, useAction, useAnswer, useConnection, useQuery, useThread, useWidth } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { loadEditor } from "../code/editor.ts";
 import { inSpareTime, later } from "../later.tsx";
@@ -35,7 +36,7 @@ import { Beside } from "./Beside.tsx";
 import { Divider, useSize } from "../Divider.tsx";
 import { SidePanel } from "./SidePanel.tsx";
 import { ConnectDialog } from "./ConnectDialog.tsx";
-import { useJump } from "./jump.ts";
+import { useBackTo, useJump } from "./jump.ts";
 import { useNewest } from "./newest.ts";
 import { ConnectRepo, JumpTo, Rows } from "./Rows.tsx";
 import { Scroller } from "./Scroller.tsx";
@@ -156,11 +157,12 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   const autoAnswer = useAnswer(client, "auto.get", { threadId }, ["auto", "plans", "decisions"]);
   const auto = autoAnswer.data;
   const round = auto?.round ?? null;
-  const rows = useMemo(() => (data ? timeline(data.items, data.runs, data.checkpoints) : []), [data]);
+  const rows = useMemo(() => (data ? rowsOf(data) : []), [data]);
   const to = place.msg ?? null;
   const [spotAt] = useState(to === null ? (spot?.item ?? null) : null);
   const drawn = useNewest(rows, data === null || data.cursor === null ? null : older, to ?? spotAt);
   const keepSpot = useCallback((at: Omit<Spot, "chat"> | null) => kept.saveSpot(threadId, at), [threadId]);
+  const back = useBackTo(spotAt, data, live, older);
   useJump({ to, box, data, older, done: useCallback(() => show({ msg: null }), [show]) });
   const ownBranch = head ? (head.branch ?? (head.workspaceKind === "existing" ? head.baseRef : null)) : null;
   const places = useMemo(() => placesOf(plain ? null : { threadId, repo: name, branch: ownBranch }, parts), [plain, threadId, name, ownBranch, parts]);
@@ -172,7 +174,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   const page = useAnswer(client, "preview.has", head !== null && !plain ? { threadId } : null, ["preview", "files"]).data?.page;
   const flowsOf = here && hasGit(here) ? (here.part?.projectId ?? projectId) : undefined;
   const flows = useAnswer(client, "workflows.get", flowsOf === undefined ? null : { projectId: flowsOf, ...(here?.branch ? { branch: here.branch } : {}) }, ["workflows", "files"]).data;
-  const has = useAnswer(client, "thread.has", { threadId }, ["plans", "checklist", "artifacts", "writing", "tickets", "decisions", "memory"]);
+  const has = useAnswer(client, "thread.has", { threadId }, ["plans", "checklist", "artifacts", "tickets", "decisions", "memory"]);
   // What it was given and what was settled comes with the messages.
   const said = useMemo(() => data && `${data.runs.length} ${settledStamp(data)}`, [data]);
   const { refresh: lookAgain } = has;
@@ -489,9 +491,10 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
         </header>
       )}
       <div className={`${termAlone ? "hidden" : "flex"} min-h-0 flex-1`}>
+      <Seen value={!codeOnly && !termAlone}>
       <div className={`${codeOnly ? "hidden" : "flex"} min-h-0 min-w-0 flex-1`}>
         <section aria-label="Chat" className={`${view === "side" ? "hidden" : "flex"} min-w-0 flex-1 flex-col`}>
-          <Scroller asking={running?.status === "waiting"} working={running !== undefined} waitsFor={thread.waitsFor} older={drawn.older} hidden={drawn.hidden} cut={data.cut === true} rest={data.rest} live={live} spot={to === null ? spot : null} onSpot={keepSpot}>
+          <Scroller asking={running?.status === "waiting"} working={running !== undefined} waitsFor={thread.waitsFor} older={drawn.older} hidden={drawn.hidden} cut={data.cut === true} rest={data.rest || back} live={live} spot={to === null ? spot : null} onSpot={keepSpot}>
             {rows.length === 0 && runs.length === 0 && <p className="py-12 text-center text-quiet">{plain ? "Nothing here yet. Write the first message." : `Nothing here yet. Tell ${who} what to do in this repo.`}</p>}
             <OpenPath value={plain ? null : opener}>
               <OfChat client={client} threadId={threadId} peek={place.tab === null && wide && place.view !== "chat" && (tab === null || tab === "artifacts" || !filled[tab])} open={(artifact) => show({ tab: "artifacts", artifact, version: null, view: wide ? "both" : "side" })}>
@@ -519,8 +522,10 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
           </Beside>
         )}
       </div>
+      </Seen>
       {isTwo && <Divider label="Width of the code" size={codeWidth((codeShare / 10_000) * width)} onSize={(px) => setCodeShare((codeWidth(px) / width) * 10_000)} onUsual={() => setCodeShare(CODE_SHARE)} grows="left" />}
       {codeSeen && (
+        <Seen value={isCode && !termAlone}>
         <div className={`${isCode ? "flex" : "hidden"} min-h-0 min-w-0 flex-col ${isTwo ? "" : "flex-1"}`} style={isTwo ? { flex: `0 0 ${codeShare / 100}%`, minWidth: LEAST_CODE, maxWidth: `calc(100% - ${LEAST_CHAT}px)` } : undefined}>
           {here?.part ? (
             <OfPart key={here.threadId} client={client} threadId={here.threadId}>
@@ -530,6 +535,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
             <CodePage client={client} data={data} place={place} visible={isCode} show={showCode} folders={folders} play={hasTerminal ? play : null} seeAll={allFromCode} addToChat={addToChat} />
           )}
         </div>
+        </Seen>
       )}
       </div>
       {term !== null && here && <Terminals key={here.threadId} client={client} threadId={here.threadId} shown={term} where={parts.length > 0 ? placeText(here) : null} alone={termAlone} asked={termAsked === here.threadId} locked={thread.archivedAt !== null} show={(term) => show({ term })} />}

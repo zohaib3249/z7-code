@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { DbConnection, DbGrant, DbLogin, DbSession } from "../../../../shared/database.ts";
 import { bytesText, countText } from "../../logic/database/grid.ts";
 import { change, openQuery, type ManageTab as Manage } from "../../logic/database/tabs.ts";
 import { age } from "../../logic/sidebar.ts";
-import { Blank, Button, ErrorText, Menu, type MenuItem } from "../bits.tsx";
+import { Blank, Bones, Button, ErrorText, Menu, type MenuItem } from "../bits.tsx";
+import { useAgain } from "../again.ts";
 import { useAnswer, useNow } from "../hooks.ts";
 import { Bar, NotYet, SMALL, Stage, useBench, useWanted } from "./desk.tsx";
 import { DatabaseDialog, GrantDialog, LoginDialog, NameDialog, useTask } from "./Dialogs.tsx";
@@ -63,7 +64,7 @@ const Table = ({ heads, children, wide = 640 }: { heads: string[]; children: Rea
 );
 const Page = ({ children }: { children: ReactNode }) => <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8">{children}</div>;
 const Top = ({ children }: { children: ReactNode }) => <div className="flex min-h-10 items-center gap-2 text-sm text-quiet">{children}</div>;
-const Loading = () => <p className="p-4 text-sm text-quiet">Loading…</p>;
+const Loading = () => <Bones className="p-4" />;
 
 function Databases({ connection }: { connection: DbConnection }) {
   const { desk } = useBench();
@@ -209,12 +210,10 @@ function Sessions({ connection }: { connection: DbConnection }) {
   const { desk } = useBench();
   const task = useTask();
   const now = useNow(1000);
-  const { data, error, refresh } = useAnswer(desk.client, "db.sessions", { id: connection.id }, []);
+  const answer = useAnswer(desk.client, "db.sessions", { id: connection.id }, []);
+  const { data, error, refresh } = answer;
   const [mine, setMine] = useState(false);
-  useEffect(() => {
-    const timer = setInterval(() => !document.hidden && refresh(), 5000);
-    return () => clearInterval(timer);
-  }, [refresh]);
+  useAgain(answer, 5_000);
   if (!data) return error ? <Failed title="The sessions can’t be shown" error={error} onAgain={refresh} /> : <Loading />;
   const can = connection.fields.may !== "read";
   const shown = data.sessions.filter((s) => mine || !s.own);

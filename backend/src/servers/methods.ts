@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import { DOCKER_HERE } from "../../../shared/servers.ts";
 import type { AgentsMay, ClusterTask, DockerClean, DockerDo, DockerKind, FileTask, InCluster, ServerDo, ServerFields, ServerMethods, ServerThing } from "../../../shared/servers.ts";
 import { AppError } from "../lib/errors.ts";
+import { Together } from "../lib/together.ts";
 import { fields, reload, textOf } from "../skills/methods.ts";
 import type { MethodRegistry } from "../ws/methods.ts";
 import { pageCheck } from "../ws/route.ts";
@@ -26,6 +27,11 @@ const thing = (p: Record<string, unknown>) => ({ ...inside(p), type: text(p.type
 /** Only for our own page: a program an agent started must not get to a server past the switch for agents. */
 export function registerServerMethods(registry: MethodRegistry, servers: Servers): void {
   const add = <M extends keyof ServerMethods>(name: M, work: (p: Record<string, unknown>) => ServerMethods[M]["result"] | Promise<ServerMethods[M]["result"]>) => registry.register(name, ((p: unknown) => work(fields(p))) as never, PAGE);
+  /** Each starts a program and is asked again and again: two windows, or a list opened twice, share one run of it. */
+  const shared = <T>(work: (p: Record<string, unknown>) => Promise<T>) => {
+    const looks = new Together<T>();
+    return (p: Record<string, unknown>) => looks.run(JSON.stringify([p.at, p.context, p.namespace, p.kind]), () => work(p));
+  };
   const id = (p: Record<string, unknown>) => text(p.id, 100);
   const server = (p: Record<string, unknown>) => ({ id: p.id === null ? null : id(p), fields: fields(p.fields) as unknown as ServerFields, secret: maybe(p.secret, 4_000), trust: maybe(p.trust) });
 
@@ -76,15 +82,16 @@ export function registerServerMethods(registry: MethodRegistry, servers: Servers
   add("servers.run", (p) => ({ runId: servers.run({ ids: texts(p.ids, 200, 100), command: text(p.command, 30_000) }) }));
   add("servers.watchRun", (p) => servers.commands.watch(text(p.runId)));
   add("servers.stopRun", (p) => (servers.commands.stop(text(p.runId)), {}));
-  add("servers.past", (p) => ({ past: servers.commands.past(maybe(p.where, 600), text(p.text)) }));
+  add("servers.past", (p) => servers.commands.past(maybe(p.where, 600), text(p.text), p.by === "you" || p.by === "agent" ? p.by : null, p.before === undefined ? null : whole(p.before, 1, Number.MAX_SAFE_INTEGER)));
+  add("servers.pastOne", (p) => servers.commands.pastOne(whole(p.id, 1, Number.MAX_SAFE_INTEGER)));
   add("servers.clearPast", () => (servers.commands.clear(), {}));
 
   const { docker } = servers;
   const at = (p: Record<string, unknown>) => maybe(p.at, 100);
-  add("docker.look", (p) => docker.look(at(p)));
+  add("docker.look", shared((p) => docker.look(at(p))));
   add("docker.agents", () => ({ agents: servers.access.of(DOCKER_HERE) }));
-  add("docker.usage", (p) => docker.usage(at(p)));
-  add("docker.space", (p) => docker.space(at(p)));
+  add("docker.usage", shared((p) => docker.usage(at(p))));
+  add("docker.space", shared((p) => docker.space(at(p))));
   add("docker.act", (p) => docker.act({ at: at(p), kind: text(p.kind) as DockerKind, ids: texts(p.ids, 200, 500), name: text(p.name), do: text(p.do) as DockerDo, password: maybe(p.password, 4_000) }));
   add("docker.clean", (p) => docker.clean({ at: at(p), what: text(p.what) as DockerClean, password: maybe(p.password, 4_000) }));
   add("docker.about", async (p) => ({ text: await docker.about(at(p), id(p)) }));
@@ -92,17 +99,17 @@ export function registerServerMethods(registry: MethodRegistry, servers: Servers
   add("docker.shell", (p) => docker.shell({ at: at(p), id: id(p), ...size(p) }));
   add("docker.open", async () => (await docker.open(), {}));
 
-  add("cluster.list", async () => ({ clusters: await servers.listClusters() }));
-  add("cluster.profiles", async () => ({ profiles: await servers.clusters.profiles() }));
+  add("cluster.list", shared(async () => ({ clusters: await servers.listClusters() })));
+  add("cluster.profiles", shared(async () => ({ profiles: await servers.clusters.profiles() })));
   add("cluster.add", async (p) => {
     const made = await servers.clusters.add({ profile: maybe(p.profile), region: text(p.region), name: text(p.name) });
     servers.tell();
     return made;
   });
   add("cluster.forget", async (p) => (await servers.forgetCluster(text(p.context)), {}));
-  add("cluster.overview", (p) => servers.clusters.overview(inside(p)));
-  add("cluster.rows", (p) => servers.clusters.rows({ ...inside(p), kind: text(p.kind) }));
-  add("cluster.kinds", (p) => servers.clusters.kinds(text(p.context)));
+  add("cluster.overview", shared((p) => servers.clusters.overview(inside(p))));
+  add("cluster.rows", shared((p) => servers.clusters.rows({ ...inside(p), kind: text(p.kind) })));
+  add("cluster.kinds", shared((p) => servers.clusters.kinds(text(p.context))));
   add("cluster.detail", (p) => servers.clusters.detail(thing(p)));
   add("cluster.text", (p) => servers.clusters.text({ ...thing(p), as: p.as === "yaml" ? "yaml" : "about" }));
   add("cluster.act", async (p) => (await servers.act({ ...thing(p), task: clusterTask(fields(p.task)) }), {}));

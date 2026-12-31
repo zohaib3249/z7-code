@@ -91,25 +91,38 @@ export function smallChat({ boot, seq, data }: Held<ThreadData>): Held<ThreadDat
   }
   if (items.length === 0 && data.items.length > 0) return null;
   const cut = items.length < data.items.length || data.rest === true;
+  const from = cut ? (items[0]?.position ?? 0) : 0;
   const seen = new Set(items.map((i) => i.runId));
   // An answer that goes on or waits is shown also without its messages.
   const runs = cut ? data.runs.filter((r) => seen.has(r.id) || r.completedAt === null) : data.runs;
   const about = clean({ thread: data.thread, runs, checkpoints: cut ? data.checkpoints.filter((c) => seen.has(c.runId)) : data.checkpoints });
-  return { boot, seq: cut || changed || about.changed ? null : seq, data: { ...about.value, items, cursor: cut ? null : data.cursor, ...(cut ? { cut: true as const } : {}) } };
+  return { boot, seq: cut || changed || about.changed ? null : seq, data: { ...about.value, items, agents: data.agents, from: Math.max(data.from, from), whole: Math.max(data.whole, from), cursor: cut ? null : data.cursor, ...(cut ? { cut: true as const } : {}) } };
+}
+
+const rows = new WeakMap<Thread, { thread: Thread; size: number; changed: boolean }>();
+/** Like `small`: the list is saved again and again while an agent works, and only that one chat is another. */
+function smallRow(thread: Thread) {
+  let row = rows.get(thread);
+  if (!row) {
+    const { value, changed } = clean(thread);
+    rows.set(thread, (row = { thread: value, size: JSON.stringify(thread).length, changed }));
+  }
+  return row;
 }
 
 /** The list with the chats used last, as many as there is room for. */
 export function smallList({ boot, seq, data }: Held<ShellData>): Held<ShellData> {
   const threads: Thread[] = [];
   let room = LIST_ROOM;
-  for (const t of data.threads.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))) {
-    // Long, and the list never shows it.
-    const one = { ...t, agentSnapshot: null };
-    if ((room -= JSON.stringify(one).length) < 0) break;
-    threads.push(one);
+  const projects = clean(data.projects);
+  let { changed } = projects;
+  for (const t of data.threads.toSorted((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))) {
+    const row = smallRow(t);
+    if ((room -= row.size) < 0) break;
+    threads.push(row.thread);
+    changed ||= row.changed;
   }
-  const { value, changed } = clean({ projects: data.projects, threads });
-  return { boot, seq: changed || threads.length < data.threads.length ? null : seq, data: value };
+  return { boot, seq: changed || threads.length < data.threads.length ? null : seq, data: { projects: projects.value, threads } };
 }
 
 /** The chat an answer is about. */

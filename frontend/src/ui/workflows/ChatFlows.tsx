@@ -5,7 +5,8 @@ import { type Place, placeText } from "../../logic/parts.ts";
 import { asksFirst, limitText, mayFollow, mayRun, startsText, unsavedText, usual } from "../../logic/workflows.ts";
 import { useWho } from "../../logic/who.ts";
 import type { WsClient } from "../../rpc/socket.ts";
-import { Button, ErrorText, Link, Switch } from "../bits.tsx";
+import { Bones, Button, ErrorText, Link, Switch } from "../bits.tsx";
+import { useAgain } from "../again.ts";
 import { goTo, useAction, useAnswer, useOnce } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { Select } from "../Select.tsx";
@@ -53,13 +54,8 @@ export function ChatFlows({ client, projectId, branch: named, own, places, at, p
     toChat();
   };
   // Docker says nothing when it is up.
-  const { refresh } = all;
   const noDocker = workflows.some((w) => w.jobs.some((j) => j.docker !== null));
-  useEffect(() => {
-    if (!noDocker || run !== null) return;
-    const timer = setInterval(refresh, 5_000);
-    return () => clearInterval(timer);
-  }, [noDocker, run, refresh]);
+  useAgain(all, 5_000, noDocker && run === null);
   const checks = usual(workflows);
   const ready = connected && branch !== null && !start.busy;
   return (
@@ -68,7 +64,7 @@ export function ChatFlows({ client, projectId, branch: named, own, places, at, p
       {run !== null ? (
         <RunView key={run} client={client} id={run} hrefOf={hrefOf} connected={connected} fix={{ words: `Let ${who} fix it`, go: fix }} />
       ) : !all.data ? (
-        all.error ? <ErrorText>{all.error}</ErrorText> : <p className="text-quiet">Loading…</p>
+        all.error ? <ErrorText>{all.error}</ErrorText> : <Bones />
       ) : workflows.length === 0 ? (
         <p className="text-quiet">This repo has no workflows. As soon as there is one in .github/workflows, it stands here by itself. You can ask for one in the chat.</p>
       ) : (

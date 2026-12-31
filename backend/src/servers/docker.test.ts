@@ -95,7 +95,7 @@ describe("docker", () => {
       const look = await docker.look(where);
       assert.ok(!look.containers.some((c) => c.name === "metrics") && look.volumes.length === 2 && look.images.every((i) => i.used));
     }
-    const past = servers.commands.past(DOCKER_HERE, "");
+    const { past } = servers.commands.past(DOCKER_HERE, "");
     assert.ok(past.some((p) => p.command === "Remove volume it" && p.code === 1) && past.some((p) => p.command === "Clear the build cache"));
   });
 

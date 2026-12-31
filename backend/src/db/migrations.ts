@@ -1046,6 +1046,8 @@ export const migrations: readonly Step[] = [
   nameAgents,
   // Another folder with the same repo that is set up: `.env`, packages and the launch file come from there too.
   `ALTER TABLE projects ADD COLUMN setup_from TEXT;`,
+  // What was said, the newest first: searching it reads no command and no file of all chats.
+  `CREATE INDEX items_said ON items(created_at) WHERE type IN ('user_message', 'assistant_message') AND parent_item_id IS NULL;`,
 ];
 
 /** Those of a time when agents had no names, or first names that said nothing. */

@@ -8,7 +8,8 @@ import type { ChatDraft } from "../../logic/newChat.ts";
 import { picksOf } from "../../logic/picks.ts";
 import { askedBeside } from "../../logic/quoted.ts";
 import { chatHref, chatViewHref, readChatView, type ChatView } from "../../logic/route.ts";
-import { isActive, timeline } from "../../logic/timeline.ts";
+import { rowsOf } from "../../logic/loaded.ts";
+import { isActive } from "../../logic/timeline.ts";
 import { whoAnswers } from "../../../../shared/providers.ts";
 import { Who } from "../../logic/who.ts";
 import type { WsClient } from "../../rpc/socket.ts";
@@ -101,7 +102,7 @@ interface With {
 
 function Talk({ client, data, older, live, draft, ...rest }: With & { client: WsClient; data: ThreadData; older: (() => Promise<void>) | null; live: boolean; draft: ChatDraft }) {
   const { thread, runs, items } = data;
-  const rows = useMemo(() => timeline(items, runs, data.checkpoints), [items, runs, data.checkpoints]);
+  const rows = useMemo(() => rowsOf(data), [data]);
   const drawn = useNewest(rows, older);
   const running = runs.find(isActive);
   const waits = runs.filter((r) => r.status === "queued").length;

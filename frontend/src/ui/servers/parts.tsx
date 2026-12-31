@@ -28,9 +28,20 @@ export const Meter = ({ value, label }: { value: number; label: string }) => (
   </span>
 );
 
+/** What these said last is shown at once when they are opened again, until the new answer is there. Never what is filled in or confirmed from it. */
+const AGAIN: ReadonlySet<MethodName> = new Set<MethodName>(["cluster.overview", "cluster.rows", "docker.look", "docker.usage", "servers.folder", "servers.overview"]);
+const KEPT = 30;
+const before = new Map<string, { data: unknown; at: number }>();
+function keep(key: string, data: unknown, at: number) {
+  before.delete(key);
+  before.set(key, { data, at });
+  if (before.size > KEPT) before.delete(before.keys().next().value!);
+}
+
 /** Asked again after each answer, while somebody looks at it. `every` null = only when `refresh` is called. */
 export function useLive<M extends MethodName>(client: WsClient, method: M, params: MethodParams<M> | null, every: number | null) {
   const key = JSON.stringify([method, params]);
+  const last = (AGAIN.has(method) && params !== null ? before.get(key) : undefined) as { data: MethodResult<M>; at: number } | undefined;
   const [state, setState] = useState<{ key: string; data: MethodResult<M> | null; error: string | null; at: number | null }>({ key, data: null, error: null, at: null });
   const [busy, setBusy] = useState(false);
   const [round, setRound] = useState(0);
@@ -46,7 +57,10 @@ export function useLive<M extends MethodName>(client: WsClient, method: M, param
       let failed = false;
       try {
         const data = await client.request(m, p);
-        if (!gone) setState({ key, data, error: null, at: Date.now() });
+        const at = Date.now();
+        if (AGAIN.has(m)) keep(key, data, at);
+        // The same answer stays the same thing, so no list is sorted and drawn anew for it.
+        if (!gone) setState((s) => ({ key, data: s.key === key && s.data !== null && JSON.stringify(s.data) === JSON.stringify(data) ? s.data : data, error: null, at }));
       } catch (err) {
         failed = true;
         if (!gone) setState((s) => ({ key, data: s.key === key ? s.data : null, error: plainError(err), at: s.key === key ? s.at : null }));
@@ -65,7 +79,7 @@ export function useLive<M extends MethodName>(client: WsClient, method: M, param
       setBusy(false);
     };
   }, [client, key, every, round, connected, nothing]);
-  const mine = state.key === key ? state : { data: null, error: null, at: null };
+  const mine = state.key === key && (state.data !== null || state.error !== null) ? state : { data: last?.data ?? null, error: null, at: last?.at ?? null };
   const refresh = useCallback(() => setRound((n) => n + 1), []);
   return { data: mine.data, error: mine.error, at: mine.at, busy, refresh };
 }

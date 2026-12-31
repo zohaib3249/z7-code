@@ -1,3 +1,6 @@
+import { existsSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { cloneAt } from "../lib/clone.ts";
 import { AppError } from "../lib/errors.ts";
 import { git } from "../git/git.ts";
 import type { RepoFacts } from "./repoMap.ts";
@@ -15,8 +18,12 @@ const AT_ONCE = 4;
 export const HERE = { env: { GIT_NO_LAZY_FETCH: "1" }, timeoutMs: 30_000, maxBytes: 16 * 1024 * 1024 };
 
 /** Where the newest released code is, and where the pages stand. The text = why that can't be said. */
-export async function sinceOf(folder: string, from: NonNullable<RepoFacts["readFrom"]>): Promise<Since | string> {
-  const commit = async (name: string) => (await git(folder, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${name}^{commit}`], HERE)).stdout.trim();
+export async function sinceOf(folder: string, from: NonNullable<RepoFacts["readFrom"]>, /** Told when git did not get to say if a commit is there. */ unsure?: () => void): Promise<Since | string> {
+  const commit = async (name: string) => {
+    const r = await git(folder, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${name}^{commit}`], HERE);
+    if (r.code !== 0 && r.code !== 1) unsure?.();
+    return r.stdout.trim();
+  };
   const base = await commit(from.commit);
   if (base === "") return `The copy on this computer doesn't have the code the pages were written from (${from.commit.slice(0, 7)}). Get the latest there, then it can be compared.`;
   const branch = from.branch === "HEAD" ? null : from.branch;
@@ -34,6 +41,15 @@ export async function sinceOf(folder: string, from: NonNullable<RepoFacts["readF
     first ??= here;
   }
   return first ?? "The copy on this computer has no main branch to compare with.";
+}
+
+/** How all that `sinceOf` looks at is now: the branches, and what was fetched last. Null = that can't be told by looking. */
+function stampOf(folder: string, from: NonNullable<RepoFacts["readFrom"]>): string | null {
+  const data = cloneAt(folder)?.data;
+  if (data === undefined || existsSync(join(data, "reftable"))) return null;
+  const names = [...new Set(["main", "master", ...(from.branch === null ? [] : [from.branch])])];
+  const files = ["packed-refs", "FETCH_HEAD", "logs/HEAD", "objects/pack", "refs/remotes/origin/HEAD", ...names.flatMap((n) => [`refs/remotes/origin/${n}`, `refs/heads/${n}`])];
+  return JSON.stringify([data, from, ...files.map((f) => statSync(join(data, f), { throwIfNoEntry: false })?.ctimeMs ?? 0)]);
 }
 
 /** How much changed since, and what of it the pages name. */
@@ -59,6 +75,8 @@ async function ageOf(facts: About, folder: string, { line, base, head }: Since):
 /** Are the pages about a repo still true? From what is on this computer, kept until a commit or the pages change. */
 export class RepoAges {
   private readonly known = new Map<string, { key: string; age: RepoAge }>();
+  /** By folder: it takes several calls of git to find out. */
+  private readonly since = new Map<string, { stamp: string; since: Since | string }>();
 
   async of(repos: readonly (About & { here: string | null })[]): Promise<RepoAge[]> {
     const left = repos.filter((r) => r.here !== null && r.readFrom !== null);
@@ -73,11 +91,15 @@ export class RepoAges {
   private async one(facts: About, folder: string): Promise<RepoAge> {
     const unknown = (why: string): RepoAge => ({ name: facts.name, line: "", from: facts.readOn, commits: 0, touching: 0, files: [], unknown: why });
     try {
-      const since = await sinceOf(folder, facts.readFrom!);
+      const stamp = stampOf(folder, facts.readFrom!);
+      const before = this.since.get(folder);
+      let sure = stamp !== null;
+      const since = stamp !== null && before?.stamp === stamp ? before.since : await sinceOf(folder, facts.readFrom!, () => (sure = false));
+      if (sure) this.since.set(folder, { stamp: stamp!, since });
       if (typeof since === "string") return unknown(since);
       const key = JSON.stringify([folder, since, facts.readOn, [...facts.proof]]);
-      const before = this.known.get(facts.name);
-      if (before?.key === key) return before.age;
+      const known = this.known.get(facts.name);
+      if (known?.key === key) return known.age;
       const age = await ageOf(facts, folder, since);
       this.known.set(facts.name, { key, age });
       return age;

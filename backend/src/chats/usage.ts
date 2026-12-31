@@ -80,14 +80,16 @@ const usedBy = (runs: readonly Run[]): Used => {
 };
 
 export function threadUsage(store: ChatStore, threadId: string): ThreadUsage {
-  const all = store.getSnapshot(threadId, { window: false });
-  if (!all) throw threadNotFound();
-  const runs = all.runs.filter((r) => r.source !== "terminal" && r.startedAt !== null && r.completedAt !== null);
-  const helpers = all.items.filter((i) => i.type === "subagent") as Item<HelperPayload>[];
+  if (!store.getThread(threadId)) throw threadNotFound();
+  const runs = store.runsOf(threadId).filter((r) => r.source !== "terminal" && r.startedAt !== null && r.completedAt !== null);
+  const helpers = store.allOfType(threadId, "subagent") as Item<HelperPayload>[];
   const bySession = new Map<string, Run[]>();
   for (const r of runs) if (r.claudeSessionId !== null) bySession.set(r.claudeSessionId, [...(bySession.get(r.claudeSessionId) ?? []), r]);
   const own = usedBy(runs);
-  const there = store.partsOf(threadId).flatMap((id) => store.getSnapshot(id, { window: false }) ?? []);
+  const there = store.partsOf(threadId).flatMap((id) => {
+    const thread = store.getThread(id);
+    return thread ? [{ thread, runs: store.runsOf(id) }] : [];
+  });
   const parts = there.map((s) => ({ threadId: s.thread.id, title: `${store.getProject(s.thread.projectId)?.title ?? "Another repo"}: ${s.thread.title}`, used: usedBy(s.runs) }));
   return {
     total: sum([own, ...parts.map((p) => p.used)]),

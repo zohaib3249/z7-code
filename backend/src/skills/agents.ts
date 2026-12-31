@@ -4,6 +4,7 @@ import { nameFrom, titleOf } from "../../../shared/agentName.ts";
 import { readNotHere } from "../../../shared/notHere.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
+import { once } from "../lib/once.ts";
 import { readRule, RuleError } from "../guardrails/rules.ts";
 import { providerOf } from "../../../shared/providers.ts";
 import { CLAUDE_MODELS } from "../providers/claude/models.ts";
@@ -75,6 +76,9 @@ export class Agents {
 
   /** All agents a repo sees (null = only the ones for every repo), the winning one of each name marked. */
   list(projectId: string | null): AgentList {
+    return once(`agents:${projectId}`, () => this.listNow(projectId));
+  }
+  private listNow(projectId: string | null): AgentList {
     const broken: AgentList["broken"] = [];
     const rows: AgentRow[] = BUILTIN_AGENTS.map((a) => ({ place: "builtin", name: a.name, title: a.title, description: a.description, used: true, pick: a.name !== RULE_WRITER && a.name !== SPECIALIST, model: a.model }));
     for (const found of this.find(projectId)) {
@@ -213,6 +217,9 @@ export class Agents {
   }
 
   private find(projectId: string | null): Found[] {
+    return once(`agents?${projectId}`, () => this.findNow(projectId));
+  }
+  private findNow(projectId: string | null): Found[] {
     const plugins = this.ofPlugins().flatMap(({ title, root, files }) => files.map((file): Found => ({ place: "plugin", name: claudeName(join(root, ...file)) ?? file.at(-1)!.replace(/\.md$/, ""), root, parts: file.slice(0, -1), file, from: `The plugin ${title}` })));
     const own = this.places.all(projectId).flatMap((place) => {
       const seen = new Set<string>();
@@ -246,6 +253,9 @@ export class Agents {
 
   /** Null = no agent file there. Throws when it can't be used. */
   private load(at: Found): Agent | null {
+    return once(`agent:${at.place}:${at.name}:${join(at.root, ...(at.file ?? at.parts))}`, () => this.loadNow(at));
+  }
+  private loadNow(at: Found): Agent | null {
     const folder = join(at.root, ...at.parts);
     const file = at.file ?? [...at.parts, AGENT_FILE];
     const text = readText(join(at.root, ...file));

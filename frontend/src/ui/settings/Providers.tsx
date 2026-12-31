@@ -5,8 +5,9 @@ import { offered } from "../../logic/models.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, ErrorText, IconButton, Switch, TextField } from "../bits.tsx";
 import { AccountsOf, hasAccounts, SetUpTerminal } from "../ProviderAccounts.tsx";
-import { sizeFor } from "../code/Terminals.tsx";
+import { sizeFor } from "../code/termSize.ts";
 import { useAction, useAnswer } from "../hooks.ts";
+import { useScrolled } from "../long.tsx";
 import { Icon } from "../icons.tsx";
 import { ProviderIcon } from "../ProviderIcon.tsx";
 import { ApiModelsSection } from "./ApiModels.tsx";
@@ -153,6 +154,7 @@ function Models({ client, provider: p }: { client: WsClient; provider: ProviderV
   const found = offered(p.models.map(({ hidden: _, ...m }) => m), query).map((m) => p.models.find((o) => o.id === m.id)!);
   const hidden = found.filter((m) => m.hidden);
   const shown = found.filter((m) => !m.hidden);
+  const list = useScrolled(found.length, query);
   const allHidden = p.models.filter((m) => m.hidden).length;
   const show = (models: readonly ModelOption[], on: boolean) => void change.run(() => client.request("providers.show", { models: models.map((m) => m.id), on }));
   const row = (m: ModelOption) => (
@@ -186,10 +188,10 @@ function Models({ client, provider: p }: { client: WsClient; provider: ProviderV
         </span>
       </div>
       {p.models.length >= FILTER_FROM && <TextField type="search" aria-label="Filter models" placeholder="Filter models" value={query} onChange={(e) => setQuery(e.target.value)} />}
-      <ul className="max-h-80 divide-y divide-line overflow-y-auto rounded-md border border-line">
-        {shown.map(row)}
-        {hidden.length > 0 && <li className="bg-raised px-3 py-1 text-xs text-quiet">Not offered in chats</li>}
-        {hidden.map(row)}
+      <ul onScroll={list.onScroll} className="max-h-80 divide-y divide-line overflow-y-auto rounded-md border border-line">
+        {shown.slice(0, list.most).map(row)}
+        {hidden.length > 0 && shown.length < list.most && <li className="bg-raised px-3 py-1 text-xs text-quiet">Not offered in chats</li>}
+        {hidden.slice(0, Math.max(0, list.most - shown.length)).map(row)}
         {found.length === 0 && <li className="px-3 py-2 text-quiet">{query ? "No model with that name." : "It named no models. Add one below."}</li>}
       </ul>
       {typed === null ? (

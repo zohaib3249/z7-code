@@ -1,4 +1,5 @@
 import type { ChangedWhat } from "../../../shared/protocol.ts";
+import { isAbout } from "./asking.ts";
 
 /** Diffs can be long, so only so many. */
 const MOST = 300;
@@ -8,6 +9,7 @@ interface Known {
   /** Nothing it is about has changed since: it is how things are now. */
   fresh: boolean;
   about: readonly ChangedWhat[];
+  chat: string | null;
 }
 
 /**
@@ -16,8 +18,8 @@ interface Known {
  */
 export class Answers {
   private readonly all = new Map<string, Known>();
-  /** How often each thing changed; `lost` = the connection was gone, so anything may have. */
-  private readonly times = new Map<ChangedWhat, number>();
+  /** How often each thing changed: for all, "files in <chat>" for one, and "files in" for any chat. `lost` = the connection was gone, so anything may have. */
+  private readonly times = new Map<string, number>();
   private lost = 0;
   private readonly most: number;
 
@@ -26,21 +28,21 @@ export class Answers {
   }
 
   /** Null = the connection is back after a loss. */
-  changed(what: ChangedWhat | null): void {
+  changed(what: ChangedWhat | null, chats?: readonly string[]): void {
     if (what === null) this.lost += 1;
-    else this.times.set(what, (this.times.get(what) ?? 0) + 1);
-    for (const known of this.all.values()) if (what === null || known.about.includes(what)) known.fresh = false;
+    else for (const key of chats === undefined ? [what] : ["", ...chats].map((c) => `${what} in ${c}`)) this.times.set(key, (this.times.get(key) ?? 0) + 1);
+    for (const known of this.all.values()) if (what === null || isAbout(what, chats, known.about, known.chat)) known.fresh = false;
   }
 
   /** How things stand when something is asked. Given back with the answer: a change on the way makes that an old one. */
-  mark(about: readonly ChangedWhat[]): string {
-    return [this.lost, ...about.map((a) => this.times.get(a) ?? 0)].join(" ");
+  mark(about: readonly ChangedWhat[], chat: string | null = null): string {
+    return [this.lost, ...about.flatMap((a) => [this.times.get(a) ?? 0, this.times.get(`${a} in ${chat ?? ""}`) ?? 0])].join(" ");
   }
 
-  keep(key: string, data: unknown, about: readonly ChangedWhat[], mark: string): void {
+  keep(key: string, data: unknown, about: readonly ChangedWhat[], mark: string, chat: string | null = null): void {
     this.all.delete(key);
     // Nobody tells when one that is about nothing changes.
-    this.all.set(key, { data, about, fresh: about.length > 0 && mark === this.mark(about) });
+    this.all.set(key, { data, about, chat, fresh: about.length > 0 && mark === this.mark(about, chat) });
     if (this.all.size > this.most) this.all.delete(this.all.keys().next().value!);
   }
 

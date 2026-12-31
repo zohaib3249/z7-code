@@ -141,9 +141,10 @@ export function load(json: string): Row[] {
     // What was said yes to may go on in a second answer.
     over = true;
     await cards;
-    const { entries } = await call("thread.raw", { threadId });
+    const { now } = await call("thread.raw", { threadId });
+    const entries = [...now.head, ...now.entries];
     const letters = (r: RegExp) => entries.filter((e) => r.test(e.id)).reduce((n, e) => n + e.letters, 0);
-    console.log(`  in view: ${letters(/^(app|prompt):/)} letters of instructions, ${letters(/^tool:/)} of tools, ${letters(/./)} in all`);
+    console.log(`  in view: ${letters(/^(app|prompt):/)} letters of instructions, ${letters(/^tool:/)} of tools, ${now.letters} in all`);
     if (letters(/^app:/) === 0 || letters(/^tool:/) === 0) said.push("the raw context has no instructions or no tools");
     if (/^(who|open)/.test(t.name)) for (const e of entries) console.log(`    ${e.what} (${e.letters})`);
     const calls = items.filter((i) => i.payload.tool !== undefined || i.payload.name !== undefined).map((i) => [String(i.payload.tool ?? i.payload.name), JSON.stringify(i.payload.input ?? {}), i.status] as const);

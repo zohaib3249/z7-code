@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FlowJob, FlowLine, FlowRun, FlowRunRow, Workflow } from "../../../shared/workflows.ts";
 import { readRoute } from "./route.ts";
-import { firstJob, fixText, grouped, lasted, limitText, mayFollow, mayRun, asksFirst, startsText, usual } from "./workflows.ts";
+import { addLines, firstJob, fixText, grouped, lasted, limitText, mayFollow, mayRun, asksFirst, startsText, usual } from "./workflows.ts";
 
 const job = (name: string, state: FlowJob["state"], steps: FlowJob["steps"] = []): FlowJob => ({ key: name, name, state, note: null, needs: [], steps, startedAt: null, endedAt: null });
 const flow = (more: Partial<Workflow> = {}): Workflow => ({ file: "ci.yml", name: "CI", events: ["push", "pull_request"], inputs: [], jobs: [], keys: [], problem: null, auto: false, last: null, ...more });
@@ -60,4 +60,15 @@ test("one that asks for something first gets the dialog, the others start at onc
   const input = { name: "to", about: "", kind: "text" as const, options: [], usual: "x", needed: false };
   assert.equal(asksFirst(flow({ events: ["push"], inputs: [input] })), false);
   assert.equal(asksFirst(flow({ events: ["workflow_dispatch"], inputs: [input] })), true);
+});
+
+test("a long log is put under its steps in the order it came", () => {
+  const of = new Map<number, FlowLine[]>();
+  const say = (step: number, text: string): FlowLine => ({ step, kind: "out", text });
+  addLines(of, [say(0, "a"), say(1, "b"), say(0, "c")]);
+  addLines(of, [say(1, "d")]);
+  assert.deepEqual([...of].map(([step, lines]) => [step, lines.map((l) => l.text).join("")]), [[0, "ac"], [1, "bd"]]);
+  // Copied for every line, this many would take minutes.
+  for (let i = 0; i < 20; i += 1) addLines(of, Array.from({ length: 20_000 }, (_, n) => say(2, String(n))));
+  assert.equal(of.get(2)!.length, 400_000);
 });

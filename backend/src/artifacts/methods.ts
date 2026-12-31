@@ -37,6 +37,11 @@ export function registerArtifactMethods(registry: MethodRegistry, { artifacts, c
   registry.register("artifacts.get", (p) => artifacts.get(id(fields(p).id), fields(p).version === null ? null : number(fields(p).version)));
   registry.register("artifacts.files", (p) => ({ files: artifacts.files(id(fields(p).id), number(fields(p).version)) }));
   registry.register("artifacts.writing", (p) => ({ writing: artifacts.nowWriting(id(fields(p).threadId)) }));
+  registry.register("artifacts.writingText", (p) => {
+    const { threadId, callId, turn, from } = fields(p);
+    if (typeof from !== "number" || !Number.isInteger(from) || from < 0) throw reload();
+    return { more: artifacts.writingText(id(threadId), id(callId), turn === 0 ? 0 : number(turn), from) };
+  });
   registry.register("artifacts.page", (p) => {
     const { artifact, text } = artifacts.get(id(fields(p).id), number(fields(p).version));
     if (artifact.kind !== "component") throw reload();

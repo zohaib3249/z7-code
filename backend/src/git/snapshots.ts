@@ -10,12 +10,14 @@ import { AppError } from "../lib/errors.ts";
 import { isPlainFolder } from "../lib/folders.ts";
 import type { ExecResult } from "../lib/exec.ts";
 import { KeyedLock } from "../lib/keyedLock.ts";
+import { Together } from "../lib/together.ts";
 import { isSecretPath } from "../tools/guards.ts";
+import { chatsAt } from "../workspace/chatsAt.ts";
 import type { Copy } from "./branches.ts";
 import { cutLine } from "./lines.ts";
 import { mayBeWhole } from "./whole.ts";
 import { git } from "./git.ts";
-import { innerRepos, partsIn, repoOf, under, within, withoutAdd } from "./inner.ts";
+import { branchAt, gitDataOf, gitFolderOf, innerRepos, partsIn, repoOf, under, within, withoutAdd } from "./inner.ts";
 
 const SHOWN_FILES = 1000;
 const SHOWN_LINES = 3000;
@@ -25,6 +27,7 @@ const MAX_PATCH = 4 * 1024 * 1024;
 /** What a checkpoint may take; a slow one is left out rather than holding up the chat. */
 const CHECKPOINT_MS = 30_000;
 const OBJECTS_MAX_AGE_MS = 60 * 60_000;
+const MOST_KNOWN = 1000;
 const QUIET_DIFF = ["--no-color", "--no-ext-diff", "--no-textconv"];
 /** Never copied into git's store: files with passwords that git does not know yet. */
 export const NO_SECRETS = [".env", ".env.*", "*.env", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "*.ppk", "*.kdbx", "id_rsa*", "id_ed25519*", "id_ecdsa*", "id_dsa*", ".netrc", ".git-credentials", "credentials.json", "client_secret*.json", "service-account*.json", "service_account*.json"].map((n) => `:(exclude,icase,glob)**/${n}`);
@@ -66,6 +69,8 @@ export class Snapshots {
   /** Lists that are asked for and not begun yet, by chat: whoever asks meanwhile gets the same one. */
   private readonly coming = new Map<string, Promise<Omit<ChangeList, "others">>>();
   private readonly folder: string;
+  private readonly stand = new Map<string, string>();
+  private readonly begins = new Together<string>();
 
   constructor(deps: SnapshotsDeps) {
     this.deps = deps;
@@ -247,7 +252,7 @@ export class Snapshots {
         done.push(p);
       }
       store.setUndone(run.id, !back);
-      changes.tell("files");
+      changes.tell("files", chatsAt(store.db, [folder]));
       return { done: true, overlaps: [], files };
     });
   }
@@ -316,7 +321,7 @@ export class Snapshots {
     const base = await began;
     const files = await this.compare(folder, base, tree);
     const sum = (key: "additions" | "deletions") => files.reduce((n, f) => n + f[key], 0);
-    const inner = await Promise.all([...partsOf(tree).keys()].filter((rel) => rel !== "").map(async (rel) => ({ path: rel, branch: (await git(join(folder, rel), ["symbolic-ref", "--quiet", "--short", "HEAD"])).stdout.trim() || null })));
+    const inner = await Promise.all([...partsOf(tree).keys()].filter((rel) => rel !== "").map(async (rel) => ({ path: rel, branch: await branchAt(join(folder, rel)) })));
     return { state: "ready", base: thread.baseRef, version: `${base}.${tree}`, files: files.slice(0, SHOWN_FILES), more: Math.max(0, files.length - SHOWN_FILES), additions: sum("additions"), deletions: sum("deletions"), inner };
   }
 
@@ -326,7 +331,7 @@ export class Snapshots {
       const at = join(to, rel);
       if (rel !== "" && !existsSync(join(folder, rel, ".git"))) continue;
       mkdirSync(at, { recursive: true });
-      const dir = (await must(git(join(folder, rel), ["rev-parse", "--path-format=absolute", "--git-dir"]))).stdout.trim();
+      const dir = await gitFolder(join(folder, rel));
       await must(git(at, ["read-tree", "--reset", "-u", sha], { env: { GIT_DIR: dir, GIT_WORK_TREE: at, GIT_INDEX_FILE: rel === "" ? `${to}.index` : this.pathFor(at, "index") }, timeoutMs: null }));
     }
   }
@@ -377,7 +382,10 @@ export class Snapshots {
   }
 
   /** The commit the branch began at. Work that was brought in from the main branch since then is not this branch's. */
-  private async bases(thread: Thread, folder: string): Promise<string> {
+  private bases(thread: Thread, folder: string): Promise<string> {
+    return this.begins.run(`${thread.id} ${folder}`, () => this.basesNow(thread, folder));
+  }
+  private async basesNow(thread: Thread, folder: string): Promise<string> {
     const copy = this.deps.copyAt(folder);
     return markOf(
       await this.each(folder, async (at, rel) => {
@@ -391,13 +399,26 @@ export class Snapshots {
     if (head === "") return (await must(git(folder, ["hash-object", "-t", "tree", "/dev/null"]))).stdout.trim();
     let best = began;
     if (name !== null) {
-      const refs = (await git(folder, ["for-each-ref", "--format=%(refname)", `refs/heads/${name}`, `refs/remotes/*/${name}`])).stdout.split("\n").filter(Boolean);
-      for (const ref of refs) {
-        const at = (await git(folder, ["merge-base", "HEAD", ref])).stdout.trim();
-        if (at !== "" && (best === null || (await git(folder, ["merge-base", "--is-ancestor", best, at])).code === 0)) best = at;
+      const refs = (await git(folder, ["for-each-ref", "--format=%(objectname)", `refs/heads/${name}`, `refs/remotes/*/${name}`])).stdout.split("\n").filter(Boolean);
+      for (const ref of new Set(refs)) {
+        const at = await this.known(folder, ["merge-base", head, ref], (r) => r.stdout.trim());
+        if (at !== "" && (best === null || (await this.known(folder, ["merge-base", "--is-ancestor", best, at], (r) => (r.code === 0 ? "yes" : r.code === 1 ? "no" : ""))) === "yes")) best = at;
       }
     }
     return best ?? head;
+  }
+
+  /** How two commits stand to each other never changes. "" = they don't, or the one is not here yet: that is asked again. */
+  private async known(folder: string, args: string[], read: (r: ExecResult) => string): Promise<string> {
+    const data = gitDataOf(folder);
+    const key = `${data} ${args.join(" ")}`;
+    const before = this.stand.get(key);
+    if (before !== undefined) return before;
+    const now = read(await git(folder, args));
+    if (this.stand.size > MOST_KNOWN) this.stand.clear();
+    // Of a repo that was fetched without its past, more may come.
+    if (now !== "" && !existsSync(join(data, "shallow"))) this.stand.set(key, now);
+    return now;
   }
 
   /** The files as they are now. `keep` = in git's own store; else in one of ours that is thrown away. */
@@ -419,7 +440,7 @@ export class Snapshots {
 
   /** What is in the next commit, as a file of ours at `index`. */
   async takeIndex(folder: string, index: string): Promise<void> {
-    const own = (await must(git(folder, ["rev-parse", "--path-format=absolute", "--git-path", "index"]))).stdout.trim();
+    const own = join(await gitFolder(folder), "index");
     rmSync(`${index}.lock`, { force: true });
     if (!existsSync(own)) return rmSync(index, { force: true });
     copyFileSync(own, index);
@@ -430,7 +451,7 @@ export class Snapshots {
 
   /** What looking at the changes makes is kept apart from git's own store. */
   private async viewEnv(folder: string): Promise<NodeJS.ProcessEnv> {
-    const own = (await must(git(folder, ["rev-parse", "--path-format=absolute", "--git-path", "objects"]))).stdout.trim();
+    const own = join(existsSync(join(folder, ".git")) ? gitDataOf(folder) : (await must(git(folder, ["rev-parse", "--path-format=absolute", "--git-common-dir"]))).stdout.trim(), "objects");
     const objects = this.pathFor(folder, "objects");
     mkdirSync(objects, { recursive: true });
     return { GIT_OBJECT_DIRECTORY: objects, GIT_ALTERNATE_OBJECT_DIRECTORIES: own };
@@ -463,6 +484,9 @@ export class Snapshots {
     return filesOf(r.stdout);
   }
 }
+
+/** Git itself is only asked for a folder that lies in a repo. */
+const gitFolder = async (folder: string): Promise<string> => (existsSync(join(folder, ".git")) ? gitFolderOf(folder) : (await must(git(folder, ["rev-parse", "--absolute-git-dir"]))).stdout.trim());
 
 const KINDS: Record<string, ChangedFile["kind"]> = { A: "new", D: "deleted", R: "moved", C: "new" };
 

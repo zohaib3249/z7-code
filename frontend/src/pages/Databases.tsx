@@ -7,6 +7,7 @@ import { plainError } from "../logic/errors.ts";
 import type { ChatDraft } from "../logic/newChat.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { Blank, Button, Dialog, ErrorText, IconButton, PageBar, Popover, type MenuItem } from "../ui/bits.tsx";
+import { BarBones } from "../ui/PageBones.tsx";
 import { AboutTab } from "../ui/database/About.tsx";
 import { Approve, type Ask } from "../ui/database/Approve.tsx";
 import { Claude } from "../ui/database/Claude.tsx";
@@ -112,11 +113,12 @@ export function Databases({ client }: { client: WsClient; rest: string[]; draftO
 
   const waits = connections.find((c) => c.asks !== null && c.state === "off" && desk.wanted.has(c.id));
   const answer = (c: DbConnection, yes: boolean) => again(c.id, yes ? "db.connect" : "db.disconnect", yes);
+  if (!data && !error) return <BarBones title="Databases" />;
   if (!data)
     return (
-      <Blank title={error ? "The databases can’t be shown" : "Loading…"}>
+      <Blank title="The databases can’t be shown">
         <ErrorText>{error}</ErrorText>
-        {error && <Button onClick={refresh}>Try again</Button>}
+        <Button onClick={refresh}>Try again</Button>
       </Blank>
     );
   const dialogs = (

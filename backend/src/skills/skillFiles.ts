@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { dirname, join, relative } from "node:path";
 import { titleOf } from "../../../shared/agentName.ts";
 import { AppError } from "../lib/errors.ts";
+import { once } from "../lib/once.ts";
 import { FILE, type RepoMap } from "../rules/repoMap.ts";
 import { below, type ForFiles, linesAbout, ruleMatches } from "../rules/rules.ts";
 import { pathInside, namesIn, readText, UnreadableFile, writeText } from "./files.ts";
@@ -17,6 +18,8 @@ const NAME = /^[A-Za-z0-9][\w-]{0,79}$/;
 /** What is taken along beside the SKILL.md, together. */
 const MAX_BYTES = 5_000_000;
 const MAX_FILES = 200;
+/** With more, a skill is read each time. */
+const MOST_FOLDERS = 50;
 const TOO_MUCH = "Its folder holds too much to take along, so agents read its other files where they are.";
 /** What Claude is told at the top of a skill. Anything else could start programs or allow tools by itself. */
 const GIVEN = ["name", "description", "when_to_use"];
@@ -51,6 +54,8 @@ export class SkillFiles {
   private readonly places: Places;
   private readonly installed: InstalledSkills;
   private readonly repoMap: Pick<RepoMap, "factsIn">;
+  /** What was read of each, with how its folders and its file were then: hundreds are asked for again and again. */
+  private readonly known = new Map<string, { stamp: string; folders: string[]; skill: Skill }>();
 
   constructor(places: Places, repoMap: Pick<RepoMap, "factsIn">, installed: InstalledSkills = { sources: () => [] }) {
     this.places = places;
@@ -144,13 +149,19 @@ export class SkillFiles {
     /** Null = nothing says which, so all of them. */
     const names = facts === null || typeof facts === "string" ? null : facts.skills;
     const seen = new Set<string>();
+    /** All of one name so far. */
+    const named = new Map<string, Skill[]>();
+    const add = (skill: Skill) => {
+      skills.push(skill);
+      named.set(skill.name, [...(named.get(skill.name) ?? []), skill]);
+    };
     for (const { place, root, noClaude } of places) {
       if (place === "computer") {
         for (const { title, root: at, skills: some } of this.installed.sources()) {
           for (const { name, parts } of some) {
-            if (skills.some((s) => s.name === name) || existsSync(join(root, "skills", name, SKILL_FILE))) continue;
+            if (named.has(name) || once(`skill?${root}/${name}`, () => existsSync(join(root, "skills", name, SKILL_FILE)))) continue;
             try {
-              skills.push({ ...this.read(place, at, parts, name), plugin: title, root: at });
+              add({ ...this.skillAt(place, at, parts, name), plugin: title, root: at });
             } catch (err) {
               broken.push({ place, path: `${name} (${title})`, why: whyBroken(err) });
             }
@@ -159,17 +170,18 @@ export class SkillFiles {
       }
       for (const parts of FOLDERS[place]) {
         if (noClaude && parts[0] === ".claude") continue;
-        for (const name of namesIn(join(root, ...parts), "folders")) {
-          const folder = join(root, ...parts, name);
-          // Agents live beside the skills in the team's repo.
-          if (!existsSync(join(folder, SKILL_FILE))) continue;
+        const at = join(root, ...parts);
+        // Agents live beside the skills in the team's repo.
+        for (const name of once(`skills:${at}`, () => namesIn(at, "folders").filter((n) => existsSync(join(at, n, SKILL_FILE))))) {
+          const folder = join(at, name);
           if (place === "team" || place === "teamRepo") seen.add(name);
           const listed = place === "team" && names !== null ? names.includes(name) : null;
           try {
-            const skill = this.read(place, root, [...parts, name], name);
-            if (skills.some((s) => s.place === place && s.name === name)) continue;
-            if (listed !== false) for (const s of skills) if (s.name === name) s.used = false;
-            skills.push({ ...skill, listed, used: listed !== false, ...(parts[0] === ".claude" ? { claude: true } : {}) });
+            const skill = this.skillAt(place, root, [...parts, name], name);
+            const same = named.get(name) ?? [];
+            if (same.some((s) => s.place === place)) continue;
+            if (listed !== false) for (const s of same) s.used = false;
+            add({ ...skill, listed, used: listed !== false, ...(parts[0] === ".claude" ? { claude: true } : {}) });
           } catch (err) {
             if (listed !== false) broken.push({ place, path: tilde(join(folder, SKILL_FILE)), why: whyBroken(err) });
           }
@@ -180,6 +192,23 @@ export class SkillFiles {
     const why = typeof facts === "string" ? `${facts} Until that is fixed this repo gets all shared skills.` : missing.length > 0 ? `It lists ${missing.map((n) => `"${n}"`).join(", ")} under "skills", but there is no shared skill with ${missing.length === 1 ? "that name" : "those names"}. Correct the name there, or take it out.` : null;
     if (why !== null) broken.push({ place: "teamRepo", path: tilde(join(own!, FILE)), why });
     return { skills, broken };
+  }
+
+  /** As it was read before, when neither its file nor what lies in its folders is another one since. */
+  private skillAt(place: Place["place"], root: string, parts: readonly string[], name: string): Skill {
+    const folder = join(root, ...parts);
+    const key = `${place}:${root}:${parts.join("/")}`;
+    return once(`skill:${key}`, () => {
+      const known = this.known.get(key);
+      if (known && known.stamp === stampOf(folder, known.folders)) return known.skill;
+      this.known.delete(key);
+      const folders = foldersIn(folder);
+      // Before it is read: a change on the way is seen the next time.
+      const stamp = folders === null ? null : stampOf(folder, folders);
+      const skill = this.read(place, root, parts, name);
+      if (folders !== null && stamp !== null) this.known.set(key, { stamp, folders, skill });
+      return skill;
+    });
   }
 
   private read(place: Place["place"], root: string, parts: readonly string[], name: string): Skill {
@@ -198,6 +227,32 @@ export class SkillFiles {
     if (files === null) problems.push(TOO_MUCH);
     return { place, name, description, used: true, listed: null, file: tilde(join(folder, SKILL_FILE)), problems, folder, text, files: files ?? [] };
   }
+}
+
+/** How a skill's file and folders are now. A link can lead to something else at any time, so with one it is always read: null. */
+function stampOf(folder: string, folders: readonly string[]): string | null {
+  const file = lstatSync(join(folder, SKILL_FILE), { throwIfNoEntry: false });
+  if (!file?.isFile()) return null;
+  const out = [`${file.ino}:${file.size}:${file.ctimeMs}`];
+  for (const at of folders) {
+    const is = lstatSync(at, { throwIfNoEntry: false });
+    if (!is?.isDirectory()) return null;
+    out.push(`${is.ino}:${is.ctimeMs}`);
+  }
+  return out.join(" ");
+}
+/** Its folder and those below that `filesIn` looks into. Null = too many to look at each time, or they can't be read. */
+function foldersIn(folder: string): string[] | null {
+  const out = [folder];
+  try {
+    for (let i = 0; i < out.length; i++) {
+      for (const e of readdirSync(out[i]!, { withFileTypes: true })) if (e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules" && e.name !== "__pycache__") out.push(join(out[i]!, e.name));
+      if (out.length > MOST_FOLDERS) return null;
+    }
+  } catch {
+    return null;
+  }
+  return out;
 }
 
 const filesOf = (values: ReadonlyMap<string, string | string[]>) => FILES.flatMap((k) => values.get(k) ?? []).flatMap((v) => v.split(",")).map((v) => v.trim()).filter(Boolean);

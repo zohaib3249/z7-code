@@ -29,7 +29,7 @@ const item = (id: string, more: Partial<Item> = {}) => ({ id, runId: "r", positi
 const chat = (id: string, items: Item[] = [item("1")], runs: Run[] = [{ id: "r", ordinal: 1, status: "completed", completedAt: "x" } as Run]): Held<ThreadData> => ({
   boot: "b1",
   seq: 7,
-  data: { thread: { id, title: id } as Thread, runs, items, checkpoints: [], cursor: null },
+  data: { thread: { id, title: id } as Thread, runs, items, checkpoints: [], cursor: null, whole: 0, from: 0, agents: [] },
 });
 const list = (...ids: string[]): Held<ShellData> => ({ boot: "b1", seq: 3, data: { projects: [], threads: ids.map((id) => ({ id, title: id, updatedAt: "2026" }) as Thread) } });
 const save = (k: Kept, held: Held<ThreadData>) => {
@@ -64,7 +64,7 @@ test("the chat is there before the server says anything, and goes on from where 
 test("another start of the server may have an older or another database: it sends all, and nothing old is mixed in", () => {
   const s = open((c) => new ThreadStore(c as never, "t", chat("t", [item("1"), item("9")])));
   assert.equal(s.connect("b2"), undefined);
-  s.get({ t: "snapshot", sub: "s", seq: 2, data: { thread: { id: "t" } as Thread, runs: [], items: [item("1", { text: "other" })], checkpoints: [], hasMoreHistory: false, historyCursor: null, rest: false, streaming: [] } });
+  s.get({ t: "snapshot", sub: "s", seq: 2, data: { thread: { id: "t" } as Thread, runs: [], items: [item("1", { text: "other" })], checkpoints: [], hasMoreHistory: false, historyCursor: null, rest: false, from: 0, agents: [], streaming: [] } });
   assert.equal(s.store.getState().data?.items.length, 2);
   s.get({ t: "synced", sub: "s", seq: 2 });
   assert.deepEqual([s.store.getState().data?.items.map((i) => i.text), s.store.toKeep()?.boot, s.store.toKeep()?.seq], [["other"], "b2", 2]);

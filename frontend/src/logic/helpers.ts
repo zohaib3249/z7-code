@@ -60,7 +60,7 @@ export const isAnother = (who: string): boolean => who !== PROVIDERS.claude;
 export function mainAgent({ agentType, agentSnapshot, model }: Pick<Thread, "agentType" | "agentSnapshot" | "model">): string {
   const who = whoAnswers(model);
   if (agentType === "lead") return isAnother(who) ? who : "Team";
-  return (agentSnapshot as { title?: string } | null)?.title ?? who;
+  return agentSnapshot?.title ?? who;
 }
 
 /** What it does, or what it was resumed for. */
@@ -74,7 +74,8 @@ export function usedText(h: Pick<HelperLine, "state" | "startedAt" | "endedAt" |
   // What lies between two times is no work.
   const took = (h.times ?? [h]).map((t) => {
     const end = t.endedAt !== null ? Date.parse(t.endedAt) : isWorking(t) ? now : null;
-    return end === null ? null : end - Date.parse(t.startedAt);
+    // The clock of the page may stand a moment before it began.
+    return end === null ? null : Math.max(0, end - Date.parse(t.startedAt));
   });
   const known = took.filter((ms) => ms !== null);
   return [known.length === 0 || (now === null && isWorking(h)) ? null : tookText(known.reduce((sum, ms) => sum + ms, 0)), h.tokens === null ? null : tokensText(h.tokens)].filter(Boolean).join(", ");
@@ -96,6 +97,14 @@ export function boxText({ title, state, asked = [], stopping = false }: Pick<Hel
   return { hint: `${title} ${state === "stopped" ? "was stopped" : state === "failed" ? "broke off" : "is done"}. Write to it, and the main agent resumes it with your message. It still knows all it read and did.`, send: "Resume" };
 }
 
+const lifted = new WeakMap<Item, Item>();
+/** As one of the main agent. The same step stays the same thing, so only what is new in a long list is drawn again. */
+function onTop(i: Item): Item {
+  let top = lifted.get(i);
+  if (!top) lifted.set(i, (top = { ...i, parentItemId: null }));
+  return top;
+}
+
 /** One agent's work as a chat, with what the user wrote to it. `items` = what the page has of the whole chat. */
 export function helperRows(items: readonly Item[], id: string, notes: readonly HelperNote[], works: boolean): TimelineRow[] {
   const helper = items.find((i) => i.id === id) as Item<HelperPayload> | undefined;
@@ -106,7 +115,7 @@ export function helperRows(items: readonly Item[], id: string, notes: readonly H
   const asks = (i: Item) => i.runId === helper.runId && (i.type === "approval_request" || i.type === "user_input_request") && i.nativeId !== null && calls.has(i.nativeId);
   const letters = lettersOf(items);
   // The same call of the main agent stands in the chat too.
-  const all = items.filter((i) => letters.get(i.id)?.agent === id || i.parentItemId === id || below.has(i.parentItemId ?? "") || asks(i)).map((i) => (i.parentItemId === id ? { ...i, parentItemId: null } : i));
+  const all = items.filter((i) => letters.get(i.id)?.agent === id || i.parentItemId === id || below.has(i.parentItemId ?? "") || asks(i)).map((i) => (i.parentItemId === id ? onTop(i) : i));
   // Its last words come once more as its answer.
   const said = all.findLast((i) => i.type === "assistant_message");
   if (said && helper.payload.result !== null && said.text?.trim() === helper.payload.result.trim()) all.splice(all.indexOf(said), 1);

@@ -157,6 +157,27 @@ test("stopped, or the app closed, while it is written: what is there is kept and
   assert.equal(artifacts.list().length, 2);
 });
 
+test("while it is written the page gets only what is new, and all of it when a key was taken out of what it has", () => {
+  const { artifacts, chat } = made();
+  const so = (text: string) => JSON.stringify({ title: "Notes", kind: "document", text }).slice(0, -2);
+  assert.equal(artifacts.hasAny(chat.id), false);
+  artifacts.write(chat.id, "c", "create", so("# One\n"));
+  assert.equal(artifacts.hasAny(chat.id), true);
+  assert.equal(artifacts.nowWriting(chat.id)[0]!.size, 6);
+  const first = artifacts.writingText(chat.id, "c", 0, 0)!;
+  assert.deepEqual([first.from, first.text], [0, "# One\n"]);
+  artifacts.write(chat.id, "c", "create", so("# One\nmore sk-abc"));
+  const next = artifacts.writingText(chat.id, "c", first.turn, 6)!;
+  assert.deepEqual([next.turn, next.from, next.text], [first.turn, 6, "more sk-abc"]);
+  artifacts.write(chat.id, "c", "create", so(`# One\nmore sk-abc${"d".repeat(30)}`));
+  const other = artifacts.writingText(chat.id, "c", next.turn, 17)!;
+  assert.deepEqual([other.turn === next.turn, other.from, other.text], [false, 0, "# One\nmore [taken out]"]);
+  assert.equal(artifacts.writingText("another", "c", 0, 0), null);
+  artifacts.written("c");
+  assert.equal(artifacts.writingText(chat.id, "c", other.turn, 3), null);
+  assert.equal(artifacts.hasAny(chat.id), false);
+});
+
 test("a picture is kept for one version, light and dark", () => {
   const { artifacts, page, chat } = made();
   const { id } = page();

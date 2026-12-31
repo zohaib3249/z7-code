@@ -141,8 +141,13 @@ export class Reviews {
   /** What others and the user wrote on lines, as it stands on GitHub. */
   async remarks(key: string): Promise<{ remarks: PullRemark[] }> {
     const ref = this.refOf(key);
-    const all = (await this.deps.pulls.comments(ref)).filter((c) => c.kind === "line" && c.path !== null);
+    const all = (await this.deps.pulls.commentsSoon(ref)).filter((c) => c.kind === "line" && c.path !== null);
     return { remarks: all.map((c) => ({ id: c.id, author: c.author, mine: this.deps.isMe(ref.host, c.author), text: c.text, path: c.path!, place: c.past || c.line === null ? null : { side: c.side ?? "now", line: c.line, from: c.from ?? null }, replyTo: c.replyTo, url: c.url, at: c.at })) };
+  }
+
+  /** The user wants the newest now. */
+  lookAgain(): void {
+    this.deps.pulls.forgetSaid();
   }
 
   async reply(key: string, to: string, text: string, commandId: string): Promise<void> {

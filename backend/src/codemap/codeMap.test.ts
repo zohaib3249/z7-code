@@ -11,6 +11,8 @@ import { registerCodeMapMethods } from "./methods.ts";
 import { MethodRegistry } from "../ws/methods.ts";
 import { rulesHome } from "../test/rulesRepo.ts";
 import { MapStore, shapeOf } from "./store.ts";
+import { groupsOf } from "./groups.ts";
+import { View } from "./view.ts";
 import { realPath } from "../lib/realPath.ts";
 import { CODE_MAP_LINE, codeMapTool } from "./tool.ts";
 
@@ -317,4 +319,28 @@ test("who asks while the map is made waits for it, and may ask again", async (t)
   const patient = new CodeMap({ file: join(root, "new.db"), isOn: () => true, repos: () => [], tell: () => {} });
   t.after(() => patient.stop());
   assert.equal((await patient.view(repo)).view.files.size, 4);
+});
+
+test("a page gets what it had for some seconds and is told when there is something newer; an agent always gets what is there now", async (t) => {
+  const { root, repo, put } = home(t);
+  let told = 0;
+  const map = new CodeMap({ file: join(root, "page.db"), isOn: () => true, repos: () => [], tell: () => void told++, pageMs: 1500 });
+  t.after(() => map.stop());
+  const has = async (calm: boolean) => (await map.view(repo, calm)).view.files.has("src/later.ts");
+  const [a, b] = await Promise.all([map.view(repo, true), map.view(repo, true)]);
+  assert.equal(a.view, b.view, "made once for all that is asked at once");
+  assert.equal((await map.view(repo)).view, a.view);
+  const began = Date.now();
+  told = 0;
+  put("src/later.ts", "export const later = 1;\n");
+  assert.equal(await has(false), true);
+  assert.deepEqual([await has(true), told], [false, 0]);
+  while (told === 0 && Date.now() - began < 8000) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(Date.now() - began > 1000, "not at every change");
+  assert.equal(await has(true), true, "once it is told, the new one is there");
+  // Made piece by piece it is the same as in one go.
+  const { view, named } = await map.view(repo, true);
+  const whole = new View(map.store, view.folder, repo, named);
+  const all = (v: View) => [[...v.byId.keys()], [...v.byName.keys()], v.apis().length, v.countAll("withTax"), v.importersOf("src/money.ts"), groupsOf(v).map((g) => [g.name, g.all.length])];
+  assert.deepEqual(all(view), all(whole));
 });

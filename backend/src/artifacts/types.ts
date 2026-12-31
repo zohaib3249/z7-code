@@ -66,6 +66,13 @@ export interface ArtifactWriting {
   title: string;
   kind: ArtifactKind;
   language: string | null;
+  /** So many letters are there. The text itself is asked for in parts, `artifacts.writingText`. */
+  size: number;
+}
+/** What came after `from`. Another `turn` = what stood before is different now, so `text` is all of it. */
+export interface ArtifactMore {
+  turn: number;
+  from: number;
   text: string;
 }
 /** `at` = the version the text was written on. "changed" = somebody saved another one meanwhile. */

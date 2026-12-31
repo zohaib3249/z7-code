@@ -7,6 +7,7 @@ import { takeOutSecrets } from "../../../shared/secrets.ts";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import type { ChatStore } from "../chats/store.ts";
 import type { Thread } from "../chats/types.ts";
+import type { MethodResult } from "../../../shared/protocol.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import { realPath } from "../lib/realPath.ts";
@@ -80,14 +81,51 @@ export class Memory {
     return this.rows([{ level, owner }]).map((r) => this.fact(r, this.folderOf(r)));
   }
 
-  /** Of every place that is still there. */
-  all(): { facts: MemoryFact[]; chats: { threadId: string; title: string }[] } {
-    const chats = (this.db.prepare("SELECT owner, MAX(updated_at) AS at FROM memories WHERE level = 'chat' AND gone_at IS NULL GROUP BY owner ORDER BY at DESC").all() as { owner: string }[]).flatMap(({ owner }) => {
+  /**
+   * Of every place that is still there, or of one: the first `most` with every word of `search`, how many come after them, and
+   * how many the place has without a search. The chats are those of the facts it gives.
+   */
+  all({ at = null, search = "", most = Infinity }: { at?: MemoryPlace | null; search?: string; most?: number } = {}): Omit<MethodResult<"memory.all">, "at"> {
+    const titles = new Map(at === null || at.level === "chat" ? this.chatsWith().map((c) => [c.threadId, c.title]) : []);
+    const places: MemoryPlace[] = at ? [at] : [{ level: "app", owner: "" }, ...this.store.listProjects().map((p) => ({ level: "repo" as const, owner: p.id })), ...[...titles.keys()].map((owner) => ({ level: "chat" as const, owner }))];
+    const of = new Map<string, Row[]>();
+    const key = (p: MemoryPlace) => `${p.level}:${p.owner}`;
+    for (const r of at ? this.rows([at]) : this.rows("all")) {
+      const have = of.get(key(r));
+      if (have) have.push(r);
+      else of.set(key(r), [r]);
+    }
+    const kept = places.flatMap((p) => of.get(key(p)) ?? []);
+    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+    const fit = words.length === 0 ? kept : kept.filter((r) => {
+      const all = `${r.topic} ${r.text}`.toLowerCase();
+      return words.every((w) => all.includes(w));
+    });
+    const rows = fit.slice(0, most);
+    const folders = new Map<string, string | null>();
+    const folderOf = (r: Row) => {
+      if (!folders.has(key(r))) folders.set(key(r), this.folderOf(r));
+      return folders.get(key(r))!;
+    };
+    const shown = new Set(rows.flatMap((r) => (r.level === "chat" ? [r.owner] : [])));
+    return { facts: rows.map((r) => this.fact(r, folderOf(r))), more: fit.length - rows.length, kept: kept.length, chats: [...titles].flatMap(([threadId, title]) => (shown.has(threadId) ? [{ threadId, title }] : [])) };
+  }
+
+  /** Those that keep something for themselves, the newest first. */
+  private chatsWith(): { threadId: string; title: string }[] {
+    return (this.db.prepare("SELECT owner, MAX(updated_at) AS at FROM memories WHERE level = 'chat' AND gone_at IS NULL GROUP BY owner ORDER BY at DESC").all() as { owner: string }[]).flatMap(({ owner }) => {
       const thread = this.store.getThread(owner);
       return thread ? [{ threadId: owner, title: thread.title }] : [];
     });
-    const repos = this.store.listProjects().map((p) => ({ level: "repo" as const, owner: p.id }));
-    return { facts: [{ level: "app" as const, owner: "" }, ...repos, ...chats.map((c) => ({ level: "chat" as const, owner: c.threadId }))].flatMap((place) => this.list(place)), chats };
+  }
+
+  /** How many there are in each place, and in all that are still there. */
+  counts(): { all: number; app: number; repos: ReadonlyMap<string, number> } {
+    const rows = this.db.prepare("SELECT level, owner, COUNT(*) AS n FROM memories WHERE gone_at IS NULL GROUP BY level, owner").all() as { level: MemoryLevel; owner: string; n: number }[];
+    const of = (level: MemoryLevel) => new Map(rows.filter((r) => r.level === level).map((r) => [r.owner, r.n]));
+    const [app, repos, chats] = [of("app").get("") ?? 0, of("repo"), of("chat")];
+    const there = [...this.store.listProjects().map((p) => repos.get(p.id) ?? 0), ...[...chats].map(([id, n]) => (this.store.getThread(id) ? n : 0))];
+    return { all: app + there.reduce((sum, n) => sum + n, 0), app, repos };
   }
 
   count({ level, owner }: MemoryPlace): number {
@@ -328,9 +366,9 @@ export class Memory {
     return `- m${r.n} ${r.topic}: ${r.text} (${r.said_by === "user" ? "the user" : "an agent"}, ${r.updated_at.slice(0, 10)}${where})${changed.length === 0 ? "" : ` CHECK FIRST: ${changed.join(", ")} changed since.`}`;
   }
 
-  rows(places: readonly MemoryPlace[]): Row[] {
+  rows(places: readonly MemoryPlace[] | "all"): Row[] {
     if (places.length === 0) return [];
-    const { where, values } = within(places);
+    const { where, values } = places === "all" ? { where: "TRUE", values: [] } : within(places);
     // The user's own first, then the newest.
     return this.db.prepare(`SELECT m.* FROM memories m WHERE m.gone_at IS NULL AND ${where} ORDER BY m.priority, m.said_by = 'user' DESC, m.updated_at DESC, m.n DESC`).all(...values) as unknown as Row[];
   }

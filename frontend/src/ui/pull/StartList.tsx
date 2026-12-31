@@ -5,7 +5,7 @@ import { groupsOf, isSeveral, many, type RepoGroup, reposOf } from "../../logic/
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, ErrorText, Pill } from "../bits.tsx";
 import { useConnection, useNow } from "../hooks.ts";
-import { PullRow } from "./AllPulls.tsx";
+import { KindPick, PastPulls, type PullKind, PullRow } from "./AllPulls.tsx";
 
 const AGAIN_MS = 60_000;
 interface Got {
@@ -49,14 +49,17 @@ export function useGroups(client: WsClient, threadId: string, view: PullView | n
   return { groups: key === null || (left > 0 && !isSeveral(groups)) ? null : groups, left, problem: Object.values(mine.problems)[0] ?? null, refresh };
 }
 
-export function StartList({ groups, left, problem, repos, own, refresh, open, all }: { groups: readonly RepoGroup[]; left: number; problem: string | null; repos: readonly InnerPull[]; /** The number of this chat's in the repo itself. */ own: number | null; refresh: () => void; /** Null = the one of this chat there. */ open: (path: string, number: number | null) => void; all: (path: string) => void }) {
+export function StartList({ client, threadId, kind, setKind, groups, left, problem, repos, own, refresh, open, all }: { client: WsClient; threadId: string; kind: PullKind; setKind: (kind: PullKind) => void; groups: readonly RepoGroup[]; left: number; problem: string | null; repos: readonly InnerPull[]; /** The number of this chat's in the repo itself. */ own: number | null; refresh: () => void; /** Null = the one of this chat there. */ open: (path: string, number: number | null) => void; all: (path: string) => void }) {
   const now = useNow();
   const count = groups.reduce((n, g) => n + g.open.length + g.more, 0);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-5 py-5">
-      <h2 role="status" className="text-base font-medium">
-        {count === 0 ? "No pull request is open" : many(count, "open pull request")}
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 role="status" className="text-base font-medium">
+          {kind !== "open" ? "Pull requests" : count === 0 ? "No pull request is open" : many(count, "open pull request")}
+        </h2>
+        <KindPick kind={kind} pick={setKind} />
+      </div>
       {groups.map((g) => {
         const mine = g.path === "" ? own : (repos.find((r) => r.path === g.path)?.pull?.number ?? null);
         return (
@@ -75,7 +78,9 @@ export function StartList({ groups, left, problem, repos, own, refresh, open, al
                 </Button>
               </div>
             )}
-            {g.own === null && g.open.length === 0 ? (
+            {kind !== "open" ? (
+              <PastPulls client={client} threadId={threadId} repo={g.path} kind={kind} main={g.main} own={mine} now={now} open={(n) => open(g.path, n === mine ? null : n)} />
+            ) : g.own === null && g.open.length === 0 ? (
               <p className="rows px-4 py-3 text-sm text-quiet">None is open here.</p>
             ) : (
               <ul className="rows">
@@ -85,7 +90,11 @@ export function StartList({ groups, left, problem, repos, own, refresh, open, al
                 ))}
               </ul>
             )}
-            {g.more > 0 && <p className="text-sm text-quiet">{many(g.more, "older one")} {g.more === 1 ? "is" : "are"} not listed. Look at them on GitHub.</p>}
+            {kind === "open" && g.more > 0 && (
+              <Button look="quiet" className="-ml-3 self-start" aria-label={`Show all open pull requests of ${g.name}`} onClick={() => all(g.path)}>
+                Show all ({g.more.toLocaleString("en")} more)
+              </Button>
+            )}
           </section>
         );
       })}

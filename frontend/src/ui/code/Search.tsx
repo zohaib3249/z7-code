@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { TextQuery, TextSearch } from "../../../../shared/protocol.ts";
+import { isAbout } from "../../logic/asking.ts";
 import type { Desk } from "../../logic/desk.ts";
 import { plainError } from "../../logic/errors.ts";
 import { foundLines, toReplace, type FoundLine } from "../../logic/found.ts";
@@ -83,10 +84,10 @@ export function Search({ client, threadId, desk, unsaved, locked, visible, ask, 
       clearTimeout(timer);
       timer = setTimeout(() => void looking.current(query), 600);
     };
-    const off = client.onChanged((what) => what === "files" && later());
+    const off = client.onChanged((what, chats) => isAbout(what, chats, ["files"], threadId) && later());
     later();
     return () => (off(), clearTimeout(timer));
-  }, [client, query, visible, unsavedKey]);
+  }, [client, threadId, query, visible, unsavedKey]);
 
   const lines = useMemo(() => (found ? foundLines(found.result, folded, left) : []), [found, folded, left]);
   const files = lines.filter((l) => l.kind === "file");

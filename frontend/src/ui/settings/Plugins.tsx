@@ -6,8 +6,9 @@ import type { WsClient } from "../../rpc/socket.ts";
 import { Button, ErrorText, Menu, Switch } from "../bits.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { useAction, useAnswer, useShell } from "../hooks.ts";
+import { useSearched } from "../long.tsx";
 import { Select } from "../Select.tsx";
-import { Row, Section } from "./bits.tsx";
+import { PartRow, Row, Section } from "./bits.tsx";
 import { AddDialog, LISTS } from "../skills/AddDialog.tsx";
 import { MayDo, PluginSettings, RunCommand } from "../skills/PluginParts.tsx";
 import { Says } from "../skills/frame.tsx";
@@ -19,14 +20,18 @@ export function PluginsSection({ client, kind, adding, onAdding }: { client: WsC
   const [browse, setBrowse] = useState(false);
   const [said, setSaid] = useState<Added | null>(null);
   const mine = data?.plugins.filter((p) => p.kind === kind) ?? [];
+  const list = useSearched(mine, (p) => `${p.title} ${p.about} ${p.from}`, kind === "plugin" ? "Search your plugins" : "Search your skills");
   return (
     <>
       <SaidNow said={said} />
       <ErrorText>{error}</ErrorText>
       <Section title={kind === "plugin" ? "Plugins you added" : "Skills you added"}>
-        {mine.map((p) => (
+        <PartRow>{list.find}</PartRow>
+        {list.shown.map((p) => (
           <PluginLine key={p.id} client={client} plugin={p} onSaid={setSaid} />
         ))}
+        {mine.length > 0 && list.found.length === 0 && <Row title="Nothing has these words" />}
+        <PartRow>{list.more}</PartRow>
         {mine.length === 0 && (
           <Row title={data ? "None yet" : "Loading…"} about={data && "Pick from a list, or add one from any repo or folder."}>
             {data && <Button onClick={() => setBrowse(true)}>{LISTS[kind].label}</Button>}
@@ -55,7 +60,7 @@ function SkillsOfRepo({ client }: { client: WsClient }) {
         {repo && <Select aria-label="Repo" value={repo.id} onPick={setPicked} options={projects.map((p) => ({ value: p.id, label: p.title }))} className="min-h-6! max-w-full border-transparent! bg-transparent! px-1! font-medium text-ink!" />}
       </header>
       <div className="rounded-lg border border-line bg-card px-4 *:first:border-t-0">
-        <RepoSkills list={data} />
+        <RepoSkills key={repo?.id ?? ""} list={data} />
       </div>
     </section>
   );
@@ -64,14 +69,18 @@ function SkillsOfRepo({ client }: { client: WsClient }) {
 /** What the user has in the terminal and not here yet. */
 export function FoundSection({ client, found, kind, onSaid }: { client: WsClient; found: readonly FoundInClaude[]; kind: AddKind; onSaid: (said: Added) => void }) {
   const some = found.filter((f) => f.kind === kind);
+  const list = useSearched(some, (f) => `${f.title} ${f.about ?? ""}`, "Search what is in your Claude Code");
   if (some.length === 0) return null;
   return (
     <Section title="In your Claude Code" about={`You have these in the terminal. Adding one makes a copy for the chats here${kind === "tool" ? ". Its keys are not copied: you are asked for them." : "."}`}>
-      {some.map((f) => (
+      <PartRow>{list.find}</PartRow>
+      {list.shown.map((f) => (
         <Row key={f.key} title={f.title} about={f.about && <p className="line-clamp-2">{f.about}</p>}>
           <AddFound client={client} at={f.key} title={f.title} onSaid={onSaid} />
         </Row>
       ))}
+      {list.found.length === 0 && <Row title="Nothing has these words" />}
+      <PartRow>{list.more}</PartRow>
     </Section>
   );
 }

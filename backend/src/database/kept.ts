@@ -8,6 +8,9 @@ import type { Ran } from "./runs.ts";
 const MAX_PAST = 2_000;
 const MAX_KEPT_TEXT = 100_000;
 const MAX_ABOUT = 2_000;
+const PAGE = 200;
+/** Of a query in the list; all of it comes when it is opened. */
+const SHOWN = 300;
 
 /** Queries the user saved, and the last ones that ran. */
 export class Kept {
@@ -36,10 +39,18 @@ export class Kept {
     this.db.prepare("DELETE FROM db_saved WHERE id = ?").run(id);
   }
 
-  past(connectionId: string | null, text: string): DbPast[] {
+  /** The newest first. `before` = the id of the last one that is shown. */
+  past(connectionId: string | null, text: string, before: string | null = null): { past: DbPast[]; more: boolean } {
+    // Not "\\": some builds of SQLite read it as two letters.
     const like = `%${text.trim().replace(/[|%_]/g, "|$&")}%`;
-    const rows = this.db.prepare("SELECT CAST(id AS TEXT) AS id, sql, connection_id AS connectionId, database, at, ms, ok, rows FROM db_past WHERE (? IS NULL OR connection_id = ?) AND sql LIKE ? ESCAPE '|' ORDER BY db_past.id DESC LIMIT 200").all(connectionId, connectionId, like) as unknown as (Omit<DbPast, "ok"> & { ok: number })[];
-    return rows.map((r) => ({ ...r, ok: r.ok === 1 }));
+    const rows = this.db.prepare(`SELECT CAST(id AS TEXT) AS id, substr(sql, 1, ${SHOWN}) AS sql, length(sql) > ${SHOWN} AS cut, connection_id AS connectionId, database, at, ms, ok, rows FROM db_past WHERE (? IS NULL OR connection_id = ?) AND (? IS NULL OR id < ?) AND sql LIKE ? ESCAPE '|' ORDER BY db_past.id DESC LIMIT ${PAGE + 1}`).all(connectionId, connectionId, before, Number(before), like) as unknown as (Omit<DbPast, "ok" | "cut"> & { ok: number; cut: number })[];
+    return { past: rows.slice(0, PAGE).map((r) => ({ ...r, ok: r.ok === 1, cut: r.cut === 1 })), more: rows.length > PAGE };
+  }
+  /** All of one. */
+  pastSql(id: string): string {
+    const row = this.db.prepare("SELECT sql FROM db_past WHERE id = ?").get(Number(id)) as { sql: string } | undefined;
+    if (!row) throw new AppError("not_found", "This query is not in the list any more. Close the list and open it again.");
+    return row.sql;
   }
   ran(connectionId: string, database: string | null, { sql, ms, ok, rows, reads }: Ran): void {
     if (sql.trim() === "" || holdsPassword(sql, reads)) return;

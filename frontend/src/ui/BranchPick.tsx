@@ -1,16 +1,21 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ChatFrom } from "../../../shared/protocol.ts";
 import { branchChoices } from "../logic/newChat.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { Button, ErrorText } from "./bits.tsx";
 import { useAnswer, useConnection } from "./hooks.ts";
+import { useTyped } from "./pages.tsx";
 
 const FEW = 5;
 
 /** The branches of a repo, asked of GitHub again when somebody looks. `repoId` = what the server knows it by. */
 export function useBranches(client: WsClient, repoId: string) {
   const [typed, setTyped] = useState("");
-  const { data: list, error } = useAnswer(client, "branches.list", { projectId: repoId, search: typed.trim().replace(/\s+/g, "-") }, ["branches", "repos"]);
+  // Each question starts git, so it waits for the last letter. Meanwhile the names that are here already are narrowed.
+  const wanted = typed.trim().replace(/\s+/g, "-");
+  const search = useTyped(wanted, 200);
+  const { data, error } = useAnswer(client, "branches.list", { projectId: repoId, search }, ["branches", "repos"]);
+  const list = useMemo(() => data && { ...data, rows: data.rows.filter((r) => r.name.toLowerCase().includes(wanted.toLowerCase())) }, [data, wanted]);
   const connected = useConnection(client) === "open";
   const [checking, setChecking] = useState(true);
   const check = useCallback(() => {

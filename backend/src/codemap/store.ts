@@ -227,7 +227,7 @@ export class MapStore {
   }
 
   files(folder: number): FileRow[] {
-    return this.all("SELECT path, blob, size, mtime FROM files WHERE folder = ?", folder);
+    return this.all("SELECT path, blob, size, mtime FROM files WHERE folder = ? ORDER BY path", folder);
   }
 
   put(folder: number, { path, blob, size, mtime }: FileRow): void {
@@ -339,8 +339,13 @@ export class MapStore {
     return this.all(`SELECT DISTINCT f.path, u.name, u.dot AS "on" FROM files f JOIN blobs b ON b.id = f.blob JOIN uses u ON u.blob = f.blob WHERE f.folder = ? AND u.how <> 'asks' AND b.lang IN (${langs.map(() => "?").join(", ")})`, folder, ...langs);
   }
 
-  imports(folder: number): Bring[] {
-    return this.all(`SELECT f.path, i.source AS "from", i.name, i.alias AS "as", i.line, i.handed AS "out" FROM files f JOIN imports i ON i.blob = f.blob WHERE f.folder = ?`, folder);
+  /** Each name these contents use, once for each. */
+  namesIn(blobs: readonly number[]): string[] {
+    return this.all<{ name: string }>(`SELECT DISTINCT name, blob FROM uses WHERE blob IN (${blobs.map(() => "?").join(", ")})`, ...blobs).map((r) => r.name);
+  }
+
+  imports(folder: number, where = "1", ...values: string[]): Bring[] {
+    return this.all(`SELECT f.path, i.source AS "from", i.name, i.alias AS "as", i.line, i.handed AS "out" FROM files f JOIN imports i ON i.blob = f.blob WHERE f.folder = ? AND ${where}`, folder, ...values);
   }
 }
 

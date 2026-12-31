@@ -3,13 +3,15 @@ import { settingsHref } from "../logic/settingsPages.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { ErrorText, IconButton } from "./bits.tsx";
 import { useAction, useAnswer } from "./hooks.ts";
+import { useSoon } from "./later.tsx";
 
 const KEY = "z7:version-seen";
 
 /** At the bottom of the left bar: what the app itself has to say, one thing at a time. */
 export function AppNews({ client }: { client: WsClient }) {
-  const told = useAnswer(client, "backups.get", {}, ["backups"]).data?.told;
-  const version = useAnswer(client, "version.get", {}, ["version"]).data;
+  const soon = useSoon();
+  const told = useAnswer(client, "backups.get", soon ? {} : null, ["backups"]).data?.told;
+  const version = useAnswer(client, "version.get", soon ? {} : null, ["version"]).data;
   const [seen, setSeen] = useState(() => localStorage.getItem(KEY));
   const read = useAction({ again: true });
   if (told)

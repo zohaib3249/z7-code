@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blocksOf } from "./output.ts";
+import { blocksIn, blocksOf, roomAfter, textIn } from "./output.ts";
 import { toolTitle } from "./tools.ts";
 
 const of = (tool: string, output: string, input: Record<string, unknown> = {}, failed = false) => blocksOf({ tool, input, output }, failed, "/work/shop");
@@ -39,4 +39,18 @@ test("what servers and the app answer is a list of names and values; errors and 
   assert.deepEqual(of("mcp__web__shot", "[image]", {}), [{ kind: "plain", text: "The agent got a picture here. It was not kept." }]);
   assert.deepEqual(of("Bash", "[image]", {}), [{ kind: "plain", text: "[image]" }]);
   assert.equal(of("mcp__user__chat_notes", "Decisions:\n1. A")[0]!.kind, "page");
+});
+
+test("of a long answer only the beginning is drawn until more is wanted", () => {
+  const room = { lines: 3, letters: 100 };
+  assert.equal(textIn("a\nb\nc", room), "a\nb\nc");
+  assert.equal(textIn("a\nb\nc\nd", room), "a\nb\nc");
+  assert.equal(textIn("x".repeat(500), room).length, 100);
+  const code = of("Read", "1\ta\n2\tb\n3\tc\n4\td", { file_path: "a.py" });
+  const some = blocksIn(code, room);
+  assert.deepEqual([some.cut, some.blocks[0]!.kind === "code" && some.blocks[0]!.lines.length], [true, 3]);
+  assert.deepEqual(blocksIn(code, roomAfter(0)), { blocks: code, cut: false });
+  const found = of("Glob", Array.from({ length: 5 }, (_, i) => `src/a${i}.ts`).join("\n"));
+  assert.deepEqual([blocksIn(found, room).blocks.length, blocksIn(found, room).cut], [3, true]);
+  assert.equal(blocksIn([{ kind: "page", text: "```\n" + "x".repeat(300) }], room).blocks.length, 1);
 });

@@ -1,7 +1,7 @@
 import { type ReactNode, useMemo, useState } from "react";
 import { DOCKER_HERE, type DockerClean, type DockerContainer, type DockerDo, type DockerImage, type DockerKind, type DockerLook, type DockerNetwork, type DockerVolume } from "../../../../shared/servers.ts";
 import { plainError } from "../../logic/errors.ts";
-import { memoryText, portText } from "../../logic/servers/view.ts";
+import { memoryText, natural, portText } from "../../logic/servers/view.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Blank, Button, Dialog, ErrorText, Exact, Menu, type MenuItem, TextField } from "../bits.tsx";
 import { Divider, useSize } from "../Divider.tsx";
@@ -140,7 +140,7 @@ function Lists({ client, at, look, wide, act, onShell, fresh, onClear }: { clien
   const containers = useMemo(() => {
     const rank = { failed: 0, changing: 1, on: 2, off: 3 };
     const by = (a: DockerContainer, b: DockerContainer) => (sort.by === "state" ? rank[a.state] - rank[b.state] : sort.by === "cpu" || sort.by === "memory" ? (used.get(a.id)?.[sort.by] ?? -1) - (used.get(b.id)?.[sort.by] ?? -1) : sort.by === "project" ? Number(a.project === null) - Number(b.project === null) || (a.project ?? "").localeCompare(b.project ?? "") : 0);
-    return mine.filter((c) => has(c.name, c.image, c.project, c.words, ...c.ports.map(portText))).sort((a, b) => (sort.down ? -1 : 1) * (by(a, b) || (sort.by === "name" ? a.name.localeCompare(b.name, "en", { numeric: true }) : 0)) || a.name.localeCompare(b.name, "en", { numeric: true }));
+    return mine.filter((c) => has(c.name, c.image, c.project, c.words, ...c.ports.map(portText))).sort((a, b) => (sort.down ? -1 : 1) * (by(a, b) || (sort.by === "name" ? natural(a.name, b.name) : 0)) || natural(a.name, b.name));
   }, [look, project, asked, sort, used]);
 
   const doIt = (c: DockerContainer, what: DockerDo) =>

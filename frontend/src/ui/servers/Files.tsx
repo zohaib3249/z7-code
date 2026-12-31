@@ -4,14 +4,17 @@ import { bytesText } from "../../logic/database/grid.ts";
 import { type FileSort, filesShown, inFolder, isFolder, nameOf, parentOf, rightsText } from "../../logic/servers/view.ts";
 import { dropped, picked as pickedFiles, sendAll, topNames, type Sent } from "../../logic/servers/upload.ts";
 import type { WsClient } from "../../rpc/socket.ts";
-import { Button, Dialog, ErrorText, IconButton, Menu, Popover, TextField, type MenuItem } from "../bits.tsx";
+import { Bones, Button, Dialog, ErrorText, IconButton, Menu, Popover, TextField, type MenuItem } from "../bits.tsx";
 import { FileKind } from "../code/FileKind.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { useOnce } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
+import { later } from "../later.tsx";
 import { Bar, doing, Find, SMALL, Table, useLive, type Column, type Say, type Sort } from "./parts.tsx";
-import { TextEditor } from "./TextEditor.tsx";
 import { Transfers } from "./Transfers.tsx";
+
+/** The editor is by far the biggest part of the app. */
+const TextEditor = later(() => import("./TextEditor.tsx").then((m) => m.TextEditor));
 
 type Ask = { do: "folder" | "file" | "rename"; name: string } | { do: "copy" | "move"; names: string[] } | { do: "delete"; names: string[] } | { do: "mode"; files: RemoteFile[] } | { do: "upload"; all: Sent[]; there: string[] };
 const nameKey = (f: RemoteFile) => f.name;
@@ -145,7 +148,7 @@ export function Files({ client, id, path, onPath, onTerminal, say }: { client: W
           <Button className={SMALL} onClick={refresh}>Try again</Button>
         </div>
       )}
-      {!data && !error && <p className="p-4 text-sm text-quiet">Loading…</p>}
+      {!data && !error && <Bones className="p-4" />}
       {data && (
         <Table label="Files" rows={rows} keyOf={nameKey} columns={columns} sort={sort} onSort={setSort} {...(!touch && { picked, onPick: setPicked })} onOpen={open} onKey={onKey}
           onMenu={(f, x, y) => (picked.has(f.name) || setPicked(new Set([f.name])), setMenu({ x, y }))}

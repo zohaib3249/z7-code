@@ -51,6 +51,7 @@ import { Languages } from "../language/languages.ts";
 import { TextSearches } from "./textSearch.ts";
 import { SeldomIgnored } from "./ignored.ts";
 import { FolderWatch } from "./watch.ts";
+import { chatsAt } from "./chatsAt.ts";
 
 export interface WorkDeps {
   db: DatabaseSync;
@@ -177,7 +178,7 @@ export function createWork({ db, store, team, dataDir, ghPath, claudePath, trash
   const terminals: Terminals = new Terminals({ pythonsIn: (folder) => pythons.look(folder), store, files, changes, isCopy: (threadId) => branches.copyAt(store.getThread(threadId)?.worktreePath ?? "") !== null, says: readyText, used: (threadId) => copies.used(threadId) });
   const previews: Previews = new Previews({ db, store, snapshots, changes, dataDir, packages, programs, pythons, fill: (threadId) => branches.fill(threadId) });
   const copies: Copies = new Copies({ db, store, branches, changes, settings, terminals, previews, runs: () => connected() });
-  const seldom = new SeldomIgnored(() => changes.tell("files"));
+  const seldom = new SeldomIgnored((folders) => changes.tell("files", chatsAt(db, folders)));
   const watch = new FolderWatch((_, names) => void seldom.changed(names));
   const languages = new Languages({ folderOf: (threadId) => files.folderOf(threadId), ownOf: (root) => store.getProject(branches.copyAt(root)?.projectId ?? "")?.rootPath ?? root, pythons, dataDir, tell: () => changes.tell("problems") });
   let runs: RunManager | undefined;

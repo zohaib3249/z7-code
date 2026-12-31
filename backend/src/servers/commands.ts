@@ -10,6 +10,10 @@ import { type Followed, type Master, sessionProblem } from "./ssh.ts";
 const KEEP = 400_000;
 const RUNS = 20;
 const PAST = 5_000;
+const PAGE = 300;
+/** Of a command and of what it wrote, in the list; all of it comes when it is opened. */
+const SHOWN = 300;
+const FROM_PAST = "FROM server_past p LEFT JOIN threads t ON t.id = p.thread_id AND t.deleted_at IS NULL";
 const WAIT_MS = 800;
 const MAX_COMMAND = 20_000;
 /** Of what it wrote, in the history. */
@@ -138,13 +142,21 @@ export class Commands {
     this.db.prepare("DELETE FROM server_past WHERE id <= (SELECT max(id) FROM server_past) - ?").run(PAST);
     this.changes.tell("servers");
   }
-  past(where: string | null, text: string): PastCommand[] {
+  /** The newest first. `before` = the id of the last one that is shown. */
+  past(where: string | null, text: string, by: PastCommand["by"] | null = null, before: number | null = null): { past: PastCommand[]; more: boolean } {
     const like = `%${text.trim().replace(/[\\%_]/g, "\\$&")}%`;
     const rows = this.db
-      .prepare(`SELECT p.*, t.title AS chat FROM server_past p LEFT JOIN threads t ON t.id = p.thread_id AND t.deleted_at IS NULL
-        WHERE (? IS NULL OR p.place = ?) AND (p.command LIKE ? ESCAPE '\\' OR p.name LIKE ? ESCAPE '\\') ORDER BY p.id DESC LIMIT 300`)
-      .all(where, where, like, like) as Record<string, string | number | null>[];
-    return rows.map((r) => ({ id: Number(r.id), at: String(r.at), by: r.by === "agent" ? "agent" : "you", threadId: r.chat === null ? null : (r.thread_id as string | null), chat: r.chat as string | null, agent: r.agent as string | null, place: String(r.place), where: String(r.name), command: String(r.command), result: r.result as string | null, how: r.how as string | null, code: r.code as number | null, ms: r.ms as number | null }));
+      .prepare(`SELECT p.id, p.at, p.by, p.thread_id, p.agent, p.place, p.name, p.how, p.code, p.ms, t.title AS chat, substr(p.command, 1, ${SHOWN}) AS command, substr(p.result, 1, ${SHOWN}) AS result,
+          (length(p.command) > ${SHOWN} OR length(coalesce(p.result, '')) > ${SHOWN}) AS cut ${FROM_PAST}
+        WHERE (? IS NULL OR p.place = ?) AND (? IS NULL OR p.by = ?) AND (? IS NULL OR p.id < ?) AND (p.command LIKE ? ESCAPE '\\' OR p.name LIKE ? ESCAPE '\\') ORDER BY p.id DESC LIMIT ${PAGE + 1}`)
+      .all(where, where, by, by, before, before, like, like) as Row[];
+    return { past: rows.slice(0, PAGE).map(pastOf), more: rows.length > PAGE };
+  }
+  /** All of one. */
+  pastOne(id: number): PastCommand {
+    const row = this.db.prepare(`SELECT p.*, t.title AS chat, 0 AS cut ${FROM_PAST} WHERE p.id = ?`).get(id) as Row | undefined;
+    if (!row) throw new AppError("not_found", "This command is not in the history any more. Close it and pick another one.");
+    return pastOf(row);
   }
   /** Only what the user ran: what agents did stays to be looked up. */
   clear(): void {
@@ -159,3 +171,6 @@ export function checkCommand(command: string): string {
   if (text.length > MAX_COMMAND || text.includes("\0")) throw new AppError("bad_request", "This command is too long. Upload it as a script and run that.");
   return text;
 }
+
+type Row = Record<string, string | number | null>;
+const pastOf = (r: Row): PastCommand => ({ id: Number(r.id), at: String(r.at), by: r.by === "agent" ? "agent" : "you", threadId: r.chat === null ? null : (r.thread_id as string | null), chat: r.chat as string | null, agent: r.agent as string | null, place: String(r.place), where: String(r.name), command: String(r.command), cut: r.cut === 1, result: r.result as string | null, how: r.how as string | null, code: r.code as number | null, ms: r.ms as number | null });

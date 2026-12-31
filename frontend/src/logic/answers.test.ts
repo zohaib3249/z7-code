@@ -30,3 +30,22 @@ test("only so many, the oldest goes first", () => {
   for (const k of ["a", "b", "c"]) a.keep(k, k, ["files"], a.mark(["files"]));
   assert.deepEqual([a.has("a"), a.has("b"), a.has("c")], [false, true, true]);
 });
+
+test("a change in one chat leaves the answers about others as they are", () => {
+  const a = new Answers();
+  const keep = (key: string, chat: string | null) => a.keep(key, key, ["files"], a.mark(["files"], chat), chat);
+  const fresh = () => ["a", "b", "all"].filter((k) => a.get(k, false) !== undefined);
+  keep("a", "a");
+  keep("b", "b");
+  keep("all", null);
+  const [mark, other] = [a.mark(["files"], "a"), a.mark(["files"], "b")];
+  a.changed("files", ["a"]);
+  assert.deepEqual(fresh(), ["b"]);
+  a.keep("a", 1, ["files"], mark, "a");
+  a.keep("b", 1, ["files"], other, "b");
+  assert.deepEqual(fresh(), ["b"], "asked before the change");
+  keep("a", "a");
+  keep("all", null);
+  a.changed("files");
+  assert.deepEqual(fresh(), []);
+});

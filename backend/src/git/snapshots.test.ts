@@ -372,7 +372,8 @@ test("files: search by name and in the text", async (t) => {
 test("whoever looks at a folder is told when something in it changes", async (t) => {
   const s = await setup(t);
   let told = 0;
-  s.team.changes.listen((what) => void (what === "files" && told++));
+  let about: readonly string[] | undefined;
+  s.team.changes.listen((what, chats) => void (what === "files" && (told++, (about = chats))));
   s.work.watch.look(s.dir);
   await new Promise((r) => setTimeout(r, 300));
   told = 0;
@@ -381,6 +382,7 @@ test("whoever looks at a folder is told when something in it changes", async (t)
   const noise = told;
   s.write("a.txt", "new\n");
   await until(() => told > noise, "the news", 5000);
+  assert.deepEqual(about, [s.threadId]);
 });
 
 test("Claude is told once what the user changed: between two answers, and while it was working", async (t) => {

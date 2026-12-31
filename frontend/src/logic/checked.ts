@@ -1,3 +1,4 @@
+import { readResult } from "../../../shared/checkResult.ts";
 import type { Checkpoint, Item, Run, ToolPayload } from "../../../shared/protocol.ts";
 
 type CheckpointFile = Checkpoint["files"][number];
@@ -113,12 +114,6 @@ function kindOf(words: readonly string[], plain: readonly string[]): CheckKind |
   return KINDS.find(([, is]) => is.test(text))?.[0] ?? null;
 }
 
-const BAD = [/\b[1-9]\d* (?:tests? |suites? |specs? )?(?:failed|failing|failures?|errors?)\b/i, /^\W*fail:? [1-9]/im, /\bFAILED\b/, /^\s*FAIL\b/m, /\berror TS\d+/, /\bnpm ERR!|ELIFECYCLE/];
-const GOOD = [/\b[1-9]\d* (?:tests? )?(?:passed|passing)\b/i, /^\W*pass:? [1-9]/im, /^OK\b/m, /test result: ok/, /^ok\s+\S+\s+[\d(]/m, /All checks passed/i, /no issues found/i, /\bfound 0 errors/i];
-const EMPTY = [/\bno tests? (?:found|ran|to run|files? found)/i, /\bcollected 0 items/i, /^\W*tests:? 0\b/im];
-
-const read = (output: string): CheckResult | null => (BAD.some((r) => r.test(output)) ? "failed" : EMPTY.some((r) => r.test(output)) && !GOOD.some((r) => r.test(output)) ? "none" : GOOD.some((r) => r.test(output)) ? "passed" : null);
-
 interface Found extends Check {
   dir: string | null;
   plain: string[];
@@ -127,7 +122,7 @@ interface Found extends Check {
 }
 
 function checksIn(item: Item): Found[] {
-  const { input = {}, output = null } = (item.payload ?? {}) as Partial<ToolPayload>;
+  const { input = {}, output = null, said: cut } = (item.payload ?? {}) as Partial<ToolPayload>;
   if (typeof input.command !== "string") return [];
   const parts = partsOf(input.command);
   let dir: string | null = null;
@@ -142,7 +137,7 @@ function checksIn(item: Item): Found[] {
     const sure = parts.slice(i).every((q, n, rest) => q.then === "&&" || n === rest.length - 1) && parts.at(-1)!.then !== "&";
     found.push({ kind, only: p.words.flatMap((w, n) => (/^(-k|-t|-g|--grep|--testNamePattern|--test-name-pattern|--run|-run)(=|$)/.test(w) ? [w, p.words[n + 1] ?? ""] : [])).join(" "), plain, dir: at === -1 ? dir : (p.words[at + 1] ?? dir), command: p.text.replace(/\s*\d?>\s*(?:&\d|\/dev\/null)/g, "").trim(), result: "unclear", sure });
   });
-  const said = output === null ? null : read(output);
+  const said = cut !== undefined ? cut : output === null ? null : readResult(output);
   // Claude's own tool fails when the command does. Of others only the text is known.
   const known = (item.payload as ToolPayload).tool === "Bash";
   return found.map(({ sure, ...f }): Found => {
@@ -211,7 +206,7 @@ export function jobCard(items: readonly Item[], files: readonly CheckpointFile[]
   };
 }
 
-const GOES_ON: readonly Run["source"][] = ["auto", "restart_continue", "limit_resume"];
+export const GOES_ON: readonly Run["source"][] = ["auto", "restart_continue", "limit_resume"];
 /** The answers of one job: the user's message, and what went on from it by itself. */
 export function jobOf(runs: readonly Run[], run: Run): Run[] {
   const all = runs.filter((r) => r.status !== "queued");

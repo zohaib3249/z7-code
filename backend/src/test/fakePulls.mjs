@@ -75,15 +75,32 @@ export function pullApi(args, world, login, save, fail) {
       return true;
     }
     if (query.startsWith("query Open")) {
-      const all = pulls.filter((x) => same(x, v.owner, v.name) && open(x)).sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
-      say({ data: { repository: { viewerPermission: world.permission ?? "WRITE", pullRequests: { totalCount: all.length, nodes: all.slice(0, 50).map((x) => ({ ...node(x), baseRefName: x.base ?? "main", isCrossRepository: x.fork ?? false })) } } } });
+      const all = pulls.filter((x) => same(x, v.owner, v.name) && v.states.includes(stateOf(x))).sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+      say({ data: { repository: { viewerPermission: world.permission ?? "WRITE", pullRequests: { totalCount: all.length, ...fifty(all, v.after) } } } });
+      return true;
+    }
+    // Words in quotes are looked for in the title. A branch by how it begins, an author by the whole name.
+    if (query.startsWith("query Find")) {
+      const [, author] = /author:(\S+)/.exec(v.q) ?? [];
+      const [, head] = /head:(\S+)/.exec(v.q) ?? [];
+      const words = [...v.q.matchAll(/"([^"]*)"/g)].map((m) => m[1].toLowerCase());
+      const [, is] = /^repo:\S+ is:pr (is:open|is:merged|is:closed is:unmerged) /.exec(v.q) ?? [];
+      const state = { "is:open": "OPEN", "is:merged": "MERGED", "is:closed is:unmerged": "CLOSED" }[is];
+      if (!state || !v.q.startsWith(`repo:${v.owner}/${v.name} `)) fail(`fake gh got a search of something else: ${v.q}`);
+      if (author && !pulls.some((x) => x.author === author)) fail("gh: The listed users cannot be searched either because the users do not exist or you do not have permission to view the users.");
+      const all = pulls.filter((x) => same(x, v.owner, v.name) && stateOf(x) === state && (author ? x.author === author : head ? (x.branch ?? "").startsWith(head) : words.every((w) => x.title.toLowerCase().includes(w)))).sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+      say({ data: { repository: { id: "R1" }, search: fifty(all, v.after) } });
       return true;
     }
     const p = pulls.find((x) => same(x, v.owner, v.name) && x.number === v.number);
+    if (p && query.startsWith("query Older")) {
+      say({ data: { repository: { pullRequest: { commits: hundred(commitsOf(p), Number(v.before)) } } } });
+      return true;
+    }
     if (p && query.startsWith("query Story")) {
       const all = commitsOf(p);
       const replaced = pushesOf(p).filter((x) => x.forced).map((x) => ({ createdAt: x.at, actor: { login: x.by }, beforeCommit: x.before && { oid: x.before }, afterCommit: x.after && { oid: x.after } }));
-      say({ data: { repository: { pullRequest: { createdAt: p.createdAt ?? p.updatedAt ?? "2026-12-22T10:00:00Z", headRefOid: tip(p), headRefName: p.branch, baseRefOid: baseOf(p), isCrossRepository: p.fork ?? false, author: { login: p.author }, commits: { totalCount: all.length, nodes: all.slice(-100).map((commit) => ({ commit })) }, timelineItems: { nodes: replaced } } } } });
+      say({ data: { repository: { pullRequest: { createdAt: p.createdAt ?? p.updatedAt ?? "2026-12-22T10:00:00Z", headRefOid: tip(p), headRefName: p.branch, baseRefOid: baseOf(p), isCrossRepository: p.fork ?? false, author: { login: p.author }, commits: hundred(all, all.length), timelineItems: { nodes: replaced } } } } });
       return true;
     }
     if (!p) fail(`gh: Could not resolve to a PullRequest with the number of ${v.number}.`);
@@ -255,6 +272,17 @@ function tip(p) {
   }
 }
 
+/** A page as GitHub gives it. The made-up cursor is a place in the list. */
+function fifty(all, after) {
+  const from = Number(after ?? 0);
+  return { pageInfo: { endCursor: String(from + 50), hasNextPage: all.length > from + 50 }, nodes: all.slice(from, from + 50).map((x) => ({ ...node(x), baseRefName: x.base ?? "main", isCrossRepository: x.fork ?? false })) };
+}
+/** The last hundred before that place. */
+function hundred(all, before) {
+  const from = Math.max(0, before - 100);
+  return { totalCount: all.length, pageInfo: { startCursor: String(from), hasPreviousPage: from > 0 }, nodes: all.slice(from, before).map((commit) => ({ commit })) };
+}
+
 const open = (p) => (p.state ?? "open") === "open";
 function node(p, all = false) {
   const checks = p.checks ?? [];
@@ -262,3 +290,4 @@ function node(p, all = false) {
   const contexts = { nodes: checks.map((c) => (c.runId ? { __typename: "CheckRun", name: c.name, status: c.state === "running" ? "IN_PROGRESS" : "COMPLETED", conclusion: c.state === "running" ? null : c.state === "skipped" ? "SKIPPED" : STATE[c.state], startedAt: "2026-12-22T10:00:00Z", completedAt: c.state === "running" ? null : "2026-12-22T10:00:38Z", detailsUrl: "https://github.com/run", isRequired: c.required ?? false, checkSuite: { workflowRun: { databaseId: c.runId } } } : { __typename: "StatusContext", context: c.name, state: STATE[c.state], targetUrl: null, isRequired: c.required ?? false })) };
   return { id: `node-${p.number}`, mergeable: p.mergeable ?? "MERGEABLE", mergeStateStatus: p.blocked ? "BLOCKED" : p.behind ? "BEHIND" : p.draft ? "DRAFT" : "CLEAN", number: p.number, title: p.title, url: `https://github.com/${p.owner}/${p.name}/pull/${p.number}`, isDraft: p.draft ?? false, state: (p.state ?? "open").toUpperCase(), updatedAt: p.updatedAt ?? "2026-12-22T10:00:00Z", mergedAt: p.mergedAt ?? null, headRefName: p.branch ?? `branch-${p.number}`, headRefOid: tip(p), reviewDecision: p.review ?? null, author: { login: p.author }, repository: { name: p.name, owner: { login: p.owner } }, commits: { nodes: [{ commit: { author: { name: "Somebody", user: { login: p.headBy ?? p.author } }, statusCheckRollup: checks.length === 0 ? null : { state, ...(all ? { contexts } : {}) } } }] } };
 }
+const stateOf = (p) => (p.state ?? "open").toUpperCase();

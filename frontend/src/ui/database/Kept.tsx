@@ -1,11 +1,13 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import type { DbPast, DbSaved } from "../../../../shared/database.ts";
 import { countText, timeText } from "../../logic/database/grid.ts";
 import { change, openQuery, type QueryTab } from "../../logic/database/tabs.ts";
+import { rowsOf } from "../../logic/pages.ts";
 import { plainError } from "../../logic/errors.ts";
 import { age } from "../../logic/sidebar.ts";
 import { Button, Dialog, ErrorText, IconButton, TextField } from "../bits.tsx";
 import { useAnswer, useNow } from "../hooks.ts";
+import { MorePages, usePages, useTyped } from "../pages.tsx";
 import { useBench } from "./desk.tsx";
 
 /** `of.id` = one that is saved already: only what it is called and what it is for change. */
@@ -55,21 +57,26 @@ export function SaveDialog({ of, onClose, onSaved }: { of: Omit<DbSaved, "id" | 
 export function KeptDialog({ what, onWhat, onClose }: { what: "saved" | "past"; onWhat: (w: "saved" | "past") => void; onClose: () => void }) {
   const { desk, connections } = useBench();
   const [typed, setTyped] = useState("");
-  const [text, setText] = useState("");
+  const text = useTyped(typed, 200);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<DbSaved | null>(null);
   const now = useNow();
-  useEffect(() => {
-    const timer = setTimeout(() => setText(typed), 200);
-    return () => clearTimeout(timer);
-  }, [typed]);
   const saved = useAnswer(desk.client, "db.saved", what === "saved" ? {} : null, ["databases"]);
   const past = useAnswer(desk.client, "db.past", what === "past" ? { id: null, text } : null, []);
+  const ran = usePages(text, past.data, (before) => desk.client.request("db.past", { id: null, text, before }), (p) => (p.more ? p.past.at(-1)!.id : null));
   const nameOf = (id: string | null) => connections.find((c) => c.id === id)?.fields.name ?? null;
   const has = (s: DbSaved) => `${s.name} ${s.about} ${s.sql}`.toLowerCase().includes(text.trim().toLowerCase());
   const open = (o: { sql: string; connectionId: string | null; database: string | null }, s?: DbSaved) => {
     desk.setTabs((t) => openQuery(t, { sql: o.sql, connectionId: nameOf(o.connectionId) === null ? null : o.connectionId, database: o.database, ...(s && { savedId: s.id, title: s.name }) }));
     onClose();
+  };
+  const openPast = async (p: DbPast) => {
+    setError(null);
+    try {
+      open(p.cut ? { ...p, sql: (await desk.client.request("db.pastSql", { id: p.id })).sql } : p);
+    } catch (err) {
+      setError(plainError(err));
+    }
   };
   const forget = async (s: DbSaved) => {
     setError(null);
@@ -83,7 +90,7 @@ export function KeptDialog({ what, onWhat, onClose }: { what: "saved" | "past"; 
   };
   const row = "group flex min-h-11 w-full min-w-0 flex-1 flex-col justify-center gap-0.5 px-2 py-1.5 text-left";
   const where = (o: DbSaved | DbPast) => [nameOf(o.connectionId), o.database].filter(Boolean).join(", ");
-  const list = what === "saved" ? saved.data?.saved.filter(has) : past.data?.past;
+  const list = what === "saved" ? saved.data?.saved.filter(has) : past.data && rowsOf(ran.pages, (p) => p.past, (p) => p.id);
   return (
     <Dialog title="Queries" onClose={onClose} className="h-[min(40rem,90dvh)] w-[min(46rem,94vw)]!">
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
@@ -103,7 +110,7 @@ export function KeptDialog({ what, onWhat, onClose }: { what: "saved" | "past"; 
         <ul>
           {list?.map((o) => (
             <li key={o.id} className="flex items-center border-b border-line hover:bg-raised">
-              <button type="button" className={row} onClick={() => ("name" in o ? open(o, o) : open(o))}>
+              <button type="button" className={row} onClick={() => ("name" in o ? open(o, o) : void openPast(o))}>
                 {"name" in o && <span className="w-full truncate text-sm font-medium">{o.name}</span>}
                 {"name" in o && o.about !== "" && <span className="line-clamp-2 w-full text-sm whitespace-pre-line [overflow-wrap:anywhere]">{o.about}</span>}
                 <span className={`w-full truncate font-mono text-xs ${"name" in o ? "text-quiet" : ""}`}>{o.sql.replace(/\s+/g, " ")}</span>
@@ -122,6 +129,7 @@ export function KeptDialog({ what, onWhat, onClose }: { what: "saved" | "past"; 
             </li>
           ))}
         </ul>
+        {what === "past" && <MorePages of={ran} className="py-1.5">Show older</MorePages>}
       </div>
       {editing && (
         <SaveDialog

@@ -2,7 +2,7 @@ import { withKeys } from "../../logic/keys.ts";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { WorkFile } from "../../../../shared/protocol.ts";
 import { sizeText } from "../../logic/artifacts.ts";
-import { tabNames, type Desk, type Doc, type Group } from "../../logic/desk.ts";
+import { tabNames, type Desk, type DeskState, type Doc, type Group } from "../../logic/desk.ts";
 import type { Problem } from "../../../../shared/language.ts";
 import { type Count, countText } from "../../logic/language.ts";
 import { nameOf } from "../../logic/tree.ts";
@@ -10,6 +10,7 @@ import { rawHref, viewerOf } from "../../logic/viewer.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import type { Outside } from "./outside.ts";
 import { Blank, Button, Dialog, ErrorText, IconButton, Popover, type MenuItem } from "../bits.tsx";
+import { CodeView } from "../chat/CodeView.tsx";
 import { Icon } from "../icons.tsx";
 import type { Lines } from "./ChangeThis.tsx";
 import type { Command } from "./commands.ts";
@@ -276,9 +277,21 @@ function Nothing({ tools }: { tools: PaneTools }) {
   );
 }
 
+/** To read while the editor is still on its way. */
+function Early({ path, text, jump, reveal }: { path: string; text: string; jump: DeskState["jump"]; reveal: PaneTools["reveal"] }) {
+  return (
+    <>
+      <PathLine path={path} reveal={reveal} />
+      <CodeView text={text} path={path} marked={null} onMark={() => {}} goTo={jump?.path === path ? jump : null} />
+    </>
+  );
+}
+
 /** The file itself, whatever it is, with what there is to say about it. */
 function Shown({ desk, threadId, at, doc, git, archived, waiting, tools }: { desk: Desk; threadId: string; at: number; doc: Doc; git: WorkFile | undefined; archived: boolean; waiting: boolean; tools: PaneTools }) {
   const { view, path } = doc;
+  // What is to be looked at and not read waits for its own look.
+  if (!view && doc.early !== null && viewerOf(path) === null) return <Early path={path} text={doc.early} jump={desk.getState().jump} reveal={tools.reveal} />;
   if (!view) return doc.error ? <Blank title="This file could not be opened"><ErrorText>{doc.error}</ErrorText><Button onClick={() => desk.again(path)}>Try again</Button></Blank> : <Blank title="Loading…" />;
   if (view.state === "image")
     return (

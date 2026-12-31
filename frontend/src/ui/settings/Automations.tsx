@@ -4,7 +4,7 @@ import type { WsClient } from "../../rpc/socket.ts";
 import { AddOwn } from "../automations/AddOwn.tsx";
 import { AutomationCard } from "../automations/AutomationCard.tsx";
 import { Runs } from "../automations/Runs.tsx";
-import { Button, ErrorText } from "../bits.tsx";
+import { Bones, Button, ErrorText } from "../bits.tsx";
 import { useAnswer, useConnection } from "../hooks.ts";
 
 /** What agents start by themselves, and what they did. */
@@ -23,7 +23,7 @@ export function AutomationsSection({ client }: { client: WsClient }) {
         <Button onClick={list.refresh}>Try again</Button>
       </div>
     ) : (
-      <p className="text-quiet">Loading…</p>
+      <Bones lines={6} className="px-1" />
     );
   }
   const all = [list.data.mention, ...list.data.automations];

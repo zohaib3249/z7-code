@@ -50,10 +50,15 @@ interface Saved {
   ticket?: string | null;
   stop?: AutoStop;
   files: Attachment[];
-  /** `same` = how many messages like it the chat had before. */
-  attempt: { key: string; commandId: string; same?: number } | null;
+  attempt: { key: string; commandId: string; had?: Had } | null;
   /** It is also kept for after the app was closed. */
   lasts?: boolean;
+}
+
+/** What the chat had before a message was sent: those with the same words, and the position of the newest of all. Older ones may only come in later. */
+export interface Had {
+  ids: string[];
+  after: number;
 }
 
 const EMPTY: DraftState = { text: "", mode: null, agent: null, model: null, effort: null, from: { here: true }, stop: "needed", ticket: null, files: [], adding: [], sending: false, error: null };
@@ -122,9 +127,10 @@ export class ChatDraft {
     this.tell();
   }
 
-  /** `same` = how many messages like this one the chat has now. One more than before it was sent: it arrived, only the answer to that got lost with the page. */
-  arrived(same: number): void {
-    if (!this.state.sending && this.attempt?.same !== undefined && same > this.attempt.same) this.clear();
+  /** `same` = the messages like this one that are here now. With a new one among them it arrived, only the answer to that got lost with the page. */
+  arrived(same: readonly { id: string; position: number }[]): void {
+    const had = this.attempt?.had;
+    if (!this.state.sending && had && same.some((m) => m.position > had.after && !had.ids.includes(m.id))) this.clear();
   }
 
   change(patch: Partial<Pick<DraftState, "text" | "mode" | "agent" | "model" | "effort" | "from" | "stop" | "ticket">>): void {
@@ -183,12 +189,12 @@ export class ChatDraft {
   }
 
   /** `defaults` fill in what the user did not pick. The same draft sent again is the same message. `along` = ids of what else goes with it. */
-  async send({ account = null, ...defaults }: { mode: ChatMode; agent: string | null; /** Of the model's program. Null = the usual one. */ account?: string | null }, start: (chat: ChatStart) => Promise<void>, along: readonly string[] = [], same?: number): Promise<void> {
+  async send({ account = null, ...defaults }: { mode: ChatMode; agent: string | null; /** Of the model's program. Null = the usual one. */ account?: string | null }, start: (chat: ChatStart) => Promise<void>, along: readonly string[] = [], had?: Had): Promise<void> {
     if (!this.isReady(along.length > 0)) return;
     const { text, mode, agent, model, effort, from, stop, ticket, files } = this.state;
     const chat = { mode: mode ?? defaults.mode, agent: agent ?? defaults.agent, from, text, attachments: files.map((f) => f.id), ...(ticket === null ? {} : { ticket }), ...(model === null ? {} : { model, effort }), ...(account === null ? {} : { account }), ...(stop === "needed" || (mode ?? defaults.mode) !== "auto" ? {} : { stop }) };
     const key = JSON.stringify(along.length === 0 ? chat : [chat, along]);
-    if (this.attempt?.key !== key) this.attempt = { key, commandId: this.newId(), ...(same === undefined ? {} : { same }) };
+    if (this.attempt?.key !== key) this.attempt = { key, commandId: this.newId(), ...(had === undefined ? {} : { had }) };
     this.set({ sending: true, error: null });
     try {
       await start({ commandId: this.attempt.commandId, ...chat });

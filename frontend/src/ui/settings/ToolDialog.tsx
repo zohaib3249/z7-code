@@ -5,6 +5,7 @@ import { emptyTool, fieldsOf, formOf, type ToolForm } from "../../logic/toolForm
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, Dialog, ErrorText, IconButton, TextField } from "../bits.tsx";
 import { useAction } from "../hooks.ts";
+import { useSearched, useTickedFirst } from "../long.tsx";
 
 const field = "flex min-w-0 flex-col gap-1.5 text-sm text-quiet";
 let lastKey = 1000;
@@ -217,20 +218,23 @@ const Choice = ({ name, on, onPick, text }: { name: string; on: boolean; onPick:
 /** Everything, or a list to tick. A picked one that is not in the list any more stays, so it is seen. */
 function Limited({ legend, all, some, picked, from, none, onChange }: { legend: string; all: string; some: string; picked: string[] | null; from: { id: string; name: string }[]; none: string; onChange: (picked: string[] | null) => void }) {
   const gone = (picked ?? []).filter((id) => !from.some((f) => f.id === id)).map((id) => ({ id, name: "One that is not in the list any more" }));
+  const list = useSearched(useTickedFirst([...from, ...gone], (f) => f.id, picked ?? []), (f) => f.name, "Search");
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-1.5 text-sm text-quiet">{legend}</legend>
       <Choice name={legend} on={picked === null} onPick={() => onChange(null)} text={all} />
       <Choice name={legend} on={picked !== null} onPick={() => onChange(picked ?? [])} text={some} />
+      {picked !== null && list.find && <div className="ml-6">{list.find}</div>}
       {picked !== null && (
         <div className="ml-6 flex max-h-44 flex-col gap-1.5 overflow-y-auto">
-          {[...from, ...gone].map((f) => (
+          {list.shown.map((f) => (
             <label key={f.id} className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={picked.includes(f.id)} onChange={(e) => onChange(e.target.checked ? [...picked, f.id] : picked.filter((x) => x !== f.id))} />
               {f.name}
             </label>
           ))}
-          {from.length + gone.length === 0 && <p className="text-sm text-quiet">{none}</p>}
+          {list.found.length === 0 && <p className="text-sm text-quiet">{list.find ? "Nothing has these words." : none}</p>}
+          {list.more}
         </div>
       )}
     </fieldset>

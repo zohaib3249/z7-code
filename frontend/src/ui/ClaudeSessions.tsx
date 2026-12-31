@@ -10,16 +10,18 @@ import { goTo, useAction, useAnswer, useNow } from "./hooks.ts";
 const FEW = 4;
 const FEW_IN_PLACE = 3;
 const FEW_PLACES = 5;
+const STEP = 40;
+const moreText = (left: number) => (left <= STEP ? `Show ${left} more` : `Show ${STEP} more of ${left.toLocaleString("en")}`);
 const ROW = "flex min-h-8 min-w-0 flex-1 flex-col rounded-md px-1.5 py-1 text-left hover:bg-hover disabled:opacity-60";
 
 /** What was talked about with Claude on this computer outside of the app. Nothing at all when there is nothing. */
 export function ClaudeSessions({ client, repoId }: { client: WsClient; /** Null: no repo is picked. */ repoId: string | null }) {
-  const { data, error, refresh } = useAnswer(client, "sessions.list", { projectId: repoId }, ["repos"]);
   const [scope, setScope] = useState<"repo" | "all">(repoId === null ? "all" : "repo");
+  const { data, error, refresh } = useAnswer(client, "sessions.list", { projectId: repoId, here: scope === "repo" }, ["repos"]);
   const [typed, setTyped] = useState("");
-  /** The lists that are shown whole: "" is the one of this repo, else a folder. */
-  const [whole, setWhole] = useState<ReadonlySet<string>>(new Set());
-  const [allPlaces, setAllPlaces] = useState(false);
+  /** How many are shown of the lists that were opened: "" is the one of this repo, else a folder. */
+  const [opened, setOpened] = useState<ReadonlyMap<string, number>>(new Map());
+  const [fewPlaces, setFewPlaces] = useState(FEW_PLACES);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const now = useNow();
   const bringing = useAction({ again: true });
@@ -31,9 +33,12 @@ export function ClaudeSessions({ client, repoId }: { client: WsClient; /** Null:
   }, [refresh]);
 
   const all = data?.sessions ?? [];
-  if (all.length === 0) return <ErrorText>{error}</ErrorText>;
+  const others = data?.elsewhere ?? 0;
+  if (all.length + others === 0) return <ErrorText>{error}</ErrorText>;
   const here = all.filter((s) => s.here);
-  const list = scope === "repo" ? here : all;
+  /** The other folders are still on their way. */
+  const waits = scope === "all" && others > 0;
+  const list = scope === "repo" ? here : waits ? [] : all;
   const hits = sessionsWith(list, typed);
   const places = new Map(data!.places.map((p) => [p.folder, p.goes]));
   const groups = scope === "all" ? byPlace(hits, data!.places) : [];
@@ -44,22 +49,25 @@ export function ClaudeSessions({ client, repoId }: { client: WsClient; /** Null:
       for (const s of sessions) if (on) next.add(s.id); else next.delete(s.id);
       return next;
     });
-  const show = (id: string) => setWhole((was) => (was.has(id) ? new Set([...was].filter((w) => w !== id)) : new Set([...was, id])));
+  const show = (id: string, most: number) => setOpened((was) => new Map(was).set(id, most));
   const projectId = scope === "repo" ? repoId : null;
-  const rows = (sessions: ClaudeSessionLine[], id: string, few: number, under: string | null) => (
+  const rows = (sessions: ClaudeSessionLine[], id: string, few: number, under: string | null) => {
+    const most = opened.get(id) ?? few;
+    return (
     <>
       <ul className="rows">
-        {sessions.slice(0, whole.has(id) ? undefined : few).map((s) => (
+        {sessions.slice(0, most).map((s) => (
           <Row key={s.id} client={client} session={s} text={sessionText(s, now, under)} projectId={projectId} asks={s.gone && places.get(s.place) !== "none"} ticked={ticked.has(s.id)} onTick={(on) => tick([s], on)} />
         ))}
       </ul>
       {sessions.length > few && (
-        <button type="button" aria-expanded={whole.has(id)} onClick={() => show(id)} className="min-h-8 self-start px-1 pointer-coarse:min-h-10 text-sm text-quiet hover:text-ink">
-          {whole.has(id) ? "Show fewer" : `Show ${sessions.length - few} more`}
+        <button type="button" aria-expanded={sessions.length <= most} onClick={() => show(id, sessions.length <= most ? few : most + STEP)} className="min-h-8 self-start px-1 pointer-coarse:min-h-10 text-sm text-quiet hover:text-ink">
+          {sessions.length <= most ? "Show fewer" : moreText(sessions.length - most)}
         </button>
       )}
     </>
-  );
+    );
+  };
   return (
     <section aria-label="Continue a Claude session" className="mt-2 flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -76,9 +84,10 @@ export function ClaudeSessions({ client, repoId }: { client: WsClient; /** Null:
       </div>
       {list.length > FEW && <input aria-label="Search sessions" value={typed} autoComplete="off" spellCheck={false} placeholder="Search by title, branch or folder" onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setTyped("")} className="field text-sm!" />}
       <Bringing client={client} />
-      {list.length === 0 && (
+      {waits && (error ? <ErrorText>{error}</ErrorText> : <p role="status" className="text-sm text-quiet">Looking in all folders…</p>)}
+      {!waits && list.length === 0 && (
         <p className="text-sm text-quiet">
-          None in this repo. {all.length} in other folders.
+          None in this repo. {all.length - here.length + others} in other folders.
         </p>
       )}
       {list.length > 0 && hits.length === 0 && <p className="text-sm text-quiet">No session with these words.</p>}
@@ -88,7 +97,7 @@ export function ClaudeSessions({ client, repoId }: { client: WsClient; /** Null:
           {rows(hits, "", FEW, data!.root)}
         </div>
       )}
-      {groups.slice(0, allPlaces ? undefined : FEW_PLACES).map((g) => (
+      {groups.slice(0, fewPlaces).map((g) => (
         <section key={g.folder} aria-label={g.folder} className="flex flex-col">
           <TickAll sessions={g.sessions} ticked={ticked} onTick={tick} label={`All in ${g.folder}`}>
             <h3 className="min-w-0 truncate text-sm font-medium" title={g.folder}>{g.folder}</h3>
@@ -99,8 +108,8 @@ export function ClaudeSessions({ client, repoId }: { client: WsClient; /** Null:
         </section>
       ))}
       {groups.length > FEW_PLACES && (
-        <button type="button" aria-expanded={allPlaces} onClick={() => setAllPlaces(!allPlaces)} className="min-h-8 self-start text-sm text-quiet hover:text-ink pointer-coarse:min-h-10">
-          {allPlaces ? "Show fewer folders" : groups.length === FEW_PLACES + 1 ? "Show 1 more folder" : `Show ${groups.length - FEW_PLACES} more folders`}
+        <button type="button" aria-expanded={groups.length <= fewPlaces} onClick={() => setFewPlaces(groups.length <= fewPlaces ? FEW_PLACES : fewPlaces + STEP)} className="min-h-8 self-start text-sm text-quiet hover:text-ink pointer-coarse:min-h-10">
+          {groups.length <= fewPlaces ? "Show fewer folders" : groups.length === fewPlaces + 1 ? "Show 1 more folder" : groups.length - fewPlaces <= STEP ? `Show ${groups.length - fewPlaces} more folders` : `Show ${STEP} more of ${groups.length - fewPlaces} folders`}
         </button>
       )}
       <ErrorText>{bringing.error}</ErrorText>

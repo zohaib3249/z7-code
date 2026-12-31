@@ -106,6 +106,33 @@ test("comments on the old and the new side and on several lines go out together 
   await assert.rejects(h.reviews.reply(KEY, "line:1", "Hello?", "r2"), /deleted on GitHub/);
 });
 
+test("what was said is read once for all pages, and again when somebody writes or the user asks", async (t) => {
+  const h = await home(t);
+  const { reviews } = h.auto;
+  const line = (id: number, body: string) => ({ id, user: { login: "omar", type: "User" }, body, path: "limits.ts", line: 3, side: "RIGHT", created_at: new Date().toISOString(), updated_at: new Date().toISOString(), html_url: `https://github.com/c/${id}` });
+  h.edit(9, { lines: [line(1, "Why?")] });
+  const asked = () => h.calls().filter((c) => c.args.some((a) => /pulls\/9\/comments\?/.test(a))).length;
+  const texts = async () => (await reviews.remarks(KEY)).remarks.map((r) => r.text);
+  const before = asked();
+  assert.deepEqual(await Promise.all([texts(), texts(), texts()]), [["Why?"], ["Why?"], ["Why?"]]);
+  await texts();
+  assert.equal(asked() - before, 1, "one question for all");
+  h.edit(9, { lines: [...(h.pull(9).lines ?? []), line(2, "I see")] });
+  assert.equal((await texts()).length, 1);
+  reviews.lookAgain();
+  assert.equal((await texts()).length, 2, "asked for by the user");
+  // The app hears of something new on its own: pages get it too.
+  h.edit(9, { lines: [...(h.pull(9).lines ?? []), line(3, "One more")] });
+  await h.work.pulls.comments({ host: "github.com", owner: "acme", name: "web-shop", number: 9 }, new Date(Date.now() - 60_000).toISOString());
+  assert.equal((await texts()).length, 3);
+  const said = (h.work.pulls as unknown as { said: Map<string, { at: number }> }).said;
+  h.edit(9, { lines: [line(1, "Why?")] });
+  for (const s of said.values()) s.at -= 46_000;
+  assert.deepEqual(await texts(), ["Why?"], "old after a while");
+  await reviews.reply(KEY, "line:1", "Because", "say-1");
+  assert.deepEqual(await texts(), ["Why?", "Because"], "the user's own words show at once");
+});
+
 test("one comment can go alone; the others stay", async (t) => {
   const h = await drafted(t);
   await Promise.all([h.reviews.sendOne(KEY, "d-now", "h1", "c1"), h.reviews.sendOne(KEY, "d-now", "h1", "c1")]);

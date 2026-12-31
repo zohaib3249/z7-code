@@ -1,6 +1,7 @@
 // Chats & sessions domain types. Types only: imported by the backend and, through
 // shared/protocol.ts, by the frontend. Keep this file free of runtime imports.
 
+import type { SaidResult } from "../../../shared/checkResult.ts";
 import type { Attachment, ChatMode, Question } from "../../../shared/work.ts";
 import type { InteractionMode, ModelTokens, RuntimeMode } from "../providers/types.ts";
 export type { InteractionMode, RuntimeMode };
@@ -85,6 +86,10 @@ export interface Thread {
   /** The chat that gave it its work and that it belongs to. */
   partOf: string | null;
 }
+/** A chat as the page gets it: of its agent only the name. All that agent was told is long, and goes along with every change. */
+export interface PageThread extends Omit<Thread, "agentSnapshot"> {
+  agentSnapshot: { title: string } | null;
+}
 
 export interface RunUsage {
   used: ModelTokens[];
@@ -146,8 +151,10 @@ export interface ToolPayload {
   output: string | null;
   /** The output was longer than we keep. */
   truncated: boolean;
-  /** Only the beginning of `output` is here. `thread.step` has all of it. */
+  /** Only the beginning of `output`, or of what was written into a file, is here. `thread.step` has all of it. */
   more?: true;
+  /** With `more`: what all of the output of a command says about how a check went. */
+  said?: SaidResult;
   /** "Ledger of web-shop": it reads one of the team's rules or pages. */
   page?: string;
   /** Rules, pages and skills the app put in front of the agent with it. */
@@ -283,8 +290,8 @@ export interface FolderList {
 /** One committed change. `seq` is the global, strictly increasing event-log cursor. */
 export type ChatEvent =
   | { seq: number; type: "project.upserted"; projectId: string; payload: Project }
-  | { seq: number; type: "thread.upserted"; threadId: string; payload: Thread }
-  | { seq: number; type: "thread.deleted"; threadId: string; payload: Thread }
+  | { seq: number; type: "thread.upserted"; threadId: string; payload: PageThread }
+  | { seq: number; type: "thread.deleted"; threadId: string; payload: PageThread }
   | { seq: number; type: "run.upserted"; threadId: string; payload: Run }
   | { seq: number; type: "item.upserted"; threadId: string; payload: Item }
   /** Taken out of the chat, and out of the database. */
@@ -295,7 +302,7 @@ export type ChatEventType = ChatEvent["type"];
 
 type WithoutSeq<E> = E extends unknown ? Omit<E, "seq"> : never;
 /** An event before it is written; the store assigns `seq`. */
-export type NewChatEvent = WithoutSeq<ChatEvent>;
+export type NewChatEvent = WithoutSeq<Exclude<ChatEvent, { payload: PageThread }>> | { type: "thread.upserted" | "thread.deleted"; threadId: string; payload: Thread };
 
 /** Not stored, no seq: streaming text between flushes. */
 export interface ItemDelta {
@@ -324,10 +331,15 @@ export interface StreamingText {
 }
 
 /** What a thread subscription sends when it opens. */
-export interface OpenThreadSnapshot extends ThreadSnapshot {
+export interface OpenThreadSnapshot extends Omit<ThreadSnapshot, "thread"> {
+  thread: PageThread;
   streaming: StreamingText[];
-  /** Only its newest messages came along; the page asks for the others right after, from `historyCursor` on. */
+  /** Only its newest messages came along; the others come with `thread.history`, from `historyCursor` on. */
   rest: boolean;
+  /** Where the newest messages begin. What stands before that is only here because it is not finished. */
+  from: number;
+  /** The agents that did not come along, without what they were told and what they answered: letters name them. */
+  agents: Item[];
 }
 
 /** One page of older items, before a `historyCursor`. */
@@ -343,5 +355,5 @@ export interface HistoryPage {
 /** Sidebar rows: live projects and live (not deleted) threads, archived ones included. */
 export interface ShellSnapshot {
   projects: Project[];
-  threads: Thread[];
+  threads: PageThread[];
 }

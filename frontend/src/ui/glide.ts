@@ -12,11 +12,13 @@ export function useGlide(list: RefObject<HTMLElement | null>): void {
     const el = list.current;
     if (!el) return;
     const rows = [...el.querySelectorAll<HTMLElement>("[data-id]")];
+    // Asking where they stand makes the browser lay out all of them.
+    if (rows.length > MANY) return void (before.current = null);
     // Where it stands in the list, so scrolling is no move.
     const now = new Map(rows.map((r) => [r.dataset.id!, r.offsetTop]));
     const was = before.current;
     before.current = now;
-    if (was === null || was.size === 0 || rows.length > MANY || isStill()) return;
+    if (was === null || was.size === 0 || isStill()) return;
     if ([...now.keys()].every((id) => !was.has(id))) return;
     for (const row of rows) {
       const [from, to] = [was.get(row.dataset.id!), now.get(row.dataset.id!)!];

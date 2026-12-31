@@ -224,13 +224,13 @@ describe("agents on servers and in clusters", () => {
     await new Promise((r) => setTimeout(r, 1_200));
     assert.equal((await exec("/bin/ps", ["-axo", "command"])).stdout.split("\n").filter((l) => l === `sleep ${nap}`).length, 0);
     assert.match((await does({ do: "exec", place: "Box", command: "uptime" })).blocked!, /switched off/);
-    const past = servers.commands.past(null, "");
+    const { past } = servers.commands.past(null, "");
     assert.ok(past.every((p) => p.by === "agent") && past.length > 20);
     assert.deepEqual([past[1]!.how, past[1]!.command, past[1]!.chat], ["Stopped", `run sleep ${nap}; true`, "Look at it"]);
     assert.ok(past.some((p) => p.how === "Refused") && past.some((p) => p.how === "You said yes" && p.code === 0));
     assert.ok(!JSON.stringify(past).includes("made-up-value"));
     servers.commands.clear();
-    assert.ok(servers.commands.past(null, "").length > 20);
+    assert.ok(servers.commands.past(null, "").past.length > 20);
     assert.ok(readFileSync(`${file}.log`, "utf8").split("\n").every((l) => !/secrets?\b.*(yaml|json)/.test(l)));
   });
 });

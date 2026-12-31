@@ -8,6 +8,7 @@ import type { WsClient } from "../../rpc/socket.ts";
 import { Blank, Button, Dialog, ErrorText, IconButton, TextField } from "../bits.tsx";
 import { Select } from "../Select.tsx";
 import { useAnswer } from "../hooks.ts";
+import { useSearched, useTickedFirst } from "../long.tsx";
 import { useProviders } from "../ModelPicker.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { AREA, Hint, Label, Says, useEdits, type SkillsRepo } from "./frame.tsx";
@@ -297,12 +298,15 @@ export const Check = ({ on, onChange, children, title }: { on: boolean; onChange
 
 function SkillChecks({ skills, picked, onChange }: { skills: SkillList | null; picked: string[]; onChange: (picked: string[]) => void }) {
   const there = (skills?.skills ?? []).filter((s) => s.used);
+  const list = useSearched(useTickedFirst(there, (s) => s.name, picked), (s) => `${s.name} ${s.description}`, "Search skills");
   const missing = skills ? picked.filter((p) => !there.some((s) => s.name === p)) : [];
   if (there.length + picked.length === 0) return null;
   return (
     <div className="flex flex-col gap-1">
       <Checks legend="Skills it starts with">
-        {there.map((s) => (
+        {list.find}
+        {list.found.length === 0 && there.length > 0 && <Hint>Nothing has these words.</Hint>}
+        {list.shown.map((s) => (
           <Check key={s.name} title={s.description} on={picked.includes(s.name)} onChange={(on) => onChange(on ? [...picked, s.name] : picked.filter((x) => x !== s.name))}>
             {s.name}
           </Check>
@@ -312,6 +316,7 @@ function SkillChecks({ skills, picked, onChange }: { skills: SkillList | null; p
             <span className="text-ask">{name} (not there)</span>
           </Check>
         ))}
+        {list.more}
       </Checks>
       <Hint>It can open the others by itself when they fit.</Hint>
     </div>

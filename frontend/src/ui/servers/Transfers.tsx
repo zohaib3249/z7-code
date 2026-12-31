@@ -1,21 +1,18 @@
-import { useEffect } from "react";
 import { percent } from "../../logic/servers/view.ts";
 import { bytesText } from "../../logic/database/grid.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, IconButton } from "../bits.tsx";
+import { useAgain } from "../again.ts";
 import { useAnswer } from "../hooks.ts";
 import { Meter, SMALL } from "./parts.tsx";
 
 /** What is on its way to or from a server, below its files. */
 export function Transfers({ client, id }: { client: WsClient; id: string }) {
-  const { data, refresh } = useAnswer(client, "servers.transfers", {}, ["servers"]);
+  const answer = useAnswer(client, "servers.transfers", {}, ["servers"]);
+  const { data, refresh } = answer;
   const mine = data?.transfers.filter((t) => t.serverId === id) ?? [];
   const running = mine.some((t) => t.state === "running");
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(refresh, 700);
-    return () => clearInterval(timer);
-  }, [running, refresh]);
+  useAgain(answer, 700, running);
   if (mine.length === 0) return null;
   return (
     <section aria-label="Uploads and downloads" className="max-h-44 shrink-0 overflow-y-auto border-t border-line text-sm">

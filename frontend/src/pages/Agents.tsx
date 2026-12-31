@@ -2,8 +2,9 @@ import { useState } from "react";
 import type { AgentRef, AgentRow, SkillPlace } from "../../../shared/protocol.ts";
 import { HREF } from "../logic/route.ts";
 import type { WsClient } from "../rpc/socket.ts";
-import { ButtonLink, ErrorText } from "../ui/bits.tsx";
+import { Bones, ButtonLink, ErrorText } from "../ui/bits.tsx";
 import { goTo, useAnswer } from "../ui/hooks.ts";
+import { useSearched } from "../ui/long.tsx";
 import { AgentEditor } from "../ui/skills/AgentEditor.tsx";
 import { Columns, Group, NO_REPO, Pick, RepoTitle, SkillsFrame, useSkillsRepo } from "../ui/skills/frame.tsx";
 import { NoPagesYet } from "../ui/skills/FirstPages.tsx";
@@ -35,6 +36,11 @@ export function Agents({ client, rest }: { client: WsClient; rest: string[] }) {
         </div>
       ));
   const local = all.filter((a) => LOCAL.includes(a.place));
+  const at = (list: readonly AgentRow[]) => list.findIndex((a) => shown?.place === a.place && shown.name === a.name) + 1;
+  const wide = all.filter((a) => !LOCAL.includes(a.place));
+  const words = (a: AgentRow) => `${a.title} ${a.name} ${a.description}`;
+  const global = useSearched(wide, words, "Search these agents", base, at(wide));
+  const own = useSearched(local, words, "Search these agents", base, at(local));
   const moved = (to: AgentRef | null, notes: string[]) => {
     const href = to ? hrefOf(to) : base;
     setSaid({ at: href, notes: to ? (notes.length > 0 ? notes : ["Saved."]) : [] });
@@ -66,14 +72,18 @@ export function Agents({ client, rest }: { client: WsClient; rest: string[] }) {
               <div className="px-3 empty:hidden">
                 <ErrorText>{list.error}</ErrorText>
               </div>
-              {!list.data && !list.error && <p className="px-3 text-quiet">Loading…</p>}
+              {!list.data && !list.error && <Bones lines={8} className="px-3" />}
               <Group title="Global">
-                {all.filter((a) => !LOCAL.includes(a.place)).map(row)}
+                <div className="px-3 pb-2 empty:hidden">{global.find}</div>
+                {global.shown.map(row)}
+                {global.more}
                 {brokenIn(false)}
               </Group>
               {repo.projectId !== null && (
                 <Group title={<RepoTitle tab="agents" repo={repo} />}>
-                  {local.map(row)}
+                  <div className="px-3 pb-2 empty:hidden">{own.find}</div>
+                  {own.shown.map(row)}
+                  {own.more}
                   {brokenIn(true)}
                   {list.data && local.length === 0 && brokenIn(true).length === 0 && <p className="px-3 py-1 text-sm text-quiet">None yet</p>}
                 </Group>

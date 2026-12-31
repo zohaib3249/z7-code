@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { AppKind, ServerApp, ServerDo, ServerOverview, ServerProcess, ServerThing } from "../../../../shared/servers.ts";
-import { longText, memoryText } from "../../logic/servers/view.ts";
+import { longText, memoryText, natural } from "../../logic/servers/view.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, ErrorText, Exact, Menu, type MenuItem } from "../bits.tsx";
 import { LogView } from "./LogView.tsx";
@@ -38,7 +38,7 @@ export function Apps({ client, id, of, open, onOpen, onAct, wide }: { client: Ws
     const rank = { failed: 0, changing: 1, on: 2, off: 3 };
     return of.apps
       .filter((a) => a.kind === view && (all || asked !== "" || !a.plain || touched.has(keyOf(a))) && `${a.name} ${a.about} ${a.words}`.toLowerCase().includes(asked))
-      .sort((a, b) => (sort.down ? -1 : 1) * (sort.by === "state" ? rank[a.state] - rank[b.state] : sort.by === "name" ? a.name.localeCompare(b.name, "en", { numeric: true }) : value(a) - value(b)) || a.name.localeCompare(b.name));
+      .sort((a, b) => (sort.down ? -1 : 1) * (sort.by === "state" ? rank[a.state] - rank[b.state] : sort.by === "name" ? natural(a.name, b.name) : value(a) - value(b)) || a.name.localeCompare(b.name));
   }, [of, view, all, asked, sort, touched]);
   const processes = useMemo(() => {
     const value = (p: ServerProcess): number | string => (order.by === "name" ? p.name : order.by === "user" ? p.user : order.by === "pid" ? p.pid : order.by === "for" ? (p.seconds ?? -1) : order.by === "memory" ? (p.memory ?? -1) : (p.cpu ?? -1));

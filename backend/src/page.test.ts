@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
+import type { IncomingMessage } from "node:http";
 import { Hono } from "hono";
+import { markDevice } from "./link/fromDevice.ts";
 import { registerPage } from "./page.ts";
 
 let top: string;
@@ -41,4 +44,19 @@ test("nothing outside of its folder, and nothing for another site", async () => 
   assert.doesNotMatch(await (await get("/%2e%2e/secret.json")).text(), /secret/);
   assert.equal((await get("/", { host: "evil.test" })).status, 403);
   assert.equal((await get("/", { origin: "http://evil.test" })).status, 403);
+});
+
+test("a phone gets the scripts packed, this computer as they are", async () => {
+  const incoming = {} as IncomingMessage;
+  markDevice(incoming, "phone");
+  const ask = (headers: Record<string, string>, env?: object) => app.request("http://127.0.0.1:4310/assets/a.js", { headers: { host: "127.0.0.1:4310", ...headers } }, env);
+  for (let i = 0; i < 2; i++) {
+    const r = await ask({ "accept-encoding": "gzip, br" }, { incoming });
+    assert.equal(r.headers.get("content-encoding"), "gzip");
+    assert.equal(gunzipSync(Buffer.from(await r.arrayBuffer())).toString(), "a script");
+  }
+  for (const r of [await ask({ "accept-encoding": "gzip" }), await ask({}, { incoming })]) {
+    assert.equal(r.headers.get("content-encoding"), null);
+    assert.equal(await r.text(), "a script");
+  }
 });

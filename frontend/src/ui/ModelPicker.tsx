@@ -9,6 +9,7 @@ import type { WsClient } from "../rpc/socket.ts";
 import { AccountPick } from "./ProviderAccounts.tsx";
 import { useAnswer } from "./hooks.ts";
 import { Icon } from "./icons.tsx";
+import { useScrolled } from "./long.tsx";
 import { ProviderIcon } from "./ProviderIcon.tsx";
 
 const SEARCH_FROM = 8;
@@ -38,6 +39,8 @@ export function ModelPicker({ client, account, onAccount, providers, model, effo
   const usable = providers.filter((p) => p.on && p.state === "ready");
   const shown = usable.find((p) => p.id === at) ?? usable[0];
   const models = offered(shown?.models ?? [], query, model);
+  // One service can have hundreds.
+  const list = useScrolled(models.length, `${shown?.id}\n${query}`, models.findIndex((m) => m.id === model) + 10);
   const now = providers.flatMap((p) => p.models).find((m) => m.id === model);
   const many = offered(shown?.models ?? [], "", model).length >= SEARCH_FROM;
   // On a phone the button stands far from the edge the list is held at.
@@ -127,9 +130,9 @@ export function ModelPicker({ client, account, onAccount, providers, model, effo
                 <input type="search" aria-label="Search models" placeholder={`Search ${shown ? PROVIDERS[shown.id] : ""} models`} value={query} onChange={(e) => setQuery(e.target.value)} className="h-9 w-full bg-transparent pr-3 pl-8.5 outline-none placeholder:text-quiet" />
               </div>
             )}
-            <div role="listbox" aria-label="Models" id={id} className="min-h-0 flex-1 overflow-y-auto p-1">
+            <div role="listbox" aria-label="Models" id={id} onScroll={list.onScroll} className="min-h-0 flex-1 overflow-y-auto p-1">
               {held && <p className="px-2 pt-1 pb-2 text-xs text-quiet">{held.why}</p>}
-              {models.map((m) => (
+              {models.slice(0, list.most).map((m) => (
                 <button key={m.id} type="button" role="option" aria-selected={m.id === model} disabled={held !== null && !held.instead} onClick={() => pick(m)} className={`flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left enabled:hover:bg-hover disabled:opacity-50 pointer-coarse:min-h-10 ${m.id === model ? "bg-picked" : ""}`}>
                   <span className="min-w-0 flex-1 truncate">{m.label}</span>
                   {m.context !== undefined && <span title={`It can have ${short(m.context)} tokens in view`} className="shrink-0 text-xs text-quiet tabular-nums">{short(m.context)}</span>}

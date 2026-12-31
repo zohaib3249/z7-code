@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type Picked, pagePath, pickedText } from "../../../../shared/pageComment.ts";
 import { idOf, idsOf, setOf } from "../../../../shared/previewSet.ts";
 import type { PreviewCommand, PreviewOffer, PreviewPart, PreviewSide, PreviewView, PythonChoice } from "../../../../shared/work.ts";
+import { isAbout } from "../../logic/asking.ts";
 import { beside, errorIn, type FromPage, pageAddress, portOf, readFromPage } from "../../logic/preview.ts";
 import { onDevice } from "../../logic/devices.ts";
 import type { ChatView } from "../../logic/route.ts";
 import { useWho } from "../../logic/who.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
-import { Blank, Button, ErrorText, Exact, IconButton, Menu, TextField } from "../bits.tsx";
+import { Blank, Bones, Button, ErrorText, Exact, IconButton, Menu, TextField } from "../bits.tsx";
 import { Select } from "../Select.tsx";
 import { SetupDialog } from "../SetupDialog.tsx";
 import { useAction, useAnswer, useOnce } from "../hooks.ts";
@@ -62,7 +63,7 @@ export function PreviewPanel(props: Props) {
     return () => clearInterval(timer);
   }, [client, connected, runs, threadId]);
 
-  if (!view) return <Blank title={error ? "The preview could not be loaded" : "Loading…"}>{error && <ErrorText>{error}</ErrorText>}</Blank>;
+  if (!view) return error ? <Blank title="The preview could not be loaded"><ErrorText>{error}</ErrorText></Blank> : <div className="min-h-0 flex-1 px-5 py-4"><Bones /></div>;
   if (view.folder !== "ready") return <NoFolder state={view.folder} />;
   if (thread.archivedAt !== null) return <Blank title="This chat is archived"><p className="text-quiet">Bring it back below the messages to see its page.</p></Blank>;
   if (view.command === null || setting)
@@ -578,6 +579,7 @@ function Live({ client, data, connected, place, show, toChat, leaveFull, termina
               onStrange={() => which === side && (fresh(), setStrange(true))}
               files={view.command?.command === "" && view.command.port === null && view.command.entry === undefined && which === "now"}
               client={client}
+              threadId={threadId}
             />
           ) : null;
         })}
@@ -725,7 +727,7 @@ interface FrameHandle {
 }
 
 /** The page has an address of its own, so the browser keeps it away from everything of the app. */
-function Frame({ ref, port, first, title, visible, follow, phone, onMessage, onStrange, files, client }: { ref: (h: FrameHandle | null) => void; port: number; first: string; title: string; visible: boolean; /** The other one is looked at: this one goes along. */ follow: string | null; phone: boolean; onMessage: (m: FromPage) => void; onStrange: () => void; /** Nothing tells the page itself when its files change. */ files: boolean; client: WsClient }) {
+function Frame({ ref, port, first, title, visible, follow, phone, onMessage, onStrange, files, client, threadId }: { ref: (h: FrameHandle | null) => void; port: number; first: string; title: string; visible: boolean; /** The other one is looked at: this one goes along. */ follow: string | null; phone: boolean; onMessage: (m: FromPage) => void; onStrange: () => void; /** Nothing tells the page itself when its files change. */ files: boolean; client: WsClient; threadId: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const origin = `http://${location.hostname}:${port}`;
   const [src, setSrc] = useState({ path: first, n: 0 });
@@ -761,7 +763,7 @@ function Frame({ ref, port, first, title, visible, follow, phone, onMessage, onS
     addEventListener("message", hear);
     return () => removeEventListener("message", hear);
   }, [origin]);
-  useEffect(() => (files ? client.onChanged((what) => (what === "files" || what === null) && frame.current?.contentWindow?.postMessage({ to: "z7-preview", do: "reload" }, origin)) : undefined), [client, files, origin]);
+  useEffect(() => (files ? client.onChanged((what, chats) => (what === null || isAbout(what, chats, ["files"], threadId)) && frame.current?.contentWindow?.postMessage({ to: "z7-preview", do: "reload" }, origin)) : undefined), [client, threadId, files, origin]);
   const loaded = () => {
     setThere(true);
     // Every page of ours says hello. One that doesn't is from somewhere else.

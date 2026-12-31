@@ -16,7 +16,7 @@ import { FileTree } from "../../logic/tree.ts";
 import { useWho } from "../../logic/who.ts";
 import { Blank, Button, ErrorText, Exact, IconButton, Menu } from "../bits.tsx";
 import { Divider, useSize } from "../Divider.tsx";
-import { useAnswer, useWidth } from "../hooks.ts";
+import { useAnswer, useSeen, useWidth } from "../hooks.ts";
 import { extras, onExtras } from "../../logic/extensions.ts";
 import { Icon, type IconName } from "../icons.tsx";
 import { ChangedTree } from "../chat/ChangedTree.tsx";
@@ -178,6 +178,8 @@ export function CodePage({ client, data, place, visible, show, folders, play, se
   const editors = useRef<PaneTools["editors"]>(new Map());
   const closers = useRef<PaneTools["closers"]>(new Map());
   const [isHidden, setHidden] = useState(() => localStorage.getItem(HIDDEN) !== null);
+  const listsFiles = place.list === "files" && (wide ? !isHidden : file === null && diff === null);
+  useSeen(useCallback((seen: boolean) => tree.see(seen && listsFiles), [tree, listsFiles]));
   const hide = (now: boolean) => {
     if (now) localStorage.setItem(HIDDEN, "1");
     else localStorage.removeItem(HIDDEN);

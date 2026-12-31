@@ -52,6 +52,12 @@ export function groupsOf(rows: readonly FeedRow[], show: Show, now: number): Fee
   return [...groups].filter(([, list]) => list.length > 0).map(([id, list]) => ({ id, name: NAMES[id], rows: list }));
 }
 
+/** The rows of a group that are drawn: the first `most`, and always up to the one that is open. */
+export function drawn(rows: readonly FeedRow[], most: number, open: string | null): readonly FeedRow[] {
+  const at = open === null ? -1 : rows.findIndex((r) => r.key === open);
+  return rows.slice(0, Math.max(most, at + 1));
+}
+
 export const countOf = (rows: readonly FeedRow[], show: Show): number => rows.filter((r) => inShow[show](r) && (show !== "named" || r.unread)).length;
 
 /** The line that comes after this one is put away. Null = none is left. */

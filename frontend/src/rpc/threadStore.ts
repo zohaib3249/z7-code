@@ -1,4 +1,5 @@
 import type { Checkpoint, DomainEvent, HistoryPage, Item, OpenThreadSnapshot, Run, Seq, ServerMsg, Thread } from "../../../shared/protocol.ts";
+import { beginning, isEnough, NOTHING } from "../logic/loaded.ts";
 import type { Held } from "./kept.ts";
 import type { SubHandle, WsClient } from "./socket.ts";
 
@@ -9,11 +10,17 @@ export interface ThreadData {
   /** In reading order. */
   items: Item[];
   checkpoints: Checkpoint[];
-  /** For what is older than `items`; null = that is all. */
+  /** For what is older than `whole`; null = that is all. */
   cursor: string | null;
+  /** Position from which on every step is here. 0 = all that the server has. */
+  whole: number;
+  /** Position from which on the chat is drawn. What is here from before that is only here because it is not finished. */
+  from: number;
+  /** Agents that are not in `items`, without what they were told and what they answered. */
+  agents: Item[];
   /** This device kept only the newest messages. */
   cut?: true;
-  /** The older ones are on their way by themselves. */
+  /** Not all of the part that is drawn is here. The rest is on its way by itself. */
   rest?: true | undefined;
 }
 
@@ -32,6 +39,9 @@ export interface ThreadState {
   message: string | null;
   data: ThreadData | null;
 }
+
+/** Between two parts of older messages, so the page can draw and be used. */
+const PAUSE_MS = 30;
 
 const GONE_MESSAGE = "This chat was deleted. Pick another chat or start a new one.";
 
@@ -56,9 +66,14 @@ export class ThreadStore {
   private readonly listeners = new Set<() => void>();
   private readonly sub: SubHandle;
   private readonly ask: (cursor: string) => Promise<HistoryPage>;
-  /** The page of older messages that is on its way. */
-  private coming: { cursor: string; done: Promise<void> } | null = null;
-  private filling = false;
+  /** Older messages that are on their way. */
+  private coming: Promise<void> | null = null;
+  /** Counts how often the chat came anew. */
+  private round = 0;
+  /** From before it came anew: shown until it comes again. */
+  private readonly old = new Set<string>();
+  /** Taken out of the chat while older ones are on their way. */
+  private readonly removed = new Set<string>();
   private closed = false;
 
   constructor(client: Pick<WsClient, "subscribe" | "request">, threadId: string, kept: Held<ThreadData> | null = null) {
@@ -77,55 +92,70 @@ export class ThreadStore {
 
   onChange = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
+    this.fill();
     return () => this.listeners.delete(listener);
   };
 
-  /** The next older messages. Asked for twice, they come once. */
+  /** The next older messages, back to where an answer began. Asked for twice, they come once. */
   older = (): Promise<void> => {
-    const cursor = this.state.data?.cursor;
-    if (cursor == null) return Promise.resolve();
-    if (this.coming?.cursor === cursor) return this.coming.done;
-    const done = this.ask(cursor)
-      .then((page) => this.addOlder(cursor, page))
-      .finally(() => {
-        if (this.coming?.done === done) this.coming = null;
-      });
-    this.coming = { cursor, done };
+    if (this.state.data?.cursor == null) return Promise.resolve();
+    if (this.coming) return this.coming;
+    const done = this.read().finally(() => {
+      if (this.coming === done) this.coming = null;
+    });
+    this.coming = done;
     return done;
   };
 
-  /** A long chat opens with its newest messages, and the others come right behind, part by part. */
-  private async fill(): Promise<void> {
-    if (this.filling) return;
-    this.filling = true;
-    try {
-      while (!this.closed && this.state.status === "live" && this.state.data?.rest) await this.older();
-    } catch {
-      // They come when the user scrolls up, or after the next connection.
-      const { data } = this.state;
-      if (data) this.set({ data: { ...data, rest: undefined } });
-      this.missing = true;
-    } finally {
-      this.filling = false;
+  /** Shows them at once when all are here: with a part of them, what is told about an answer could be wrong. */
+  private async read(): Promise<void> {
+    const { round } = this;
+    const pages: HistoryPage[] = [];
+    // The user goes further up, or only what is missing of the part that is drawn comes.
+    const further = !this.state.data!.rest;
+    let { cursor } = this.state.data!;
+    for (;;) {
+      const page = await this.ask(cursor!);
+      // After a new start they no longer fit.
+      if (this.closed || round !== this.round || !this.state.data) return;
+      pages.unshift(page);
+      const data = this.withOlder(this.state.data, pages);
+      const from = beginning(data);
+      if (from !== null && (from < data.from || (from === data.from && !further) || data.whole === 0)) {
+        this.old.clear();
+        this.removed.clear();
+        return this.set({ data: { ...data, from, rest: undefined } });
+      }
+      cursor = page.historyCursor;
+      await new Promise((go) => setTimeout(go, PAUSE_MS));
+      if (this.closed || round !== this.round) return;
     }
   }
-  /** `fill` was cut off. */
-  private missing = false;
 
-  /** Puts older messages in. `cursor` = what they were asked with: after a reconnect they no longer fit. */
-  private addOlder(cursor: string, page: HistoryPage): void {
-    const { data } = this.state;
-    if (data?.cursor !== cursor) return;
-    const [runs, items] = [new Set(data.runs.map((r) => r.id)), new Set(data.items.map((i) => i.id))];
-    this.set({
-      data: {
-        ...data,
-        // What is here already was kept up to date.
-        items: [...page.items.filter((i) => !items.has(i.id)), ...data.items].sort((a, b) => a.position - b.position),
-        runs: [...page.runs.filter((r) => !runs.has(r.id)), ...data.runs].sort((a, b) => a.ordinal - b.ordinal),
-        cursor: page.historyCursor,
-        rest: page.rest || undefined,
-      },
+  private withOlder(data: ThreadData, pages: readonly HistoryPage[]): ThreadData {
+    // What is here already was kept up to date.
+    const now = data.items.filter((i) => !this.old.has(i.id));
+    const [runs, items] = [new Set(data.runs.map((r) => r.id)), new Set(now.map((i) => i.id))];
+    const { historyCursor: cursor, rest } = pages[0]!;
+    const older = pages.flatMap((p) => p.items);
+    const whole = rest ? (older[0]?.position ?? data.whole) : 0;
+    return {
+      ...data,
+      items: [...older.filter((i) => !items.has(i.id) && !this.removed.has(i.id)), ...now].sort((a, b) => a.position - b.position),
+      runs: [...pages.flatMap((p) => p.runs).filter((r) => !runs.has(r.id)), ...data.runs].sort((a, b) => a.ordinal - b.ordinal),
+      cursor,
+      whole,
+    };
+  }
+
+  /** What is missing of the part that is drawn comes by itself, but only while somebody looks at the chat. */
+  private fill(): void {
+    if (this.closed || this.listeners.size === 0 || this.state.status !== "live" || !this.state.data?.rest) return;
+    const { round } = this;
+    this.older().catch(() => {
+      // It comes when the user scrolls up, or after the next connection.
+      const { data } = this.state;
+      if (data?.rest && round === this.round) this.set({ data: { ...data, rest: undefined } });
     });
   }
 
@@ -176,7 +206,7 @@ export class ThreadStore {
     try {
       for (const f of frames) {
         if (f.t === "snapshot") {
-          data = fromSnapshot(f.data as OpenThreadSnapshot);
+          data = this.anew(data, fromSnapshot(f.data as OpenThreadSnapshot));
           seq = f.seq;
         } else if (f.t === "delta") {
           if (data) data = addText(data, f);
@@ -184,6 +214,8 @@ export class ThreadStore {
           seq = f.seq;
           if (f.event.type === "thread.deleted") return this.end(GONE_MESSAGE);
           if (data) data = reduce(data, f.event);
+          if (f.event.type === "item.upserted" || f.event.type === "item.removed") this.old.delete(f.event.payload.id);
+          if (f.event.type === "item.removed" && this.coming) this.removed.add(f.event.payload.id);
         }
       }
     } catch (err) {
@@ -193,12 +225,24 @@ export class ThreadStore {
     }
     if (through !== undefined) this.boot = this.starting;
     this.lastSeq = through === undefined ? seq : Math.max(seq ?? 0, through);
-    if (through !== undefined && this.missing) {
-      this.missing = false;
-      if (data?.cursor != null) data = { ...data, rest: true };
-    }
+    // What was cut off is asked for again after each new connection.
+    if (data && !data.rest && (through !== undefined || data.from < this.state.data!.from) && !isEnough(data)) data = { ...data, rest: true };
     this.set({ status: "live", message: null, data });
-    if (data?.rest) void this.fill();
+    this.fill();
+  }
+
+  /** The server sent the newest part again, as too much was missed. What the user may be reading further up stays until it came again too. */
+  private anew(was: ThreadData | null, now: ThreadData): ThreadData {
+    this.round += 1;
+    this.coming = null;
+    this.old.clear();
+    this.removed.clear();
+    if (!was || this.state.status === "kept" || this.listeners.size === 0 || was.from >= now.from) return now;
+    const here = new Set(now.items.map((i) => i.id));
+    // All that is not finished came along, so one that is not among it is over.
+    const old = was.items.filter((i) => !here.has(i.id) && i.status !== "running" && i.status !== "pending");
+    for (const i of old) this.old.add(i.id);
+    return { ...now, items: [...old, ...now.items].sort((a, b) => a.position - b.position), from: was.from, rest: true };
   }
 
   private end(message: string): void {
@@ -212,9 +256,9 @@ export class ThreadStore {
   }
 }
 
-function fromSnapshot({ thread, runs, items, checkpoints, streaming, historyCursor, rest }: OpenThreadSnapshot): ThreadData {
+function fromSnapshot({ thread, runs, items, checkpoints, streaming, historyCursor, rest, from, agents }: OpenThreadSnapshot): ThreadData {
   const texts = new Map(streaming.map((s) => [s.id, s.text]));
-  return { thread, runs, items: items.map((i) => (texts.has(i.id) ? { ...i, text: texts.get(i.id)! } : i)), checkpoints, cursor: historyCursor, ...(rest ? { rest: true as const } : {}) };
+  return { thread, runs, items: items.map((i) => (texts.has(i.id) ? { ...i, text: texts.get(i.id)! } : i)), checkpoints, cursor: historyCursor, whole: rest ? NOTHING : 0, from, agents, ...(rest ? { rest: true as const } : {}) };
 }
 
 function reduce(data: ThreadData, e: DomainEvent): ThreadData {
@@ -224,7 +268,7 @@ function reduce(data: ThreadData, e: DomainEvent): ThreadData {
     case "run.upserted":
       return { ...data, runs: put(data.runs, e.payload, (r) => r.ordinal) };
     case "item.upserted":
-      return { ...data, items: put(data.items, keepShownText(data.items, e.payload), (i) => i.position) };
+      return { ...data, items: put(data.items, keepShownText(data.items, e.payload), (i) => i.position), from: isAsked(e.payload) ? Math.min(data.from, e.payload.position) : data.from };
     case "item.removed":
       return { ...data, items: data.items.filter((i) => i.id !== e.payload.id) };
     case "checkpoint.upserted":
@@ -233,6 +277,9 @@ function reduce(data: ThreadData, e: DomainEvent): ThreadData {
       return data; // from a newer server, or not about this chat
   }
 }
+
+/** An agent from further back can ask the user something. Its place in the chat is there, so the chat is drawn from there on. */
+const isAsked = (i: Item) => i.status === "pending" && i.parentItemId === null;
 
 /** A save during the answer can be older than the text already shown. The final save always wins. */
 function keepShownText(items: Item[], next: Item): Item {

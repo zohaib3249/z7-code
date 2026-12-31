@@ -7,7 +7,7 @@ import { firstRows, tableName } from "../../logic/database/sql.ts";
 import { change, hasRows, openQuery, type TableTab as Table } from "../../logic/database/tabs.ts";
 import { plainError } from "../../logic/errors.ts";
 import { choices } from "../../logic/pick.ts";
-import { Blank, Button, ErrorText, IconButton } from "../bits.tsx";
+import { Blank, Bones, Button, ErrorText, IconButton } from "../bits.tsx";
 import { useWidth } from "../hooks.ts";
 import { later } from "../later.tsx";
 import { Select } from "../Select.tsx";
@@ -89,7 +89,7 @@ function Source({ tab, connection }: { tab: Table; connection: DbConnection }) {
     );
     return () => void (gone = true);
   }, [desk, id, database, schema, name, kind, again]);
-  if (!state) return <p className="p-4 text-sm text-quiet">Loading…</p>;
+  if (!state) return <Bones className="p-4" />;
   if ("error" in state) return <Failed title="The statement can’t be shown" error={state.error} onAgain={() => setAgain(again + 1)} />;
   return <SqlText text={state.text} kind={connection.fields.kind} label={`The statement that makes ${name}`} />;
 }
@@ -299,7 +299,7 @@ function Data({ tab, connection, patch }: { tab: Table; connection: DbConnection
     setFrom(0);
     patch({ filters: next });
   };
-  if (!data || !shown) return error ? <Failed title="The rows can’t be shown" error={error} onAgain={() => void load()} /> : <p className="p-4 text-sm text-quiet">Loading…</p>;
+  if (!data || !shown) return error ? <Failed title="The rows can’t be shown" error={error} onAgain={() => void load()} /> : <Bones className="p-4" />;
   const columns = choices(Object.fromEntries(data.columns.map((c) => [c.name, c.name])));
   const spot = marked?.to;
   const cell = spot && shown.rows[spot.row]?.[spot.col];

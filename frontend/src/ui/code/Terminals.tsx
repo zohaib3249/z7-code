@@ -10,12 +10,14 @@ import type { WsClient } from "../../rpc/socket.ts";
 import { Button, Dialog, ErrorText, IconButton } from "../bits.tsx";
 import { Divider, useSize } from "../Divider.tsx";
 import { useAnswer, useConnection } from "../hooks.ts";
+import { FONT, sizeFor } from "./termSize.ts";
 
 const LOW = 120;
 const USUAL = 280;
 /** For the head of the chat and what is above the terminal. */
 const ABOVE = 300;
-const FONT = '"Geist Mono Variable", ui-monospace, monospace';
+
+export { sizeFor };
 
 /** The user's own shells in the chat's folder, below everything else of the chat. `shown` = the number of one. */
 export function Terminals({ client, threadId, shown, where, alone, asked, locked, show }: { client: WsClient; threadId: string; shown: number; /** Which repo, in a chat with more than one. */ where: ReactNode; /** Nothing else fits on the screen. */ alone: boolean; /** By a click or a key, not by a reload. */ asked: boolean; locked: boolean; show: (term: number | null) => void }) {
@@ -261,14 +263,6 @@ export function Shell({ threadId, id, shown, gone, onEnd, onSelect, hands, over 
       <div ref={box} className="min-h-0 flex-1 py-2 pl-3" />
     </div>
   );
-}
-
-/** What is written before the first drawing should already fit. */
-export function sizeFor(panel: Pick<HTMLElement, "clientWidth" | "clientHeight"> | null) {
-  const pen = document.createElement("canvas").getContext("2d")!;
-  pen.font = `13px ${FONT}`;
-  const { clientWidth: width = 700, clientHeight: height = 280 } = panel ?? {};
-  return { cols: Math.max(20, Math.floor((width - 26) / pen.measureText("m").width)), rows: Math.max(5, Math.floor((height - 54) / 21)) };
 }
 
 function look() {

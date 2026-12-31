@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { ChecklistCounts, Thread } from "../../../shared/protocol.ts";
 import { providerOf, PROVIDERS } from "../../../shared/providers.ts";
 import { notHere } from "../../../shared/notHere.ts";
@@ -20,7 +20,7 @@ import { Brand, Button, Dialog, ErrorText, IconButton, Link, Menu, TextField, Ti
 import { Confirm } from "./Confirm.tsx";
 import { FolderPicker } from "./FolderPicker.tsx";
 import { SetupDialog } from "./SetupDialog.tsx";
-import { goTo, Past, useAction, useAnswer, useNow, warmThread } from "./hooks.ts";
+import { goTo, Past, useAction, useAnswer, useNow, useQuery, useRoute, warmThread } from "./hooks.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { ProviderIcon } from "./ProviderIcon.tsx";
 import { useGlide } from "./glide.ts";
@@ -41,6 +41,8 @@ const BAR = { threads: "Threads", github: "GitHub", archive: "Archive" } as cons
 type BarPart = keyof typeof BAR;
 const FEW_REMOTE = 8;
 const FEW_CHATS = 10;
+/** So many more with each press. */
+const STEP = 40;
 const MANY_HITS = 40;
 
 const isBusy = (t: Thread) => t.runState === "running" || t.runState === "waiting" || t.runState === "queued";
@@ -48,7 +50,7 @@ const isBusy = (t: Thread) => t.runState === "running" || t.runState === "waitin
 /** What a dialog over the bar is about. */
 type Doing = { what: "rename" | "fork" | "archive" | "settle" | "delete"; chat: Thread; repo?: undefined; settled?: boolean } | { what: "remove" | "find" | "setup"; repo: RepoRow };
 
-export function Sidebar({ onGo, client, shell, route, places, onOpenRepo, onClose }: { /** Opens "Go to anything". */ onGo: () => void; client: WsClient; shell: ShellState; route: Route; /** Where a chat can start. */ places: readonly Choice[]; onOpenRepo: () => void; /** Set when it covers the page. */ onClose: (() => void) | null }) {
+export const Sidebar = memo(function Sidebar({ onGo, client, shell, route, places, onOpenRepo, onClose }: { /** Opens "Go to anything". */ onGo: () => void; client: WsClient; shell: ShellState; route: Route; /** Where a chat can start. */ places: readonly Choice[]; onOpenRepo: () => void; /** Set when it covers the page. */ onClose: (() => void) | null }) {
   const { data } = shell;
   const [query, setQuery] = useState("");
   const [account, setAccount] = useState(() => localStorage.getItem(ACCOUNT_KEY));
@@ -69,7 +71,10 @@ export function Sidebar({ onGo, client, shell, route, places, onOpenRepo, onClos
   const accounts = repos.data?.accounts.filter((a) => !a.hidden) ?? [];
   const only = accounts.length > 1 && accounts.some((a) => a.login === account) ? account : null;
   const all = useMemo(() => (data ? tree(data.projects, data.threads, repos.data, only) : null), [data, repos.data, only]);
-  const hits = useMemo(() => (all ? search(query, all, tickets) : null), [all, query, tickets]);
+  // The letters go first, then what is found.
+  const asked = useDeferredValue(query);
+  const sought = query.trim() === "" || asked.trim() === "" ? query : asked;
+  const hits = useMemo(() => (all ? search(sought, all, tickets) : null), [all, sought, tickets]);
   const problem = repos.data ? listProblem(repos.data, now) : null;
   const busy = repos.data?.refreshing === true;
   const pickAccount = (login: string) => {
@@ -77,22 +82,19 @@ export function Sidebar({ onGo, client, shell, route, places, onOpenRepo, onClos
     localStorage.setItem(ACCOUNT_KEY, login);
   };
 
-  const start = (d: Doing) => {
+  /** The same one each time, so a row that did not change is not drawn again. */
+  const start = useCallback((d: Doing) => {
     setFailed(null);
     // Nothing is lost by it, so it needs no question; unless Claude is stopped in the middle.
     if (d.what === "archive" && !isBusy(d.chat)) client.request("thread.archive", { threadId: d.chat.id, archived: !d.chat.archivedAt }).catch((err: unknown) => setFailed(plainError(err)));
     else if (d.what === "settle") client.request("thread.settle", { threadId: d.chat.id, settled: d.settled === true }).catch((err: unknown) => setFailed(plainError(err)));
     else if (d.what === "fork") client.request("thread.fork", { threadId: d.chat.id, runId: null }).then(({ threadId }) => goTo(chatHref(threadId))).catch((err: unknown) => setFailed(plainError(err)));
     else setDoing(d);
-  };
+  }, [client]);
 
   const inSettings = settingsPageOf(route) !== null;
   /** Where "Back" in Settings leads. */
   const before = useRef<string>(HREF.home);
-  useEffect(() => {
-    if (!inSettings) before.current = location.pathname + location.search;
-  });
-
   if (inSettings) return <SettingsBar route={route} onBack={() => goTo(before.current)} onClose={onClose} />;
 
   return (
@@ -102,6 +104,7 @@ export function Sidebar({ onGo, client, shell, route, places, onOpenRepo, onClos
       <TicketOf value={tickets}>
       <PartsOf value={all?.parts}>
       <ListOf value={lists}>
+      <Left at={before} />
       <nav aria-label="Repos and chats" className="flex min-h-0 flex-1 flex-col gap-2.5 px-2 pt-2.5 pb-2">
         <div className="flex items-center pl-2">
           <Link href={HREF.home} className="flex-1">
@@ -168,7 +171,7 @@ export function Sidebar({ onGo, client, shell, route, places, onOpenRepo, onClos
                   )}
                   {all.local.length === 0 && <p className="px-2 py-1 text-sm text-quiet">{only ? `No repo of ${only} is on this computer.` : "No repos on this computer yet. To work on code, open a folder or pick a repo from GitHub."}</p>}
                   {all.local.map((repo) => (
-                    <Repo key={repo.project.id} repo={repo} route={route} onDo={start} />
+                    <Repo key={repo.project.id} repo={repo} here={route.page === "new" && (route.projectId === repo.project.id || (repo.coming && repo.github !== null && route.projectId === notHere(repo.github)))} onDo={start} />
                   ))}
                   <button type="button" onClick={onOpenRepo} className="flex min-h-8 shrink-0 items-center gap-2 rounded-md px-2 text-left text-sm text-quiet hover:bg-hover hover:text-ink pointer-coarse:min-h-10">
                     <Icon name="newFolder" className="mx-0.5" /> Open a folder
@@ -196,6 +199,16 @@ export function Sidebar({ onGo, client, shell, route, places, onOpenRepo, onClos
     </Now>
     </Client>
   );
+});
+
+/** Writes down where the user is, for the way back out of Settings. By itself, so a new "?" in the address draws only this. */
+function Left({ at }: { at: { current: string } }) {
+  const route = useRoute();
+  useQuery();
+  useEffect(() => {
+    if (settingsPageOf(route) === null) at.current = location.pathname + location.search;
+  });
+  return null;
 }
 
 /** Asks where, with what was used last on top. */
@@ -316,7 +329,8 @@ function Chats({ client, all, archive, route, onDo, start }: { /** First in its 
   const mine = only === "" ? every : every.filter((c) => c.chat.projectId === only);
   const markOf = ({ chat }: Card) => wholeMark(chat, (parts?.get(chat.id) ?? []).map((p) => p.chat));
   const settled = archive ? [] : mine.filter((c) => isSettled(c.chat, markOf(c), now));
-  const active = mine.filter((c) => !settled.includes(c));
+  const rests = new Set(settled);
+  const active = mine.filter((c) => !rests.has(c));
   const over = active.filter((c) => !isBusy(c.chat) && !["ask", "busy"].includes(markOf(c)?.tone ?? ""));
   const isOpen = (c: Card) => route.page === "chat" && route.threadId === c.chat.id;
   const first = firstChats(active.map((c) => c.chat), parts, FEW_CHATS * (1 + 2 * more));
@@ -402,32 +416,36 @@ function Group({ id, name, count, title, children }: { id: string; name: string;
 
 function Settled({ of, route, onDo }: { of: readonly Card[]; route: Route; onDo: (d: Doing) => void }) {
   const now = useContext(Now);
-  const [all, setAll] = useState(false);
-  const shown = of.filter((c, i) => all || i < FEW_SETTLED || (route.page === "chat" && route.threadId === c.chat.id));
+  const [most, setMost] = useState(FEW_SETTLED);
+  const shown = of.filter((c, i) => i < most || (route.page === "chat" && route.threadId === c.chat.id));
   return (
     <>
       <ul className="flex flex-col gap-px">
-        {shown.map(({ chat, repo }) => {
-          const open = route.page === "chat" && route.threadId === chat.id;
-          return (
-            <li key={chat.id} data-id={chat.id} className={`${ROW} pr-1 ${open ? OPEN : ""}`}>
-              <ChatLink chat={chat} title={`${chat.title}\n${repo}`} open={open} className="flex min-h-8 min-w-0 flex-1 items-center gap-2 pl-2.5 text-sm text-quiet hover:text-ink">
-                {chat.projectId === WITHOUT_REPO ? <Icon name="comment" size={13} className="mx-px" /> : <Tile name={repo} small />}
-                <span className={`truncate ${open ? "text-ink" : ""}`}>{chat.title}</span>
-              </ChatLink>
-              <span className="shrink-0 pr-1.5 pl-2 text-xs text-quiet tabular-nums group-focus-within:hidden group-hover:hidden pointer-coarse:hidden">{shortAge(chat.updatedAt, now)}</span>
-              <span className="z-1 hidden shrink-0 group-focus-within:flex group-hover:flex pointer-coarse:flex">
-                <IconButton icon="archive" label={`Archive ${chat.title}`} title="Archive" className="size-7!" onClick={() => onDo({ what: "archive", chat })} />
-                <ChatMenu chat={chat} settled onDo={onDo} />
-              </span>
-            </li>
-          );
-        })}
+        {shown.map(({ chat, repo }) => (
+          <SettledRow key={chat.id} chat={chat} repo={repo} open={route.page === "chat" && route.threadId === chat.id} age={shortAge(chat.updatedAt, now)} onDo={onDo} />
+        ))}
       </ul>
-      {of.length > FEW_SETTLED && <More onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${of.length - FEW_SETTLED} more`}</More>}
+      <Steps count={of.length} few={FEW_SETTLED} most={most} set={setMost} />
     </>
   );
 }
+
+/** Drawn again only when something in it is another. */
+const SettledRow = memo(function SettledRow({ chat, repo, open, age, onDo }: { chat: Thread; repo: string; open: boolean; age: string; onDo: (d: Doing) => void }) {
+  return (
+    <li data-id={chat.id} className={`${ROW} pr-1 ${open ? OPEN : ""}`}>
+      <ChatLink chat={chat} title={`${chat.title}\n${repo}`} open={open} className="flex min-h-8 min-w-0 flex-1 items-center gap-2 pl-2.5 text-sm text-quiet hover:text-ink">
+        {chat.projectId === WITHOUT_REPO ? <Icon name="comment" size={13} className="mx-px" /> : <Tile name={repo} small />}
+        <span className={`truncate ${open ? "text-ink" : ""}`}>{chat.title}</span>
+      </ChatLink>
+      <span className="shrink-0 pr-1.5 pl-2 text-xs text-quiet tabular-nums group-focus-within:hidden group-hover:hidden pointer-coarse:hidden">{age}</span>
+      <span className="z-1 hidden shrink-0 group-focus-within:flex group-hover:flex pointer-coarse:flex">
+        <IconButton icon="archive" label={`Archive ${chat.title}`} title="Archive" className="size-7!" onClick={() => onDo({ what: "archive", chat })} />
+        <ChatMenu chat={chat} settled onDo={onDo} />
+      </span>
+    </li>
+  );
+});
 
 /** It reaches over the whole row; what else can be pressed lies on top. The chat is fetched as soon as the pointer rests on it. */
 function ChatLink({ chat, title, open, className, children }: { chat: Thread; title: string; open: boolean; className: string; children: ReactNode }) {
@@ -468,10 +486,11 @@ function ChatMenu({ chat, settled = false, className = "", onDo }: { chat: Threa
   );
 }
 
+/** The list is made anew with every change of a chat; its chats are not on this row. */
+const sameRepo = (a: RepoRow, b: RepoRow) => a.project === b.project && a.name === b.name && a.extra === b.extra && a.missing === b.missing && a.coming === b.coming && a.github === b.github;
 /** A press starts a chat there. */
-function Repo({ repo, route, onDo }: { repo: RepoRow; route: Route; onDo: (d: Doing) => void }) {
+const Repo = memo(function Repo({ repo, here, onDo }: { repo: RepoRow; here: boolean; onDo: (d: Doing) => void }) {
   const { project, name, extra, missing } = repo;
-  const here = route.page === "new" && (route.projectId === project.id || (repo.coming && repo.github !== null && route.projectId === notHere(repo.github)));
   return (
     <div>
       <div className={`${ROW} pr-0.5 ${here ? HERE : ""}`}>
@@ -495,7 +514,7 @@ function Repo({ repo, route, onDo }: { repo: RepoRow; route: Route; onDo: (d: Do
       )}
     </div>
   );
-}
+}, (a, b) => a.here === b.here && a.onDo === b.onDo && sameRepo(a.repo, b.repo));
 
 const Client = createContext<WsClient | null>(null);
 /** The time, for how old the chats are. */
@@ -509,17 +528,24 @@ const ListOf = createContext<ChecklistCounts | undefined>(undefined);
 /** The agents of chats in other repos. */
 const PartsOf = createContext<ReadonlyMap<string, PartChat[]> | undefined>(undefined);
 
-/** Three lines: where it is and how it goes; what it is about; its branch and which program answers. Without a repo there is only what it is about. */
+/** What stands around a chat changes with every tick and every other chat, so it is worked out here, and the card is drawn again only when its own words are others. */
 function Chat({ card: { chat, repo }, route, onDo }: { card: Card; route: Route; onDo: (d: Doing) => void }) {
   const now = useContext(Now);
-  const past = useContext(Past);
   const by = useContext(Began)?.[chat.id];
   const parts = useContext(PartsOf)?.get(chat.id) ?? [];
-  const repos = [...new Set(parts.map((p) => p.repo))];
   const ticket = useContext(TicketOf)?.[chat.id];
   const list = useContext(ListOf)?.[chat.id];
   const mark = chat.archivedAt ? null : wholeMark(chat, parts.map((p) => p.chat));
   const open = route.page === "chat" && (route.threadId === chat.id || parts.some((p) => p.chat.id === route.threadId));
+  return <ChatCard chat={chat} repo={repo} by={by} others={[...new Set(parts.map((p) => p.repo))].join("\n")} ticket={ticket} done={list?.done} total={list?.total} text={mark?.text} tone={mark?.tone} open={open} age={shortAge(chat.updatedAt, now)} onDo={onDo} />;
+}
+
+/** Three lines: where it is and how it goes; what it is about; its branch and which program answers. Without a repo there is only what it is about. */
+const ChatCard = memo(function ChatCard({ chat, repo, by, others, ticket, done, total, text, tone, open, age, onDo }: { chat: Thread; repo: string; by: string | undefined; /** Its other repos, a line each. */ others: string; ticket: string | undefined; /** Of its checklist. */ done: number | undefined; total: number | undefined; /** Its mark. */ text: string | undefined; tone: Tone | undefined; open: boolean; age: string; onDo: (d: Doing) => void }) {
+  const past = useContext(Past);
+  const repos = others === "" ? [] : others.split("\n");
+  const mark = text === undefined || tone === undefined ? null : { text, tone };
+  const list = done === undefined || total === undefined ? null : { done, total };
   const plain = chat.projectId === WITHOUT_REPO;
   const place = plain ? null : (chat.branch ?? (chat.workspaceKind === "new" ? "New branch" : "In your folder"));
   const provider = providerOf(chat.model);
@@ -566,7 +592,7 @@ function Chat({ card: { chat, repo }, route, onDo }: { card: Card; route: Route;
                 {past ? pastText(says) : says.text}
               </span>
             ) : (
-              shortAge(chat.updatedAt, now)
+              age
             )}
           </span>
         </div>
@@ -606,7 +632,7 @@ function Chat({ card: { chat, repo }, route, onDo }: { card: Card; route: Route;
       </div>
     </li>
   );
-}
+});
 
 function More({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
@@ -616,21 +642,27 @@ function More({ onClick, children }: { onClick: () => void; children: ReactNode 
   );
 }
 
+/** When all are there, back to the few. */
+function Steps({ count, few, most, set }: { count: number; few: number; most: number; set: (most: number) => void }) {
+  if (count <= few) return null;
+  const left = count - most;
+  return <More onClick={() => set(left > 0 ? most + STEP : few)}>{left <= 0 ? "Show fewer" : left <= STEP ? `Show ${left} more` : `Show ${STEP} more of ${left}`}</More>;
+}
+
 function Remote({ rows, route }: { rows: RemoteRow[]; route: Route }) {
-  const [all, setAll] = useState(false);
+  const [most, setMost] = useState(FEW_REMOTE);
   return (
     <section aria-label="On GitHub only" className="flex flex-col">
       <h2 className="px-2 pt-2 pb-1 text-xs text-quiet">On GitHub only</h2>
-      {rows.slice(0, all ? undefined : FEW_REMOTE).map((row) => (
-        <OnGitHub key={`${row.repo.host}/${row.repo.owner}/${row.repo.name}`} row={row} route={route} />
+      {rows.slice(0, most).map((row) => (
+        <OnGitHub key={`${row.repo.host}/${row.repo.owner}/${row.repo.name}`} repo={row.repo} extra={row.extra} here={route.page === "new" && route.projectId === notHere(row.repo)} />
       ))}
-      {rows.length > FEW_REMOTE && <More onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${rows.length - FEW_REMOTE} more`}</More>}
+      <Steps count={rows.length} few={FEW_REMOTE} most={most} set={setMost} />
     </section>
   );
 }
 
-function OnGitHub({ row: { repo, extra }, route }: { row: RemoteRow; route: Route }) {
-  const here = route.page === "new" && route.projectId === notHere(repo);
+const OnGitHub = memo(function OnGitHub({ repo, extra, here }: RemoteRow & { here: boolean }) {
   const kind = repo.archived ? "Archived" : repo.fork ? "Fork" : null;
   return (
     <Link href={newChatHref(notHere(repo))} title={`${repo.owner}/${repo.name}`} aria-label={`New chat in ${repo.name}${extra ? `, ${extra}` : ""}, on GitHub`} aria-current={here ? "page" : undefined} className={`flex min-h-7 items-center gap-2 rounded-md px-2 text-sm hover:bg-hover pointer-coarse:min-h-10 ${here ? HERE : ""}`}>
@@ -638,7 +670,7 @@ function OnGitHub({ row: { repo, extra }, route }: { row: RemoteRow; route: Rout
       {(extra || kind) && <Extra>{[extra, kind].filter(Boolean).join(" · ")}</Extra>}
     </Link>
   );
-}
+});
 
 function SearchHits({ client, query, hits, route, onDo }: { client: WsClient; query: string; hits: Hits; route: Route; onDo: (d: Doing) => void }) {
   const [many, setMany] = useState(1);
@@ -669,7 +701,7 @@ function SearchHits({ client, query, hits, route, onDo }: { client: WsClient; qu
       {hits.remote.length > 0 && (
         <div>
           {hits.remote.slice(0, most).map((row) => (
-            <OnGitHub key={`${row.repo.host}/${row.repo.owner}/${row.repo.name}`} row={row} route={route} />
+            <OnGitHub key={`${row.repo.host}/${row.repo.owner}/${row.repo.name}`} repo={row.repo} extra={row.extra} here={route.page === "new" && route.projectId === notHere(row.repo)} />
           ))}
         </div>
       )}

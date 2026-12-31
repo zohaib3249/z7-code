@@ -12,6 +12,7 @@ import { useProviders } from "../ui/ModelPicker.tsx";
 import { Mark } from "../ui/Mark.tsx";
 import { useAction, useAnswer, useNow, useShell } from "../ui/hooks.ts";
 import { CheckRow, NumberRow, Row, Section, useSave } from "../ui/settings/bits.tsx";
+import { SettingsBones } from "../ui/PageBones.tsx";
 import { SettingsFrame } from "../ui/settings/Frame.tsx";
 
 const WARN_BEFORE = 5;
@@ -33,19 +34,18 @@ export function Limits({ client }: { client: WsClient }) {
 
   if (!saved.data || !view.data) {
     const error = saved.error ?? view.error;
+    if (!error) return <SettingsBones page="limits" />;
     return (
-      <Blank title={error ? "Limits could not be loaded" : "Loading…"}>
+      <Blank title="Limits could not be loaded">
         <ErrorText>{error}</ErrorText>
-        {error && (
-          <Button
-            onClick={() => {
-              saved.refresh();
-              view.refresh();
-            }}
-          >
-            Try again
-          </Button>
-        )}
+        <Button
+          onClick={() => {
+            saved.refresh();
+            view.refresh();
+          }}
+        >
+          Try again
+        </Button>
       </Blank>
     );
   }

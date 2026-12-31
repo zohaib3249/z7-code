@@ -159,7 +159,7 @@ describe("servers", () => {
     assert.deepEqual([r.servers[0]!.code, r.servers[0]!.text.split("\n").sort().join("")], [4, "errout"]);
     assert.match(r.servers[1]!.problem!, /takes no ssh connections/);
     servers.run({ ids: [id], command: "echo --password=hunter22" });
-    await until(() => servers.commands.past(null, "").length >= 3);
+    await until(() => servers.commands.past(null, "").past.length >= 3);
     assert.ok(!JSON.stringify(servers.commands.past(null, "")).includes("hunter22"));
     assert.throws(() => servers.commands.keep({ id: null, name: "", command: "x --password=hunter22", servers: null }), /{{password}}/);
     servers.commands.keep({ id: null, name: "Restart", command: "restart {{service}}", servers: [two.id] });
@@ -187,7 +187,7 @@ describe("servers", () => {
     for (const bad of ["-x", "a;reboot", "$(x)", "a b"]) await assert.rejects(servers.operate(id, { kind: "service", id: bad }, "stop", null), /can't be found/);
     await assert.rejects(servers.operate(id, { kind: "process", pid: 1, seconds: null, name: "init" }, "end", null), /can't be changed/);
     assert.ok(!JSON.stringify([servers.commands.past(null, ""), servers.list()]).includes(linux.password));
-    assert.equal(servers.commands.past(`server:${id}`, "Stop nginx").length, 1);
+    assert.equal(servers.commands.past(`server:${id}`, "Stop nginx").past.length, 1);
     await servers.disconnect(id);
     await servers.connect(id);
     assert.deepEqual(await servers.operate(id, nginx, "stop", null), { asks: "password" });

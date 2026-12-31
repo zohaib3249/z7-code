@@ -15,12 +15,6 @@ export const WHEN: Record<MemoryPriority, string> = {
   needed: "Agents find this when a message or a task is about it.",
 };
 
-/** Every word is somewhere in it. */
-export function factFits(f: Pick<MemoryFact, "topic" | "text">, typed: string): boolean {
-  const all = `${f.topic} ${f.text}`.toLowerCase();
-  return typed.toLowerCase().split(/\s+/).every((w) => all.includes(w));
-}
-
 /** A decision as something to remember: what was open becomes what it is about. */
 export function fromDecision(question: string, answer: string): { topic: string; text: string } {
   const topic = question.replace(/\?+\s*$/, "").trim();

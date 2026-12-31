@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FeedMark, FeedRow } from "../../../shared/protocol.ts";
 import { dayText } from "../logic/day.ts";
 import { allRows, needCount } from "../logic/automations.ts";
-import { afterRow, countOf, FIRST_SHOWS, groupsOf, inboxHref, isTree, placeIn, readInbox, type Show, SHOW_NAME, SHOWS } from "../logic/feed.ts";
+import { afterRow, countOf, drawn, FIRST_SHOWS, groupsOf, inboxHref, isTree, placeIn, readInbox, type Show, SHOW_NAME, SHOWS } from "../logic/feed.ts";
 import { waited } from "../logic/inbox.ts";
 import type { ChatDraft } from "../logic/newChat.ts";
 import { toReview } from "../logic/reviews.ts";
@@ -29,6 +29,9 @@ const NOTHING: Record<Show, [string, string]> = {
   archived: ["Nothing is archived", "What you archive waits here. It goes back to the list by itself when something new happens."],
 };
 
+/** Rows of a group, with each press. */
+const STEP = 50;
+
 /** The four first, then the one from the menu. */
 const place = (s: Show) => (FIRST_SHOWS.includes(s) ? FIRST_SHOWS.indexOf(s) : FIRST_SHOWS.length);
 
@@ -43,6 +46,8 @@ export function Inbox({ client, rest, draftOf }: { client: WsClient; rest: strin
   const look = useAction({ again: true });
   const [undo, setUndo] = useState<string[] | null>(null);
   const [older, setOlder] = useState(false);
+  /** How many rows are drawn, by list and group. */
+  const [most, setMost] = useState<Readonly<Record<string, number>>>({});
   const rows = feed.data?.rows ?? [];
   const { show, picked } = readInbox(rest, query, (key) => rows.some((r) => r.key === key));
   const inTree = isTree(show);
@@ -111,6 +116,8 @@ export function Inbox({ client, rest, draftOf }: { client: WsClient; rest: strin
           {groups.map((g) => {
             const folds = g.id === "older" && show === "all" && groups.length > 1;
             const keys = g.rows.map((r) => r.key);
+            const at = `${show} ${g.id}`;
+            const lines = drawn(g.rows, most[at] ?? STEP, row?.key ?? null);
             return (
               <section key={g.id} aria-label={g.name} className="flex flex-col">
                 <div className="group/head sticky top-0 z-[1] flex min-h-9 items-center gap-2 bg-page px-3 pt-2 text-xs font-medium text-quiet">
@@ -131,10 +138,15 @@ export function Inbox({ client, rest, draftOf }: { client: WsClient; rest: strin
                 </div>
                 {(!folds || older) && (
                   <ul className="flex flex-col gap-0.5">
-                    {g.rows.map((r) => (
+                    {lines.map((r) => (
                       <Line key={r.key} r={r} on={r === row} href={inboxHref(placeIn(r), show)} now={now} connected={connected} archive={() => archive([r.key])} back={() => void mark([r.key], "back")} />
                     ))}
                   </ul>
+                )}
+                {(!folds || older) && lines.length < g.rows.length && (
+                  <Button look="quiet" className="self-start" onClick={() => setMost({ ...most, [at]: lines.length + STEP })}>
+                    Show more ({g.rows.length - lines.length} left)
+                  </Button>
                 )}
               </section>
             );

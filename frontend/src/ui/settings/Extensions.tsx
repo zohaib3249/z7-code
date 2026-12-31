@@ -5,8 +5,9 @@ import type { WsClient } from "../../rpc/socket.ts";
 import { Button, ErrorText, TextField } from "../bits.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { useAction, useAnswer } from "../hooks.ts";
+import { useSearched } from "../long.tsx";
 import { Select } from "../Select.tsx";
-import { Row, Section } from "./bits.tsx";
+import { PartRow, Row, Section } from "./bits.tsx";
 
 const KINDS: Record<ExtensionKind, { name: string; find: string }> = {
   themes: { name: "Colours", find: "Search colours, like Dracula" },
@@ -23,6 +24,7 @@ export function ExtensionsSection({ client }: { client: WsClient }) {
   const { data, error } = useAnswer(client, "extensions.list", {}, ["extensions"]);
   const [removing, setRemoving] = useState<ExtensionRow | null>(null);
   const use = useAction({ again: true });
+  const list = useSearched(data?.extensions ?? [], (e) => `${e.title} ${e.id} ${e.languages.join(" ")}`, "Search what you added");
   if (error) return <ErrorText>{error}</ErrorText>;
   const looks = (of: (e: ExtensionRow) => { id: string; title: string }[]) => (data?.extensions ?? []).flatMap(of);
   const pick = (patch: Partial<ExtensionUse>) => void use.run(() => client.request("extensions.use", patch));
@@ -45,13 +47,16 @@ export function ExtensionsSection({ client }: { client: WsClient }) {
       )}
       {data && data.extensions.length > 0 && (
         <Section title="Added">
-          {data.extensions.map((e) => (
+          <PartRow>{list.find}</PartRow>
+          {list.shown.map((e) => (
             <Row key={e.id} title={e.title} about={`${has(e)} · ${sizeText(e.sizeBytes)}${e.leftOut ? " · its program is left out" : ""}`}>
               <Button look="quiet" aria-label={`Remove ${e.title}`} onClick={() => setRemoving(e)}>
                 Remove
               </Button>
             </Row>
           ))}
+          {list.found.length === 0 && <Row title="Nothing has these words" />}
+          <PartRow>{list.more}</PartRow>
         </Section>
       )}
       <Find client={client} list={data} />

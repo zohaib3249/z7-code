@@ -1,6 +1,7 @@
 import { madeBy } from "./artifacts.ts";
 import { untilText } from "./claudeSessions.ts";
 import { type JobCard, jobCard, jobOf } from "./checked.ts";
+import { isWhole } from "./loaded.ts";
 import { type Letter, lettersOf } from "./letters.ts";
 import { usedText } from "./tokens.ts";
 import { temporary } from "./tools.ts";
@@ -67,7 +68,7 @@ export type TimelineRow =
   /** Brainstorm or Detail, once the chat went on in another way. */
   | { kind: "part"; key: string; mode: ChatMode; about: string; rows: TimelineRow[] }
   /** What one answer changed in the files. */
-  | { kind: "changes"; key: string; run: Run; files: Checkpoint["files"]; /** At the end of the job: what was tested, and what was not. */ card: JobCard | null }
+  | { kind: "changes"; key: string; run: Run; files: Checkpoint["files"]; /** At the end of the job: what was tested, and what was not. `coming` = its steps are not all here yet. */ card: JobCard | "coming" | null }
   /** Up to here it was written somewhere else. */
   | { kind: "until"; key: string; text: string }
   /** Under an answer that ended: its tokens, and what it said, to copy. */
@@ -88,9 +89,14 @@ const STARTED_BY_US: Partial<Record<Run["source"], string>> = {
   delegated_result: "From the chat in the other repo",
 };
 
-/** Everything in a chat, in reading order. Messages that wait are not in it: they stand above the message box. */
-export function timeline(items: readonly Item[], runs: readonly Run[], checkpoints: readonly Checkpoint[] = [], letters: ReadonlyMap<string, Letter> = lettersOf(items)): TimelineRow[] {
+/** By the first step of a job. While an answer is written the jobs before it stay as they are, and reading what all their tests said takes long. */
+const cards = new WeakMap<Item, { items: readonly Item[]; files: Checkpoint["files"]; card: JobCard | null }>();
+const isSame = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/** Everything in a chat, in reading order. Messages that wait are not in it: they stand above the message box. `whole` = from this position on no step is missing. */
+export function timeline(items: readonly Item[], runs: readonly Run[], checkpoints: readonly Checkpoint[] = [], letters: ReadonlyMap<string, Letter> = lettersOf(items), whole = 0): TimelineRow[] {
   const byId = new Map(runs.map((r) => [r.id, r]));
+  const filesBy = new Map(checkpoints.filter((c) => c.kind === "after").toReversed().map((c) => [c.runId, c.files]));
   const asked = new Map<string, Asked>();
   const below = new Map<string, Step[]>();
   const lastSteps = new Map<string | null, string>();
@@ -108,8 +114,13 @@ export function timeline(items: readonly Item[], runs: readonly Run[], checkpoin
   for (const i of items) {
     if (QUESTIONS.has((i.payload as Partial<ToolPayload> | null)?.tool ?? "")) continue;
     if (i.parentItemId === null || i.parentItemId === undefined || letters.has(i.id)) top.push(i);
-    else if (i.type !== "approval_request") below.set(i.parentItemId, [...(below.get(i.parentItemId) ?? []), stepOf(i)]);
+    else if (i.type !== "approval_request") {
+      const steps = below.get(i.parentItemId);
+      if (steps) steps.push(stepOf(i));
+      else below.set(i.parentItemId, [stepOf(i)]);
+    }
   }
+  let itemsBy: Map<string | null, Item[]> | undefined;
   let rows: TimelineRow[] = [];
   let parts: { from: number; run: Run }[] = [];
   const work = (item: Item) => {
@@ -165,7 +176,7 @@ export function timeline(items: readonly Item[], runs: readonly Run[], checkpoin
       // What came of them stands in Decisions and Plan; what Investigate found stands only here.
       const isPast = (mode === "brainstorm" || mode === "plan") && later.some((m) => m !== mode);
       if (!isPast) return out.push(...own);
-      if (i === 0 && own[0]?.kind === "user") out.push(own.shift()!);
+      if (i === 0 && whole === 0 && own[0]?.kind === "user") out.push(own.shift()!);
       const last = out.at(-1);
       if (last?.kind === "part" && last.mode === mode) last.rows.push(...own);
       else out.push({ kind: "part", key: `${run.id}:part`, mode: mode!, about: "", rows: own });
@@ -279,20 +290,34 @@ export function timeline(items: readonly Item[], runs: readonly Run[], checkpoin
   }
 
   function filesOf(run: Run): Checkpoint["files"] {
-    return checkpoints.find((c) => c.runId === run.id && c.kind === "after")?.files ?? [];
+    return filesBy.get(run.id) ?? [];
   }
   /** Only under the last change of a job that is over, and only when all of it is loaded: else a test could be missed. */
-  function cardOf(run: Run): JobCard | null {
+  function cardOf(run: Run): JobCard | "coming" | null {
     const job = jobOf(runs, run);
     if (job.some((r) => isActive(r) || r.undoneAt) || job.findLast((r) => filesOf(r).length > 0) !== run) return null;
-    if (!items.some((i) => i.type === "user_message" && i.runId === job[0]!.id)) return null;
-    const ids = new Set(job.map((r) => r.id));
+    if (!isWhole({ items, runs, whole }, job[0]!)) return "coming";
+    if (!itemsBy) {
+      itemsBy = new Map();
+      for (const i of items) {
+        const of = itemsBy.get(i.runId);
+        if (of) of.push(i);
+        else itemsBy.set(i.runId, [i]);
+      }
+    }
+    const own = job.flatMap((r) => itemsBy!.get(r.id) ?? []);
+    if (!own.some((i) => i.type === "user_message" && i.runId === job[0]!.id)) return null;
+    const files = job.flatMap(filesOf);
+    const known = cards.get(own[0]!);
+    if (known && isSame(known.items, own) && isSame(known.files, files)) return known.card;
     const all = new Map<string, Checkpoint["files"][number]>();
-    for (const f of job.flatMap(filesOf)) {
+    for (const f of files) {
       const before = all.get(f.path);
       all.set(f.path, before ? { ...f, additions: before.additions + f.additions, deletions: before.deletions + f.deletions } : f);
     }
-    return jobCard(items.filter((i) => i.runId !== null && ids.has(i.runId)), [...all.values()]);
+    const card = jobCard(own, [...all.values()]);
+    cards.set(own[0]!, { items: own, files, card });
+    return card;
   }
 
   function endOf(run: Run): void {

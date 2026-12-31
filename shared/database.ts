@@ -211,7 +211,8 @@ export type DbTask =
   | { do: "session.stop"; id: string; /** False = only its statement. */ whole: boolean };
 
 export interface DbSaved { id: string; name: string; /** What it is for, "" = nothing written. */ about: string; sql: string; connectionId: string | null; database: string | null; at: string }
-export interface DbPast { id: string; sql: string; connectionId: string; database: string | null; at: string; ms: number; ok: boolean; rows: number | null }
+/** `cut` = there is more of `sql`. */
+export interface DbPast { id: string; sql: string; cut: boolean; connectionId: string; database: string | null; at: string; ms: number; ok: boolean; rows: number | null }
 
 export interface KubeTarget { kind: "service" | "deployment" | "statefulset" | "pod"; name: string; containers: string[]; ports: number[]; ready: boolean }
 /** Only names and where they come from, never the values. */
@@ -297,7 +298,9 @@ export interface DatabaseMethods {
   /** `about` left out = as it was. */
   "db.keep": { params: { id: string | null; name: string; about?: string; sql: string; connectionId: string | null; database: string | null }; result: DbSaved };
   "db.forget": { params: { id: string }; result: Record<string, never> };
-  "db.past": { params: { id: string | null; text: string }; result: { past: DbPast[] } };
+  /** The newest first; `before` = the id of the last one of the page before. */
+  "db.past": { params: { id: string | null; text: string; before?: string | null }; result: { past: DbPast[]; more: boolean } };
+  "db.pastSql": { params: { id: string }; result: { sql: string } };
 
   /**
    * Claude writes or explains SQL from names and types. Only where the user said yes (`db.claudeMay`) it also runs statements

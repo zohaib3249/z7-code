@@ -1,4 +1,4 @@
-import type { ArtifactFile, ArtifactKind, ArtifactRow } from "../../../shared/protocol.ts";
+import type { ArtifactFile, ArtifactKind, ArtifactMore, ArtifactRow } from "../../../shared/protocol.ts";
 import { HREF } from "./route.ts";
 
 export const KIND: Record<ArtifactKind, { words: string; many: string; ending: string }> = {
@@ -47,6 +47,23 @@ export function madeBy(tool: string, input: Record<string, unknown>, output: str
   // What the tool said, never what stands in the artifact.
   const id = known ?? ID.exec(output ?? "")?.[0] ?? null;
   return id === null && status === "completed" ? null : { id, title };
+}
+
+// ---------- while it is written ----------
+
+export interface Grown {
+  turn: number;
+  text: string;
+}
+export const grown = (have: Grown, { turn, from, text }: ArtifactMore): Grown => ({ turn, text: from === 0 ? text : have.text.slice(0, from) + text });
+
+/** The end of a long Markdown text, from the start of a paragraph on. A code block that began before goes on as one. */
+export function lastPart(text: string, most: number): string {
+  if (text.length <= most) return text;
+  const gap = text.indexOf("\n\n", text.length - most);
+  const at = gap === -1 ? text.length - most : gap + 2;
+  const inCode = (text.slice(0, at).match(/^```/gm)?.length ?? 0) % 2 === 1;
+  return `${inCode ? "```\n" : ""}${text.slice(at)}`;
 }
 
 // ---------- tables ----------

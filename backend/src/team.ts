@@ -38,6 +38,7 @@ import { WORKFLOWS_LINE } from "./workflows/tool.ts";
 import { SERVERS_LINE } from "./servers/tool.ts";
 import { LATER_LINE } from "./later/tool.ts";
 import { AppError } from "./lib/errors.ts";
+import { readOnce } from "./lib/once.ts";
 import { MemorySecrets, type Secrets } from "./lib/keychain.ts";
 import { recentNotices } from "./notices/notices.ts";
 import type { Notice } from "./notices/types.ts";
@@ -353,10 +354,10 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
     },
     skillFiles,
     repoMap,
-    mapView: () => mapView({ map: repoMap, teamRepo: settings.get().teamRepo, agents, skillFiles, folderOf: (repo) => otherRepos.folderOf(repo), projects: store.listProjects() }),
+    mapView: () => readOnce(() => mapView({ map: repoMap, teamRepo: settings.get().teamRepo, agents, skillFiles, folderOf: (repo) => otherRepos.folderOf(repo), projects: store.listProjects() })),
     folderOf: (repo) => otherRepos.folderOf(repo),
     beside: () => otherRepos.beside(),
-    given: (threadId) => {
+    given: (threadId) => readOnce(() => {
       const thread = store.getThread(threadId);
       if (!thread) throw new AppError("not_found", "This chat is not there any more.");
       if (thread.projectId === WITHOUT_REPO) {
@@ -367,8 +368,8 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         return known;
       }
       return given(thread.projectId, agentOf(thread.projectId, thread.agentSnapshot));
-    },
-    givenFor: (projectId, agent) => given(projectId, agentOf(projectId, agent === null || agent === LEAD ? null : agents.snapshot(projectId, agent))),
+    }),
+    givenFor: (projectId, agent) => readOnce(() => given(projectId, agentOf(projectId, agent === null || agent === LEAD ? null : agents.snapshot(projectId, agent)))),
     touches: (projectId, files) => touchesOf(repoMap.of(projectId).neighbours, files),
     pageTitle: (projectId, path) => pageTitle(places, projectId, path),
     notices: () => recentNotices(db),
@@ -410,7 +411,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       const { agent, ...skills } = me.skillsFor({ ...chat, model, mode: null, agentType: name, agentSnapshot: { ...one, helpers: [], alone: true } });
       return { main, helper, skills: { ...skills, agent: { ...agent!, helpers: [] }, instructions: `${skills.instructions}\n\n${STARTED_TEXT}` } };
     },
-    skillsFor: (chat) => {
+    skillsFor: (chat) => readOnce(() => {
       const opens = opensIn(chat);
       const thread: Thread = opens ? { ...chat, interactionMode: "default" } : chat;
       notes.newMessage(thread.id, thread.claudeSessionId);
@@ -511,7 +512,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         ...(noRepo ? { noRepo } : {}),
         ...(opens ? { opens } : {}),
       };
-    },
+    }),
     rulesGiven: (callId) => notes.handed(callId),
     skillsNamed: (threadId, text, open) => notes.named(threadId, text, open),
     skillsUnread: (threadId) => notes.unread(threadId),

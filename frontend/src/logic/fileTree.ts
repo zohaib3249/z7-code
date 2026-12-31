@@ -6,7 +6,7 @@ interface Node<F> {
   folders: Map<string, Node<F>>;
   files: F[];
 }
-const byName = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true, sensitivity: "base" });
+const byName = new Intl.Collator("en", { numeric: true, sensitivity: "base" }).compare;
 const nameIn = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 /** `root` = the folder all of them lie in, which is not named again. */

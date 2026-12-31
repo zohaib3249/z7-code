@@ -2,17 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Cluster, ClusterOverview, ClusterRow, Tone } from "../../../../shared/servers.ts";
 import { clusterPlace } from "../../../../shared/servers.ts";
 import { GROUPS, kindName, typeName } from "../../logic/servers/kinds.ts";
-import { agoText, clusterHref, coresText, memoryText, readTabs, readThing, rowsShown, thingText, withoutTab, withTab, type ClusterTab } from "../../logic/servers/view.ts";
+import { agoText, clusterHref, coresText, memoryText, natural, readTabs, readThing, rowsShown, thingText, withoutTab, withTab, type ClusterTab } from "../../logic/servers/view.ts";
 import type { WsClient } from "../../rpc/socket.ts";
-import { Blank, Button, ErrorText, Exact, IconButton, Link, Menu } from "../bits.tsx";
+import { Blank, Bones, Button, ErrorText, Exact, IconButton, Link, Menu } from "../bits.tsx";
 import { Divider, useSize } from "../Divider.tsx";
 import { goTo, useAnswer, useNow, useQuery } from "../hooks.ts";
+import { later } from "../later.tsx";
 import { Select } from "../Select.tsx";
 import { AgentsButton } from "./Agents.tsx";
-import { ClusterDetails } from "./ClusterDetails.tsx";
 import { Bar, Dot, Find, Freshness, OpenPorts, SMALL, State, Table, useLive, type Column, type Say, type Sort } from "./parts.tsx";
 import { ShellPanel, useShells } from "./Shells.tsx";
 
+/** It shows texts in the editor, which is by far the biggest part of the app. */
+const ClusterDetails = later(() => import("./ClusterDetails.tsx").then((m) => m.ClusterDetails));
 const TABS = "z7:servers:tabs";
 /** What is open of all clusters, kept in this browser. */
 export function useClusterTabs() {
@@ -169,12 +171,11 @@ function Namespaces({ client, context, onOpen }: { client: WsClient; context: st
         <Find label="Search a namespace" value={find} onChange={setFind} className="flex-1" />
         <Button className={SMALL} onClick={() => onOpen(null)}>All namespaces together</Button>
       </Bar>
-      {!data ? <p className="p-4 text-sm text-quiet">Loading…</p> : <Table label="Namespaces" rows={all} keyOf={nsKey} columns={[{ id: "name", head: "Namespace", width: "1fr", cell: (n) => n }]} onOpen={onOpen} empty={find ? "No namespace has this in its name." : "You may not see any namespace here. Ask who runs the cluster, or open all together."} />}
+      {!data ? <Bones className="p-4" /> : <Table label="Namespaces" rows={all} keyOf={nsKey} columns={[{ id: "name", head: "Namespace", width: "1fr", cell: (n) => n }]} onOpen={onOpen} empty={find ? "No namespace has this in its name." : "You may not see any namespace here. Ask who runs the cluster, or open all together."} />}
     </>
   );
 }
 
-const nat = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true });
 const WIDE: Record<string, string> = { "What happened": "minmax(0,2fr)", About: "minmax(0,1fr)", Image: "minmax(0,1fr)", Hosts: "minmax(0,1fr)", Node: "minmax(0,1fr)", Address: "minmax(0,1fr)" };
 function Rows({ client, context, namespace, kind, open, paused, onPause, onOpen, onShell }: { client: WsClient; context: string; namespace: string | null; kind: string; open: string | null; paused: boolean; onPause: (p: boolean) => void; onOpen: (r: ClusterRow) => void; onShell?: (r: ClusterRow) => void }) {
   const [many, setMany] = useState(false);
@@ -188,13 +189,13 @@ function Rows({ client, context, namespace, kind, open, paused, onPause, onOpen,
   const [node, setNode] = useState("");
   const [sort, setSort] = useState<Sort>({ by: events ? "age" : "name", down: false });
   const states = useMemo(() => [...new Set((data?.rows ?? []).map((r) => r.state))].filter(Boolean).sort(), [data]);
-  const nodes = useMemo(() => [...new Set((data?.rows ?? []).flatMap((r) => r.node ?? []))].sort(nat), [data]);
+  const nodes = useMemo(() => [...new Set((data?.rows ?? []).flatMap((r) => r.node ?? []))].sort(natural), [data]);
   const rows = useMemo(() => {
     const found = rowsShown(data?.rows ?? [], { find, state, node });
     const cell = data?.heads.indexOf(sort.by) ?? -1;
     const sign = sort.down ? -1 : 1;
-    const by = (a: ClusterRow, b: ClusterRow) => (cell >= 0 ? nat(a.cells[cell] ?? "", b.cells[cell] ?? "") : sort.by === "namespace" ? nat(a.namespace ?? "", b.namespace ?? "") : sort.by === "state" ? nat(a.state, b.state) : sort.by === "cpu" ? (a.cpu ?? -1) - (b.cpu ?? -1) : sort.by === "memory" ? (a.memory ?? -1) - (b.memory ?? -1) : sort.by === "age" ? nat(b.at ?? "", a.at ?? "") : nat(a.name, b.name));
-    return found.sort((a, b) => sign * by(a, b) || nat(a.name, b.name));
+    const by = (a: ClusterRow, b: ClusterRow) => (cell >= 0 ? natural(a.cells[cell] ?? "", b.cells[cell] ?? "") : sort.by === "namespace" ? natural(a.namespace ?? "", b.namespace ?? "") : sort.by === "state" ? natural(a.state, b.state) : sort.by === "cpu" ? (a.cpu ?? -1) - (b.cpu ?? -1) : sort.by === "memory" ? (a.memory ?? -1) - (b.memory ?? -1) : sort.by === "age" ? natural(b.at ?? "", a.at ?? "") : natural(a.name, b.name));
+    return found.sort((a, b) => sign * by(a, b) || natural(a.name, b.name));
   }, [data, find, state, node, sort]);
   const columns = useMemo((): Column<ClusterRow>[] => {
     const anyState = states.length > 0;
@@ -222,7 +223,7 @@ function Rows({ client, context, namespace, kind, open, paused, onPause, onOpen,
       </Bar>
       {live.error && <div className="border-b border-line px-3 py-2"><ErrorText>{live.error}</ErrorText></div>}
       {data?.cut && <p className="border-b border-line px-3 py-1.5 text-sm text-ask">Only the first {data.rows.length} are shown. Open one namespace to see the others.</p>}
-      {!data ? <p className="p-4 text-sm text-quiet">Loading…</p> : (
+      {!data ? <Bones className="p-4" /> : (
         <Table label={kindName(kind)} rows={rows} keyOf={keyOf} columns={columns} sort={sort} onSort={setSort} open={open} onOpen={onOpen} {...(onShell && { menu: (r: ClusterRow) => <IconButton icon="terminal" label={`Shell in ${r.name}`} onClick={() => onShell(r)} className="size-7!" /> })} empty={data.rows.length === 0 ? `No ${kindName(kind).toLowerCase()} ${namespace === null ? "in this cluster" : `in ${namespace}`}.` : "Nothing fits."} />
       )}
     </>
@@ -241,7 +242,7 @@ function Health({ client, context, namespace, paused, onPause, onOpen, onKind }:
         <Freshness at={live.at} busy={live.busy} paused={paused} onPause={onPause} onRefresh={live.refresh} />
       </Bar>
       {live.error && <div className="border-b border-line px-3 py-2"><ErrorText>{live.error}</ErrorText></div>}
-      {!data ? <p className="p-4 text-sm text-quiet">Loading…</p> : <HealthBody of={data} now={now} onOpen={onOpen} onKind={onKind} all={namespace === null} />}
+      {!data ? <Bones className="p-4" /> : <HealthBody of={data} now={now} onOpen={onOpen} onKind={onKind} all={namespace === null} />}
     </>
   );
 }

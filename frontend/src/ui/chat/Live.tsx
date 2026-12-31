@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ThreadData } from "../../rpc/threadStore.ts";
 import type { Run } from "../../../../shared/protocol.ts";
+import { isWhole } from "../../logic/loaded.ts";
 import { liveOf, ranText, thinkingWord } from "../../logic/live.ts";
 import { useNow } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
@@ -11,6 +12,8 @@ const AT_FIRST = 4;
 /** Under a chat that is at work: what is done right now, for how long, and which agents are at it. `words` = said in place of what it does. */
 export function Live({ data, run, who, words, open }: { data: ThreadData; run: Run; who: string; words: string | null; open: (agent: string) => void }) {
   const live = useMemo(() => liveOf(data.items, run, data.thread.waitsFor, data.thread.worktreePath), [data.items, run, data.thread.waitsFor, data.thread.worktreePath]);
+  /** Of an answer that is not all here yet the number would be too low. */
+  const allHere = useMemo(() => isWhole(data, run), [data, run]);
   const [all, setAll] = useState(false);
   const now = useNow(1_000);
   const shown = all ? live.agents : live.agents.slice(-AT_FIRST);
@@ -32,7 +35,7 @@ export function Live({ data, run, who, words, open }: { data: ThreadData; run: R
         </div>
         <div aria-hidden className="shrink-0 text-right">
           <p className="font-medium tabular-nums">{ran(live.since)}</p>
-          {live.steps > 0 && <p className="text-xs text-quiet tabular-nums">{live.steps === 1 ? "1 step" : `${live.steps} steps`}</p>}
+          {live.steps > 0 && allHere && <p className="text-xs text-quiet tabular-nums">{live.steps === 1 ? "1 step" : `${live.steps} steps`}</p>}
         </div>
       </div>
       {live.agents.length > 0 && (

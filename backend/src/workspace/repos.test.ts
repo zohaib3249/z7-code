@@ -7,6 +7,7 @@ import { AppError } from "../lib/errors.ts";
 import { newStore } from "../test/fixtures.ts";
 import { tempHome } from "../test/tempHome.ts";
 import { createTeam } from "../team.ts";
+import { plainRemotes } from "./repos.ts";
 import { createWork } from "./work.ts";
 
 function setup(t: TestContext) {
@@ -117,4 +118,12 @@ test("a new remote is seen without a restart", async (t) => {
   await new Promise((r) => setTimeout(r, 5));
   execFileSync("git", ["-C", path, "remote", "add", "origin", "git@github.com:acme/web.git"]);
   assert.equal((await repos.list()).local[0]!.github?.owner, "acme");
+});
+
+test("where a repo is on GitHub is read from its settings of git; what only git itself understands is left to it", () => {
+  const origin = '[core]\n\tbare = false\n[remote "origin"]\n\turl = git@github.com:me/shop.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch "main"]\n\tremote = origin\n';
+  assert.deepEqual(plainRemotes(origin), [{ origin: true, url: "git@github.com:me/shop.git" }]);
+  assert.deepEqual(plainRemotes(`${origin}[remote "fork"]\r\n  URL=https://github.com/you/shop\r\n`)?.map((r) => [r.origin, r.url]), [[true, "git@github.com:me/shop.git"], [false, "https://github.com/you/shop"]]);
+  assert.deepEqual(plainRemotes("[core]\n\turl = nothing\n"), []);
+  for (const odd of [null, `${origin}[include]\n\tpath = more\n`, `[includeIf "gitdir:~/x/"]\n\tpath = more\n${origin}`, '[remote "origin"]\n\turl = "git@github.com:me/shop.git"\n', '[remote "origin"]\n\turl = git@github.com:me/shop.git # mine\n', '[remote "origin"] url = x\n', '[remote.origin]\n\turl = x\n']) assert.equal(plainRemotes(odd), null, String(odd));
 });

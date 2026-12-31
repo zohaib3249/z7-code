@@ -115,6 +115,7 @@ export function registerAutomationMethods(registry: MethodRegistry, p: Automatio
     return p.pages.connected();
   });
   registry.register("automations.refresh", async () => {
+    p.reviews.lookAgain();
     await p.engine.look();
     return p.pages.connected(true);
   });

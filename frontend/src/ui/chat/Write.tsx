@@ -6,7 +6,7 @@ import { SHORTEN } from "../../../../shared/context.ts";
 import { openQuestion } from "../../../../shared/openQuestion.ts";
 import { WITHOUT_REPO } from "../../../../shared/withoutRepo.ts";
 import { planOf } from "../../../../shared/plan.ts";
-import type { AgentSnapshot, Allowance, ChatMode, HelperPayload, LineComment, PluginCommand, PluginRow, Run, When } from "../../../../shared/protocol.ts";
+import type { Allowance, ChatMode, HelperPayload, LineComment, PluginCommand, PluginRow, Run, When } from "../../../../shared/protocol.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
 import { onlyClaude, programOf } from "../../logic/models.ts";
 import { type Doing, heldText } from "../../logic/limits.ts";
@@ -76,11 +76,11 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
   const ofPlugins = (plugins ?? []).flatMap((plugin) => plugin.commands.filter((c) => !taken.has(c.name)).map((command) => ({ plugin, command })));
   // What is written while Claude itself asks is the answer.
   const question = openQuestion(items);
-  /** How often the chat has the message that is written. The page may have been closed before it heard that it arrived. */
-  const like = items.filter((i) => i.type === "user_message" && i.text === s.text && ((i.payload as { attachments?: unknown[] } | null)?.attachments?.length ?? 0) === s.files.length).length;
+  /** Where the chat has the message that is written. The page may have been closed before it heard that it arrived. */
+  const like = items.filter((i) => i.type === "user_message" && i.text === s.text && ((i.payload as { attachments?: unknown[] } | null)?.attachments?.length ?? 0) === s.files.length);
   useEffect(() => {
     if (connected) draft.arrived(like);
-  }, [connected, draft, like]);
+  });
   const sendLater = (when: When) =>
     void draft.send(
       { mode: thread.mode ?? "auto", agent: thread.agentType },
@@ -102,7 +102,7 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
         await client.request("thread.send", { commandId, threadId: thread.id, text, attachments, comments: comments.map((c) => c.id), ...(question ? { picked: picksOf(question.id) } : {}) });
       },
       comments.map((c) => c.id),
-      like,
+      { ids: like.map((i) => i.id), after: items.at(-1)?.position ?? 0 },
     );
   };
   const archived = thread.archivedAt !== null;
@@ -161,7 +161,7 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
           onMode={(mode) => void set({ mode })}
           agents={pickable(agents.data)}
           agent={thread.agentType}
-          agentTitle={(thread.agentSnapshot as AgentSnapshot | null)?.title ?? who}
+          agentTitle={thread.agentSnapshot?.title ?? who}
           onAgent={(agent) => void set({ agent })}
           canSend={draft.isReady(comments.length > 0) && open}
           onSend={send}

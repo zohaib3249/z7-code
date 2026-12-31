@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ArtifactRow, ArtifactWriting } from "../../../../shared/protocol.ts";
-import { KIND, sizeText } from "../../logic/artifacts.ts";
+import { type Grown, grown, KIND, lastPart, sizeText } from "../../logic/artifacts.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
 import type { ChatView } from "../../logic/route.ts";
 import { HREF } from "../../logic/route.ts";
@@ -63,7 +63,7 @@ export function ArtifactsPanel({ client, data, connected, place, show, draft, to
       field?.setSelectionRange(field.value.length, field.value.length);
     }, 60);
   };
-  if (following) return writing?.[0] ? <Growing key={writing[0].callId} client={client} writing={writing[0]} back={() => show({ artifact: null })} /> : <Blank title="Loading…" />;
+  if (following) return writing?.[0] ? <Growing key={writing[0].callId} client={client} threadId={threadId} writing={writing[0]} back={() => show({ artifact: null })} /> : <Blank title="Loading…" />;
   if (place.artifact !== null) {
     return (
       <Viewer
@@ -153,12 +153,13 @@ const MOST = 60_000;
 const NO_FILES: never[] = [];
 
 /** It grows while Claude writes. Pages and drawings show as text until they are whole: half of a script does not run. */
-function Growing({ client, writing: w, back }: { client: WsClient; writing: ArtifactWriting; back: () => void }) {
+function Growing({ client, threadId, writing: w, back }: { client: WsClient; threadId: string; writing: ArtifactWriting; back: () => void }) {
+  const text = useGrown(client, threadId, w);
   const area = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   useLayoutEffect(() => {
     if (atEnd.current && area.current) area.current.scrollTop = area.current.scrollHeight;
-  }, [w.text]);
+  }, [text]);
   return (
     <section aria-label={w.title} className="flex min-h-0 flex-1 flex-col">
       <header className="flex min-h-11 items-center gap-2.5 border-b border-line px-3.5 py-1.5">
@@ -166,14 +167,14 @@ function Growing({ client, writing: w, back }: { client: WsClient; writing: Arti
         <h2 className="min-w-0 flex-1 truncate text-base font-medium">{w.title}</h2>
         <span className="inline-flex shrink-0 items-center gap-2 text-sm text-good">
           <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-good" />
-          Writing, {sizeText(w.text.length)}
+          Writing, {sizeText(w.size)}
         </span>
         <Button look="quiet" className="px-2!" onClick={back}>
           All of this chat
         </Button>
       </header>
       {w.kind === "table" ? (
-        <Table text={w.text} marking={false} onSpot={() => {}} />
+        <Table text={text} marking={false} onSpot={() => {}} />
       ) : (
         <div
           ref={area}
@@ -183,9 +184,35 @@ function Growing({ client, writing: w, back }: { client: WsClient; writing: Arti
           }}
           className="min-h-0 flex-1 overflow-y-auto px-5 py-5"
         >
-          {w.kind === "document" ? <Document client={client} text={w.text} files={NO_FILES} growing whole /> : <pre className="font-mono text-sm leading-relaxed whitespace-pre-wrap text-quiet [overflow-wrap:anywhere]">{w.text.slice(-MOST)}</pre>}
+          {w.kind === "document" ? <Document client={client} text={lastPart(text, MOST)} files={NO_FILES} growing whole /> : <pre className="font-mono text-sm leading-relaxed whitespace-pre-wrap text-quiet [overflow-wrap:anywhere]">{text.slice(-MOST)}</pre>}
         </div>
       )}
     </section>
   );
+}
+
+/** Its text so far. Each time only what is new is asked for, one question after the other. */
+function useGrown(client: WsClient, threadId: string, { callId, size }: ArtifactWriting): string {
+  const [text, setText] = useState("");
+  const have = useRef<Grown>({ turn: 0, text: "" });
+  const asks = useRef({ running: false, again: false, gone: false });
+  useEffect(() => {
+    const now = asks.current;
+    now.gone = false;
+    now.again = true;
+    if (!now.running) {
+      now.running = true;
+      void (async () => {
+        while (now.again && !now.gone) {
+          now.again = false;
+          // Without an answer the next change asks again.
+          const more = await client.request("artifacts.writingText", { threadId, callId, turn: have.current.turn, from: have.current.text.length }).then((r) => r.more, () => null);
+          if (more && !now.gone) setText((have.current = grown(have.current, more)).text);
+        }
+        now.running = false;
+      })();
+    }
+  }, [client, threadId, callId, size]);
+  useEffect(() => () => void (asks.current.gone = true), []);
+  return text;
 }

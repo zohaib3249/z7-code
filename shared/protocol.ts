@@ -55,9 +55,9 @@ export type {
   QuestionPayload,
   RepoSettingsView,
   Run,
+  PageThread as Thread,
   ShellSnapshot,
   StreamingText,
-  Thread,
   ThreadSnapshot,
   TodoListPayload,
   ToolPayload,
@@ -103,7 +103,7 @@ export type ServerMsg =
   | { t: "synced"; sub: SubId; seq: Seq } // catch-up finished
   | { t: "sub-end"; sub: SubId; reason: SubEndReason; message?: string }
   /** Something outside the chats changed; ask for it again if the page shows it. */
-  | { t: "changed"; what: ChangedWhat }
+  | { t: "changed"; what: ChangedWhat; /** Only what is shown of these chats is different now. Left out = anything may be. */ chats?: readonly string[] }
   // liveness
   | { t: "pong"; at: number }
   | { t: "hb" }; // server idle heartbeat

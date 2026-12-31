@@ -23,6 +23,11 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
+- **Much faster everywhere.** The app no longer stands still while many agents work, text appears smoothly in long chats, and the computer has far less to do in the background. The app starts from a fifth of the code it needed before; every page loads when you open it.
+- **Long chats open at once.** They show the newest messages first and get older ones as you scroll up. After a break only what changed is loaded.
+- **“Show more” in every long list.** Pull requests, branches, commits, workflow logs, past queries and commands, the Inbox, memory, skills, agents and rules. Search also finds what is not shown yet.
+- **Merged and closed pull requests.** They stand next to the open ones, and you can search them and look inside.
+- **Raw context is right and can be searched.** Search looks through the whole text, also that of the agents. Messages you sent while Claude worked count as yours, and what the app wrote says so.
 - **See what an agent is doing.** Under a chat at work is now a card in place of “Claude is working”: the file it changes or the command it runs, for how long, and each of its agents by name. Press an agent to open it. While it thinks, the words change.
 - **The code map takes a folder for the other side too.** An agent that asked for the APIs of one folder together with the pages of another one in the same repo was told there is no such repo. And for code that only a framework calls, it now says who uses its class, not that nothing depends on it.
 - **“I take over” holds.** After it, Claude does only what you write: no tests, review or pull request by themselves, and no more questions about them. “Let Claude lead again” under Steps turns it back on. You can take over there at any time, too.

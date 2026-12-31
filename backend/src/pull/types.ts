@@ -105,12 +105,22 @@ export interface RepoPulls {
   open: OpenPull[];
   /** Open ones that are not listed. */
   more: number;
+  /** Where the next page begins. Null = these are all. */
+  next: string | null;
   /** False = this account can only read. Null = not known. */
   mayPush: boolean | null;
   branches: FreeBranch[];
   moreBranches: number;
   /** What could not be asked; the rest is shown all the same. */
   problem: string | null;
+}
+
+/** More of the open ones, or those that fit `find`. */
+export interface MorePulls {
+  find: string;
+  /** In the state that was asked for. */
+  open: OpenPull[];
+  next: string | null;
 }
 
 export interface CommitLine {

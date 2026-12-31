@@ -13,6 +13,7 @@ import { NOT_FOR_US } from "../WholeScreen.tsx";
 import { PlusMinus } from "./Changed.tsx";
 import { Comment, CommentBox, NOT_SHOWN } from "./Changes.tsx";
 import { Coloured } from "./Coloured.tsx";
+import { InParts, MANY } from "./Near.tsx";
 import { FoldError, GapLine, OfGaps, useFolding, WholeButton } from "./fold.tsx";
 
 export type What = "accept" | "takeBack" | "reject";
@@ -93,6 +94,8 @@ export function FileView({ id, folded, fold, use, open, top, ...one }: OneFile &
   );
 }
 
+/** Of a line that does not wrap, in pixels. */
+const ROW = 22;
 /** Its blocks of changes, one after the other. */
 function Lines({ client, threadId, accepted, file, comments, off, isSettled, locked, isNow: isHere, decide, go, onKeys, isWhole }: OneFile & { isWhole: boolean }) {
   const which = { threadId, accepted, path: file.path, from: file.from };
@@ -171,10 +174,12 @@ function Lines({ client, threadId, accepted, file, comments, off, isSettled, loc
       )}
     </Fragment>
   );
+  const many = (lines?.length ?? 0) > MANY;
+  const rows = (some: readonly ReviewLine[], from: number, actions: ReactNode) => (many && some.length > 20 ? <InParts rows={some} height={ROW} row={(l, i) => row(l, from + i, i === 0 ? actions : null)} /> : some.map((l, i) => row(l, from + i, i === 0 ? actions : null)));
   let n = 0;
   return (
     <>
-      <div ref={region} tabIndex={-1} className="outline-none">
+      <div ref={region} tabIndex={-1} className="outline-none [contain-intrinsic-size:auto_600px] [content-visibility:auto]">
         {file.clash && <Note tone="ask">Both sides of the merge changed this file. Open it, keep what should stay, take the marks out, then say that it is settled.</Note>}
         {file.from !== null && <Note>It was {file.from} before.</Note>}
         {data?.runs != null && <Note>{data.runs ? "It can be run as a program now." : "It can no longer be run as a program."} This is accepted with the whole file.</Note>}
@@ -204,7 +209,7 @@ function Lines({ client, threadId, accepted, file, comments, off, isSettled, loc
                 const from = n;
                 n += g.lines.length;
                 const id = g.block;
-                if (id === null) return <Fragment key={`between ${from}`}>{g.lines.map((l, i) => row(l, from + i, null))}</Fragment>;
+                if (id === null) return <Fragment key={`between ${from}`}>{rows(g.lines, from, null)}</Fragment>;
                 const isNow = isHere && id === now;
                 const actions = parts && (
                   <span className={`float-right ml-3 flex gap-1 pr-2 font-sans select-none group-focus-within/block:opacity-100 group-hover/block:opacity-100 pointer-coarse:opacity-100 ${isNow && !chosen ? "" : "opacity-0"}`}>
@@ -217,7 +222,7 @@ function Lines({ client, threadId, accepted, file, comments, off, isSettled, loc
                 );
                 return (
                   <div key={`block ${id}`} data-block={id} role="group" aria-label={`Change ${id + 1} of ${blocks}`} className={`group/block relative scroll-my-16 ${isNow ? "before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-accent" : ""}`}>
-                    {g.lines.map((l, i) => row(l, from + i, i === 0 ? actions : null))}
+                    {rows(g.lines, from, actions)}
                   </div>
                 );
               })}

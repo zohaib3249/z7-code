@@ -46,8 +46,10 @@ export interface RemoteRow {
   extra: string | null;
 }
 
-const byName = (a: string, b: string) => a.localeCompare(b, "en", { sensitivity: "base", numeric: true });
-const newestFirst = (a: Thread, b: Thread) => b.updatedAt.localeCompare(a.updatedAt);
+/** Made once: with every comparison it would be ten times slower. */
+const { compare: byName } = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+/** Times are written so that the later one is also the later word. */
+const newestFirst = (a: Thread, b: Thread) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
 
 /** What the left bar shows. `account` = only repos this account can open. */
 export function tree(projects: readonly Project[], threads: readonly Thread[], repos: RepoList | null, account: string | null): { local: RepoRow[]; plain: PlainChats; remote: RemoteRow[]; /** By the chat they belong to. */ parts: ReadonlyMap<string, PartChat[]> } {
@@ -107,6 +109,8 @@ export function recentProject({ projects, threads }: ShellSnapshot): string | nu
 
 /** To pick in place of somewhere a chat can start: the folder is not in the list yet. */
 export const OPEN_FOLDER = "open-folder";
+/** The one from before when nothing in it is another, so what is drawn from it stays as it is. */
+export const sameChoices = (before: Choice[], now: Choice[]): Choice[] => (before.length === now.length && now.every((c, i) => c.value === before[i]!.value && c.label === before[i]!.label && c.note === before[i]!.note && c.icon === before[i]!.icon) ? before : now);
 /** Every place a chat can start in: what was ever opened, used last first, then what is only on GitHub. */
 export function startPlaces(data: ShellSnapshot, repos: RepoList | null): Choice[] {
   const used = new Map<string, string>();

@@ -9,7 +9,7 @@ import { isActive } from "../../logic/timeline.ts";
 import { useWho } from "../../logic/who.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
-import { Blank, Button, ErrorText } from "../bits.tsx";
+import { Blank, Bones, Button, ErrorText } from "../bits.tsx";
 import { Select } from "../Select.tsx";
 import { useAction, useAnswer } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
@@ -34,7 +34,7 @@ export function PlanPanel(props: Props) {
   const { thread, runs } = data;
   const plans = useAnswer(client, "plans.get", { threadId: thread.id }, ["plans", "files"]);
   const draft = useDraft(thread.id);
-  if (!plans.data) return <Blank title={plans.error ? "The plan could not be loaded" : "Loading…"}>{plans.error && <ErrorText>{plans.error}</ErrorText>}</Blank>;
+  if (!plans.data) return plans.error ? <Blank title="The plan could not be loaded"><ErrorText>{plans.error}</ErrorText></Blank> : <div className="min-h-0 flex-1 px-5 py-4"><Bones /></div>;
   const { versions, moved } = plans.data;
   const newest = versions.at(-1);
   if (!newest) {
@@ -94,6 +94,7 @@ function Lines({ client, data: { thread }, plan, isNewest, open }: Props & { pla
   const all = useAnswer(client, "comments.list", { threadId: thread.id }, ["comments"]).data?.comments;
   const [writing, setWriting] = useState<number | null>(null);
   const lines = useMemo(() => planLines(plan), [plan]);
+  const places = useMemo(() => new Map(lines.map((l, i) => [l.key, i])), [lines]);
   const placed = useMemo((): Comments => {
     const rows = lines.map((l, i): DiffLine => ({ kind: "same", old: null, now: i, text: l.text }));
     // A comment on an older version goes with its line, if that is still there.
@@ -103,7 +104,7 @@ function Lines({ client, data: { thread }, plan, isNewest, open }: Props & { pla
   const comment = (c: LineComment) => <Comment key={c.id} client={client} threadId={thread.id} comment={c} />;
   /** A part of the plan with what is written about it. `words` = how it looks, when that is more than its text. */
   const row = (key: string, look = "", words?: ReactNode, Tag: "p" | "h2" | "h4" | "div" = "p") => {
-    const i = lines.findIndex((l) => l.key === key);
+    const i = places.get(key) ?? -1;
     const line = lines[i];
     if (!line) return null;
     const start = (e: MouseEvent) => {

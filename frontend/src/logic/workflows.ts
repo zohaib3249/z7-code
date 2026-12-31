@@ -55,6 +55,15 @@ export const firstJob = (jobs: readonly FlowJob[]): FlowJob | null => jobs.find(
 /** Open without a press: what runs, and what went wrong. */
 export const isOpenStep = ({ state }: FlowStep): boolean => state === "running" || state === "failed";
 
+/** Puts what came last under its step. In place: a log can have some hundred thousand lines. */
+export function addLines(of: Map<number, FlowLine[]>, lines: readonly FlowLine[]): void {
+  for (const l of lines) {
+    const known = of.get(l.step);
+    if (known) known.push(l);
+    else of.set(l.step, [l]);
+  }
+}
+
 export type Shown = { kind: "line"; line: FlowLine; n: number } | { kind: "group"; title: string; n: number; lines: Shown[] };
 /** The lines of a step with what the workflow put together put together, numbered as they came. */
 export function grouped(lines: readonly FlowLine[]): Shown[] {

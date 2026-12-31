@@ -168,16 +168,17 @@ test("a password in what is written is not kept for longer than the tab", () => 
 test("closed before the answer came: the same id is sent again, and if it arrived the draft is gone", async () => {
   const last = lasting();
   const ids: string[] = [];
-  const send = (d: ChatDraft) => d.send(DEFAULTS, (c) => (ids.push(c.commandId), never()), [], 1);
+  const send = (d: ChatDraft) => d.send(DEFAULTS, (c) => (ids.push(c.commandId), never()), [], { ids: ["m1"], after: 5 });
   const a = new ChatDraft("chat:t", upload, store(), undefined, last);
   a.change({ text: "go on" });
   await send(a);
   const b = new ChatDraft("chat:t", upload, store(), undefined, last);
-  b.arrived(1);
+  // Another one with the same words from further back came in, and the one that waited moved.
+  b.arrived([{ id: "m0", position: 2 }, { id: "m1", position: 9 }]);
   assert.equal(b.getState().text, "go on");
   await send(b);
   assert.equal(ids[0], ids[1]);
   const c = new ChatDraft("chat:t", upload, store(), undefined, last);
-  c.arrived(2);
+  c.arrived([{ id: "m1", position: 5 }, { id: "m2", position: 6 }]);
   assert.deepEqual([c.getState().text, last.getItem("new:chat:t")], ["", null]);
 });

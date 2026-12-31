@@ -89,23 +89,34 @@ export const LOOK_QUERY = `query Look($owner: String!, $name: String!, $number: 
   }
 }`;
 
-/** All open ones of a repo, the last changed first. */
-export const OPEN_QUERY = `query Open($owner: String!, $name: String!) {
+/** Those of a repo in one state, the last changed first, fifty at a time. */
+export const OPEN_QUERY = `query Open($owner: String!, $name: String!, $states: [PullRequestState!]!, $after: String) {
   repository(owner: $owner, name: $name) {
     viewerPermission
-    pullRequests(states: OPEN, first: 50, orderBy: { field: UPDATED_AT, direction: DESC }) { totalCount nodes { ${SUMMARY} baseRefName isCrossRepository } }
+    pullRequests(states: $states, first: 50, after: $after, orderBy: { field: UPDATED_AT, direction: DESC }) { totalCount pageInfo { endCursor hasNextPage } nodes { ${SUMMARY} baseRefName isCrossRepository } }
   }
 }`;
+/** `repository` = an account that may not see it gets a no, and not an empty list. */
+export const FIND_QUERY = `query Find($owner: String!, $name: String!, $q: String!, $after: String) {
+  repository(owner: $owner, name: $name) { id }
+  search(type: ISSUE, first: 50, query: $q, after: $after) { pageInfo { endCursor hasNextPage } nodes { ... on PullRequest { ${SUMMARY} baseRefName isCrossRepository } } }
+}`;
 
+const COMMITS = "totalCount pageInfo { startCursor hasPreviousPage } nodes { commit { oid messageHeadline messageBody committedDate additions deletions author { name user { login } } parents(first: 2) { nodes { oid } } } }";
 /** Its commits, and when they were replaced. */
 export const STORY_QUERY = `query Story($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       createdAt headRefOid headRefName baseRefOid isCrossRepository author { login }
-      commits(last: 100) { totalCount nodes { commit { oid messageHeadline messageBody committedDate additions deletions author { name user { login } } parents(first: 2) { nodes { oid } } } } }
+      commits(last: 100) { ${COMMITS} }
       timelineItems(last: 100, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { nodes { ... on HeadRefForcePushedEvent { createdAt actor { login } beforeCommit { oid } afterCommit { oid } } } }
     }
   }
+}`;
+
+/** The commits before those. */
+export const OLDER_QUERY = `query Older($owner: String!, $name: String!, $number: Int!, $before: String!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) { commits(last: 100, before: $before) { ${COMMITS} } } }
 }`;
 
 /** Stands in a change in place of its lines. */
@@ -144,11 +155,26 @@ interface Context {
   state?: string;
   targetUrl?: string | null;
 }
-export interface OpenList {
-  repository: { viewerPermission: string | null; pullRequests: { totalCount: number; nodes: (Node & { baseRefName: string; isCrossRepository: boolean })[] } } | null;
+interface Forward {
+  endCursor: string | null;
+  hasNextPage: boolean;
 }
+export type OpenNode = Node & { baseRefName: string; isCrossRepository: boolean };
+export interface OpenList {
+  repository: { viewerPermission: string | null; pullRequests: { totalCount: number; pageInfo: Forward; nodes: OpenNode[] } } | null;
+}
+export interface FoundList {
+  search: { pageInfo: Forward; nodes: OpenNode[] };
+}
+/** Where the next page begins. Null = this was the last. */
+export const nextOf = ({ endCursor, hasNextPage }: Forward): string | null => (hasNextPage ? endCursor : null);
 interface Oid {
   oid: string;
+}
+export interface CommitNodes {
+  totalCount: number;
+  pageInfo: { startCursor: string | null; hasPreviousPage: boolean };
+  nodes: { commit: Oid & { messageHeadline: string; messageBody: string; committedDate: string; additions: number; deletions: number; author: { name: string | null; user: { login: string } | null } | null; parents: { nodes: Oid[] } } }[];
 }
 export interface StoryNode {
   createdAt: string;
@@ -157,7 +183,7 @@ export interface StoryNode {
   baseRefOid: string;
   isCrossRepository: boolean;
   author: { login: string } | null;
-  commits: { totalCount: number; nodes: { commit: Oid & { messageHeadline: string; messageBody: string; committedDate: string; additions: number; deletions: number; author: { name: string | null; user: { login: string } | null } | null; parents: { nodes: Oid[] } } }[] };
+  commits: CommitNodes;
   timelineItems: { nodes: { createdAt: string; actor: { login: string } | null; beforeCommit: Oid | null; afterCommit: Oid | null }[] };
 }
 export interface Look {
@@ -173,6 +199,8 @@ export interface Look {
 
 const ALL: Record<string, CheckState> = { SUCCESS: "ok", FAILURE: "failed", ERROR: "failed", PENDING: "running", EXPECTED: "running" };
 const REVIEW: Record<string, PullSummary["review"]> = { APPROVED: "approved", CHANGES_REQUESTED: "changes", REVIEW_REQUIRED: "needed" };
+
+export const openOf = (host: string, n: OpenNode) => ({ ...summaryOf(host, n), base: n.baseRefName, fork: n.isCrossRepository });
 
 export function summaryOf(host: string, n: Node): PullSummary {
   const newest = n.commits.nodes[0]?.commit.author;
@@ -218,6 +246,11 @@ export function pullOf(host: string, { repository: r }: Look): Pull {
 
 export const mayWrite = (permission: string | null): boolean => ["ADMIN", "MAINTAIN", "WRITE"].includes(permission ?? "");
 
+export const commitsOf = ({ nodes, pageInfo }: CommitNodes): Pick<PullStory, "commits" | "older"> => ({
+  commits: nodes.map(({ commit: c }) => ({ sha: c.oid, subject: c.messageHeadline, body: c.messageBody.trim(), author: c.author?.user?.login ?? c.author?.name ?? "somebody", at: c.committedDate, plus: c.additions, minus: c.deletions, parents: c.parents.nodes.map((p) => p.oid) })),
+  older: pageInfo.hasPreviousPage ? pageInfo.startCursor : null,
+});
+
 /** Oldest first, as the author sent them. */
 export function storyOf(n: StoryNode): PullStory {
   return {
@@ -228,7 +261,7 @@ export function storyOf(n: StoryNode): PullStory {
     baseSha: n.baseRefOid,
     fork: n.isCrossRepository,
     total: n.commits.totalCount,
-    commits: n.commits.nodes.map(({ commit: c }) => ({ sha: c.oid, subject: c.messageHeadline, body: c.messageBody.trim(), author: c.author?.user?.login ?? c.author?.name ?? "somebody", at: c.committedDate, plus: c.additions, minus: c.deletions, parents: c.parents.nodes.map((p) => p.oid) })),
+    ...commitsOf(n.commits),
     replaced: n.timelineItems.nodes.filter((e) => e?.createdAt !== undefined).map((e) => ({ at: e.createdAt, by: e.actor?.login ?? null, before: e.beforeCommit?.oid ?? null, after: e.afterCommit?.oid ?? null })),
   };
 }

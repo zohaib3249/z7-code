@@ -53,9 +53,10 @@ export function AgentGraph({ thread, repo, list, providers, onOpen, toChat, tool
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [fit, setFit] = useState(mine.fit);
   const [, redraw] = useState(0);
-  const clockNow = useNow(1000);
-  const now = use(Past) ? null : clockNow;
   const trees = useMemo(() => treesOf(list).reverse(), [list]);
+  // Only what works has a time that goes on.
+  const clockNow = useNow(trees.some(anyWorks) ? 1_000 : 30_000);
+  const now = use(Past) ? null : clockNow;
   // One that was open as the newest stays so when the next comes.
   const newest = trees[0]?.id;
   if (newest !== undefined && !mine.open.has(newest)) mine.open.set(newest, true);

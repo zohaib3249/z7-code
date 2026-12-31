@@ -5,6 +5,7 @@ import { useWho } from "../../logic/who.ts";
 import { usedWords } from "../../logic/used.ts";
 import { boxText, HELPER_STATE, helperRows, inTree, isWorking, mainAgent, oneOf, taskText, usedText, type OneAgent as One } from "../../logic/helpers.ts";
 import { messageState, questionState } from "../../logic/letters.ts";
+import { withAgents } from "../../logic/loaded.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
 import { OpenPath } from "../../logic/paths.ts";
 import { partAgent, readAgent } from "../../logic/parts.ts";
@@ -53,11 +54,12 @@ export function AgentsPanel({ agent, list, error, repo, draftOf, ...p }: Shared 
   const who = useWho();
   const textOf = useMarkText();
   const providers = useProviders(p.client);
-  const clockNow = useNow(1000);
+  const [look, setLook] = useState<"graph" | "list">(readLook);
+  // The graph and an open agent have a clock of their own.
+  const clockNow = useNow(look === "list" && agent === null && list?.helpers.some(isWorking) ? 1_000 : 30_000);
   const now = use(Past) ? null : clockNow;
   /** The keyboard goes on in what was opened; a reload leaves it alone. */
   const picked = useRef(false);
-  const [look, setLook] = useState<"graph" | "list">(readLook);
   const parts = list?.parts ?? [];
   if (agent !== null) {
     const { part, agent: id } = readAgent(agent, parts);
@@ -208,8 +210,9 @@ function OneAgent({ id, all, focus, back = null, ...p }: Shared & { /** Any of i
   if (now) last.current = now;
   const h = now ?? last.current;
   const one: One | null = found ?? (h && { ...h, times: [h] });
-  // The page has all of a time, or not even its beginning.
-  const here = one?.times.every((t) => data.items.some((i) => i.id === t.id)) ?? false;
+  const known = useMemo(() => withAgents(data), [data]);
+  // Of one from further back the page may have only what it did last.
+  const here = one?.times.every((t) => data.items.some((i) => i.id === t.id && i.position >= data.whole)) ?? false;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex flex-col gap-1 border-b border-line px-5 pt-2 pb-3">
@@ -228,14 +231,14 @@ function OneAgent({ id, all, focus, back = null, ...p }: Shared & { /** Any of i
           <Bones />
         )}
       </header>
-      {h && one && (here ? <Work {...p} h={h} one={one} items={data.items} /> : <OldWork {...p} h={h} one={one} />)}
+      {h && one && (here ? <Work {...p} h={h} one={one} items={known} /> : <OldWork {...p} h={h} one={one} />)}
       {h && one && <Box {...p} h={h} draft={one.times[0]!.id} />}
     </div>
   );
 }
 
 function Title({ h, one, client, threadId, connected }: { h: HelperView; one: One; client: WsClient; threadId: string; connected: boolean }) {
-  const clockNow = useNow(1000);
+  const clockNow = useNow(isWorking(h) ? 1_000 : 30_000);
   const now = use(Past) ? null : clockNow;
   const stop = useAction({ again: true });
   const providers = useProviders(client);
@@ -266,7 +269,7 @@ function OldWork(p: Shared & { h: HelperView; one: One }) {
 }
 /** What it does now comes into the page step by step. */
 function OldAndNew({ old, ...p }: Shared & { h: HelperView; one: One; old: readonly Item[] }) {
-  const items = useMemo(() => [...new Map([...old, ...p.data.items].map((i) => [i.id, i])).values()].sort((a, b) => a.position - b.position), [old, p.data.items]);
+  const items = useMemo(() => [...new Map([...p.data.agents, ...old, ...p.data.items].map((i) => [i.id, i])).values()].sort((a, b) => a.position - b.position), [old, p.data.agents, p.data.items]);
   return <Work {...p} items={items} />;
 }
 
@@ -276,12 +279,15 @@ function Work({ client, data, connected, show, h, one, items }: Shared & { h: He
   const works = isWorking(h);
   const past = use(Past);
   const opener = useMemo(() => ({ folder: thread.worktreePath, open: (path: string, at: number | null) => show({ page: "code", open: path, at }) }), [thread.worktreePath, show]);
-  const ids = new Set(one.times.map((t) => t.id));
+  const used = useMemo(() => {
+    const ids = new Set(one.times.map((t) => t.id));
+    return usedWords(items.filter((i) => i.parentItemId !== null && ids.has(i.parentItemId)).map((item) => ({ item, asked: null })));
+  }, [items, one]);
   const lastAction = (items.find((i) => i.id === h.id) as Item<HelperPayload> | undefined)?.payload.lastAction;
   return (
     <Scroller asking={h.state === "needs"} working={works} older={null}>
       <More title="About this agent">
-        <Facts h={h} one={one} used={usedWords(items.filter((i) => i.parentItemId !== null && ids.has(i.parentItemId)).map((item) => ({ item, asked: null })))} />
+        <Facts h={h} one={one} used={used} />
       </More>
       <OpenPath value={thread.worktreePath === null ? null : opener}>
         <OfChat client={client} threadId={thread.id} peek={false} open={(artifact) => show({ tab: "artifacts", artifact, version: null })}>

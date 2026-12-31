@@ -72,6 +72,9 @@ export class RequestError extends Error {
 type SubFrame = Extract<ServerMsg, { sub: string }>;
 type Topic = SubMsg extends infer T ? (T extends SubMsg ? Omit<T, "t" | "id" | "afterSeq"> : never) : never;
 
+/** `chats` = only what is shown of these is different now; left out = anything may be. */
+export type ChangeListener = (what: ChangedWhat | null, chats?: readonly string[]) => void;
+
 export interface SubHandler {
   /** Last event this side has; undefined = send everything. Numbers only count for the start of the server (`boot`) they came from: after another one the database may be an older copy. */
   cursor(boot: string): Seq | undefined;
@@ -106,7 +109,7 @@ export class WsClient {
   private readonly subs = new Map<string, Sub>();
   private readonly allSubs = new Set<Sub>();
   private readonly listeners = new Set<() => void>();
-  private readonly changeListeners = new Set<(what: ChangedWhat | null) => void>();
+  private readonly changeListeners = new Set<ChangeListener>();
   private socket: SocketLike | null = null;
   private current: ConnectionStatus = "connecting";
   private closed = false;
@@ -145,7 +148,7 @@ export class WsClient {
   }
 
   /** Something outside the chats changed. Null = connected again after a loss, so anything may have. */
-  onChanged(listener: (what: ChangedWhat | null) => void): () => void {
+  onChanged(listener: ChangeListener): () => void {
     this.changeListeners.add(listener);
     return () => this.changeListeners.delete(listener);
   }
@@ -224,7 +227,7 @@ export class WsClient {
       this.opened();
     }
     else if (msg.t === "res") this.settle(msg);
-    else if (msg.t === "changed") this.tellChanged(msg.what);
+    else if (msg.t === "changed") this.tellChanged(msg.what, msg.chats);
     else if ("sub" in msg) {
       const sub = this.subs.get(msg.sub);
       if (msg.t === "sub-end" && sub) this.forgetId(sub);
@@ -236,8 +239,8 @@ export class WsClient {
     }
   }
 
-  private tellChanged(what: ChangedWhat | null): void {
-    for (const listener of [...this.changeListeners]) listener(what);
+  private tellChanged(what: ChangedWhat | null, chats?: readonly string[]): void {
+    for (const listener of [...this.changeListeners]) listener(what, chats);
   }
 
   private opened(): void {

@@ -112,6 +112,8 @@ export interface PullStory {
   total: number;
   /** Oldest first. */
   commits: { sha: string; subject: string; body: string; author: string; at: string; plus: number; minus: number; parents: string[] }[];
+  /** Where the commits before these are asked for. Null = there are none. */
+  older: string | null;
   /** The branch was put on other commits. Null = GitHub forgot which. */
   replaced: { at: string; by: string | null; before: string | null; after: string | null }[];
 }

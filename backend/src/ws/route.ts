@@ -45,7 +45,7 @@ export function registerWsRoute(app: Hono, upgradeWebSocket: UpgradeWebSocket<un
           conn = new Connection(ws.raw as SocketLike, { heartbeatMs: opts.heartbeatMs, methods: opts.methods, topics: opts.topics, fromPage, fromDevice: deviceOf(c) !== undefined });
           conn.send({ t: "hello", protocol: PROTOCOL_VERSION, bootId: opts.bootId, serverTime: new Date().toISOString(), twelve: isTwelve() });
           if (!versionOk) conn.closeWith(CLOSE_PROTOCOL_MISMATCH, "This page is out of date. Reload it to reconnect.");
-          else stopChanges = opts.changes?.listen((what) => conn?.send({ t: "changed", what }));
+          else stopChanges = opts.changes?.listen((what, chats) => conn?.send({ t: "changed", what, ...(chats && { chats }) }));
         },
         onMessage(event) {
           conn?.onMessage(event.data);

@@ -19,6 +19,9 @@ export function Section({ title, about, alone = false, children }: { title: stri
   );
 }
 
+/** A field to search in, or a button for more, as a row of a box. Nothing when there is none. */
+export const PartRow = ({ children }: { children: ReactNode }) => children && <div className="border-t border-line py-2">{children}</div>;
+
 /** A setting: its name, a line about it, and the control at the end. */
 export function Row({ title, about, children, below }: { title: string; about?: ReactNode; children?: ReactNode; below?: ReactNode }) {
   return (

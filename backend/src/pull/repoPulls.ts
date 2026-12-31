@@ -9,13 +9,14 @@ import { diffOf, fileOf, isGone } from "../automations/lines.ts";
 import { pullKey } from "../automations/store.ts";
 import { git } from "../git/git.ts";
 import { repoKey } from "../git/remote.ts";
+import type { OpenSummary } from "../github/pulls.ts";
 import type { PullRef, PullStory } from "../github/pullTypes.ts";
 import type { Job } from "../jobs/types.ts";
 import { AppError } from "../lib/errors.ts";
 import type { ChatPullDeps } from "./chatPull.ts";
 import { Parts } from "./parts.ts";
 import { revisionsOf } from "./revisions.ts";
-import type { CommitLine, FreeBranch, NewFrom, OpenPull, OwnGoAlong, PartChanges, PullCommit, PullPart, PullWords, RepoPulls, Revisions } from "./types.ts";
+import type { CommitLine, FreeBranch, NewFrom, OpenPull, MorePulls, OwnGoAlong, PartChanges, PullCommit, PullPart, PullWords, RepoPulls, Revisions } from "./types.ts";
 import { writeWords } from "./words.ts";
 
 /** Pages that ask again within this time get what was read before. */
@@ -25,6 +26,7 @@ export const TOO_OLD_MS = 10 * 60_000;
 const SHOWN_BRANCHES = 30;
 const SHOWN_COMMITS = 20;
 const KEPT = 20;
+const KEPT_PAGES = 200;
 /** Of a file that goes along with a message, in letters. */
 const MAX_FILE = 180_000;
 const JOB = "pull";
@@ -41,15 +43,24 @@ export interface At {
   remote: string;
   main: string;
 }
-type OpenList = Pick<RepoPulls, "open" | "more" | "mayPush">;
+type OpenList = Pick<RepoPulls, "open" | "more" | "next" | "mayPush">;
+/** Which part of the list: `state` = open when it is not said, `find` = only what fits, `after` = the page that begins there. */
+interface PageAt {
+  state?: OpenPull["state"];
+  find: string;
+  after: string | null;
+}
+const FIRST: PageAt = { find: "", after: null };
 
 /** All pull requests of a repo and its branches, a new one from any of them, and what is in one: commits, revisions. */
 export class AllPulls {
   private readonly deps: ChatPullDeps;
   private readonly parts: Parts;
+  /** By repo and page, each asked on its own. */
   private readonly opens = new Map<string, { at: number; list: OpenList }>();
   private readonly fetched = new Map<string, { at: number; problem: Promise<string | null> }>();
   private readonly stories = new Map<string, Promise<PullStory>>();
+  private readonly older = new Map<string, Promise<Pick<PullStory, "commits" | "older">>>();
   private readonly sent = new Map<string, Promise<Revisions>>();
 
   constructor(deps: ChatPullDeps) {
@@ -87,27 +98,44 @@ export class AllPulls {
   async list(threadId: string, rel: string, /** For a page, see `ChatPull.get`. */ soon = false): Promise<RepoPulls> {
     const at = await this.must(threadId, rel);
     const [known, stale] = await Promise.all([this.open(at, soon).catch(asWords), this.refresh(at, [at.main], soon)]);
-    const { open, more, mayPush } = typeof known === "string" ? (this.opens.get(repoKey(at.repo))?.list ?? { open: [], more: 0, mayPush: null }) : known;
-    const free = await this.free(at, new Set(open.filter((p) => !p.fork).map((p) => p.branch)));
-    return { repo: at.repo, main: at.main, open, more, mayPush, branches: free.slice(0, SHOWN_BRANCHES), moreBranches: Math.max(0, free.length - SHOWN_BRANCHES), problem: typeof known === "string" ? known : stale };
+    const { open, more, next, mayPush } = typeof known === "string" ? (this.opens.get(pageKey(at.repo, FIRST))?.list ?? { open: [], more: 0, next: null, mayPush: null }) : known;
+    const free = await this.free(at, this.taken(at.repo));
+    return { repo: at.repo, main: at.main, open, more, next, mayPush, branches: free.slice(0, SHOWN_BRANCHES), moreBranches: Math.max(0, free.length - SHOWN_BRANCHES), problem: typeof known === "string" ? known : stale };
+  }
+
+  async more(threadId: string, rel: string, page: PageAt, soon = false): Promise<MorePulls> {
+    const { open, next } = await this.open(await this.must(threadId, rel), soon, page);
+    return { find: page.find, open, next };
+  }
+
+  async branches(threadId: string, rel: string, find: string, most: number): Promise<Pick<RepoPulls, "branches" | "moreBranches">> {
+    const at = await this.must(threadId, rel);
+    const words = find.toLowerCase().split(/\s+/).filter(Boolean);
+    const free = (await this.free(at, this.taken(at.repo))).filter((b) => words.every((w) => `${b.name} ${b.subject} ${b.by}`.toLowerCase().includes(w)));
+    return { branches: free.slice(0, most), moreBranches: Math.max(0, free.length - most) };
+  }
+
+  /** Branches with an open pull request, as far as they were read. */
+  private taken(repo: RepoName): Set<string> {
+    const all = [...this.opens].filter(([key, page]) => key.startsWith(`${repoKey(repo)} `) && (key === pageKey(repo, FIRST) || Date.now() - page.at < TOO_OLD_MS));
+    return new Set(all.flatMap(([, { list }]) => list.open.filter((p) => p.state === "open" && !p.fork).map((p) => p.branch)));
   }
 
   /** Something was sent: the next look asks again. */
   forget(repo: RepoName): void {
-    const known = this.opens.get(repoKey(repo));
-    if (known) known.at = 0;
+    for (const [key, page] of this.opens) if (key.startsWith(`${repoKey(repo)} `)) page.at = 0;
     for (const f of this.fetched.values()) f.at = 0;
   }
 
-  private async open(at: At, soon = false): Promise<OpenList> {
+  private async open(at: At, soon = false, page = FIRST): Promise<OpenList> {
     const { repo } = at;
-    const key = repoKey(repo);
+    const key = pageKey(repo, page);
     const known = this.opens.get(key);
     if (known && Date.now() - known.at < FRESH_MS) return known.list;
     if (known && soon && Date.now() - known.at < TOO_OLD_MS) {
       // Asked behind it, once.
       known.at = Date.now();
-      this.askOpen(repo).then(
+      this.askOpen(repo, page).then(
         (list) => JSON.stringify(list) !== JSON.stringify(known.list) && this.deps.team.changes.tell("pulls"),
         () => {
           known.at = 0;
@@ -116,14 +144,17 @@ export class AllPulls {
       );
       return known.list;
     }
-    return this.askOpen(repo);
+    return this.askOpen(repo, page);
   }
-  private async askOpen(repo: RepoName): Promise<OpenList> {
+  private async askOpen(repo: RepoName, page: PageAt): Promise<OpenList> {
     const { pulls, access } = this.deps.work;
-    const { pulls: all, total, mayPush } = await pulls.openOf(repo);
+    const got: { pulls: OpenSummary[]; next: string | null; total?: number; mayPush?: boolean } = page.find === "" ? await pulls.listOf(repo, page.state ?? "open", page.after) : await pulls.find(repo, page.state ?? "open", page.find, page.after);
     const mine = access.accountsFor(repo).map((l) => l.toLowerCase());
-    const list = { open: all.map((p): OpenPull => ({ ...p, mine: mine.includes(p.author.toLowerCase()) })), more: Math.max(0, total - all.length), mayPush };
-    this.opens.set(repoKey(repo), { at: Date.now(), list });
+    const list = { open: got.pulls.map((p): OpenPull => ({ ...p, mine: mine.includes(p.author.toLowerCase()) })), more: Math.max(0, (got.total ?? 0) - got.pulls.length), next: got.next, mayPush: got.mayPush ?? null };
+    const key = pageKey(repo, page);
+    this.opens.delete(key);
+    this.opens.set(key, { at: Date.now(), list });
+    if (this.opens.size > KEPT_PAGES) this.opens.delete(this.opens.keys().next().value!);
     return list;
   }
 
@@ -291,9 +322,11 @@ export class AllPulls {
     return kept(this.stories, `${pullKey(ref)}@${headSha}`, () => this.deps.work.pulls.story(ref));
   }
 
-  async commits(threadId: string, rel: string, number: number, headSha: string): Promise<{ commits: PullCommit[]; more: number }> {
-    const { commits, total } = await this.story(await this.ref(threadId, rel, number), headSha);
-    return { commits: commits.map(({ parents, ...c }) => ({ ...c, merge: parents.length > 1 })), more: Math.max(0, total - commits.length) };
+  /** The newest hundred, or those before `before`. */
+  async commits(threadId: string, rel: string, number: number, headSha: string, before: string | null = null): Promise<{ commits: PullCommit[]; older: string | null }> {
+    const ref = await this.ref(threadId, rel, number);
+    const { commits, older } = before === null ? await this.story(ref, headSha) : await kept(this.older, `${pullKey(ref)}@${headSha} ${before}`, () => this.deps.work.pulls.olderCommits(ref, before));
+    return { commits: commits.map(({ parents, ...c }) => ({ ...c, merge: parents.length > 1 })), older };
   }
 
   async revisions(threadId: string, rel: string, number: number, headSha: string): Promise<Revisions> {
@@ -367,6 +400,7 @@ const asWords = (err: unknown): string => {
   if (err instanceof AppError) return err.message;
   throw err;
 };
+const pageKey = (repo: RepoName, { state = "open", find, after }: PageAt) => `${repoKey(repo)} ${JSON.stringify([state, find, after])}`;
 const aboutOf = (at: At, branch: string) => `${repoKey(at.repo)}:${branch}`;
 /** "APP-140-weekly-export" → "APP-140 weekly export" */
 const titleOf = (branch: string) => {

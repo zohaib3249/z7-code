@@ -5,8 +5,10 @@ import { ageShort, timeText, waitingText } from "../logic/repoAge.ts";
 import { HREF } from "../logic/route.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { Blank, Button, ErrorText, Link, PageBar, TextField } from "../ui/bits.tsx";
+import { BarBones } from "../ui/PageBones.tsx";
 import { goTo, useAnswer, useQuery } from "../ui/hooks.ts";
 import { Icon } from "../ui/icons.tsx";
+import { useSteps } from "../ui/long.tsx";
 import { focusOf, Graph, repoHref, thingHref } from "../ui/repos/Graph.tsx";
 import { BundlePanel, RepoPanel, ThingPanel } from "../ui/repos/Panels.tsx";
 import { AfterMergeOffer } from "../ui/repos/Upkeep.tsx";
@@ -21,7 +23,7 @@ export function Repos({ client, rest }: { client: WsClient; rest: string[] }) {
   const { data, error } = useAnswer(client, "repos.map", {}, ["rules", "settings", "repos", "agents"]);
   const [picking, setPicking] = useState(false);
   const picker = picking && <SkillsRepoPicker client={client} onClose={() => setPicking(false)} />;
-  if (!data) return <Blank title={error ? "This can’t be shown" : "Loading…"}>{error && <ErrorText>{error}</ErrorText>}</Blank>;
+  if (!data) return error ? <Blank title="This can’t be shown"><ErrorText>{error}</ErrorText></Blank> : <BarBones title="Skills repo" />;
   if (data.folder === null || data.repos.length === 0) {
     return (
       <Blank title={data.folder === null ? "No skills repo is set" : "Your skills repo says nothing about repos yet"}>
@@ -59,6 +61,8 @@ function Connected({ client, data, rest, onChange }: { client: WsClient; data: M
   const things = useMemo(() => sharedThings(repos), [repos]);
   const bundles = useMemo(() => bundlesOf(things), [things]);
   const found = useMemo(() => searchMap(repos, things, typed), [repos, things, typed]);
+  const rows = useSteps(found.repos, typed);
+  const ages = useMemo(() => new Map(state?.ages.map((a) => [a.name, a])), [state]);
   const searched = useMemo(() => (typed.trim() === "" ? null : { repos: found.repos.map((r) => r.name), things: found.things.map((t) => t.id) }), [found, typed]);
   const given = rest.join("/");
   const focus = useMemo(() => focusOf(given === "" ? [] : rest), [given]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -121,9 +125,10 @@ function Connected({ client, data, rest, onChange }: { client: WsClient; data: M
                 </Group>
               )}
               {(found.repos.length > 0 || found.things.length === 0) && <Group title={typed === "" ? plural(repos.length, "repo") : "Repos"}>
-                {found.repos.map((r) => (
-                  <Pick key={r.name} href={repoHref(r.name) + suffix} title={shortName(r.name)} about={r.old ? "Its file can’t be read now. This is how it was before." : [aboutOf(r), ageShort(state?.ages.find((a) => a.name === r.name))].filter(Boolean).join(". ")} {...(r.old ? { tone: "ask" as const } : {})} on={false} />
+                {rows.shown.map((r) => (
+                  <Pick key={r.name} href={repoHref(r.name) + suffix} title={shortName(r.name)} about={r.old ? "Its file can’t be read now. This is how it was before." : [aboutOf(r), ageShort(ages.get(r.name))].filter(Boolean).join(". ")} {...(r.old ? { tone: "ask" as const } : {})} on={false} />
                 ))}
+                {rows.more}
                 {found.repos.length + found.things.length === 0 && <p className="px-3 py-1 text-sm text-quiet">Nothing with that name.</p>}
               </Group>}
               {broken.map((b) => <NotUsed key={b.path} {...b} />)}

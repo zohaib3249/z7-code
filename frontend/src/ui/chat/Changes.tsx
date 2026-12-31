@@ -21,6 +21,7 @@ import { PlusMinus } from "./Changed.tsx";
 import { FoldError, GapLine, OfGaps, useFolding, WholeButton } from "./fold.tsx";
 import { ChangedTree } from "./ChangedTree.tsx";
 import { Coloured } from "./Coloured.tsx";
+import { InParts, MANY } from "./Near.tsx";
 import { Bar, Review, SeeAll } from "./Review.tsx";
 import { type RepoHere, RepoPart } from "./ReviewRepo.tsx";
 import { Split } from "./Split.tsx";
@@ -373,6 +374,8 @@ function FileDiffs({ id, client, threadId, version, file, comments, isOpen, fold
   );
 }
 
+/** Of a line, in pixels. */
+const ROW = 23;
 function Diff({ client, threadId, version, file, comments, isWhole }: { isWhole: boolean; client: WsClient; threadId: string; version: string; file: ChangedFile; comments: readonly LineComment[] }) {
   const which = { threadId, version, path: file.path, from: file.from };
   const { data, error } = useAnswer(client, "changes.file", which, []);
@@ -384,6 +387,7 @@ function Diff({ client, threadId, version, file, comments, isWhole }: { isWhole:
   const { lines } = folding;
   const pieces = useMemo(() => (lines ? coloured(lines, file.path) : []), [lines, file.path]);
   const placed = useMemo(() => (lines ? placeComments(lines, comments) : new Map<number, LineComment[]>()), [lines, comments]);
+  const longest = useMemo(() => (lines ?? []).reduce((n, l) => Math.max(n, l.text.length + 3 * (l.text.split("\t").length - 1)), 0), [lines]);
   // The line somebody writes on moves when the file changes.
   const [on, setOn] = useState<DiffLine | null>(null);
   useEffect(() => {
@@ -398,8 +402,21 @@ function Diff({ client, threadId, version, file, comments, isWhole }: { isWhole:
     setWriting(null);
   };
   const box = on && <CommentBox client={client} threadId={threadId} path={file.path} line={on} onDone={stop} />;
+  const row = (l: DiffLine, i: number) => (
+    <div key={i}>
+      <Line line={l} pieces={pieces[i]} gap={l.kind === "gap" ? i : undefined} onNumber={setOn} />
+      {(placed.has(i) || writing === i) && (
+        <div className="sticky left-0 flex w-[min(100%,34rem)] flex-col gap-1.5 px-4 py-2 font-sans text-base">
+          {placed.get(i)?.map((c) => (
+            <Comment key={c.id} client={client} threadId={threadId} comment={c} />
+          ))}
+          {writing === i && box}
+        </div>
+      )}
+    </div>
+  );
   return (
-    <div className="border-b border-line py-2">
+    <div className="border-b border-line py-2 [contain-intrinsic-size:auto_600px] [content-visibility:auto]">
       {writing === -1 && on && <div className="px-4 pb-2 text-xs text-quiet">The line you are writing about was changed.{box}</div>}
       {placed.get(-1)?.map((c) => (
         <div key={c.id} className="px-4 pb-2">
@@ -410,21 +427,14 @@ function Diff({ client, threadId, version, file, comments, isWhole }: { isWhole:
       <FoldError>{folding.error}</FoldError>
       <OfGaps value={folding.gaps}>
       <div className="@container overflow-x-auto font-mono text-sm leading-[1.75]">
-        <div className="w-max min-w-full">
-          {lines!.map((l, i) => (
-            <div key={i}>
-              <Line line={l} pieces={pieces[i]} gap={l.kind === "gap" ? i : undefined} onNumber={setOn} />
-              {(placed.has(i) || writing === i) && (
-                <div className="sticky left-0 flex w-[min(100%,34rem)] flex-col gap-1.5 px-4 py-2 font-sans text-base">
-                  {placed.get(i)?.map((c) => (
-                    <Comment key={c.id} client={client} threadId={threadId} comment={c} />
-                  ))}
-                  {writing === i && box}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
+        {lines!.length > MANY ? (
+          // As wide as its longest line from the start, also while that one is not drawn.
+          <div className="w-max" style={{ minWidth: `max(100%, calc(${longest}ch + 6.5rem))` }}>
+            <InParts rows={lines!} height={ROW} row={row} />
+          </div>
+        ) : (
+          <div className="w-max min-w-full">{lines!.map(row)}</div>
+        )}
       </div>
       </OfGaps>
       {data.more > 0 && !folding.whole && <p className="px-4 pt-2 text-sm text-quiet">{data.more.toLocaleString("en")} more lines are not shown.</p>}

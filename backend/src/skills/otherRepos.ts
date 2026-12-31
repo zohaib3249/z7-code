@@ -5,6 +5,7 @@ import { GET_REPO_LINE, MAP_TEXT } from "../rules/mapTool.ts";
 import type { Neighbour } from "../rules/repoMap.ts";
 import type { Rules } from "../rules/rules.ts";
 import type { Agents } from "./agents.ts";
+import { once } from "../lib/once.ts";
 import { realPath } from "../lib/realPath.ts";
 import { isFolder, namesIn } from "./files.ts";
 import { remotesOf } from "./places.ts";
@@ -80,14 +81,22 @@ export class OtherRepos {
     const github = this.deps.githubOf(repo)?.toLowerCase() ?? null;
     const name = repo.toLowerCase();
     const is = (repos: Iterable<string>) => [...repos].some((r) => (github === null ? r.endsWith(`/${name}`) : r === github));
-    const listed = this.deps.roots().find((r) => isFolder(r) && is(remotesOf(r).values()));
-    if (listed !== undefined) return listed;
+    const listed = this.listed().find((c) => is(c.repos));
+    if (listed !== undefined) return listed.path;
     const beside = this.beside().filter((c) => is(c.repos));
     return (beside.find((c) => basename(c.path).toLowerCase() === name) ?? beside[0])?.path ?? null;
   }
 
+  /** Those of the list that are there. */
+  private listed(): Checkout[] {
+    return once("listed", () => this.deps.roots().flatMap((path) => (isFolder(path) ? [{ path, repos: [...remotesOf(path).values()] }] : [])));
+  }
+
   /** Repos that lie beside those in the list, beside the skills repo and in the working folder. The real ones before worktrees. */
   beside(): Checkout[] {
+    return once("beside", () => this.lookBeside());
+  }
+  private lookBeside(): Checkout[] {
     const roots = this.deps.roots();
     const [work, team] = [this.deps.workingFolder(), this.deps.teamRepo()];
     const parents = [...roots.map((r) => dirname(r)), ...(work === null ? [] : [work]), ...(team === null ? [] : [dirname(team), dirname(realPath(team))])];

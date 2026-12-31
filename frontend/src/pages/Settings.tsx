@@ -11,6 +11,7 @@ import { Select } from "../ui/Select.tsx";
 import { goTo, useAnswer, useShell } from "../ui/hooks.ts";
 import { allowed, turnOnNotices } from "../ui/Notices.tsx";
 import { CheckRow, Row, Section, useSave } from "../ui/settings/bits.tsx";
+import { SettingsBones } from "../ui/PageBones.tsx";
 import { SettingsFrame } from "../ui/settings/Frame.tsx";
 import { AutomationsSection } from "../ui/settings/Automations.tsx";
 import { AppearanceSection } from "../ui/settings/Appearance.tsx";
@@ -44,11 +45,13 @@ const small = " text-sm";
 /** `rest`: which page of it, or which dialog is open over one, so it can be reloaded and shared too. */
 export function Settings({ client, rest }: { client: WsClient; rest: string[] }) {
   const saved = useAnswer(client, "settings.get", {}, ["settings"]);
-  const repos = useAnswer(client, "repos.list", {}, ["repos", "settings"]);
-  const here = useAnswer(client, "setup.get", {}, ["setup"]);
-  const jira = useAnswer(client, "jira.get", {}, ["jira"]);
-  const slack = useAnswer(client, "slack.get", {}, ["slack"]);
-  const google = useAnswer(client, "google.get", {}, ["google"]);
+  const { page, dialog } = readSettings(rest);
+  // Only what the open page shows is asked for: looking at this computer starts programs.
+  const repos = useAnswer(client, "repos.list", page === "github" ? {} : null, ["repos", "settings"]);
+  const here = useAnswer(client, "setup.get", page === "github" || dialog === "working-folder" ? {} : null, ["setup"]);
+  const jira = useAnswer(client, "jira.get", page === "apps" ? {} : null, ["jira"]);
+  const slack = useAnswer(client, "slack.get", page === "apps" ? {} : null, ["slack"]);
+  const google = useAnswer(client, "google.get", page === "apps" ? {} : null, ["google"]);
   const [adding, setAdding] = useState(false);
   const shell = useShell(client);
 
@@ -60,16 +63,16 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
   const map = useSave(client);
 
   if (!saved.data) {
+    if (!saved.error) return <SettingsBones page={page} />;
     return (
-      <Blank title={saved.error ? "Settings could not be loaded" : "Loading…"}>
+      <Blank title="Settings could not be loaded">
         <ErrorText>{saved.error}</ErrorText>
-        {saved.error && <Button onClick={saved.refresh}>Try again</Button>}
+        <Button onClick={saved.refresh}>Try again</Button>
       </Blank>
     );
   }
   const { settings, home } = saved.data;
   const tilde = (path: string) => (path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path);
-  const { page, dialog, which } = readSettings(rest);
   const close = () => goTo(settingsHref(page));
   const open = (...parts: string[]) => goTo([HREF.settings, ...parts.map(encodeURIComponent)].join("/"));
   const folder = async (patch: { workingFolder: string } | { copiesFolder: string }) => (await client.request("settings.update", { patch, make: true })).notes;
@@ -186,7 +189,7 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
         </>
       )}
 
-      {dialog === "working-folder" && <FolderDialog title="Working folder" label="Working folder" hint="Repos you open from now on are cloned here. The ones you have stay where they are." value={tilde(settings.workingFolder ?? here.data?.suggestedFolder ?? "")} onClose={close} onSave={(path) => folder({ workingFolder: path })} />}
+      {dialog === "working-folder" && (settings.workingFolder !== null || here.data || here.error) && <FolderDialog title="Working folder" label="Working folder" hint="Repos you open from now on are cloned here. The ones you have stay where they are." value={tilde(settings.workingFolder ?? here.data?.suggestedFolder ?? "")} onClose={close} onSave={(path) => folder({ workingFolder: path })} />}
       {dialog === "copies-folder" && <FolderDialog title="Agents’ copies" label="Folder for the agents’ copies" hint="New branches get their folder here. The ones that exist stay where they are." value={tilde(settings.copiesFolder)} onClose={close} onSave={(path) => folder({ copiesFolder: path })} />}
       {dialog === "copies" && <CopiesDialog client={client} onClose={close} />}
       {(dialog === "skills-repo" || dialog === "team-rules") && <SkillsRepoPicker client={client} onClose={close} />}

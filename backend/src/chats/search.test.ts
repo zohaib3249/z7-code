@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newStore, seedThread } from "../test/fixtures.ts";
-import { snippet } from "./search.ts";
+import { searchMessages, snippet } from "./search.ts";
 
 test("what was said is found in all chats: all words in one message, newest first, one line per chat", () => {
   const { store } = newStore();
@@ -35,4 +35,14 @@ test("the line shows the words around the first hit", () => {
   assert.match(snippet(long, "needle"), /^… word.*needle.*…$/);
   assert.ok(snippet(long, "needle").length < 175);
   assert.match(snippet("x".repeat(300) + "needle", "needle"), /needle/);
+});
+
+test("a search reads only what was said, not every step of every chat", () => {
+  const { store } = newStore();
+  const asked: string[] = [];
+  const db = { prepare: (sql: string) => (asked.push(sql), store.db.prepare(sql)) } as unknown as typeof store.db;
+  searchMessages(db, "login");
+  const plan = store.db.prepare(`EXPLAIN QUERY PLAN ${asked[0]}`).all("%login%") as { detail: string }[];
+  assert.match(plan[0]!.detail, /^SCAN i USING INDEX items_said$/);
+  assert.ok(!plan.some((p) => p.detail.includes("ORDER BY")), "and nothing has to be sorted");
 });

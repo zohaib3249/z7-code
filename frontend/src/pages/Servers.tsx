@@ -4,6 +4,7 @@ import { type Cluster, clusterPlace, DOCKER_HERE, isNear, type Server, type Serv
 import { addressOf, clusterGroups, clusterHref, readFolded, readPlace, readTabs, serverGroups, serverHref } from "../logic/servers/view.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { Blank, Button, ErrorText, Link, Menu, PageBar } from "../ui/bits.tsx";
+import { BarBones } from "../ui/PageBones.tsx";
 import { Confirm } from "../ui/Confirm.tsx";
 import { Divider, useSize } from "../ui/Divider.tsx";
 import { goTo, useAnswer, useQuery, useWidth } from "../ui/hooks.ts";
@@ -69,11 +70,12 @@ export function Servers({ client, rest, draftOf }: { client: WsClient; rest: str
     if (fresh) goTo("/servers", { replace: true });
   };
 
+  if (!list.data && !list.error) return <BarBones title="Servers" />;
   if (!list.data)
     return (
-      <Blank title={list.error ? "The servers can’t be shown" : "Loading…"}>
+      <Blank title="The servers can’t be shown">
         <ErrorText>{list.error}</ErrorText>
-        {list.error && <Button onClick={list.refresh}>Try again</Button>}
+        <Button onClick={list.refresh}>Try again</Button>
       </Blank>
     );
   const add = () => setForm({ server: null, first: {} });

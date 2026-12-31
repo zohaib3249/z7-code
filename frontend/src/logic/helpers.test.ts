@@ -10,6 +10,7 @@ test("those that work stand first; how long and how much", () => {
   assert.deepEqual(inTree([line("a", "done"), line("b", "done"), { ...line("a1", "done"), parentId: "a" }, { ...line("a2", "working"), parentId: "a1" }]).map((r) => [r.helper.id, r.by?.id ?? null, r.depth]), [["a", null, 0], ["a1", "a", 1], ["a2", "a1", 2], ["b", null, 0]], "under the one that started it, up as long as one of them works");
   const now = Date.parse("2026-12-23T10:00:40.000Z");
   assert.deepEqual([line("a", "done"), line("b", "working"), line("c", "stopped")].map((h) => usedText(h, now)), ["2 min, 12.4k tokens", "40 s", ""]);
+  assert.equal(usedText({ ...line("b", "working"), startedAt: new Date(now + 5_000).toISOString() }, now), usedText({ ...line("b", "working"), startedAt: new Date(now).toISOString() }, now), "never less than nothing");
 });
 
 test("resumed is the same agent: once in the list, all its time and cost together, found by any of its times", () => {

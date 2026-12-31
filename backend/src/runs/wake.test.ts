@@ -150,6 +150,25 @@ test("the main agent writes to one that works: seen as sent, then as read; only 
   assert.equal(h.lines()[0]!.told.length, MOST_MESSAGES, "the answer is no message of its own, and what was refused was not sent");
 });
 
+test("the list looks through the chat once, however many agents there are", async (t) => {
+  const h = await working(t);
+  const reads = () => {
+    const real = h.db.prepare.bind(h.db);
+    let n = 0;
+    h.db.prepare = (sql: string) => (n++, real(sql));
+    h.lines();
+    h.db.prepare = real;
+    return n;
+  };
+  h.start("one", "ag1");
+  h.write("m1", "ag1", "For the first");
+  const before = reads();
+  for (const i of [2, 3, 4]) h.start(`more${i}`, `ag${i}`);
+  h.write("m2", "ag3", "For the third");
+  assert.equal(reads(), before);
+  assert.deepEqual(h.lines().map((l) => l.told.map((m) => m.text)), [["For the first"], [], ["For the third"], []]);
+});
+
 test("one that asks and goes on meanwhile; one whose main agent says nothing goes on alone; nobody reachable: it is kept", async (t) => {
   const h = await working(t, 30);
   h.start("one", "ag1");

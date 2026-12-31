@@ -318,6 +318,7 @@ chat / No, Stop.
   - Always as the disk is: before each answer the list of files, their size and time are compared, only what differs is read, and what is
     gone goes from the map too. So an answer is never old, whoever changed the files. A tenth of a second in a repo
     of 1,300 files; the first time 4 seconds.
+  - What the page shows is made again at most every 5 seconds, piece by piece, and only while somebody looks. Agents always get the newest.
   - The folders of the repos, and copies that were just used, are also watched (`workspace/watch.ts`, up to 24): the page changes by itself within
     half a second and keeps a list of files that are new, changed, moved or deleted, with the functions that came, changed or went. Changes from while the app
     was closed are found at its next start.

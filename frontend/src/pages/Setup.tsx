@@ -44,7 +44,7 @@ export function Setup({ client, onDone }: { client: WsClient; onDone: () => void
   const { refresh } = here;
   useEffect(() => {
     if (!lacking) return;
-    const timer = setInterval(refresh, LOOK_AGAIN_MS);
+    const timer = setInterval(() => document.visibilityState === "visible" && refresh(), LOOK_AGAIN_MS);
     return () => clearInterval(timer);
   }, [lacking, refresh]);
 

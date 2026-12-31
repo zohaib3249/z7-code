@@ -11,14 +11,16 @@ const MOST_KNOWN = 20_000;
  * of the project is different for it: the pages are told about those once in a while, about all others at once.
  */
 export class SeldomIgnored {
-  private readonly tell: () => void;
+  private readonly tell: (folders: ReadonlySet<string>) => void;
   private readonly seldomMs: number;
   /** By their whole path. */
   private readonly known = new Set<string>();
   private toldAt = 0;
+  /** Something in them changed that was not told yet. */
+  private waiting = new Set<string>();
   private timer: NodeJS.Timeout | undefined;
 
-  constructor(tell: () => void, seldomMs = SELDOM_MS) {
+  constructor(tell: SeldomIgnored["tell"], seldomMs = SELDOM_MS) {
     this.tell = tell;
     this.seldomMs = seldomMs;
   }
@@ -26,6 +28,7 @@ export class SeldomIgnored {
   /** `names` null = the system didn't say which files. */
   async changed(all: ReadonlyMap<string, ReadonlySet<string> | null>): Promise<void> {
     let only = true;
+    for (const folder of all.keys()) this.waiting.add(folder);
     for (const [folder, names] of all) only = only && (await this.areIgnored(folder, names).catch(() => false));
     if (!only) return this.now();
     if (this.timer) return;
@@ -42,7 +45,9 @@ export class SeldomIgnored {
   private now(): void {
     this.stop();
     this.toldAt = Date.now();
-    this.tell();
+    const folders = this.waiting;
+    this.waiting = new Set();
+    this.tell(folders);
   }
 
   private async areIgnored(folder: string, names: ReadonlySet<string> | null): Promise<boolean> {

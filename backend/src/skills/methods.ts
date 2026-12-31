@@ -1,4 +1,5 @@
 import { AppError } from "../lib/errors.ts";
+import { readOnce } from "../lib/once.ts";
 import type { MethodRegistry } from "../ws/methods.ts";
 import type { Agents } from "./agents.ts";
 import type { AgentDrafts } from "./draft.ts";
@@ -31,8 +32,8 @@ export function registerAgentMethods(registry: MethodRegistry, agents: Agents, d
     return drafts.start(textOf(commandId), projectOf(projectId), { text: textOf(text, 5_000), place: placeOf(place) as "repo", ...(old === null ? {} : { before: old, change: textOf(change, 5_000) }) });
   });
   registry.register("agents.written", (params) => ({ job: drafts.last(projectOf(fields(params).projectId)) }));
-  registry.register("agents.list", (params) => agents.list(projectOf(fields(params).projectId)));
-  registry.register("agents.get", (params) => agents.get(projectOf(fields(params).projectId), refOf(fields(params).agent)));
+  registry.register("agents.list", (params) => readOnce(() => agents.list(projectOf(fields(params).projectId))));
+  registry.register("agents.get", (params) => readOnce(() => agents.get(projectOf(fields(params).projectId), refOf(fields(params).agent))));
   registry.register("agents.save", (params) => {
     const { projectId, agent, fields: given, version } = fields(params);
     return agents.save(projectOf(projectId), refOf(agent), given, version === null ? null : textOf(version));

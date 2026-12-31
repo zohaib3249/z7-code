@@ -1,6 +1,7 @@
 import { basename, join } from "node:path";
 import { namesIn, readText, UnreadableFile } from "../skills/files.ts";
 import { tilde, type Places } from "../skills/places.ts";
+import { once } from "../lib/once.ts";
 import { readYaml, YamlError, type Yaml } from "../lib/yaml.ts";
 
 /** One thing a repo shares with others: a stream, a table, a bucket, an API. */
@@ -86,6 +87,9 @@ export class RepoMap {
 
   /** Every repo the rules repo knows, with those it shares something with. */
   whole(): WholeMap {
+    return once("map", () => this.wholeNow());
+  }
+  private wholeNow(): WholeMap {
     const team = this.places.all(null).find((p) => p.place === "team");
     if (!team) return { repos: [], broken: [] };
     const repos = join(team.root, "repos");
@@ -110,6 +114,9 @@ export class RepoMap {
   }
 
   private all(repos: string): { read: RepoFacts[]; broken: RepoMapView["broken"] } {
+    return once(`map:${repos}`, () => this.readAll(repos));
+  }
+  private readAll(repos: string): { read: RepoFacts[]; broken: RepoMapView["broken"] } {
     const read: RepoFacts[] = [];
     const broken: RepoMapView["broken"] = [];
     for (const name of namesIn(repos, "folders")) {

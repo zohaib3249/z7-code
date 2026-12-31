@@ -4,7 +4,7 @@ import { plainError } from "../../logic/errors.ts";
 import { bytesText } from "../../logic/database/grid.ts";
 import { nameOf } from "../../logic/servers/view.ts";
 import { RequestError, type WsClient } from "../../rpc/socket.ts";
-import { Blank, Button, Dialog, ErrorText } from "../bits.tsx";
+import { Blank, Bones, Button, Dialog, ErrorText } from "../bits.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { LOOK, monaco, placeIn } from "../code/monaco.ts";
 import { Bar, SMALL, type Say } from "./parts.tsx";
@@ -100,7 +100,7 @@ export function TextEditor({ client, id, path, onClose, onDownload, say }: { cli
         )}
       </Bar>
       {error && <Blank title="This file can’t be opened"><ErrorText>{error}</ErrorText></Blank>}
-      {!file && !error && <p className="p-4 text-sm text-quiet">Loading…</p>}
+      {!file && !error && <Bones className="p-4" />}
       {file && file.kind !== "text" && (
         <Blank title={file.kind === "large" ? "This file is too long to open here" : "This is not a text file"}>
           <p className="text-quiet">It has {bytesText(file.size)}. Download it to look at it.</p>

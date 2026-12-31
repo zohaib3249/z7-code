@@ -270,7 +270,8 @@ function RepoChoice({ client, choice, disabled, onPick }: { client: WsClient; ch
         {near.length > 0 && (
           <section aria-label="On this computer">
             <h3 className="px-3 py-1 text-sm font-medium text-quiet">On this computer</h3>
-            <ul>{near.map(row)}</ul>
+            <ul>{near.slice(0, MANY).map(row)}</ul>
+            {near.length > MANY && <p className="px-3 py-1 text-sm text-quiet">And {near.length - MANY} more. Type a part of the name to find them.</p>}
           </section>
         )}
         {far.length > 0 && (

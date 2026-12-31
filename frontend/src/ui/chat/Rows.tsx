@@ -4,7 +4,7 @@ import { pageOf, readPicked } from "../../../../shared/pageComment.ts";
 import { fullName } from "../../../../shared/agentNames.ts";
 import { MODE_NAMES } from "../../../../shared/modes.ts";
 import { planOf } from "../../../../shared/plan.ts";
-import { atWork, STATE } from "../../../../shared/states.ts";
+import { STATE } from "../../../../shared/states.ts";
 import type { Attachment, CloneView, HelperPayload, Item, LineComment, TodoListPayload, ToolPayload } from "../../../../shared/protocol.ts";
 import { clock } from "../../../../shared/clock.ts";
 import { atText } from "../../../../shared/limits.ts";
@@ -34,6 +34,7 @@ import { SavedDialog } from "../settings/SavedMessages.tsx";
 import { AskCard } from "./AskCard.tsx";
 import { Getting, TryAgain } from "./Getting.tsx";
 import { Given } from "./Given.tsx";
+import { Live } from "./Live.tsx";
 import { QuestionCard } from "./QuestionCard.tsx";
 import { Changed } from "./Changed.tsx";
 import { DoCard } from "./DoCard.tsx";
@@ -191,10 +192,15 @@ export function Rows({ client, rows, data, connected, clone, takeBack, onOpenCha
         return <Given key={r.key} client={client} threadId={data.thread.id} part={r.part} text={r.text} connected={connected} open={onOpenAgent} />;
       case "note":
         if (r.action === "start" && clone) return <Getting key={r.key} clone={clone} />;
+        if (r.tone === "busy" && !past) {
+          const run = data.runs.find((x) => r.key === `${x.id}:note`);
+          const words = r.action !== "start" ? (r.text.startsWith("Checking") ? r.text : null) : data.thread.worktreeState === "creating" ? "Making a separate copy of the repo" : "Getting ready";
+          if (run) return <Live key={r.key} data={data} run={run} who={who} words={words} open={onOpenAgent} />;
+        }
         return (
           <div key={r.key} className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm [overflow-wrap:anywhere] ${NOTE[r.tone]}`}>
             {r.tone === "busy" && <span aria-hidden className={`size-2 animate-pulse rounded-full bg-good`} />}
-            <span className="whitespace-pre-wrap">{r.tone === "busy" && past ? `${who} was working when this was last seen.` : r.action === "start" && data.thread.worktreeState === "creating" ? "Making a separate copy of the repo…" : r.tone === "busy" && r.action === null && data.thread.waitsFor?.length ? `${atWork(who, data.thread.waitsFor)}…` : r.text}</span>
+            <span className="whitespace-pre-wrap">{r.tone === "busy" && past ? `${who} was working when this was last seen.` : r.text}</span>
             {r.action === "again" && <TryAgain client={client} threadId={data.thread.id} connected={connected} clone={clone} takeBack={takeBack} />}
             {r.action === "stop-limit" && <GoesOn client={client} threadId={data.thread.id} at={data.runs.find((run) => r.key === `${run.id}:note`)?.usageLimitResetAt ?? null} connected={connected} />}
           </div>

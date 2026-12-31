@@ -117,6 +117,16 @@
   }
 }
 
+/* Light that goes over words. */
+@keyframes over {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
 /* The message a search led to. */
 @keyframes found {
   0%, 60% {
@@ -427,6 +437,35 @@
         linear-gradient(black, black) content-box exclude,
         linear-gradient(black, black);
       animation: turn 3.2s linear infinite;
+    }
+  }
+  /* What an agent does right now: light goes round its sign and over its words. */
+  .live {
+    background-image: linear-gradient(100deg, color-mix(in oklab, var(--color-main) 9%, transparent), color-mix(in oklab, var(--color-second) 7%, transparent) 45%, transparent 75%);
+    border-color: color-mix(in oklab, var(--color-main) 30%, var(--color-line));
+  }
+  .live-mark::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    padding: 2px;
+    border-radius: inherit;
+    background: conic-gradient(from var(--turn), transparent 0 35%, var(--color-main) 70%, var(--color-second) 95%, transparent);
+    mask:
+      linear-gradient(black, black) content-box exclude,
+      linear-gradient(black, black);
+    animation: turn 1.6s linear infinite;
+  }
+  .live-words {
+    color: transparent;
+    background: linear-gradient(90deg, var(--color-ink) 0 40%, var(--color-accent) 50%, var(--color-ink) 60% 100%) 0 0 / 250% 100%;
+    background-clip: text;
+    animation: over 2.6s linear infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .live-words {
+      color: inherit;
+      background: none;
     }
   }
   /* Shown from before, and nobody knows if it still goes on: nothing moves. */

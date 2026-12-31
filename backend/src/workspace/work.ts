@@ -44,6 +44,7 @@ import { Previews } from "../preview/previews.ts";
 import { Programs } from "../programs/programs.ts";
 import { Pythons } from "./pythons.ts";
 import { Terminals } from "./terminals.ts";
+import { Languages } from "../language/languages.ts";
 import { TextSearches } from "./textSearch.ts";
 import { FolderWatch } from "./watch.ts";
 
@@ -96,6 +97,8 @@ export interface Work {
   reviews: Reviews;
   terminals: Terminals;
   watch: FolderWatch;
+  /** Errors, imports and code rules, for the editor and for agents. */
+  languages: Languages;
   /** Claude and the other agent programs a chat can work with. */
   agentPrograms: AgentPrograms;
   accounts: Accounts | null;
@@ -138,7 +141,7 @@ export function createWork({ db, store, team, dataDir, ghPath, claudePath, trash
   const asUsual = () => claudeAs(env ?? process.env, accounts?.vars("claude", accounts.of(null)));
   const setup: Setup = new Setup({ store, github, settings, clones, claude: () => claudeStatus(claudePath, asUsual()) });
   const packages = new Packages((copy, paths) => copies.keepPackages(copy, paths), { of: (copy) => branches.broughtTo(copy), keep: (copy, brought) => branches.keepBrought(copy, brought) });
-  const branches: Branches = new Branches({ leaving: async (path) => void (await Promise.all([terminals.closeIn(path), previews.closeIn(path), packages.stop(path), runs?.closeIn(path), work.onLeave(path)])), packages, store, access, settings, changes, clones, ticketOf: (threadId) => team.tickets.of(threadId)?.key ?? null, nameFor: (text, signal) => nameBranch(text, { signal, executable: claudePath, env: asUsual(), spent: (dollars) => team.guard.limits.spent("branch name", dollars) }) });
+  const branches: Branches = new Branches({ leaving: async (path) => void (await Promise.all([languages.leave(path), terminals.closeIn(path), previews.closeIn(path), packages.stop(path), runs?.closeIn(path), work.onLeave(path)])), packages, store, access, settings, changes, clones, ticketOf: (threadId) => team.tickets.of(threadId)?.key ?? null, nameFor: (text, signal) => nameBranch(text, { signal, executable: claudePath, env: asUsual(), spent: (dollars) => team.guard.limits.spent("branch name", dollars) }) });
   const asks = new Asks({ db, store, team });
   const elsewhere = new Elsewhere({ store, github, access, branches, settings, dataDir, map: team.repoMap, beside: () => team.beside() });
   // The folder with its long texts can be new since its process began.
@@ -165,6 +168,7 @@ export function createWork({ db, store, team, dataDir, ghPath, claudePath, trash
   const previews: Previews = new Previews({ db, store, snapshots, changes, dataDir, packages, programs, pythons, fill: (threadId) => branches.fill(threadId) });
   const copies: Copies = new Copies({ db, store, branches, changes, settings, terminals, previews, runs: () => connected() });
   const watch = new FolderWatch(() => changes.tell("files"));
+  const languages = new Languages({ folderOf: (threadId) => files.folderOf(threadId), ownOf: (root) => store.getProject(branches.copyAt(root)?.projectId ?? "")?.rootPath ?? root, pythons, dataDir, tell: () => changes.tell("problems") });
   let runs: RunManager | undefined;
   const agentPrograms = new AgentPrograms({ windows: () => knownWindows(store), settings, changes, terminals, ...(others === undefined ? {} : { others }), ...(accounts === undefined ? {} : { accounts }), claudeSignIn: () => claudeSignIn(claudePath), claude: async () => ({ status: await claudeStatus(claudePath, asUsual()), version: await claudeVersion(claudePath) }) });
   if (apiModels) {
@@ -216,6 +220,7 @@ export function createWork({ db, store, team, dataDir, ghPath, claudePath, trash
     reviews,
     terminals,
     watch,
+    languages,
     agentPrograms,
     accounts: accounts ?? null,
     apiModels: apiModels ?? null,
@@ -266,6 +271,7 @@ export function createWork({ db, store, team, dataDir, ghPath, claudePath, trash
       sessions.stop();
       await sessions.brought();
       watch.stop();
+      languages.stop();
       await copies.stop();
       textSearch.stop();
       await previews.close();

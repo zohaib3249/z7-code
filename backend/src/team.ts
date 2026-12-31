@@ -13,6 +13,7 @@ import { type MapPlaces, registerCodeMapMethods } from "./codemap/methods.ts";
 import { linkChoices, linkedPlaces, withLink } from "./codemap/links.ts";
 import { mapPlaces } from "./codemap/places.ts";
 import { codeMapText } from "./codemap/tool.ts";
+import { PROBLEMS_LINE } from "./language/tool.ts";
 import { MEMORY_AT_COMMIT, MEMORY_TEXT } from "./memory/tool.ts";
 import { DECISIONS_TEXT } from "./workspace/agreed.ts";
 import type { ChatStore } from "./chats/store.ts";
@@ -474,7 +475,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         lead: [DECISIONS_TEXT, MEMORY_TEXT, memory.startText(thread), noRepo && !opens ? "" : CHECKLIST_TEXT, known ? lookItUpText(team.root, team.start, fetches) : ""].filter(Boolean).join("\n\n"),
         // In a repo it stands with the folders already.
         codeMap: codeMap.isOn() ? mapText : null,
-        readTools: fetches && noRepo ? [GET_REPO_LINE] : [],
+        readTools: noRepo ? (fetches ? [GET_REPO_LINE] : []) : [PROBLEMS_LINE],
         leadTools: [...(startsElsewhere(snapshot) ? [startLine(elsewhere(snapshot))] : []), ...(thread.mode !== null && watched ? [SWITCH_LINE] : []), ...((store.startedBy(thread.id) ?? "user") === "user" ? [APP_LINE, LATER_LINE, ...(!noRepo && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [PROGRAMS_LINE] : [])] : [APP_LOOK_LINE]), ...(!noRepo && (thread.mode === "debug" || thread.mode === "auto") && snapshot.uses.includes("commands") && thread.interactionMode !== "plan" ? [USE_PAGE_LINE] : []), ...(noRepo ? [OFFER_REPO_LINE] : snapshot.uses.includes("commands") && has.workflows(thread.projectId) ? [WORKFLOWS_LINE] : []), ...((noRepo || snapshot.uses.includes("commands")) && has.servers() ? [SERVERS_LINE] : [])],
         helperTools: (uses) => (noRepo ? [] : [...(uses.includes("read") ? [APP_LOOK_LINE] : []), ...(uses.includes("commands") && thread.interactionMode !== "plan" && has.workflows(thread.projectId) ? [WORKFLOWS_LINE] : []), ...(uses.includes("commands") && has.servers() ? [SERVERS_LINE] : [])]),
         notes: takesNotes,

@@ -49,6 +49,7 @@ import { registerPage } from "./page.ts";
 import { registerEditingRoutes } from "./workspace/fromComputer.ts";
 import { registerFileRoutes } from "./workspace/files.ts";
 import { registerAccountMethods } from "./accounts/methods.ts";
+import { registerLanguageMethods } from "./language/methods.ts";
 import { registerWorkflowMethods, registerWorkflowRoutes } from "./workflows/methods.ts";
 import type { Workflows } from "./workflows/workflows.ts";
 import { registerServerMethods, registerServerRoutes } from "./servers/methods.ts";
@@ -151,6 +152,7 @@ export function startServer(deps: ServerDeps, opts: ServerOptions): Promise<Runn
   });
   registerTeamMethods(methods, deps.team);
   registerWorkMethods(methods, deps.work, deps);
+  registerLanguageMethods(methods, deps.work.languages);
   if (deps.work.accounts) registerAccountMethods(methods, deps.work.accounts, { store: deps.store, usedNow: (id) => void deps.stops?.windows(id), moved: (id) => deps.work.agentPrograms.moved(id) });
   registerContextMethods(methods, { contexts: deps.work.contexts, slack: deps.team.slack, google: deps.team.google, port: () => port });
   registerArtifactMethods(methods, { artifacts: deps.team.artifacts, chats: deps.store, runs: deps.runs, work: deps.work, framePort: () => deps.frame?.port ?? null });

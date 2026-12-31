@@ -412,6 +412,8 @@ export function doing(tool: string, text: string | null): string {
       return "Uses what is remembered";
     case "mcp__user__code_map":
       return "Looks at the code map";
+    case "mcp__user__problems":
+      return "Checks the code for problems";
     case "mcp__user__get_repo":
       return "Gets the code of another repo";
     case "mcp__user__start_program":

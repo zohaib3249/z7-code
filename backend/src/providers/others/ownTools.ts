@@ -1,5 +1,6 @@
 import { ARTIFACTS_LINE, ARTIFACTS_SERVER } from "../../artifacts/tool.ts";
 import { CODE_MAP, CODE_MAP_LINE } from "../../codemap/tool.ts";
+import { PROBLEMS, PROBLEMS_LINE } from "../../language/tool.ts";
 import { LATER, LATER_LINE } from "../../later/tool.ts";
 import { LOOK } from "../../preview/look.ts";
 import { CONNECTIONS, MAP_TEXT } from "../../rules/mapTool.ts";
@@ -55,6 +56,7 @@ const LINES: Record<string, string> = {
   [CHAT_NOTES]: `${CHAT_NOTES}: what was decided in this chat, its plan and its files. Check it before you ask something that may be decided already.`,
   [MEMORY]: `${MEMORY}: short facts kept from earlier chats. Look something up before you ask or search for long; save what the user corrects and what the next chat would run into again.`,
   [CODE_MAP]: CODE_MAP_LINE,
+  [PROBLEMS]: PROBLEMS_LINE,
   [LATER]: LATER_LINE,
   [START_AGENTS]: `${START_AGENTS}: start other agents, each with the model that fits, and get their answers. For parts that don't need each other, or when finished work should be checked by somebody who didn't do it; and whenever the user asks for one. Small things do yourself.`,
 };

@@ -70,6 +70,8 @@ export function toolTitle(tool: string, input: Record<string, unknown>, folder: 
         return about("Look in other chats of this repo for", "find") ?? about("Look again at", "read") ?? "Look up what was decided, planned and added in this chat";
       case "mcp__user__memory":
         return input.do === "save" ? about("Remember:", "topic") : input.do === "change" ? (about("Change what is remembered about", "topic") ?? "Change what is remembered") : input.do === "forget" ? "Forget something that is no longer true" : (about("Look for", "words") ?? "Look at what is remembered");
+      case "mcp__user__problems":
+        return input.what === "all" ? "Check the whole project for problems" : str(input.paths) ? `Check for problems: ${str(input.paths)!.split("\n").join(", ")}` : "Check the changed files for problems";
       case "mcp__user__code_map":
         switch (input.do) {
           case "find":

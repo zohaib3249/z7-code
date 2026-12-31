@@ -8,7 +8,7 @@ export const NEVER: Record<string, readonly (MethodName | `${string}.*`)[]> = {
   "accounts, sign-ins and secrets": ["accounts.*", "signIn.*", "api.*", "jira.connect", "jira.disconnect", "slack.connect", "slack.disconnect", "google.start", "google.disconnect", "thread.account", "providers.*", "tools.save", "plugins.save", "limits.letGo", "limits.goOn", "limits.stopAll"],
   "data of others": ["db.*"],
   "takes back what happened in all chats": ["backups.*"],
-  "the user's own terminal and editor": ["terminal.*", "code.save", "code.create", "code.move", "code.trash", "code.duplicate", "code.copy", "code.room", "code.unpack", "code.replace", "code.replaceBack", "code.stage", "code.discard", "code.who"],
+  "the user's own terminal and editor": ["terminal.*", "code.save", "code.create", "code.move", "code.trash", "code.duplicate", "code.copy", "code.room", "code.unpack", "code.replace", "code.replaceBack", "code.stage", "code.discard", "code.who", "language.*"],
 };
 
 /**
@@ -19,7 +19,7 @@ export const NOT_HERE: Record<string, readonly MethodName[]> = {
   "only for the page to draw itself, or it is part of another look": [
     "agents.get", "agreed.get", "agreed.plan", "allowances.list", "artifacts.files", "artifacts.frame", "artifacts.get", "artifacts.keepPicture", "artifacts.kept", "artifacts.keep", "artifacts.page", "artifacts.writing", "auto.get", "switch.get",
     "automations.began", "automations.connected", "automations.refresh", "automations.today", "automations.watched", "branches.list", "branches.refresh", "changes.file", "changes.get", "changes.touches", "chats.search",
-    "checklist.counts", "checklist.get", "clone.get", "code.log", "code.open", "code.reviewFile", "code.search", "code.state", "code.textAt", "code.versions", "comments.list", "computer.get", "contexts.get", "contexts.list",
+    "checklist.counts", "checklist.get", "clone.get", "code.log", "code.open", "code.reviewFile", "code.search", "code.state", "code.textAt", "code.versions", "problems.list", "comments.list", "computer.get", "contexts.get", "contexts.list",
     "debug.echo", "waiting.why", "decision.get", "docs.view", "files.archive", "files.find", "files.list", "files.read", "files.search", "folders.list", "given.get", "given.preview", "google.check", "google.get", "google.transcripts",
     "guardrails.list", "guardrails.stopped", "helpers.get", "helpers.items", "helpers.list", "inbox.about", "jira.board", "jira.check", "jira.get", "kube.contexts", "kube.namespaces", "kube.targets", "kube.variables",
     "limits.chat", "limits.program", "tools.calls", "codemap.places", "codemap.api", "codemap.unread", "codemap.group", "codemap.get", "codemap.file", "codemap.part", "codemap.find", "memory.all", "memory.list", "memory.ofChat", "memory.places", "models.list", "notes.list", "notices.list", "plans.check", "plans.get", "preview.get", "preview.has", "preview.seen", "programs.list", "project.settings",
@@ -28,7 +28,7 @@ export const NOT_HERE: Record<string, readonly MethodName[]> = {
     "version.get", "version.look", "team.counts", "thread.added", "thread.context", "thread.has", "thread.history", "thread.money", "thread.raw", "thread.rawHelper", "thread.step", "thread.rawText", "thread.usage", "ticket.chats", "later.list",
   ],
   "Claude has a tool or a way of its own for it": [
-    "workflows.get", "workflows.runs", "workflows.run", "workflows.log", "workflows.start", "workflows.again", "workflows.stop", "later.add", "later.change", "later.remove", "later.now", "programs.start", "programs.stop", "programs.again", "programs.longer", "programs.forget", "artifacts.rename", "artifacts.save", "artifacts.toRepo",
+    "problems.check", "workflows.get", "workflows.runs", "workflows.run", "workflows.log", "workflows.start", "workflows.again", "workflows.stop", "later.add", "later.change", "later.remove", "later.now", "programs.start", "programs.stop", "programs.again", "programs.longer", "programs.forget", "artifacts.rename", "artifacts.save", "artifacts.toRepo",
     "codemap.again", "codemap.link", "memory.save", "memory.remove", "memory.back", "checklist.change", "agreed.change", "notes.save", "notes.remove", "code.message", "pull.write", "plans.save", "automations.write", "chat.connect", "chat.disconnect",
   ],
   "it is the user's word to an agent, or about what one wrote": [

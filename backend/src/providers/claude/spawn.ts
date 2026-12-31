@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { AppError } from "../../lib/errors.ts";
 import { locked, lockProblem, type Closed, type Fence } from "../../lib/lock.ts";
-import { killRemembered, killTrees, listProcesses, withDescendants, type ProcessRow } from "../../lib/processTree.ts";
+import { killRemembered, killTrees, killTreesSoon, listProcesses, withDescendants, type ProcessRow } from "../../lib/processTree.ts";
 import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 
 const STDERR_TAIL = 2048;
@@ -35,6 +35,8 @@ export interface AgentProcess {
   rememberChildren(): void;
   /** Kill it and everything it started. */
   kill(): void;
+  /** The same for one nobody waits for: nothing else stands still meanwhile. */
+  killSoon(): void;
 }
 
 export interface ClaudeProcess extends Omit<AgentProcess, "child"> {
@@ -96,6 +98,9 @@ function start([command, args]: [string, string[]], o: Pick<SpawnOptions, "cwd" 
     },
     kill: () => {
       if (pid !== undefined && live.has(pid)) killTrees([pid]);
+    },
+    killSoon: () => {
+      if (pid !== undefined && live.has(pid)) killTreesSoon([pid]);
     },
   };
 }

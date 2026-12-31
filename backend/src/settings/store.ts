@@ -1,12 +1,15 @@
 import { accessSync, constants, existsSync, mkdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { PROVIDER_IDS, type ProviderId } from "../../../shared/providers.ts";
 import { modeNow } from "../../../shared/modes.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import type { CopiesDays, SavedMessage, Settings, SettingsSaved, SettingsView } from "./types.ts";
+
+/** How long it holds that the team's rules are where they were, or nowhere. */
+const LOOK_AGAIN_MS = 10_000;
 
 type Key = keyof Settings;
 type Check<T> = (value: unknown, make: boolean) => T;
@@ -214,12 +217,30 @@ export class SettingsStore {
   /** As long as the user did not say where the team's rules are, or that there are none. */
   lookForTeamRepo(find: (now: Settings) => string | null) {
     this.findTeamRepo = find;
+    this.known = null;
   }
 
+  /** Read many times for every step of an agent, so it is only worked out anew when something else is stored. */
   get(): Settings {
+    this.rows ??= this.db.prepare("SELECT key, value_json FROM settings");
+    const rows = this.rows.all() as { key: string; value_json: string }[];
+    const stored = JSON.stringify(rows);
+    if (this.known?.stored !== stored) this.known = { stored, at: 0, ...this.read(rows) };
+    const { known } = this;
+    // Looking for the folder asks the disk at many places. Nobody made it a moment ago.
+    if (!known.said && Date.now() - known.at > LOOK_AGAIN_MS) {
+      known.settings.teamRepo = this.findTeamRepo(known.settings);
+      known.at = Date.now();
+    }
+    return structuredClone(known.settings);
+  }
+  private rows: StatementSync | null = null;
+  private known: { stored: string; settings: Settings; said: boolean; /** When the team's rules were looked for. */ at: number } | null = null;
+
+  private read(rows: readonly { key: string; value_json: string }[]): { settings: Settings; said: boolean } {
     const out: Settings = { ...this.defaults };
     let said = false;
-    for (const { key, value_json } of this.db.prepare("SELECT key, value_json FROM settings").all() as { key: string; value_json: string }[]) {
+    for (const { key, value_json } of rows) {
       if (!Object.hasOwn(CHECKS, key)) continue; // from another version
       said ||= key === "teamRepo";
       try {
@@ -229,8 +250,7 @@ export class SettingsStore {
         console.error(`stored setting ${key} can't be used; taking the default`, err);
       }
     }
-    if (!said) out.teamRepo = this.findTeamRepo(out);
-    return out;
+    return { settings: out, said };
   }
 
   view(): SettingsView {

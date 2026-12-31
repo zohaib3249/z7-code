@@ -32,7 +32,8 @@ function onMac(env: NodeJS.ProcessEnv, log: string): Running {
   const file = openSync(log, "w", 0o600);
   const child = spawn(NODE, [join(INSIDE, "backend/src/index.ts")], {
     cwd: join(INSIDE, "backend"),
-    env: { ...env, Z7_DESKTOP: "1", Z7_VERSION: app.getVersion(), Z7_PAGE: join(INSIDE, "frontend/dist") },
+    // Reading files of many repos at once must not hold up everything else.
+    env: { UV_THREADPOOL_SIZE: "16", ...env, Z7_DESKTOP: "1", Z7_VERSION: app.getVersion(), Z7_PAGE: join(INSIDE, "frontend/dist") },
     stdio: ["ignore", file, file, "ipc"],
   });
   closeSync(file);

@@ -1,4 +1,6 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+
+const PS = ["-axo", "pid=,ppid=,pgid=,lstart="];
 
 export interface ProcessRow {
   pid: number;
@@ -14,7 +16,7 @@ export interface ProcessRow {
  */
 export function listProcesses(): ProcessRow[] {
   try {
-    const out = execFileSync("ps", ["-axo", "pid=,ppid=,pgid=,lstart="], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, stdio: ["ignore", "pipe", "ignore"], timeout: 5_000, maxBuffer: 16 * 1024 * 1024 });
+    const out = execFileSync("ps", PS, { encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, stdio: ["ignore", "pipe", "ignore"], timeout: 5_000, maxBuffer: 16 * 1024 * 1024 });
     return parseProcesses(out);
   } catch (err) {
     console.error(`could not list processes: ${String(err)}`);
@@ -53,6 +55,14 @@ export function killProcesses(processes: readonly ProcessRow[]): void {
 export function killTrees(pids: readonly number[]): void {
   killProcesses(withDescendants(listProcesses(), pids));
   for (const pid of pids) kill(-pid);
+}
+
+/** The same without holding up everything else while `ps` runs. Not for the moment the app itself ends. */
+export function killTreesSoon(pids: readonly number[]): void {
+  execFile("ps", PS, { encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, timeout: 5_000, maxBuffer: 16 * 1024 * 1024 }, (_err, out) => {
+    killProcesses(withDescendants(parseProcesses(out ?? ""), pids));
+    for (const pid of pids) kill(-pid);
+  });
 }
 
 /** End what is left of these. When the list can't be read, it is asked again a little later, or they would run on for good. */

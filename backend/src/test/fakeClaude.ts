@@ -59,7 +59,8 @@ export function isAlive(pid: number): boolean {
 }
 
 export async function until(check: () => boolean, what: string, ms = 5000): Promise<void> {
-  const end = Date.now() + ms;
+  // On a computer that is busy with other things: `Z7_TEST_PATIENCE=6`.
+  const end = Date.now() + ms * Number(process.env.Z7_TEST_PATIENCE ?? 1);
   while (!check()) {
     if (Date.now() > end) throw new Error(`timed out: ${what}`);
     await new Promise((r) => setTimeout(r, 10));

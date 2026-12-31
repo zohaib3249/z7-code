@@ -207,6 +207,10 @@ export function startServer(deps: ServerDeps, opts: ServerOptions): Promise<Runn
       });
     });
     server.once("error", onListenError);
+    // On this computer packing the messages only costs time. It is done by the same few helpers that read files, so each one would wait for those.
+    server.prependListener("upgrade", (req) => {
+      if (/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(req.headers.host ?? "")) delete req.headers["sec-websocket-extensions"];
+    });
     injectWebSocket(server);
     if (deps.devices) deps.devices.app = { request: (req, res) => void server.emit("request", req, res), upgrade: (req, socket, head) => void server.emit("upgrade", req, socket, head) };
   });

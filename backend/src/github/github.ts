@@ -5,6 +5,8 @@ import { exec, type ExecOptions, type ExecResult } from "../lib/exec.ts";
 import type { SettingsStore } from "../settings/store.ts";
 import { SignIn } from "./signIn.ts";
 
+const TOKEN_MS = 2 * 60_000;
+
 export interface GitHubDeps {
   db: DatabaseSync;
   changes: Changes;
@@ -185,14 +187,24 @@ export class GitHub {
   async as({ host, login }: { host: string; login: string }, args: readonly string[], more: Pick<ExecOptions, "input" | "timeoutMs" | "signal"> = {}): Promise<ExecResult | null> {
     const token = await this.token({ host, login });
     if (token === null) return null;
-    return this.gh(args, host === "github.com" ? { GH_TOKEN: token } : { GH_ENTERPRISE_TOKEN: token, GH_HOST: host }, more);
+    const r = await this.gh(args, host === "github.com" ? { GH_TOKEN: token } : { GH_ENTERPRISE_TOKEN: token, GH_HOST: host }, more);
+    if (r.code !== 0 && /HTTP 401|Bad credentials/i.test(r.stderr)) this.tokens.delete(`${host} ${login}`);
+    return r;
   }
+
+  /** Only ever in memory, and for a short time: else every question to GitHub starts gh twice. */
+  private readonly tokens = new Map<string, { token: string; until: number }>();
 
   /** For one call: hand it on in an environment and forget it. Null = no sign-in. */
   async token({ host, login }: { host: string; login: string }): Promise<string | null> {
+    const key = `${host} ${login}`;
+    const known = this.tokens.get(key);
+    if (known && known.until > Date.now()) return known.token;
     const r = await this.gh(["auth", "token", "--hostname", host, "--user", login]);
     const token = r.stdout.trim();
-    return r.code === 0 && token !== "" ? token : null;
+    if (r.code !== 0 || token === "") return null;
+    this.tokens.set(key, { token, until: Date.now() + TOKEN_MS });
+    return token;
   }
 
   gh(args: readonly string[], extra: NodeJS.ProcessEnv = {}, more: Pick<ExecOptions, "timeoutMs" | "signal" | "onStderr" | "input"> = {}): Promise<ExecResult> {

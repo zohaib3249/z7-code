@@ -168,8 +168,8 @@ export function locked(command: string, args: readonly string[], { env = process
 }
 
 /** For git that the app runs. Without a working lock no agent runs either, and looking at a repo must still be possible. */
-export function lockedGit(args: readonly string[], env: NodeJS.ProcessEnv): [string, string[]] {
-  return lockProblem("Git") === null ? locked("git", args, { env, open: GIT_FOLDERS.map((f) => join(place().dataDir, f)) }) : ["git", [...args]];
+export function lockedGit(args: readonly string[], env: NodeJS.ProcessEnv, program = "git"): [string, string[]] {
+  return lockProblem("Git") === null ? locked(program, args, { env, open: GIT_FOLDERS.map((f) => join(place().dataDir, f)) }) : [program, [...args]];
 }
 
 /** Where the sign-ins of more than one account lie (`accounts/accounts.ts`). Not in the app's folder, as each program writes in its own. */
@@ -402,9 +402,19 @@ export function bundleOf(path: string): string | null {
 
 const parents = (path: string): string[] => (dirname(path) === path ? [] : [dirname(path), ...parents(dirname(path))]);
 
+const programs = new Map<string, { program: string; at: number }>();
+const PROGRAM_MS = 10_000;
+
 function find(command: string, path: string, cwd = process.cwd()): string | null {
   const places = command.includes("/") ? [resolve(cwd, command)] : path.split(delimiter).map((d) => resolve(cwd, d, command));
-  return places.find(isProgram) ?? null;
+  // git is started many times a second: where it was a moment ago it still is.
+  const key = places.join(delimiter);
+  const known = programs.get(key);
+  if (known && Date.now() - known.at < PROGRAM_MS) return known.program;
+  const program = places.find(isProgram) ?? null;
+  if (programs.size > 200) programs.clear();
+  if (program !== null) programs.set(key, { program, at: Date.now() });
+  return program;
 }
 
 function isProgram(path: string): boolean {

@@ -10,6 +10,10 @@ import { elsewhereOf, pythonEnvOf, type PythonEnv, readSmall, upTo } from "../pr
 import { ASK_USER } from "../tools/askUser.ts";
 import { sharedFrom, venvsIn } from "./packages.ts";
 
+const LOOK_AGAIN_MS = 15_000;
+/** After such a command there may be another Python. */
+const MAKES_ENV = /venv|virtualenv|poetry|pipenv|\buv\b|conda|\bpdm\b|\btox\b|install|\bmake\b|\.sh\b|\b(rm|mv|cp|ln)\b/;
+
 // Which Python runs in a folder, the same for the preview, agents, the user's terminal and programs of a chat:
 // what the user picked for it; the nearest .venv going up to the opened folder; the only one in the whole folder;
 // with several the user is asked once. Commands find it through small programs that come first in PATH (`FINDER`).
@@ -143,6 +147,7 @@ export class Pythons {
 
   /** Commands in this folder find the right one from now on. Gives back what goes first in PATH. */
   look(root: string): string {
+    this.found.delete(root);
     const all = this.allIn(root);
     const lines: string[][] = [];
     const atTop = pythonEnvOf(root, root);
@@ -184,7 +189,21 @@ export class Pythons {
     return null;
   }
 
+  /** Before a command: the whole repo is not looked through again when that was done a moment ago and nothing made a new one since. */
+  lookSoon(root: string, command: string): void {
+    if (!this.found.has(root) || Date.now() - this.found.get(root)!.at > LOOK_AGAIN_MS) this.look(root);
+    if (MAKES_ENV.test(command)) this.found.delete(root);
+  }
+  private readonly found = new Map<string, { at: number; all: PythonEnv[] }>();
+
   private allIn(root: string): PythonEnv[] {
+    const known = this.found.get(root);
+    if (known && Date.now() - known.at < LOOK_AGAIN_MS && known.all.every((e) => existsSync(join(e.home, "bin", "python")))) return known.all;
+    const all = this.search(root);
+    this.found.set(root, { at: Date.now(), all });
+    return all;
+  }
+  private search(root: string): PythonEnv[] {
     return venvsIn(root).map((rel) => envAt(root, rel)).filter((e): e is PythonEnv => e !== null && !e.broken);
   }
 
@@ -264,7 +283,7 @@ export const choiceIn = (answer: string, choices: readonly PythonChoice[]): Pyth
  */
 export function pythonFirst(pythons: Pythons, store: Pick<ChatStore, "getSnapshot">, { threadId, root, cwd, command }: { threadId: string; root: string; cwd: string; command: string }): string | null {
   const at = cwd === root || cwd.startsWith(`${root}/`) ? cwd : root;
-  pythons.look(root);
+  pythons.lookSoon(root, command);
   for (let tries = 0; tries < 5; tries++) {
     const open = pythons.open(root, at, command);
     if (!open) return null;

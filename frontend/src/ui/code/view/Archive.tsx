@@ -58,7 +58,7 @@ export default function Archive({ client, threadId, path, version, source, locke
           {rows.slice(0, MOST).map((e) => (
             <li key={e.path}>
               <button type="button" onClick={() => (e.folder ? setFolder(e.path) : setFile(e))} className="flex min-h-7 w-full items-center gap-2 px-3 text-left hover:bg-hover pointer-coarse:min-h-10">
-                {e.folder ? <Icon name="right" size={14} className="mx-px shrink-0 text-quiet" /> : <FileKind path={e.path} />}
+                <FileKind path={e.path} folder={e.folder} />
                 <span className="min-w-0 flex-1 truncate">{nameOf(e.path)}</span>
                 {!e.folder && e.sizeBytes !== null && <span className="shrink-0 text-xs text-quiet tabular-nums">{sizeText(e.sizeBytes)}</span>}
               </button>

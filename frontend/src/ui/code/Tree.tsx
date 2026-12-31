@@ -411,7 +411,8 @@ export function Tree({ client, threadId, tree, git, kinds, unsaved, file, locked
         style={pad}
         className={`group flex cursor-pointer items-center gap-1.5 pr-2 text-sm select-none ${isOver ? "bg-hover" : file === row.path ? "bg-picked" : picked === row.path ? "bg-hover" : "hover:bg-hover"} ${picked === row.path ? "group-focus-visible/tree:outline-1 group-focus-visible/tree:-outline-offset-1 group-focus-visible/tree:outline-accent" : ""} ${row.ignored ? "opacity-60" : ""}`}
       >
-        {isFolder ? <Icon name="right" size={14} className={`shrink-0 text-quiet transition-transform duration-100 ${l.open ? "rotate-90" : ""}`} /> : row.secret ? <Icon name="lock" size={14} className="mx-px shrink-0 text-quiet" /> : <FileKind path={row.path} className="-ml-px" />}
+        {isFolder ? <Icon name="right" size={14} className={`shrink-0 text-quiet transition-transform duration-100 ${l.open ? "rotate-90" : ""}`} /> : <span aria-hidden className="w-3.5 shrink-0" />}
+        {row.secret ? <Icon name="lock" size={14} className="mx-px shrink-0 text-quiet" /> : <FileKind path={row.path} folder={isFolder} open={isFolder && l.open} />}
         <span className={`min-w-0 flex-1 truncate ${now ? TONE[now] : ""}`}>{row.name}</span>
         {dot && <span className={`mr-[3px] size-1.5 shrink-0 rounded-full ${dot}`} />}
         {!isFolder && (now ?? before) && <span className={`w-3 shrink-0 text-center text-xs group-hover:hidden ${now ? TONE[now] : "text-quiet"}`}>{KIND[(now ?? before)!].charAt(0)}</span>}
@@ -520,7 +521,8 @@ function NameBox({ naming, pad, finish, cancel }: { naming: Naming; pad: CSSProp
   };
   return (
     <div style={pad} className="relative z-10 flex items-center gap-1.5 pr-1.5">
-      {naming.kind === "folder" ? <Icon name="right" size={14} className="shrink-0 text-quiet" /> : <FileKind path={name} className="-ml-px" />}
+      {naming.kind === "folder" ? <Icon name="right" size={14} className="shrink-0 text-quiet" /> : <span aria-hidden className="w-3.5 shrink-0" />}
+      <FileKind path={name} folder={naming.kind === "folder"} />
       <input
         ref={box}
         aria-label={naming.old === null ? `Name of the new ${naming.kind}` : `New name for ${nameOf(naming.old)}`}

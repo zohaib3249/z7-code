@@ -59,6 +59,7 @@ export function PathLine({ path, reveal, symbols = [], end }: { path: string; re
         {parts.map((part, i) => (
           <Fragment key={i}>
             {i > 0 && then}
+            {i === parts.length - 1 && <FileKind path={path} className="scale-[.85]" />}
             <button type="button" title={i === parts.length - 1 ? "Show it in the list of files" : "Show this folder in the list of files"} onClick={() => reveal(parts.slice(0, i + 1).join("/"), i < parts.length - 1)} className={step}>
               {part}
             </button>

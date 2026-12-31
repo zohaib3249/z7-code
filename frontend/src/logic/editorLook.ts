@@ -8,8 +8,10 @@ export interface EditorLook {
   wrap: boolean | null;
   /** The heads of the blocks one is in stay at the top. */
   heads: boolean;
+  /** Before the names of files: pictures in colour, or grey signs. */
+  icons: "colour" | "plain";
 }
-export const USUAL: EditorLook = { size: 13, minimap: true, wrap: null, heads: true };
+export const USUAL: EditorLook = { size: 13, minimap: true, wrap: null, heads: true, icons: "colour" };
 export const SIZES = { min: 9, max: 28 };
 const KEY = "z7:editor";
 const bounded = (n: number) => Math.max(SIZES.min, Math.min(SIZES.max, Math.round(n)));
@@ -26,7 +28,7 @@ function parsed(saved: string | null): Partial<Record<keyof EditorLook, unknown>
 export function readEditorLook(saved: string | null): EditorLook {
   const is = parsed(saved);
   const flag = (value: unknown, usual: boolean) => (typeof value === "boolean" ? value : usual);
-  return { size: typeof is?.size === "number" && Number.isFinite(is.size) ? bounded(is.size) : USUAL.size, minimap: flag(is?.minimap, USUAL.minimap), wrap: typeof is?.wrap === "boolean" ? is.wrap : null, heads: flag(is?.heads, USUAL.heads) };
+  return { size: typeof is?.size === "number" && Number.isFinite(is.size) ? bounded(is.size) : USUAL.size, minimap: flag(is?.minimap, USUAL.minimap), wrap: typeof is?.wrap === "boolean" ? is.wrap : null, heads: flag(is?.heads, USUAL.heads), icons: is?.icons === "plain" ? "plain" : "colour" };
 }
 
 let look: EditorLook | undefined;

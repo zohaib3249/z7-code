@@ -1,5 +1,6 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { type TreeRow, treeRows } from "../../logic/fileTree.ts";
+import { FileKind } from "../code/FileKind.tsx";
 import { Icon } from "../icons.tsx";
 
 /** How far in each step of the tree stands, in pixels. */
@@ -15,6 +16,7 @@ export function ChangedTree<F extends { path: string }>({ files, root = "", all 
 const Folder = ({ row, fold }: { row: Extract<TreeRow<unknown>, { kind: "folder" }>; fold: () => void }) => (
   <button type="button" aria-expanded={row.open} onClick={fold} title={row.path} style={{ paddingLeft: 6 + row.depth * STEP }} className="flex h-6 w-full items-center gap-1.5 rounded-sm pr-1.5 text-left text-sm text-quiet hover:bg-hover hover:text-ink pointer-coarse:h-10">
     <Icon name={row.open ? "down" : "right"} size={12} className="shrink-0" />
+    <FileKind path={row.path} folder open={row.open} />
     <span className="min-w-0 flex-1 truncate">{row.name}</span>
     {!row.open && <span className="shrink-0 text-xs tabular-nums">{row.files}</span>}
   </button>

@@ -7,7 +7,8 @@ test("what was picked for the editor comes back, and nonsense counts as nothing 
   assert.deepEqual(readEditorLook(null), USUAL);
   assert.deepEqual(readEditorLook("{oops"), USUAL);
   assert.deepEqual(readEditorLook('"text"'), USUAL);
-  assert.deepEqual(readEditorLook('{"size":15,"minimap":false,"wrap":true,"heads":false}'), { size: 15, minimap: false, wrap: true, heads: false });
+  assert.deepEqual(readEditorLook('{"size":15,"minimap":false,"wrap":true,"heads":false}'), { size: 15, minimap: false, wrap: true, heads: false, icons: "colour" });
+  assert.equal(readEditorLook('{"icons":"plain"}').icons, "plain");
   assert.equal(readEditorLook('{"size":900}').size, SIZES.max);
   assert.equal(readEditorLook('{"wrap":"yes"}').wrap, null);
 });

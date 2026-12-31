@@ -52,6 +52,7 @@ export function lookCommands(narrow: boolean): Command[] {
     { id: "look.wrap", text: wraps ? "Stop wrapping long lines" : "Wrap long lines", keys: keyName("⌥Z", "Alt+Z"), run: () => setEditorLook({ wrap: !wraps }) },
     { id: "look.minimap", text: look.minimap ? "Hide the small view of the file" : "Show the small view of the file", run: () => setEditorLook({ minimap: !look.minimap }) },
     { id: "look.heads", text: look.heads ? "Let the head of a block scroll away" : "Keep the head of a block in sight", run: () => setEditorLook({ heads: !look.heads }) },
+    { id: "look.icons", text: look.icons === "plain" ? "Coloured icons for files" : "Plain grey signs for files", run: () => setEditorLook({ icons: look.icons === "plain" ? "colour" : "plain" }) },
     { id: "look.bigger", text: "Bigger letters", keys: keyName("⌘+", "Ctrl++"), run: () => setEditorLook({ size: look.size + 1 }) },
     { id: "look.smaller", text: "Smaller letters", keys: keyName("⌘−", "Ctrl+−"), run: () => setEditorLook({ size: look.size - 1 }) },
     ...(look.size === USUAL.size ? [] : [{ id: "look.usual", text: "Usual size of letters", keys: keyName("⌘0", "Ctrl+0"), run: () => setEditorLook({ size: USUAL.size }) }]),

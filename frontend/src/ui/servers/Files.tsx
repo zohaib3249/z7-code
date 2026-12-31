@@ -87,7 +87,7 @@ export function Files({ client, id, path, onPath, onTerminal, say }: { client: W
   const columns: Column<RemoteFile>[] = [
     { id: "name", head: "Name", width: "minmax(0,1fr)", sort: true, cell: (f) => (
       <span className="flex items-center gap-2">
-        {isFolder(f) ? <Icon name="folder" size={14} className="shrink-0 text-quiet" /> : <FileKind path={f.name} />}
+        <FileKind path={f.name} folder={isFolder(f)} />
         <span className="truncate">{f.name}</span>
         {f.kind === "link" && <span className="shrink-0 text-xs text-quiet">{f.to === null ? "broken link" : "link"}</span>}
       </span>

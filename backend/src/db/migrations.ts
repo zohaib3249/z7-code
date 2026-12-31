@@ -1050,6 +1050,9 @@ export const migrations: readonly Step[] = [
   `CREATE INDEX items_said ON items(created_at) WHERE type IN ('user_message', 'assistant_message') AND parent_item_id IS NULL;`,
   // The user wants this chat to go on after the limit, also when that is switched off for all.
   `ALTER TABLE runs ADD COLUMN goes_on INTEGER NOT NULL DEFAULT 0;`,
+  // The agents, plans or changed files of a long chat, and the calls of one tool, without reading all of it.
+  `CREATE INDEX items_type ON items(thread_id, type, position);
+   CREATE INDEX items_tool ON items(thread_id, json_extract(payload_json, '$.tool')) WHERE type = 'tool_call';`,
 ];
 
 /** Those of a time when agents had no names, or first names that said nothing. */

@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { AppError } from "../../lib/errors.ts";
 import { locked, lockProblem, type Closed, type Fence } from "../../lib/lock.ts";
-import { killRemembered, killTrees, killTreesSoon, listProcesses, withDescendants, type ProcessRow } from "../../lib/processTree.ts";
+import { killRemembered, killTrees, killTreesSoon, processesNow, withDescendants, type ProcessRow } from "../../lib/processTree.ts";
 import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 
 const STDERR_TAIL = 2048;
@@ -32,11 +32,9 @@ export interface AgentProcess {
   /** Last lines the process wrote to stderr; for the log and for telling failures apart, never for the user. */
   stderrTail(): string;
   /** Call before asking it to stop: once it is gone, nothing tells which commands were its own. */
-  rememberChildren(): void;
-  /** Kill it and everything it started. */
+  rememberChildren(): Promise<void>;
+  /** Kill it and everything it started. `exited` says when it is gone. */
   kill(): void;
-  /** The same for one nobody waits for: nothing else stands still meanwhile. */
-  killSoon(): void;
 }
 
 export interface ClaudeProcess extends Omit<AgentProcess, "child"> {
@@ -73,8 +71,8 @@ function start([command, args]: [string, string[]], o: Pick<SpawnOptions, "cwd" 
     child.once("exit", () => {
       if (pid !== undefined) {
         killGroup(pid);
-        killRemembered(children);
         live.delete(pid);
+        return void killRemembered(children).finally(resolve);
       }
       resolve();
     });
@@ -89,18 +87,15 @@ function start([command, args]: [string, string[]], o: Pick<SpawnOptions, "cwd" 
     pid,
     exited,
     stderrTail: () => tail,
-    rememberChildren: () => {
+    rememberChildren: async () => {
       if (pid === undefined || !live.has(pid)) return;
       // A busy computer may not list them at once. Then what was known before still counts.
-      let found = listProcesses();
-      if (found.length === 0) found = listProcesses();
+      let found = await processesNow();
+      if (found.length === 0) found = await processesNow();
       if (found.length > 0) children = withDescendants(found, [pid]).filter((p) => p.pid !== pid);
     },
     kill: () => {
-      if (pid !== undefined && live.has(pid)) killTrees([pid]);
-    },
-    killSoon: () => {
-      if (pid !== undefined && live.has(pid)) killTreesSoon([pid]);
+      if (pid !== undefined && live.has(pid)) void killTreesSoon([pid]);
     },
   };
 }

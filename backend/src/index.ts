@@ -36,6 +36,7 @@ import { HELPER } from "./link/helper.ts";
 import { Kube } from "./database/kube/kube.ts";
 import { answerDesktop, tellDesktop, inApp } from "./desktop.ts";
 import { AppError } from "./lib/errors.ts";
+import { endAway } from "./lib/away.ts";
 import { endAll } from "./lib/exec.ts";
 import { clockIs } from "../../shared/clock.ts";
 import { looksOnly } from "../../shared/modes.ts";
@@ -344,7 +345,7 @@ try {
     await work.stop();
     team.close();
     await runs.shutdown();
-    await endAll();
+    await Promise.all([endAll(), endAway()]);
     db.close();
   });
   answerDesktop({ atWork: () => (db.prepare("SELECT count(*) AS n FROM threads WHERE run_state IN ('running', 'waiting') AND deleted_at IS NULL").get() as { n: number }).n });

@@ -319,7 +319,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
 
   private async shutDown(): Promise<void> {
     this.approvals.closeAll();
-    this.process?.rememberChildren();
+    await this.process?.rememberChildren();
     this.prompts.end(true);
     this.query.close();
     const kill = setTimeout(() => this.process?.kill(), this.killAfterMs);

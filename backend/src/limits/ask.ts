@@ -42,6 +42,6 @@ export async function askUsage({ executable, env = process.env, timeoutMs = TIME
     } catch {
       // It is gone already.
     }
-    child?.killSoon();
+    child?.kill();
   }
 }

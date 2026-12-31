@@ -1,4 +1,5 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
+import { execAway } from "./away.ts";
 
 const PS = ["-axo", "pid=,ppid=,pgid=,lstart="];
 
@@ -22,6 +23,12 @@ export function listProcesses(): ProcessRow[] {
     console.error(`could not list processes: ${String(err)}`);
     return [];
   }
+}
+
+/** The same without holding up everything else while `ps` runs. */
+export async function processesNow(): Promise<ProcessRow[]> {
+  const r = await execAway("ps", PS, { env: { ...process.env, LC_ALL: "C" }, timeoutMs: 5_000 });
+  return r.code === 0 ? parseProcesses(r.stdout) : [];
 }
 
 export function parseProcesses(out: string): ProcessRow[] {
@@ -58,19 +65,17 @@ export function killTrees(pids: readonly number[]): void {
 }
 
 /** The same without holding up everything else while `ps` runs. Not for the moment the app itself ends. */
-export function killTreesSoon(pids: readonly number[]): void {
-  execFile("ps", PS, { encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, timeout: 5_000, maxBuffer: 16 * 1024 * 1024 }, (_err, out) => {
-    killProcesses(withDescendants(parseProcesses(out ?? ""), pids));
-    for (const pid of pids) kill(-pid);
-  });
+export async function killTreesSoon(pids: readonly number[]): Promise<void> {
+  killProcesses(withDescendants(await processesNow(), pids));
+  for (const pid of pids) kill(-pid);
 }
 
 /** End what is left of these. When the list can't be read, it is asked again a little later, or they would run on for good. */
-export function killRemembered(remembered: readonly ProcessRow[], tries = 5): void {
+export async function killRemembered(remembered: readonly ProcessRow[], tries = 5): Promise<void> {
   if (remembered.length === 0) return;
-  const all = listProcesses();
+  const all = await processesNow();
   if (all.length > 0) killProcesses(stillRunning(all, remembered));
-  else if (tries > 1) setTimeout(() => killRemembered(remembered, tries - 1), 2000).unref();
+  else if (tries > 1) setTimeout(() => void killRemembered(remembered, tries - 1), 2000).unref();
 }
 
 function kill(target: number): void {

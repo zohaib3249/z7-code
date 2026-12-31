@@ -181,7 +181,7 @@ export class OtherPrograms implements Provider {
       console.error(`${name} could not be asked what it has`, err, proc?.stderrTail());
       return { ...none, version, state: "broken", says: `${name} is here but did not answer. Bring it up to date or sign in again, then look again.`, command: program.signIn };
     } finally {
-      proc?.rememberChildren();
+      await proc?.rememberChildren();
       proc?.kill();
       await proc?.exited;
     }
@@ -201,7 +201,7 @@ export class OtherPrograms implements Provider {
     const reach = reachOf(cwd, { mayChange: false, tmp, reads: [] });
     let proc: AgentProcess | undefined;
     const stop = async () => {
-      proc?.rememberChildren();
+      await proc?.rememberChildren();
       proc?.kill();
       await proc?.exited;
     };

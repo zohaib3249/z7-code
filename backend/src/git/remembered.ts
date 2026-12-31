@@ -13,6 +13,30 @@ const answers = new Map<string, { stamp: string; result: ExecResult }>();
 const going = new Map<string, Promise<ExecResult>>();
 
 const HASH = /\b[0-9a-f]{40,64}\b/;
+/**
+ * Looks at files or the index too, but starts no filter, diff program or other program by itself, whatever the repo's
+ * settings say. Hooks and missing commits are left out by how it is run, see `git`. `status`, `add`, `diff` and
+ * `write-tree` are not here: they may start a filter the repo names, the last one for a file changed just now.
+ */
+export function startsNothing([what = "", ...args]: readonly string[]): boolean {
+  switch (what) {
+    case "for-each-ref":
+      return !args.some((a) => a.includes("signature") || a.startsWith("--stdin"));
+    case "ls-files":
+      return !args.some((a) => a.startsWith("--recurse") || a === "-m" || a === "--modified" || a === "--eol");
+    case "worktree":
+      return args[0] === "list";
+    case "check-ignore":
+      return true;
+    case "diff-tree":
+      return args.includes("--no-ext-diff") && args.includes("--no-textconv");
+    default:
+      return false;
+  }
+}
+/** The answer is only read, so one is enough for all who ask before it is begun. */
+export const isLook = ([what = "", ...args]: readonly string[]): boolean => what === "status" || what === "for-each-ref" || what === "ls-files" || (what === "worktree" && args[0] === "list") || (what === "diff" && args.includes("--name-only"));
+
 /** Only asks about commits and names: reads no file of the folder, no index, and starts no hook, filter or other program. */
 export function onlyRefs([what = "", ...args]: readonly string[]): boolean {
   switch (what) {

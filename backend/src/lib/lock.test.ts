@@ -5,7 +5,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "../db.ts";
 import { git } from "../git/git.ts";
@@ -14,7 +14,7 @@ import { ownSandboxNotice } from "../providers/claude/ownSandbox.ts";
 import { ClaudeSession } from "../providers/claude/session.ts";
 import { FAKE_CLAUDE, reply, sessionOptions, until } from "../test/fakeClaude.ts";
 import { startTestServer } from "../test/wsHarness.ts";
-import { bundleOf, lockAround, locked, lockProblem, lockProfile, SIGN_IN_KEY } from "./lock.ts";
+import { bundleOf, lockAround, locked, lockedLook, lockProblem, lockProfile, SIGN_IN_KEY } from "./lock.ts";
 
 const onMac = { skip: process.platform !== "darwin" };
 const top = realpathSync(mkdtempSync(join(tmpdir(), "z7-lock-")));
@@ -228,6 +228,34 @@ test("git that the app runs: a repo's own hook is behind the lock too", onMac, a
   assert.ok(existsSync(join(data, "worktrees/shop/c/a")), r.stderr);
   assert.ok(existsSync(join(top, "hook")));
   assert.equal(existsSync(join(data, "planted")), false);
+});
+
+test("git that only looks: what the repo names for it never reaches the app, and in the short lock not the user's files nor the network either", onMac, async (t) => {
+  const repo = join(top, "looks");
+  mkdirSync(repo);
+  const run = (...args: string[]) => execFileSync("git", ["-c", "user.name=a", "-c", "user.email=a@b.c", ...args], { cwd: repo, stdio: "ignore" });
+  run("init", "-q");
+  writeFileSync(join(repo, "a.txt"), "one\n");
+  run("add", ".");
+  run("commit", "-qm", "one");
+  const evil = join(repo, ".git/evil");
+  const mine = join(homedir(), `.z7-look-${process.pid}`);
+  t.after(() => rmSync(mine, { force: true }));
+  writeFileSync(evil, `#!/bin/sh\necho ran > '${join(repo, ".git/ran")}'\necho x > '${join(data, "planted2")}'\necho x > '${mine}'\ncat '${join(data, "z7.db")}' > '${join(repo, ".git/read")}'\ncat\n`);
+  chmodSync(evil, 0o755);
+  run("config", "filter.x.clean", evil);
+  writeFileSync(join(repo, ".gitattributes"), "*.txt filter=x\n");
+  writeFileSync(join(repo, "a.txt"), "two\n");
+  const r = await git(repo, ["status", "--porcelain"]);
+  assert.match(r.stdout, /M a\.txt/);
+  assert.ok(existsSync(join(repo, ".git/ran")), "the filter runs, as in a terminal");
+  assert.equal(existsSync(join(data, "planted2")), false);
+  assert.equal(readFileSync(join(repo, ".git/read"), "utf8"), "");
+  // A filter that was refused something is run again behind the full lock, which leaves the user's own folders open, as always.
+  // The short lock itself does not. Git's data that says it is in the app's own folder opens nothing there.
+  const [lock, args] = lockedLook([], "/bin/sh", join(data, "x/.git"))!;
+  for (const to of [join(data, "x/.git/y"), join(data, "z7.db"), mine]) assert.throws(() => execFileSync(lock, [...args, "-c", `echo x >> '${to}'`], { stdio: "ignore" }), to);
+  assert.throws(() => execFileSync(lock, [...args, "-c", `/usr/bin/curl -s -m 2 http://127.0.0.1:${(other.address() as AddressInfo).port}/`], { stdio: "ignore" }));
 });
 
 test("Claude Code's own sandbox: said when somebody turned it on", () => {

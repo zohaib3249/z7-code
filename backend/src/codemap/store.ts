@@ -230,6 +230,9 @@ export class MapStore {
     return this.all("SELECT path, blob, size, mtime FROM files WHERE folder = ? ORDER BY path", folder);
   }
 
+  file(folder: number, path: string): FileRow | null {
+    return this.all<FileRow>("SELECT path, blob, size, mtime FROM files WHERE folder = ? AND path = ?", folder, path)[0] ?? null;
+  }
   put(folder: number, { path, blob, size, mtime }: FileRow): void {
     this.db.prepare("INSERT INTO files (folder, path, blob, size, mtime) VALUES (?, ?, ?, ?, ?) ON CONFLICT (folder, path) DO UPDATE SET blob = excluded.blob, size = excluded.size, mtime = excluded.mtime").run(folder, path, blob, size, mtime);
   }

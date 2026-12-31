@@ -485,7 +485,7 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
     this.closing ??= (async () => {
       this.noCards();
       this.closeTools();
-      this.proc.rememberChildren();
+      await this.proc.rememberChildren();
       this.proc.child.stdin?.end();
       const kill = setTimeout(() => this.proc.kill(), KILL_AFTER_MS);
       await this.proc.exited;

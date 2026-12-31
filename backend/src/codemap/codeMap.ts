@@ -13,6 +13,8 @@ import type { Hashed, Job, Told } from "./worker.ts";
 
 const MOST_FILES = 20_000;
 const MOST_BYTES = 1_000_000;
+/** So many files are looked up one by one; for more all of them are read. */
+const FEW = 200;
 const AT_ONCE = 48;
 const PER_WRITE = 24;
 /** So long an answer is waited for when a folder is read for the first time. Codex gives up on a tool after a minute. */
@@ -271,8 +273,8 @@ export class CodeMap {
 
   private async compare(folder: string, state: Folder, only: ReadonlySet<string> | null = null): Promise<void> {
     // Files that are known already need no look at the others: what git ignores is not among them.
-    const known = only && state.lookedAt > 0 && this.store.isRead(folder) !== null ? new Set(this.store.files(this.store.folder(folder)).map((f) => f.path)) : null;
-    const some = known && [...only!].every((p) => known.has(p)) ? only : null;
+    const known = only && only.size <= FEW && state.lookedAt > 0 ? this.store.isRead(folder) : null;
+    const some = known !== null && [...only!].every((p) => this.store.file(known, p) !== null) ? only : null;
     const all = some ? [...some] : await filesOfAll(folder);
     if (this.over) return;
     if (!some) state.lookedAt = Date.now();
@@ -280,7 +282,7 @@ export class CodeMap {
     const named = some ? state.named : all.filter((p) => NAMED.test(p) && !/(^|\/)(node_modules|\.?venv|site-packages)\//.test(p)).sort((a, b) => a.length - b.length).slice(0, 200);
     const { store } = this;
     const id = store.folder(folder);
-    const old = new Map(store.files(id).filter((f) => !some || some.has(f.path)).map((f) => [f.path, f]));
+    const old = new Map((some ? [...some].flatMap((p) => store.file(id, p) ?? []) : store.files(id)).map((f) => [f.path, f]));
     const rowOf: ReadonlyMap<string, FileRow> = new Map(old);
     const changed: { path: string; size: number; mtime: number }[] = [];
     const gone: string[] = [];
@@ -323,7 +325,7 @@ export class CodeMap {
   private note(id: number, changed: readonly { path: string; mtime: number }[], gone: readonly string[], before: ReadonlyMap<string, number>): void {
     if (changed.length + gone.length === 0) return;
     const { store } = this;
-    const now = new Map(store.files(id).map((f) => [f.path, f.blob]));
+    const now = changed.length <= FEW ? new Map(changed.flatMap(({ path }) => { const f = store.file(id, path); return f ? [[path, f.blob] as const] : []; })) : new Map(store.files(id).map((f) => [f.path, f.blob]));
     const left = new Map(gone.flatMap((p) => (before.has(p) ? [[before.get(p)!, p] as const] : [])));
     const at = new Date();
     const news: News[] = [];

@@ -279,7 +279,7 @@ export class HelperDesk {
 
   /** All of a chat read once: a chat with a hundred agents has thousands of steps to look through. */
   private letters(threadId: string, agents = this.agents(threadId)): Letters {
-    const calls = (this.deps.db.prepare("SELECT * FROM items WHERE thread_id = ? AND type = 'tool_call' AND json_extract(payload_json, '$.tool') IN (?, ?) ORDER BY position").all(threadId, MESSAGE, ASK_MAIN) as Row[]).map(itemFromRow) as Item<ToolPayload>[];
+    const calls = (this.deps.db.prepare("SELECT * FROM items INDEXED BY items_tool WHERE thread_id = ? AND type = 'tool_call' AND json_extract(payload_json, '$.tool') IN (?, ?) ORDER BY position").all(threadId, MESSAGE, ASK_MAIN) as Row[]).map(itemFromRow) as Item<ToolPayload>[];
     const to: Letters["to"] = new Map();
     const asked: Letters["asked"] = new Map();
     const put = <T>(all: Map<string, T[]>, key: string, one: T) => void (all.get(key)?.push(one) ?? all.set(key, [one]));

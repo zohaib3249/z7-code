@@ -115,20 +115,21 @@ export class Snapshots {
   }
 
   /**
-   * The repo of a folder and those inside it, one after the other. One inside that can't be read is left out; the rest
-   * still counts.
+   * The repo of a folder and those inside it, side by side. One inside that can't be read is left out; the rest still
+   * counts.
    */
   private async each<T>(folder: string, work: (at: string, rel: string, inner: string[]) => Promise<T>): Promise<Map<string, T>> {
     const inner = await innerRepos(folder);
-    const out = new Map([["", await work(folder, "", inner)]]);
-    for (const rel of inner) {
-      try {
-        out.set(rel, await work(join(folder, rel), rel, partsIn(rel, inner)));
-      } catch (err) {
-        console.error(`could not read the repo ${join(folder, rel)}`, err);
-      }
-    }
-    return out;
+    const all = await Promise.all([
+      work(folder, "", inner).then((of) => ["", of] as const),
+      ...inner.map((rel) =>
+        work(join(folder, rel), rel, partsIn(rel, inner)).then(
+          (of) => [rel, of] as const,
+          (err: unknown) => void console.error(`could not read the repo ${join(folder, rel)}`, err),
+        ),
+      ),
+    ]);
+    return new Map(all.filter((one) => one !== undefined));
   }
 
   /** Files that are different now. Null = how they were is not known any more. */

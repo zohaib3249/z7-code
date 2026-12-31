@@ -932,7 +932,7 @@ export class ChatStore {
 
   /** What is settled in a chat, and the plans: questions to the user and the calls of these tools, in order. */
   notedItems(threadId: string, tools: readonly string[]): Item[] {
-    return (this.db.prepare(`SELECT * FROM items WHERE thread_id = ? AND (type = 'user_input_request' OR (type = 'tool_call' AND json_extract(payload_json, '$.tool') IN (${tools.map(() => "?").join(", ")}))) ORDER BY position`).all(threadId, ...tools) as Row[]).map(itemFromRow);
+    return (this.db.prepare(`SELECT * FROM items WHERE thread_id = ? AND type = 'user_input_request' UNION ALL SELECT * FROM items INDEXED BY items_tool WHERE thread_id = ? AND type = 'tool_call' AND json_extract(payload_json, '$.tool') IN (${tools.map(() => "?").join(", ")}) ORDER BY position`).all(threadId, threadId, ...tools) as Row[]).map(itemFromRow);
   }
 
   /** Who wrote its first message here. */

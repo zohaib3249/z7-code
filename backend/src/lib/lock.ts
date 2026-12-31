@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { withInstalled } from "../providers/install.ts";
 import { DEFAULT_PORT, DEVICES_PORT, readConfig } from "../config.ts";
@@ -170,6 +170,45 @@ export function locked(command: string, args: readonly string[], { env = process
 /** For git that the app runs. Without a working lock no agent runs either, and looking at a repo must still be possible. */
 export function lockedGit(args: readonly string[], env: NodeJS.ProcessEnv, program = "git"): [string, string[]] {
   return lockProblem("Git") === null ? locked(program, args, { env, open: GIT_FOLDERS.map((f) => join(place().dataDir, f)) }) : [program, [...args]];
+}
+
+let lookKnown: { dataDir: string; tmp: string; of: Map<string, string> } | null = null;
+/**
+ * The same for git that only looks. macOS reads the rules anew for each program, and the ones above are long: they take
+ * several times as long as the look. These are few and closer: no network, and nothing is written but git's own data at
+ * `data` and what is made for a moment. Null = not here; then it is `lockedGit`.
+ */
+export function lockedLook(args: readonly string[], program: string, data: string): [string, string[]] | null {
+  if (process.platform !== "darwin" || isOff() || !isAbsolute(program) || !/\/\.git(\/|$)/.test(data) || lockProblem("Git") !== null) return null;
+  const { dataDir } = place();
+  const tmp = realPath(tmpdir());
+  if (lookKnown?.dataDir !== dataDir || lookKnown.tmp !== tmp || lookKnown.of.size > 500) lookKnown = { dataDir, tmp, of: new Map() };
+  let profile = lookKnown.of.get(data);
+  if (profile === undefined) lookKnown.of.set(data, (profile = lookProfile({ dataDir, data, tmp })));
+  return [LOCK, ["-p", profile, program, ...args]];
+}
+export function lookProfile({ dataDir, data, tmp }: { dataDir: string; data: string; tmp: string }): string {
+  const own = realPath(dataDir);
+  const servers = sshFolderOf(dataDir);
+  const each = (kind: "literal" | "subpath", paths: readonly string[]) => paths.map((p) => `(${kind} ${JSON.stringify(p)})`).join(" ");
+  return [
+    "(version 1)",
+    "(allow default)",
+    "(deny network*)",
+    "(deny job-creation)",
+    "(deny lsopen)",
+    "(deny appleevent-send)",
+    "(deny hid-control)",
+    "(deny signal)",
+    "(allow signal (target same-sandbox))",
+    "(deny mach-priv-task-port)",
+    "(deny file-write*)",
+    `(allow file-write* ${each("subpath", ["/dev", "/private/tmp", tmp, data])})`,
+    // Later ones count, so the app's folder stays closed also where git's data claims to be in it.
+    `(deny file-write* ${each("subpath", [own, ...APP_CODE.map(realPath), realPath(accountsOf(dataDir)), realPath(sharedOf())])})`,
+    `(allow file-write* ${each("subpath", GIT_FOLDERS.map((f) => join(own, f)))})`,
+    `(deny file-read* ${each("literal", PRIVATE.map((f) => join(own, f)))} ${each("subpath", [join(own, WINDOW), join(own, NETWORK_FOLDER), join(own, BACKUPS_FOLDER), servers])})`,
+  ].join("\n");
 }
 
 /** Where the sign-ins of more than one account lie (`accounts/accounts.ts`). Not in the app's folder, as each program writes in its own. */

@@ -32,6 +32,7 @@ import { settledStamp, WritePlan } from "./Decisions.tsx";
 import { PullButton, usePulls, usePullWords, type PullWords } from "../pull/PullPanel.tsx";
 import { OfPart, PartAsks, PartsInHead } from "./Parts.tsx";
 import { Beside } from "./Beside.tsx";
+import { Divider, useSize } from "../Divider.tsx";
 import { SidePanel } from "./SidePanel.tsx";
 import { ConnectDialog } from "./ConnectDialog.tsx";
 import { useJump } from "./jump.ts";
@@ -49,6 +50,10 @@ const NONE: readonly PartLine[] = [];
 const TWO_FIT = 900;
 /** Below this the head keeps only what is used all the time; the rest is in its menu. */
 const ONE_ROW = 768;
+/** Code beside the chat: its usual part of the width, in 1/10000, and the least of each. */
+const CODE_SHARE = 6000;
+const LEAST_CODE = 480;
+const LEAST_CHAT = 360;
 
 /** What was opened with "+" in this chat, until it is closed. */
 function useOpened(threadId: string): [readonly SideTab[], (next: readonly SideTab[]) => void] {
@@ -94,9 +99,13 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   }, [query, plain, parts.length > 0]);
   /** On a phone the terminal is on the screen alone, so whatever else is opened takes its place. */
   const oneThing = useRef(false);
+  /** Agent and code are side by side on the screen now. */
+  const bothOn = useRef(false);
   const show = useCallback((patch: Partial<ChatView>) => {
     const closes = oneThing.current && ("page" in patch || "view" in patch || "tab" in patch);
-    goTo(chatViewHref(threadId, { ...readChatView(location.search), ...(closes ? { term: null } : {}), ...patch }), { replace: true });
+    // Beside the code there is only the chat: its details open on their own page.
+    const leaves = bothOn.current && ("view" in patch || "tab" in patch) && !("page" in patch);
+    goTo(chatViewHref(threadId, { ...readChatView(location.search), ...(leaves ? { page: "agent" as const } : {}), ...(closes ? { term: null } : {}), ...patch }), { replace: true });
   }, [threadId]);
   const isCode = place.page === "code";
   const hasCode = head !== null && (!plain || parts.length > 0);
@@ -109,11 +118,13 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   useEffect(() => {
     if (!hasCode) return;
     const jump = (e: KeyboardEvent) => {
-      if (isSecond(e) || !isKey("code", e)) return;
+      const two = !isSecond(e) && isKey("two", e);
+      if (isSecond(e) || (!two && !isKey("code", e))) return;
       if (!e.metaKey && (e.target as Element | null)?.closest?.(".xterm")) return;
       e.preventDefault();
       e.stopPropagation();
-      show({ page: readChatView(location.search).page === "code" ? "agent" : "code" });
+      const at = readChatView(location.search);
+      show(two ? { page: "code", beside: !(at.page === "code" && at.beside) } : { page: at.page === "code" ? "agent" : "code" });
     };
     window.addEventListener("keydown", jump, true);
     return () => window.removeEventListener("keydown", jump, true);
@@ -132,6 +143,13 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   const wide = width >= TWO_FIT;
   const narrow = width < ONE_ROW;
   oneThing.current = narrow;
+  const isTwo = isCode && hasCode && place.beside === true && wide;
+  bothOn.current = isTwo;
+  const codeOnly = isCode && !isTwo;
+  const [codeShare, setCodeShare] = useSize("code-beside-chat", CODE_SHARE, 1, () => 9999);
+  const codeWidth = (px: number) => Math.round(Math.max(LEAST_CODE, Math.min(width - LEAST_CHAT, px)));
+  /** For Code: "back to the chat" has nothing to do when it is there. */
+  const showCode = useCallback((patch: Partial<ChatView>) => show(isTwo && patch.page === "agent" && !("view" in patch) ? { ...patch, page: "code" } : patch), [show, isTwo]);
   const projectId = head?.projectId;
   // The page asks before the chat is there; "" is no repo.
   const clone = useAnswer(client, "clone.get", { projectId: projectId ?? "-" }, ["clones", "repos"]).data?.clone ?? null;
@@ -275,6 +293,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   const addToChat = (words: string) => {
     const { text } = draft.getState();
     draft.change({ text: insertMention(text, text.length, text.length, words).text });
+    if (isTwo) return;
     show({ page: "agent", view: place.view === "side" ? (wide ? "both" : "chat") : place.view });
   };
   const running = runs.find(isActive);
@@ -314,7 +333,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   if (place.tab === null && allKnown) wasTab.current = tab !== null && filled[tab] ? tab : null;
   /** Also one that is empty and was opened by hand, or is named in the address. */
   const isAny = tabs.some((t) => filled[t.id] || t.closes) || (tab !== null && tab === place.tab);
-  const view = wide ? (place.view ?? (isAny ? "both" : "chat")) : place.view === "side" ? "side" : "chat";
+  const view = isTwo ? "chat" : wide ? (place.view ?? (isAny ? "both" : "chat")) : place.view === "side" ? "side" : "chat";
   const isFull = full && !isCode && view !== "chat" && (tab === "preview" || tab === "map");
   if (full && !isFull) setFull(false);
   const isAll = allFrom !== null && !isCode && view !== "chat" && tab === "changes";
@@ -353,7 +372,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   ].filter(Boolean);
   const halt = halts.length > 0 ? halts : null;
   /** They stand in the message box. Where that is not on the screen, in the head. */
-  const haltInHead = isCode || view === "side" || termAlone ? halt : null;
+  const haltInHead = codeOnly || view === "side" || termAlone ? halt : null;
   const where = (className: string) => (
     <h1 className={`flex min-w-0 items-center gap-1.5 text-sm ${className}`}>
       {leads && (
@@ -440,12 +459,18 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
       ) : (
         <header className={`relative flex min-h-11 items-center gap-x-3 border-b border-line px-3 ${wide ? "" : "flex-wrap"}`}>
           <nav aria-label="Agent or code" className={!hasCode ? "hidden" : "segments my-1.5"}>
-            {(["agent", "code"] as const).map((page) => (
-              <button key={page} type="button" aria-current={place.page === page ? "page" : undefined} title={withKeys(page === "agent" ? `The chat with ${who}` : "All files of this branch, to change them yourself", "code")} onClick={() => show({ page })}>
-                {page === "agent" ? "Agent" : "Code"}
-                {page === "agent" && isCode && working}
+            <button type="button" aria-current={!isCode ? "page" : undefined} title={withKeys(`The chat with ${who}`, "code")} onClick={() => show({ page: "agent" })}>
+              Agent
+              {codeOnly && working}
+            </button>
+            {wide && (
+              <button type="button" aria-current={isTwo ? "page" : undefined} title={withKeys("The chat on the left, the files on the right", "two")} onClick={() => show({ page: "code", beside: true })}>
+                Side by side
               </button>
-            ))}
+            )}
+            <button type="button" aria-current={codeOnly ? "page" : undefined} title={withKeys("All files of this branch, to change them yourself", "code")} onClick={() => show({ page: "code", beside: false })}>
+              Code
+            </button>
           </nav>
           {where(wide ? `${parts.length > 0 ? "max-w-[50%]" : "max-w-[34%]"} shrink-0` : "min-w-40 flex-1")}
           {title(wide ? "flex-1" : "order-1 basis-full pb-2")}
@@ -463,7 +488,8 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
           </div>
         </header>
       )}
-      <div className={`${isCode || termAlone ? "hidden" : "flex"} min-h-0 flex-1`}>
+      <div className={`${termAlone ? "hidden" : "flex"} min-h-0 flex-1`}>
+      <div className={`${codeOnly ? "hidden" : "flex"} min-h-0 min-w-0 flex-1`}>
         <section aria-label="Chat" className={`${view === "side" ? "hidden" : "flex"} min-w-0 flex-1 flex-col`}>
           <Scroller asking={running?.status === "waiting"} working={running !== undefined} waitsFor={thread.waitsFor} older={drawn.older} hidden={drawn.hidden} cut={data.cut === true} rest={data.rest} live={live} spot={to === null ? spot : null} onSpot={keepSpot}>
             {rows.length === 0 && runs.length === 0 && <p className="py-12 text-center text-quiet">{plain ? "Nothing here yet. Write the first message." : `Nothing here yet. Tell ${who} what to do in this repo.`}</p>}
@@ -493,17 +519,19 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
           </Beside>
         )}
       </div>
+      {isTwo && <Divider label="Width of the code" size={codeWidth((codeShare / 10_000) * width)} onSize={(px) => setCodeShare((codeWidth(px) / width) * 10_000)} onUsual={() => setCodeShare(CODE_SHARE)} grows="left" />}
       {codeSeen && (
-        <div className={`${isCode && !termAlone ? "flex" : "hidden"} min-h-0 flex-1 flex-col`}>
+        <div className={`${isCode ? "flex" : "hidden"} min-h-0 min-w-0 flex-col ${isTwo ? "" : "flex-1"}`} style={isTwo ? { flex: `0 0 ${codeShare / 100}%`, minWidth: LEAST_CODE, maxWidth: `calc(100% - ${LEAST_CHAT}px)` } : undefined}>
           {here?.part ? (
             <OfPart key={here.threadId} client={client} threadId={here.threadId}>
-              {(data) => <CodePage client={client} data={data} place={place} visible={isCode} show={show} folders={folders} play={hasTerminal ? play : null} seeAll={allFromCode} addToChat={here.part!.agent ? addTo(here.threadId) : (words) => addToChat(`In ${placeText(here)}: ${words}`)} />}
+              {(data) => <CodePage client={client} data={data} place={place} visible={isCode} show={showCode} folders={folders} play={hasTerminal ? play : null} seeAll={allFromCode} addToChat={here.part!.agent ? addTo(here.threadId) : (words) => addToChat(`In ${placeText(here)}: ${words}`)} />}
             </OfPart>
           ) : (
-            <CodePage client={client} data={data} place={place} visible={isCode} show={show} folders={folders} play={hasTerminal ? play : null} seeAll={allFromCode} addToChat={addToChat} />
+            <CodePage client={client} data={data} place={place} visible={isCode} show={showCode} folders={folders} play={hasTerminal ? play : null} seeAll={allFromCode} addToChat={addToChat} />
           )}
         </div>
       )}
+      </div>
       {term !== null && here && <Terminals key={here.threadId} client={client} threadId={here.threadId} shown={term} where={parts.length > 0 ? placeText(here) : null} alone={termAlone} asked={termAsked === here.threadId} locked={thread.archivedAt !== null} show={(term) => show({ term })} />}
     </div>
     </Who>

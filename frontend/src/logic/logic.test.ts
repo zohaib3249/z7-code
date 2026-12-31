@@ -327,3 +327,11 @@ test("timeline: stopped twice without a word in between is told once", () => {
   assert.equal(notes([item("u", "1", "user_message")]), 1);
   assert.equal(notes([item("u", "1", "user_message"), item("a", "2", "assistant_message", { text: "Hm" })]), 2);
 });
+
+test("the chat beside the code is kept in the address, also while the other page is looked at", () => {
+  const both = readChatView("?page=code&beside=1&open=a.ts");
+  assert.equal(both.beside, true);
+  assert.equal(chatViewHref("t", both), "/chat/t?page=code&beside=1&open=a.ts");
+  assert.equal(readChatView(chatViewHref("t", { ...both, page: "agent" }).split("?")[1]!).beside, true);
+  assert.equal(chatViewHref("t", { ...both, beside: false }), "/chat/t?page=code&open=a.ts");
+});

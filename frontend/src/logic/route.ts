@@ -98,6 +98,8 @@ export type CodeList = (typeof CODE_LISTS)[number];
 export interface ChatView {
   /** The two big tabs. What is open in one stays in the address while the other is looked at. */
   page: "agent" | "code";
+  /** Code with the chat beside it, where both fit. Stays while the other page is looked at. */
+  beside?: boolean;
   /** The file in the editor, and a line to go to. */
   open: string | null;
   at: number | null;
@@ -142,11 +144,12 @@ export function readChatView(search: string): ChatView {
   const old = q.get("tab") === "files";
   const open = q.get("open") || null;
   const file = open === null && old ? q.get("file") || null : null;
-  return { page: old || q.get("page") === "code" ? "code" : "agent", open: open ?? file, at: number(file === null ? "at" : "line"), list: CODE_LISTS.find((l) => l === q.get("list")) ?? "files", diff: q.get("diff") || null, term: number("term"), view: view === "chat" || view === "side" || view === "both" ? view : null, tab: SIDE_TABS.find((t) => t === q.get("tab")) ?? null, before: q.has("before"), phone: q.has("phone"), url: q.get("url")?.startsWith("/") ? q.get("url") : null, plan: number("plan"), artifact: q.get("artifact") || null, version: number("version"), agent: q.get("agent") || null, part: q.get("part") || null, ...(q.get("pr") ? { pr: q.get("pr") } : {}), ...(q.get("flow") ? { flow: q.get("flow") } : {}), ...(q.get("msg") ? { msg: q.get("msg") } : {}) };
+  return { page: old || q.get("page") === "code" ? "code" : "agent", open: open ?? file, at: number(file === null ? "at" : "line"), list: CODE_LISTS.find((l) => l === q.get("list")) ?? "files", diff: q.get("diff") || null, term: number("term"), view: view === "chat" || view === "side" || view === "both" ? view : null, tab: SIDE_TABS.find((t) => t === q.get("tab")) ?? null, before: q.has("before"), phone: q.has("phone"), url: q.get("url")?.startsWith("/") ? q.get("url") : null, plan: number("plan"), artifact: q.get("artifact") || null, version: number("version"), agent: q.get("agent") || null, part: q.get("part") || null, ...(q.get("pr") ? { pr: q.get("pr") } : {}), ...(q.get("flow") ? { flow: q.get("flow") } : {}), ...(q.has("beside") ? { beside: true } : {}), ...(q.get("msg") ? { msg: q.get("msg") } : {}) };
 }
-export function chatViewHref(threadId: string, { page, open, at, list, diff, term, view, tab, before, phone, url, plan, artifact, version, agent, part, pr, flow, msg }: ChatView): string {
+export function chatViewHref(threadId: string, { page, beside, open, at, list, diff, term, view, tab, before, phone, url, plan, artifact, version, agent, part, pr, flow, msg }: ChatView): string {
   const q = new URLSearchParams();
   if (page === "code") q.set("page", page);
+  if (beside) q.set("beside", "1");
   if (open !== null) q.set("open", open);
   if (open !== null && at !== null) q.set("at", String(at));
   if (list !== "files") q.set("list", list);

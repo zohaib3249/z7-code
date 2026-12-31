@@ -6,6 +6,7 @@ What is new in each version of Z7 Code, the newest first.
 
 ### New
 
+- **Agent and code side by side.** Between “Agent” and “Code” is now “Side by side” (⌥⌘E on a Mac): the chat on the left, your files on the right. Drag the line between them. A file you press in the chat opens beside it. It needs a window that is wide enough for both.
 - **VS Code's shortcuts, and your own.** Settings has a page Shortcuts with all of them. Search by what one does or by its key, and give it another one. New are ⌘W, ⇧⌘T, ⇧⌘S and those to go from tab to tab.
 - **Say once where a project is set up.** When a repo is on your computer twice, its chats can take the `.env`, the installed packages and the VS Code launch file from the folder where you set it up. Find it under “Where it is set up” in the menu of the repo, or in the preview.
 - **Code finds what is wrong.** Errors and broken code rules are underlined while you type. The new Problems list shows them by file, for the open files or the whole project, and “Ask the chat to fix them” hands them to the agent. The project's own TypeScript, ESLint, Ruff and Python types decide.

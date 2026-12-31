@@ -22,6 +22,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   ...own("Everywhere in a chat", [
     ["go", "Go to anything", "cmd+k", "ctrl+k"],
     ["code", "Change between the chat and its code", "shift+cmd+e", "ctrl+shift+e"],
+    ["two", "Agent and code side by side, or not", "alt+cmd+e", ""],
     ["terminal", "Open or hide the terminal", "ctrl+` cmd+j", "ctrl+` ctrl+j"],
     ["settings", "Open Settings", "cmd+,", "ctrl+,"],
   ]),

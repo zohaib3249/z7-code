@@ -88,6 +88,7 @@ async function start(): Promise<void> {
       await backend.stop();
       throw new Error("Windows does not let it reach its own part in Linux. Restart the computer, then open Z7 Code again.");
     }
+    if (MAC && !(await answers(port))) await untilAllowed();
     waiting?.destroy();
     waiting = undefined;
     // A page that is open connects again by itself, with what is written in it.
@@ -104,6 +105,16 @@ async function start(): Promise<void> {
 
 /** Shown until the page is there: the first time takes minutes. */
 let waiting: BrowserWindow | undefined;
+
+/** One quick look: does it say anything? */
+const answers = (at: number) => fetch(`http://127.0.0.1:${at}/`, { signal: AbortSignal.timeout(6000) }).then((r) => r.ok, () => false);
+/** macOS asks whether the app may open the user's folders, and what reads there stands still until the user answers. */
+async function untilAllowed(): Promise<void> {
+  const window = (waiting = new BrowserWindow({ width: 480, height: 220, title: NAME, resizable: false, maximizable: false, fullscreenable: false, webPreferences: PAGE }));
+  window.on("close", () => !quitting && waiting === window && app.quit());
+  void window.loadURL(words("Z7 Code is still starting. If macOS asks whether it may open files in a folder, click “Allow”. The question may be behind another window.")).catch(() => {});
+  while (!quitting && !(await answers(port))) await new Promise((r) => setTimeout(r, 500));
+}
 
 async function getLinux(): Promise<Linux> {
   const log: string[] = [];
@@ -122,7 +133,7 @@ async function getLinux(): Promise<Linux> {
   }
 }
 const words = (text: string) =>
-  `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><title>${NAME}</title><style>:root{color-scheme:light dark}body{font:15px/1.5 "Segoe UI",sans-serif;height:90vh;display:grid;place-content:center;text-align:center;margin:0 32px}</style><body>${text}`)}`;
+  `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><title>${NAME}</title><style>:root{color-scheme:light dark}body{font:15px/1.5 "Segoe UI",system-ui,sans-serif;height:90vh;display:grid;place-content:center;text-align:center;margin:0 32px}</style><body>${text}`)}`;
 
 /** Windows hands its own 127.0.0.1 on to Linux, a moment after something listens there. */
 async function reaches(at: number): Promise<boolean> {

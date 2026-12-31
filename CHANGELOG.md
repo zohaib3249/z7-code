@@ -26,6 +26,9 @@ What is new in each version of Z7 Code, the newest first.
 - **Resume when the limit resets.** When your usage limit is reached, a line at the message box says when it resets and lets you choose whether this chat then resumes by itself. What you write meanwhile is sent then too.
 - **Reviewer, Planner and Explorer can use git.** They look at changes and history themselves with commands that only read, and no longer have to ask for a list of changed files. They still change nothing.
 - **“Agents don’t ask questions” counts for subagents too.** With it on they no longer ask the main agent either. They decide, and say in their answer what they decided and what was missing.
+- **Your branches are up to date before an agent starts.** With the first message of a chat, the branch you work on and main, dev and the like get what is new on GitHub, also in your own folder. Changes you have not committed are never touched. When something can't be brought in, the chat says why.
+- **The app no longer hangs when many chats are open.** Every changed file made it ask git and GitHub about every chat again. It now remembers the answers until a branch moves, and asks only for what is on the screen.
+- **It says when macOS is waiting for you.** After an update macOS may ask whether Z7 Code may open your files. The app shows that now instead of only loading.
 - **Much faster everywhere.** The app no longer stands still while many agents work, text appears smoothly in long chats, and the computer has far less to do in the background. The app starts from a fifth of the code it needed before; every page loads when you open it.
 - **Long chats open at once.** They show the newest messages first and get older ones as you scroll up. After a break only what changed is loaded.
 - **“Show more” in every long list.** Pull requests, branches, commits, workflow logs, past queries and commands, the Inbox, memory, skills, agents and rules. Search also finds what is not shown yet.

@@ -125,7 +125,7 @@ test("the account that can open the repo is used, and its token is in no command
   await f.work.github.refresh();
   f.onHub("acme", "web");
   const { path } = await get(f);
-  assert.deepEqual(f.calls().filter((c) => c.args[1] === "token").map((c) => c.args.at(-1)).sort(), ["me", "work", "work"]);
+  assert.deepEqual(f.calls().filter((c) => c.args[1] === "token").map((c) => c.args.at(-1)).sort(), ["me", "work"]);
   assert.doesNotMatch(readFileSync(join(path, ".git/config"), "utf8"), /token-of/);
 });
 

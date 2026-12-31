@@ -17,6 +17,7 @@ import { tilde } from "../skills/places.ts";
 import { type Packages, setupFolders } from "../workspace/packages.ts";
 import type { Brought } from "../workspace/settingFiles.ts";
 import { gitProblem, type GitAccess } from "./access.ts";
+import { forward, MAIN_LINES } from "./forward.ts";
 import type { Clones } from "./clones.ts";
 import { git } from "./git.ts";
 import { emptyInner, fillInner, gitDataOf, holdPointers, type InnerCopy, innerRepos, isElsewhere, partsIn, remotesIn, removeInner, repairInner, repoOf, submodulesOf, under, within, without } from "./inner.ts";
@@ -78,6 +79,10 @@ export interface Reserved {
 
 const SHOWN = 50;
 const FETCH_MS = 5 * 60_000;
+/** A chat waits this long for GitHub before it begins with what is here. */
+const FRESH_WAIT_MS = 20_000;
+/** What was asked for so shortly before is new enough. */
+const FRESH_MS = 60_000;
 const COPY_COLUMNS = "path, project_id, branch, state, is_new, base_branch, base_sha";
 const ALL_COLUMNS = `${COPY_COLUMNS}, inner_json`;
 const NO_COMMITS = "This repo is empty. Add a first file on GitHub (a README, for example) or make a first commit, then try again.";
@@ -91,7 +96,8 @@ function withTicket(ticket: string | null, name: string): string {
 
 /**
  * The branches of a repo and the copies of it that chats work in. A chat can also work in the user's own folder;
- * then nothing is copied. Here that folder is only read: nothing is switched, saved or taken along there.
+ * then nothing is copied. That folder is only read, but for one thing: before a chat begins its branches go forward to what
+ * GitHub has (`freshen`). Nothing is switched, saved or taken along there.
  */
 export class Branches {
   private readonly deps: BranchesDeps;
@@ -101,6 +107,8 @@ export class Branches {
   /** Repos GitHub did not answer for, and why. */
   private readonly fetchProblems = new Map<string, string>();
   private readonly fetching = new Map<string, Promise<string | null>>();
+  /** When GitHub was last asked for all branches of a folder's repo. */
+  private readonly fetchedAt = new Map<string, number>();
   /** What was said about repos inside a copy. */
   private readonly toldInner = new Set<string>();
   /** What GitHub said about repos that are not here. */
@@ -205,6 +213,7 @@ export class Branches {
     const options = { timeoutMs: FETCH_MS, ...(signal === undefined ? {} : { signal }) };
     const result = remote.repo ? (await this.deps.access.run(root, remote.repo, args, options)).result : await git(root, args(remote.name), { ...options, apart: true });
     if (result.code === 0) {
+      this.fetchedAt.set(root, Date.now());
       this.fetchProblems.delete(project.id);
       return null;
     }
@@ -431,6 +440,68 @@ export class Branches {
     const made = rel === "" ? null : this.copyAt(path)?.inner;
     if (made?.[rel]) this.db.prepare("UPDATE copies SET inner_json = ? WHERE path = ?").run(JSON.stringify({ ...made, [rel]: { ...made[rel], merged: sha } }), path);
     if (rel === "") this.db.prepare("UPDATE copies SET merged_sha = ? WHERE path = ?").run(sha, path);
+  }
+
+  /**
+   * Before the first message of a chat: the branch it works on, and main, dev and the like, go forward to what GitHub has,
+   * in each repo of its folder. Only forward, and never over changes that are in no commit. The result is for the user.
+   */
+  async freshen(threadId: string, signal?: AbortSignal, waitMs = FRESH_WAIT_MS): Promise<string[]> {
+    const thread = this.deps.store.getThread(threadId);
+    const path = thread?.worktreePath ?? null;
+    if (!thread || path === null || isPlainFolder(path) || !existsSync(join(path, ".git")) || !this.isFirst(thread)) return [];
+    const root = this.project(thread.projectId).rootPath;
+    const own = thread.workspaceKind === "existing" && realPath(path) !== realPath(root);
+    const notes = await Promise.all(["", ...(await innerRepos(path))].map((rel) => this.freshenAt(thread, { path: join(path, rel), root: own ? null : join(root, rel), rel }, signal, waitMs)));
+    // Said once, not for each repo.
+    const late = notes.some((n) => n === null) ? ["GitHub could not be reached in time, so the branches may be older than there. This chat begins with what is on this computer."] : [];
+    const all = [...late, ...notes.flatMap((n) => n ?? [])];
+    if (all.length > 0) this.deps.changes?.tell("files");
+    return all;
+  }
+
+  /** Null = GitHub did not answer. `root` = the same repo in the user's folder, which has the same branches. */
+  private async freshenAt(thread: Thread, { path, root, rel }: { path: string; root: string | null; rel: string }, signal: AbortSignal | undefined, waitMs: number): Promise<string[] | null> {
+    try {
+      const remote = await this.remote(path);
+      if (remote === null) return [];
+      const asked = Date.now() - (this.fetchedAt.get(root ?? path) ?? -Infinity) < FRESH_MS ? null : rel === "" && root !== null ? this.refresh(thread.projectId).then((problem) => problem === null) : this.fetchHeads(root !== null && existsSync(root) ? root : path, remote);
+      // It goes on behind: the next chat has it.
+      const reached = asked === null || (await Promise.race([asked.catch(() => false), new Promise<false>((r) => {
+        setTimeout(() => r(false), waitMs).unref();
+        signal?.addEventListener("abort", () => r(false), { once: true });
+      })]));
+      if (signal?.aborted) return [];
+      if (!reached) return null;
+      const [current, main] = await Promise.all([this.branchAt(path), this.mainBranch(path, remote)]);
+      const names = [current, thread.baseRef, main, ...MAIN_LINES].filter((n) => n !== null);
+      return await this.lock.run(thread.projectId, () =>
+        forward({ path, folders: root === null ? [path] : [path, root], remote: remote.name, current, names: [...new Set(names)], repo: rel, isBusy: (folder) => this.isBusyAt(folder, thread.id), merge: (at, args) => this.online(at, remote, args, { timeoutMs: null }) }),
+      );
+    } catch (err) {
+      // The chat can work without it.
+      console.error(`could not bring the branches of ${path} up to date`, err);
+      return [];
+    }
+  }
+
+  private async fetchHeads(at: string, remote: Remote): Promise<boolean> {
+    const args = (from: string) => ["fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--quiet", "--end-of-options", from, `+refs/heads/*:refs/remotes/${remote.name}/*`];
+    const { code } = remote.repo ? (await this.deps.access.run(at, remote.repo, args, { timeoutMs: FETCH_MS })).result : await git(at, args(remote.name), { timeoutMs: FETCH_MS, apart: true });
+    if (code === 0) this.fetchedAt.set(at, Date.now());
+    return code === 0;
+  }
+
+  /** Nothing was answered in this chat yet. Of a chat with several repos, only the first one has the messages. */
+  private isFirst(thread: Thread): boolean {
+    const { n } = this.db.prepare("SELECT count(*) AS n FROM runs WHERE thread_id = ? AND status NOT IN ('queued', 'cancelled')").get(thread.partOf ?? thread.id) as { n: number };
+    return n <= 1;
+  }
+
+  /** Another chat is changing files in there, or in a folder around it. */
+  private isBusyAt(folder: string, threadId: string): boolean {
+    const rows = this.db.prepare("SELECT DISTINCT t.worktree_path AS path FROM runs r JOIN threads t ON t.id = r.thread_id OR t.part_of = r.thread_id WHERE r.status IN ('running', 'waiting') AND t.worktree_path IS NOT NULL AND r.thread_id <> COALESCE((SELECT part_of FROM threads WHERE id = ?), ?)").all(threadId, threadId) as { path: string }[];
+    return rows.some(({ path }) => folder === path || folder.startsWith(`${path}/`));
   }
 
   /** A chat in the user's own folder is on the branch that is open there; the user and the agent can switch it. Null = the main branch, or none. */

@@ -268,11 +268,14 @@ export function useAnswer<M extends MethodName>(client: WsClient, method: M, par
 
 export type Answers<R> = Readonly<Record<string, { data: R | null; error: string | null } | undefined>>;
 /** `useAnswer` for several chats at once: the repos one chat works in. An old answer stays while a new one is on its way. */
-export function useAnswers<M extends "code.review" | "changes.get" | "comments.list">(client: WsClient, method: M, threadIds: readonly string[], about: readonly ChangedWhat[]): { of: Answers<MethodResult<M>>; refresh: (threadId?: string) => void } {
+export function useAnswers<M extends "code.review" | "changes.get" | "comments.list" | "pull.get">(client: WsClient, method: M, threadIds: readonly string[], about: readonly ChangedWhat[]): { of: Answers<MethodResult<M>>; refresh: (threadId?: string) => void } {
   const ids = threadIds.join(" ");
   const topics = about.join(" ");
   const keyOf = useCallback((threadId: string) => JSON.stringify([method, { threadId }]), [method]);
-  const [of, setOf] = useState<Answers<MethodResult<M>>>(() => Object.fromEntries(threadIds.flatMap((id) => (answers.has(keyOf(id)) ? [[id, { data: answers.get(keyOf(id), true) as MethodResult<M>, error: null }]] : []))));
+  const [of, setOf] = useState<Answers<MethodResult<M>>>(() => Object.fromEntries(threadIds.flatMap((id) => {
+    const last = lastAnswer(method, { threadId: id } as MethodParams<M>);
+    return last === undefined ? [] : [[id, { data: last, error: null }]];
+  })));
   const latest = useRef(new Map<string, number>());
   const answered = useRef(new Map<string, number>());
   const askers = useRef(new Map<string, Asker>());
@@ -294,6 +297,7 @@ export function useAnswers<M extends "code.review" | "changes.get" | "comments.l
             if (mine <= (answered.current.get(threadId) ?? 0)) return true;
             answered.current.set(threadId, mine);
             answers.keep(keyOf(threadId), data, [], "");
+            if (LASTING.has(method)) kept.saveAnswer(keyOf(threadId), data);
             put(() => ({ data, error: null }));
             return true;
           },

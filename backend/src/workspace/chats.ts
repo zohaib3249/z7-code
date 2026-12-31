@@ -220,7 +220,11 @@ export class Chats {
   /** Where the chat works, made if it is not there yet. Without a repo that is an empty folder of its own. */
   async folderFor(thread: Thread, text: string, signal: AbortSignal): Promise<{ path: string; notes: string[] }> {
     const [made, said] = await Promise.all([this.madeFor(thread, text, signal), this.deps.team.tickets.ready(thread.id, signal)]);
-    return { path: made.path, notes: [...made.notes, ...said, ...(await this.listReady(thread.id))] };
+    const ready = await this.listReady(thread.id);
+    const { store, branches } = this.deps;
+    const repos = [thread.id, ...store.partsOf(thread.id)].filter((id) => store.getThread(id)?.projectId !== WITHOUT_REPO);
+    const fresh = signal.aborted ? [] : (await Promise.all(repos.map((id) => branches.freshen(id, signal)))).flat();
+    return { path: made.path, notes: [...made.notes, ...said, ...ready, ...new Set(fresh)] };
   }
   /** One that was put away while nobody used it, or could not be made before. */
   private async listReady(threadId: string): Promise<string[]> {

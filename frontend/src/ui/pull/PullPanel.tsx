@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { atWork } from "../../../../shared/states.ts";
 import type { Pull, PullView } from "../../../../shared/team.ts";
 import { leftText } from "../../logic/copies.ts";
@@ -14,7 +14,7 @@ import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
 import { Blank, Button, ErrorText, Pill, type PillTone, TextField } from "../bits.tsx";
 import { Select } from "../Select.tsx";
-import { lastAnswer, useAnswer, useConnection, useNow, useOnce } from "../hooks.ts";
+import { useAnswer, useAnswers, useNow, useOnce } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { Outside } from "../inbox/DecisionView.tsx";
 import { useKept } from "../inbox/kept.ts";
@@ -51,38 +51,23 @@ export interface Pulls {
   errors: Readonly<Record<string, string>>;
   refresh: () => void;
 }
-const ABOUT: readonly string[] = ["pulls", "files", "decisions", "jobs"];
+const ABOUT = ["pulls", "files", "decisions", "jobs"] as const;
 
 /** Those of all repos of a chat, also while none of them is open. */
 export function usePulls(client: WsClient, threadIds: readonly string[], look: boolean): Pulls {
-  const key = threadIds.join(" ");
-  const [state, setState] = useState<Omit<Pulls, "refresh">>(() => ({ views: Object.fromEntries(threadIds.flatMap((id) => { const last = lastAnswer("pull.get", { threadId: id }); return last ? [[id, last]] : []; })), errors: {} }));
-  const connected = useConnection(client) === "open";
-  const latest = useRef(0);
-  const refresh = useCallback(() => {
-    const mine = ++latest.current;
-    for (const threadId of key.split(" ").filter(Boolean))
-      client.request("pull.get", { threadId }).then(
-        (view) => mine === latest.current && setState(({ views, errors: { [threadId]: _, ...errors } }) => ({ views: { ...views, [threadId]: view }, errors })),
-        (err: unknown) => mine === latest.current && setState((s) => ({ ...s, errors: { ...s.errors, [threadId]: plainError(err) } })),
-      );
-  }, [client, key]);
-  useEffect(() => {
-    if (!connected || key === "") return;
-    refresh();
-    const off = client.onChanged((what) => what !== null && ABOUT.includes(what) && refresh());
-    return () => {
-      latest.current += 1;
-      off();
-    };
-  }, [client, connected, key, refresh]);
+  const { of, refresh: again } = useAnswers(client, "pull.get", threadIds, ABOUT);
+  const refresh = useCallback(() => again(), [again]);
+  const state = useMemo(() => {
+    const all = Object.entries(of);
+    return { views: Object.fromEntries(all.flatMap(([id, a]) => (a?.data ? [[id, a.data]] : []))), errors: Object.fromEntries(all.flatMap(([id, a]) => (a?.error ? [[id, a.error]] : []))) };
+  }, [of]);
   const fast = Object.values(state.views).some((v) => isMoving(v.pull));
   useEffect(() => {
-    if (!look || key === "") return;
+    if (!look) return;
     const timer = setInterval(() => document.visibilityState === "visible" && refresh(), fast ? 16_000 : 60_000);
     return () => clearInterval(timer);
-  }, [look, key, fast, refresh]);
-  return { ...state, refresh };
+  }, [look, fast, refresh]);
+  return useMemo(() => ({ ...state, refresh }), [state, refresh]);
 }
 
 /** "1/2": how many of them are merged; the colour says whether the next step is the user's. */

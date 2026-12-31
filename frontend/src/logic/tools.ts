@@ -23,13 +23,18 @@ function pageSteps(steps: unknown): string {
   return words.length > 4 ? `${words.slice(0, 3).join(", ")} and ${words.length - 3} more` : words.join(", ");
 }
 
+/** The name of a file in the folder Claude Code has for things it throws away. Null = a file that stays. */
+export const temporary = (path: unknown): string | null => (typeof path === "string" ? (/\/claude-\d+\/[^/]+\/[^/]+\/scratchpad\/(.+)$/.exec(path)?.[1] ?? null) : null);
+
 export function toolTitle(tool: string, input: Record<string, unknown>, folder: string | null = null): string {
   const about = (words: string, ...keys: string[]) => {
     const what = keys.map((k) => str(input[k])).find((v) => v !== null);
     // From the chat's folder on; the rest is the same for every file.
     return what ? `${words} ${folder === null ? what : what.replaceAll(`${folder}/`, "")}` : null;
   };
+  const thrown = temporary(input.file_path);
   const line = (() => {
+    if (thrown !== null && (tool === "Write" || tool === "Edit" || tool === "Read")) return `${tool === "Edit" ? "Change" : tool} the temporary file ${thrown}`;
     switch (tool) {
       case "Bash":
         return about("Command:", "command");

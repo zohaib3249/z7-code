@@ -162,3 +162,14 @@ test("everybody is told whose folder it is and how to get at other code, by what
   assert.match(told().instructions, /Say in your answer what and where/, "a chat that only looks");
   assert.doesNotMatch(placeText("own", ["read"], false), /own copy|OK/);
 });
+
+test("whoever writes files is told that a file somebody asked for goes into the project", (t) => {
+  const home = tempHome();
+  t.after(home.cleanup);
+  const s = agentForSession({ ...snapshot, helpers: [helper, { ...helper, name: "coder", uses: ["read", "change"] }] }, { copies: home.dir, rules: "" });
+  const where = /right into the folder you work in[^]*never give a path in there as the result/;
+  const of = (name: string) => s.agent!.helpers.find((h) => h.name === name)!.prompt;
+  assert.match(s.instructions, where);
+  assert.match(of("coder"), where);
+  assert.doesNotMatch(of("tester"), where, "it writes no files");
+});

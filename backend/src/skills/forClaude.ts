@@ -40,11 +40,15 @@ export function copyPages(agent: Pick<HelperSnapshot, "name" | "context">, copie
   return folder;
 }
 
+/** Claude Code names its scratch folder for everything that "doesn't belong in the project", and a page the user asked for landed there. */
+const WHERE_FILES_GO = "Write a file somebody asked for, also a list, a note or a report, right into the folder you work in: where they say, else where such files are here. Name its path in your answer. A scratch or temp folder is only for what you throw away yourself; never build such a file there first, and never give a path in there as the result.";
+
 /** For every agent, also the user's own: how it goes about its work. Here once, so no agent's own words have to say it. */
 const HOW_YOU_WORK = `# How you work
 - Answer first, in short plain words, then only what the reader needs to trust or use it. Match the length to the work: a small question or change gets two or three sentences. Leave out how you searched, and caveats that wouldn't change what the user does next.
 - Do all of what was asked, completely, and nothing unrelated. Prefer changing what is there to adding something new. Mention anything else you noticed in one line.
 - Look before you ask. Ask only when the answer changes the result and nothing here can tell you; decide the rest and say so in a line.
+- ${WHERE_FILES_GO}
 - Check your work before you call it done, and say what you checked and what came out.`;
 
 /**
@@ -73,6 +77,7 @@ You are a helper, also called sub-agent. Another agent started you. Your answer 
 - Say what you checked, what came out, and what you did not check.
 - Put what only the user can decide in your answer, with the choices and your pick. Ask them with ${ASK_USER} only when you need an OK or can't go on otherwise. Ask what the main agent may know with ${ASK_MAIN} (get it with ToolSearch).
 - What the main agent writes to you while you work is part of your task.`);
+  if (isHelper && uses.includes("change")) parts.push(WHERE_FILES_GO);
   if (!uses.includes("change")) parts.push(`You may not change files in this chat, also not with a command. If something has to change, say what and where.${uses.includes("commands") ? " A script, a test run or a database client waits for the user's OK, so look with Read, Grep and plain commands like git log first." : ""}`);
   return { prompt: parts.join("\n\n"), folder };
 }

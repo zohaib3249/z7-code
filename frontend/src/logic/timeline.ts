@@ -3,6 +3,7 @@ import { untilText } from "./claudeSessions.ts";
 import { type JobCard, jobCard, jobOf } from "./checked.ts";
 import { type Letter, lettersOf } from "./letters.ts";
 import { usedText } from "./tokens.ts";
+import { temporary } from "./tools.ts";
 import { sourceOf, sourcesOf } from "./used.ts";
 import { switchedTo } from "./switch.ts";
 import { AGREED, type AutoLine } from "../../../shared/auto.ts";
@@ -378,8 +379,8 @@ function runNote(run: Run, noticed: boolean, last: boolean): { tone: Tone; text:
 export function workSummary(steps: readonly Step[]): string {
   const count = (test: (s: Step) => boolean) => steps.filter(test).length;
   const tool = (s: Step) => (s.item.payload as Partial<ToolPayload> | null)?.tool;
-  const files = (tools: string[]) => new Set(steps.filter((s) => s.asked !== "refused" && tools.includes(tool(s) ?? "")).map((s) => fileOf(s.item))).size;
-  const [read, changed, ran, looked, web] = [files(["Read"]), files(["Edit", "Write", "NotebookEdit"]), count((s) => s.item.type === "command" && s.asked !== "refused"), count((s) => tool(s) === "Grep" || tool(s) === "Glob"), count((s) => tool(s) === "WebFetch" || tool(s) === "WebSearch")];
+  const files = (tools: string[], thrown?: boolean) => new Set(steps.filter((s) => s.asked !== "refused" && tools.includes(tool(s) ?? "")).map((s) => fileOf(s.item)).filter((f) => thrown === undefined || (temporary(f) !== null) === thrown)).size;
+  const [read, changed, ran, looked, web] = [files(["Read"]), files(["Edit", "Write", "NotebookEdit"], false), count((s) => s.item.type === "command" && s.asked !== "refused"), count((s) => tool(s) === "Grep" || tool(s) === "Glob"), count((s) => tool(s) === "WebFetch" || tool(s) === "WebSearch")];
   const known = new Set(["Read", "Edit", "Write", "NotebookEdit", "Bash", "Grep", "Glob", "WebFetch", "WebSearch", "ToolSearch", LOOK, USE_PAGE]);
   const others = count((s) => s.item.type === "tool_call" && s.asked !== "refused" && !known.has(tool(s) ?? "") && sourceOf(tool(s) ?? "") === null);
   const many = (n: number, one: string, more: string) => (n === 0 ? [] : [n === 1 ? one : more.replace("#", String(n))]);
@@ -387,6 +388,7 @@ export function workSummary(steps: readonly Step[]): string {
     ...many(read, "read a file", "read # files"),
     ...many(looked, "searched", "searched # times"),
     ...many(changed, "changed a file", "changed # files"),
+    ...many(files(["Edit", "Write"], true), "made a temporary file", "made # temporary files"),
     ...many(ran, "ran a command", "ran # commands"),
     ...many(web, "looked on the web", "looked on the web # times"),
     ...many(count((s) => tool(s) === LOOK), "looked at the page", "looked at the page # times"),

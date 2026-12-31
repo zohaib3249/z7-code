@@ -19,6 +19,7 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
+- **A file you ask for lands in your project.** Agents write it straight there and tell you where it is. What they only need for a moment is called a temporary file in the chat.
 - **Set up once, used everywhere.** A chat's own copy of a repo uses the `.env` of your folder as it is, so a change there counts at once. Its terminal shares your Python environment too, and programs in `node_modules` run by their name. The first line of a terminal says what is ready. Agents can use all of it, but not change your `.env` or your Python packages.
 - **Files git ignores are listed too**, a little paler, as in VS Code. The box under the list hides them.
 - **“Copy path” gives the whole path** on your computer. “Copy path inside the project” gives the short one.

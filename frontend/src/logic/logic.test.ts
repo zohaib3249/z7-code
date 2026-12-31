@@ -174,6 +174,7 @@ test("a file named in Claude's text can be opened; code and other words are left
 test("work in one line", () => {
   const step = (name: string, file: string | null, asked: "refused" | null = null) => ({ item: { ...tool(`${name}${file}`, name, {}, file === null ? {} : { file_path: file }), type: name === "Bash" ? "command" : "tool_call" } as Item, asked });
   assert.equal(workSummary([step("Read", "/a"), step("Read", "/a"), step("Read", "/b"), step("Edit", "/a"), step("Bash", null)]), "Read 2 files, changed a file, ran a command");
+  assert.equal(workSummary([step("Edit", "/a"), step("Write", "/tmp/claude-501/-shop/a1/scratchpad/part.md")]), "Changed a file, made a temporary file");
   const map = (name: string, status: Item["status"], output: string, input: object) => ({ item: { ...tool(`${name}${output}`, name, {}, {}), type: "tool_call", status, payload: { tool: name, input, output, truncated: false } } as Item, asked: null });
   const all = [step("Bash", null), map("mcp__user__code_map", "completed", "A.b (a.py:1) is used here:\na.py:12 C.d\nb.py:3 E", { do: "uses", name: "A.b" }), map("mcp__user__code_map", "failed", "“x” is no repo here.\nMore", { do: "uses", name: "A.b", repo: "x" }), map("mcp__docs__search_pages", "completed", '{"a":1}', { query: "refund" }), step("ToolSearch", null)];
   assert.equal(workSummary(all), "Ran a command");
@@ -242,6 +243,9 @@ test("tools are named in words", () => {
   assert.equal(toolTitle("Bash", { command: "a\n  b" }), "Command: a b");
   assert.equal(toolTitle("Read", {}), "Tool: Read");
   assert.equal(toolTitle("Read", { file_path: "/x/copy/src/a.ts" }, "/x/copy"), "Read src/a.ts");
+  const thrown = "/private/tmp/claude-501/-Users-me-shop/a1-b2/scratchpad/part.md";
+  assert.equal(toolTitle("Write", { file_path: thrown }), "Write the temporary file part.md");
+  assert.equal(toolTitle("Write", { file_path: "/x/scratchpad/part.md" }), "Write /x/scratchpad/part.md", "a folder of the project with that name");
   assert.equal(toolTitle("mcp__jira__get_issue", {}), "Tool: get_issue (from jira)");
   assert.equal(toolTitle("mcp__jira__ticket", { key: "APP-1" }), "Read the ticket APP-1");
   assert.equal(toolTitle("mcp__user__app_look", {}), "Look up what this app can do");

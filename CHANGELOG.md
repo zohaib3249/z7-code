@@ -12,11 +12,14 @@ What is new in each version of Z7 Code, the newest first.
 - **Quick fixes.** The light bulb (⌘. or Ctrl+.) offers what can put a problem right, or allows it once. Rename a name everywhere, go to where it is defined, see all places it is used.
 - **Tidy up.** ⇧⌥F formats a file the way the project wants it, with Prettier, Ruff or `.editorconfig`. In the look menu of Code you can have that, and the fixes of the code rules, done each time you save.
 - **Agents look at the same problems.** After changing code they check it and put right what they broke before they say they are done.
+- **Play buttons in Code.** Run a file, all its tests or a single one, or a script of `package.json`, with one press (⌃F5 or Ctrl+F5). It runs in the terminal below, with the project's own Python, package manager and test program.
+- **Agents suggest another mode themselves.** When work should start and the chat only looks, the agent shows a card, and one press switches the chat and goes on. The card stays when you miss its time.
 - **Pick several files in Code.** Hold Cmd (Ctrl on Windows) or Shift while you click, then copy, cut, move or delete them together.
 - **Show in Finder, and Open with.** Right-click a file or its tab. “Open with” lists the programs of your computer that can open it.
 
 ### Better
 
+- **Set up once, used everywhere.** A chat's own copy of a repo uses the `.env` of your folder as it is, so a change there counts at once. Its terminal shares your Python environment too, and programs in `node_modules` run by their name. The first line of a terminal says what is ready. Agents can use all of it, but not change your `.env` or your Python packages.
 - **Files git ignores are listed too**, a little paler, as in VS Code. The box under the list hides them.
 - **“Copy path” gives the whole path** on your computer. “Copy path inside the project” gives the short one.
 - **More colour in Code.** Files and folders have the pictures you know from VS Code, files with errors are red, and names, functions, types and tags in the code each have a colour.

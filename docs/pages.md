@@ -111,13 +111,15 @@ setting or link kept with Code or UI is Auto), agent picker, branch list, attach
   - Python, `.venv` or `venv` up to four folders down: when the requirement files are the same, the copy's one is a folder of links to
     the user's. Agents can't write through them (the lock). Before an install, or when the files differ, or when the repo itself is
     installed in it (editable), the copy gets one of its own: a clone of the user's with its paths changed. Never touches the user's.
-  - The user's own terminal has no lock, so before one opens in a copy the copy gets its own packages too (once; a few seconds when
-    there are many). When that can't be done, the terminal starts with a line that says where an install would go and what to do.
+  - The user's own terminal shares them: one environment, set up once (the user asked for it). What is installed there is there in all
+    chats. Its first line says what is ready to run and what is shared (`readyText`).
+  - Programs of `node_modules/.bin` run by name in the user's terminal, those of the folder one is in, going up to the chat's folder
+    (zsh and bash; else only the top one). They come last in PATH: agents can write there, so nothing may stand in for `git` or `ls`.
   - Node: a clone of `node_modules` when the lock file is the same, made beside the start; the first command waits for it. Not the
     same, or not ignored by git: nothing, and the chat says so once. The preview uses the same code.
 - Settings files (`backend/src/workspace/settingFiles.ts`): before each answer a copy gets the `.env*`, `*.local.json` and
-  `local_settings.py` of the user's folder that git leaves out; the preview uses the same code. Missing ones come, a newer one takes
-  the place of one nobody touched in the copy, a changed one stays. Not when the branch doesn't ignore it, through a link that leads
+  `local_settings.py` of the user's folder that git leaves out, as links to the user's own, so there is one of each; the preview uses the
+  same code. The lock keeps agents from writing through them; without the lock they are copied. One the user made in the copy stays. Not when the branch doesn't ignore it, through a link that leads
   out of the repo, or from `.claude`. Only names, sizes and times are kept, never what is in them.
 - Deleting a chat, or its folder after a merge, looks at the copy as Settings does (`backend/src/git/inside.ts`): with something that
   is only there (also a changed `.env` or data git leaves out) the folder stays, and the question names it.
@@ -424,6 +426,9 @@ Ruff and Oxlint are fetched when first needed, pinned by checksum, and only stan
   - **Archives** (`workspace/archives.ts`, by `bsdtar`, there on every Mac, on Linux from `libarchive-tools`): click to look inside, unpack with the buttons or a right click.
     Never replaces anything; links that lead out and `.git` folders are left out and counted. Edge: with a password, damaged, no room, tool missing.
 - Phone width: tree and editor one at a time; the terminal takes the place of all else until it is hidden.
+- Play buttons (`backend/src/workspace/plays.ts`): beside the path for the whole file, in the margin for each test or script. The page only
+  names one; the command is made here and typed into the user's terminal. All runs share one terminal while nothing runs in it. The
+  file is saved first. Nothing is offered when a name holds signs that would press keys in the terminal.
 - Quick to open: the page and then the editor are loaded in the background once the chat is shown. The tree and the terminal wait neither
   for the editor nor for what git says is different.
 

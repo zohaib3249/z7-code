@@ -540,6 +540,22 @@
   .peek-new {
     background: var(--color-added);
   }
+  .play-mark {
+    cursor: pointer;
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      width: 12px;
+      height: 12px;
+      background: var(--color-good);
+      clip-path: polygon(22% 8%, 92% 50%, 22% 92%);
+    }
+    &:hover::before {
+      scale: 1.2;
+    }
+  }
   .change-mark {
     width: 9px !important;
     margin-left: 3px;

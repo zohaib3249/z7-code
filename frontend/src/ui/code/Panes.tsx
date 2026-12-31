@@ -54,6 +54,8 @@ export interface PaneTools {
   found: (path: string, list: readonly Problem[]) => void;
   /** Said at the bottom of the page. */
   say: (words: string, bad?: boolean) => void;
+  /** Runs something of a file in the terminal below. Null = there is none for this chat. */
+  play: ((path: string, id: string) => Promise<void>) | null;
   /** All problems, in the list. */
   showProblems: () => void;
   /** Offered while no file is open. */

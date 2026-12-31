@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Play } from "../../../../shared/work.ts";
 import { colour, onTheme } from "../../logic/theme.ts";
 import type { LineChange } from "../../logic/lineChange.ts";
 import { changedLines, symbolsAround } from "./inside.ts";
@@ -50,6 +51,32 @@ export function useChangeMarks(editor: Editor, model: Text, before: string | nul
     };
   }, [editor, model, before]);
   return found.model === model && found.before === before ? found.changes : SAME;
+}
+
+export const PLAY_MARK = "play-mark";
+/** A play button beside each line something can be run from. They move with the text. Gives back what the one in a line runs. */
+export function usePlayMarks(editor: Editor, model: Text, plays: readonly Play[]): (line: number) => Play | null {
+  const drawn = useRef<{ marks: monaco.editor.IEditorDecorationsCollection; plays: Play[] } | null>(null);
+  useEffect(() => {
+    const mine = plays.filter((p) => p.line !== null);
+    if (!editor || !model || mine.length === 0) return;
+    editor.updateOptions({ glyphMargin: true });
+    const last = model.getLineCount();
+    const marks = editor.createDecorationsCollection(mine.map((p) => {
+      const line = Math.min(p.line!, last);
+      return { range: new monaco.Range(line, 1, line, 1), options: { glyphMarginClassName: PLAY_MARK, glyphMarginHoverMessage: { value: p.text }, stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges } };
+    }));
+    drawn.current = { marks, plays: mine };
+    return () => {
+      drawn.current = null;
+      marks.clear();
+      editor.updateOptions({ glyphMargin: false });
+    };
+  }, [editor, model, plays]);
+  return useCallback((line) => {
+    const at = drawn.current?.marks.getRanges().findIndex((r) => r.startLineNumber === line) ?? -1;
+    return at < 0 ? null : drawn.current!.plays[at]!;
+  }, []);
 }
 
 const NONE: monaco.languages.DocumentSymbol[] = [];

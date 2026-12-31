@@ -1,6 +1,6 @@
 import { Fragment, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { atWork } from "../../../../shared/states.ts";
-import type { PartLine, Project, Thread } from "../../../../shared/protocol.ts";
+import type { MethodParams, PartLine, Project, Thread } from "../../../../shared/protocol.ts";
 import { whoAnswers } from "../../../../shared/providers.ts";
 import { WITHOUT_REPO } from "../../../../shared/withoutRepo.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
@@ -190,11 +190,22 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   };
   /** One of the preview's programs in a terminal of its own below, the way the preview starts it. */
   const inTerminal = async (part: string | null, run: boolean) => {
-    const { sizeFor } = await import("../code/Terminals.tsx");
-    const { id } = await client.request("terminal.open", { threadId, ...sizeFor({ clientWidth: document.querySelector("main")?.clientWidth ?? 700, clientHeight: 280 }), preview: { part, run } });
-    const { terminals } = await client.request("terminal.list", { threadId });
+    const term = await openWith(threadId, { preview: { part, run } });
     leaveFull();
-    show({ ...toPart(null), term: terminals.find((t) => t.id === id)?.number ?? 1 });
+    show({ ...toPart(null), term });
+  };
+  /** A play button of an open file. */
+  const play = async (path: string, id: string) => {
+    const term = await openWith(here!.threadId, { play: { path, id } });
+    leaveFull();
+    show({ term });
+  };
+  /** Gives back the number of the terminal it runs in. */
+  const openWith = async (of: string, what: Partial<Pick<MethodParams<"terminal.open">, "preview" | "play">>): Promise<number> => {
+    const { sizeFor } = await import("../code/Terminals.tsx");
+    const { id } = await client.request("terminal.open", { threadId: of, ...sizeFor({ clientWidth: document.querySelector("main")?.clientWidth ?? 700, clientHeight: 280 }), ...what });
+    const { terminals } = await client.request("terminal.list", { threadId: of });
+    return terminals.find((t) => t.id === id)?.number ?? 1;
   };
   const termKey = useRef<(() => void) | null>(null);
   termKey.current = hasTerminal ? toggleTerminal : null;
@@ -483,10 +494,10 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
         <div className={`${isCode && !termAlone ? "flex" : "hidden"} min-h-0 flex-1 flex-col`}>
           {here?.part ? (
             <OfPart key={here.threadId} client={client} threadId={here.threadId}>
-              {(data) => <CodePage client={client} data={data} place={place} visible={isCode} show={show} folders={folders} seeAll={allFromCode} addToChat={here.part!.agent ? addTo(here.threadId) : (words) => addToChat(`In ${placeText(here)}: ${words}`)} />}
+              {(data) => <CodePage client={client} data={data} place={place} visible={isCode} show={show} folders={folders} play={hasTerminal ? play : null} seeAll={allFromCode} addToChat={here.part!.agent ? addTo(here.threadId) : (words) => addToChat(`In ${placeText(here)}: ${words}`)} />}
             </OfPart>
           ) : (
-            <CodePage client={client} data={data} place={place} visible={isCode} show={show} folders={folders} seeAll={allFromCode} addToChat={addToChat} />
+            <CodePage client={client} data={data} place={place} visible={isCode} show={show} folders={folders} play={hasTerminal ? play : null} seeAll={allFromCode} addToChat={addToChat} />
           )}
         </div>
       )}

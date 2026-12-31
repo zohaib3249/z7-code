@@ -2,6 +2,7 @@ import { changeAt, changeFrom, type LineChange, undoOf } from "../../logic/lineC
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { LineEnds, WorkFile } from "../../../../shared/protocol.ts";
+import type { Play } from "../../../../shared/work.ts";
 import { sizeText } from "../../logic/artifacts.ts";
 import type { Desk, Doc } from "../../logic/desk.ts";
 import { editorLook, onEditorLook } from "../../logic/editorLook.ts";
@@ -17,7 +18,7 @@ import { linesText } from "./ChangeThis.tsx";
 import { Icon } from "../icons.tsx";
 import { Peek } from "./Peek.tsx";
 import { tidy, useHelp, type Tidy } from "./language.ts";
-import { CHANGE_MARK, useChangeMarks, useSymbols } from "./marks.ts";
+import { CHANGE_MARK, PLAY_MARK, useChangeMarks, usePlayMarks, useSymbols } from "./marks.ts";
 import { languageName, LOOK, ModelBuffer, monaco, pickedLook, placeIn, uriOf } from "./monaco.ts";
 import { keyName, PathLine, type PaneTools } from "./Panes.tsx";
 import { Palette } from "./QuickOpen.tsx";
@@ -63,9 +64,30 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
 
   const marked = mark.count > 0 ? { from: mark.from, to: mark.to } : null;
   const forChat = !view.secret && !archived;
-  const say = useRef({ ask: () => {}, change: () => {}, peek: (_line: number) => {}, next: () => {}, tidy: (_what: Tidy) => {} });
-  say.current = { ask: () => tools.ask(path, marked), change: () => tools.change(path, marked), peek: (line) => peekAt(line), next: () => goChange(1), tidy: (what) => void tidyUp(what) };
+  const say = useRef({ ask: () => {}, change: () => {}, peek: (_line: number) => {}, next: () => {}, tidy: (_what: Tidy) => {}, play: () => {}, playAt: (_line: number) => {} });
+  say.current = { ask: () => tools.ask(path, marked), change: () => tools.change(path, marked), peek: (line) => peekAt(line), next: () => goChange(1), tidy: (what) => void tidyUp(what), play: () => plays[0] && void playIt(plays[0]), playAt: (line) => { const p = playIn(line); if (p) void playIt(p); } };
   const mayAsk = useRef<monaco.editor.IContextKey<boolean> | null>(null);
+  const canPlay = useRef<monaco.editor.IContextKey<boolean> | null>(null);
+  const offered = useAnswer(tools.client, "code.plays", tools.play === null || view.secret || archived ? null : { threadId, path }, ["files"]).data?.plays;
+  const plays = useSame(offered ?? NO_PLAYS);
+  const playIn = usePlayMarks(editor, model, plays);
+  const [starting, setStarting] = useState(false);
+  useEffect(() => canPlay.current?.set(plays.length > 0), [editor, plays]);
+  /** What is in the editor is what runs, so it is saved first. */
+  async function playIt({ id }: Play) {
+    if (tools.play === null || starting) return;
+    setStarting(true);
+    try {
+      if (desk.getState().docs.get(path)?.unsaved) await desk.save(path);
+      const now = desk.getState().docs.get(path);
+      if (now?.unsaved) return tools.say("It did not run, because the file could not be saved. Save it, then press play again.", true);
+      await tools.play(path, id);
+    } catch (err) {
+      tools.say(plainError(err), true);
+    } finally {
+      setStarting(false);
+    }
+  }
 
   useLayoutEffect(() => {
     if (!box) return;
@@ -85,6 +107,9 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
     made.onDidChangeCursorSelection(onMark);
     made.onDidChangeModel(onMark);
     made.onMouseDown((e) => e.target.element?.classList.contains(CHANGE_MARK) && e.target.position && say.current.peek(e.target.position.lineNumber));
+    made.onMouseDown((e) => e.event.leftButton && e.target.element?.classList.contains(PLAY_MARK) && e.target.position && say.current.playAt(e.target.position.lineNumber));
+    canPlay.current = made.createContextKey("z7CanPlay", false);
+    made.addAction({ id: "z7.run", label: "Run this file or its tests", precondition: "z7CanPlay", contextMenuGroupId: "0_claude", contextMenuOrder: 0, keybindings: [monaco.KeyMod.WinCtrl | monaco.KeyCode.F5, monaco.KeyMod.CtrlCmd | monaco.KeyCode.F5], run: () => say.current.play() });
     made.addAction({ id: "z7.nextChange", label: "Show the next change", keybindings: [monaco.KeyMod.Alt | monaco.KeyCode.F3], run: () => say.current.next() });
     for (const [what, label, key] of [["format", "Tidy up the format of this file", monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF], ["imports", "Sort the imports and take out the unused ones", monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyO], ["missing", "Add the imports that are missing", null], ["all", "Fix what the code rules can fix", null]] as const)
       made.addAction({ id: `z7.${what}`, label, precondition: "!editorReadonly", contextMenuGroupId: "1_modification", ...(key === null ? {} : { keybindings: [key] }), run: () => say.current.tidy(what) });
@@ -219,6 +244,14 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
         symbols={viewing ? [] : symbols.slice(-2).map((s) => ({ name: s.name, go: () => goTo(s.selectionRange.startLineNumber) }))}
         end={
           <>
+            {plays.length > 0 && !viewing && !doc.theirs && (
+              <>
+                <button type="button" aria-label={plays[0]!.text} title={`${plays[0]!.text} (${keyName("⌃F5", "Ctrl+F5")})\n${plays[0]!.about}`} disabled={starting} onClick={() => void playIt(plays[0]!)} className={`${ITEM} text-good! disabled:opacity-50`}>
+                  <Icon name="play" size={13} />
+                </button>
+                {plays.length > 1 && <Menu label="Pick what to run" icon="down" className="h-full! w-5! rounded-none! [&_svg]:size-2.5" items={plays.slice(0, 40).map((p) => ({ id: p.id, text: p.text, onPick: () => void playIt(p) }))} />}
+              </>
+            )}
             {viewer && !doc.theirs && (
               <span role="group" aria-label="How this file is shown" className="mr-1 flex h-full items-center">
                 {(["view", "text"] as const).map((s) => (
@@ -348,6 +381,15 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
       {picking && model && <Palette label="Pick a language" hint="Name of a language" rows={languages().map((l) => ({ id: l.id, text: l.name, end: l.id === languageId ? "Now" : undefined }))} pick={(id) => (monaco.editor.setModelLanguage(model, id), setLanguage({ model, id }))} onClose={() => setPicking(false)} />}
     </>
   );
+}
+
+const NO_PLAYS: Play[] = [];
+/** The one from before while nothing in it is different, so what is drawn from it stays. */
+function useSame<T>(now: T): T {
+  const [kept, setKept] = useState(now);
+  if (kept === now || JSON.stringify(kept) === JSON.stringify(now)) return kept;
+  setKept(now);
+  return now;
 }
 
 /** What is in the editor now, a moment after the last letter. */

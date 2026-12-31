@@ -12,6 +12,7 @@ export interface Command {
 
 /** What the editor itself can do, in our words. The rest it offers is for people who build editors. */
 const OWN: readonly [id: string, text: string, mac?: string, other?: string][] = [
+  ["z7.run", "Run this file or its tests", "⌃F5", "Ctrl+F5"],
   ["z7.format", "Tidy up the format of this file", "⇧⌥F", "Shift+Alt+F"],
   ["z7.imports", "Sort the imports and take out the unused ones", "⇧⌥O", "Shift+Alt+O"],
   ["z7.missing", "Add the imports that are missing"],

@@ -122,7 +122,7 @@ function scripts(root: string, full: string, text: string): Run[] {
   if (typeof pack?.scripts !== "object" || pack.scripts === null) return [];
   const { manager } = lockOf(root, cwd);
   const lines = linesOf(text);
-  const start = lines.findIndex((l) => /^\s*"scripts"\s*:/.test(l));
+  const start = lines.findIndex((l) => /"scripts"\s*:\s*\{/.test(l));
   return Object.entries(pack.scripts).flatMap(([name, what]) => {
     if (typeof what !== "string" || name.startsWith("-")) return [];
     const at = lines.findIndex((l, i) => i >= start && l.includes(`${JSON.stringify(name)}`) && new RegExp(`${forPattern(JSON.stringify(name))}\\s*:`).test(l));

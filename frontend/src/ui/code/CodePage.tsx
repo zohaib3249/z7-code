@@ -89,7 +89,7 @@ export function InFolders({ folders, under, children }: { folders: FoldersHere |
 }
 
 /** The whole page as an editor on the chat's copy. Stays in place while the chat is looked at. */
-export function CodePage({ client, data, place, visible, show, folders, seeAll, addToChat }: { client: WsClient; data: ThreadData; place: ChatView; visible: boolean; show: (patch: Partial<ChatView>) => void; /** All the chat works in, each with its files. Null = only its own. */ folders: FoldersHere | null; /** All changes on one page. */ seeAll: () => void; addToChat: (words: string) => void }) {
+export function CodePage({ client, data, place, visible, show, folders, play, seeAll, addToChat }: { client: WsClient; data: ThreadData; place: ChatView; visible: boolean; show: (patch: Partial<ChatView>) => void; /** All the chat works in, each with its files. Null = only its own. */ folders: FoldersHere | null; /** Runs something of an open file in the terminal below. Null = there is none for this chat. */ play: ((path: string, id: string) => Promise<void>) | null; /** All changes on one page. */ seeAll: () => void; addToChat: (words: string) => void }) {
   const who = useWho();
   const { thread } = data;
   const threadId = thread.id;
@@ -284,7 +284,7 @@ export function CodePage({ client, data, place, visible, show, folders, seeAll, 
     ];
   };
   const outside = useOutside(client, threadId, sayStable);
-  const tools: PaneTools = { client, outside, problems: wrong, found, say: sayStable, showProblems: () => list("problems"), ask: askAbout, change: (path, lines) => setChanging({ path, lines }), compare, reveal, editors: editors.current, closers: closers.current, status, starts };
+  const tools: PaneTools = { client, outside, problems: wrong, found, say: sayStable, play, showProblems: () => list("problems"), ask: askAbout, change: (path, lines) => setChanging({ path, lines }), compare, reveal, editors: editors.current, closers: closers.current, status, starts };
   /** After a dialog gave the keyboard back to where it was. */
   const focusSoon = () => requestAnimationFrame(() => editors.current.get(desk.getState().focus)?.focus());
   /** The files as they were in turn when Ctrl went down, and which one is on the screen. */

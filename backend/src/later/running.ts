@@ -19,6 +19,7 @@ import { Held, standIns } from "../programs/held.ts";
 import type { Program, Programs } from "../programs/programs.ts";
 import type { ToolCall } from "../providers/types.ts";
 import { closedFor } from "../workspace/packages.ts";
+import { settingsClosed } from "../workspace/settingFiles.ts";
 import type { Pythons } from "../workspace/pythons.ts";
 import { cleanEnv } from "../workspace/terminals.ts";
 import { type Laters, MOST_IN_A_ROW } from "./laters.ts";
@@ -173,7 +174,7 @@ export class Running {
     if (verdict.decision === "block") throw new AppError("conflict", `A guardrail stops this: ${verdict.title ?? verdict.reason}. Change the command, or the guardrail under Guardrails.`);
     // An install doesn't go into the user's own packages.
     const own = thread.workspaceKind === "new" ? this.deps.store.getProject(thread.projectId)?.rootPath : undefined;
-    await this.run({ ...o, by, closed: [...guard.closed(thread, null).rules, ...(own === undefined ? [] : closedFor(own)), ...closed], wake }, root, cwd);
+    await this.run({ ...o, by, closed: [...guard.closed(thread, null).rules, ...(own === undefined ? [] : [...closedFor(own), ...settingsClosed(own)]), ...closed], wake }, root, cwd);
   }
 
   /** By the agent, after everything that is checked before a command of it (`asCommand`). */

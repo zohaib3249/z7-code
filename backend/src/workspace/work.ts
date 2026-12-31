@@ -35,7 +35,7 @@ import { Elsewhere } from "./elsewhere.ts";
 import { Folders } from "./folders.ts";
 import { Copies } from "./copies.ts";
 import { ChatFiles } from "./files.ts";
-import { Packages, sharedText } from "./packages.ts";
+import { Packages, readyText } from "./packages.ts";
 import { PlanBook } from "./plans.ts";
 import { Repos } from "./repos.ts";
 import { Sessions } from "./sessions.ts";
@@ -43,7 +43,9 @@ import { Setup } from "./setup.ts";
 import { Previews } from "../preview/previews.ts";
 import { Programs } from "../programs/programs.ts";
 import { Pythons } from "./pythons.ts";
-import { Terminals } from "./terminals.ts";
+import type { Play } from "../../../shared/work.ts";
+import { playByHand, playsOf } from "./plays.ts";
+import { type ByHand, Terminals } from "./terminals.ts";
 import { Languages } from "../language/languages.ts";
 import { TextSearches } from "./textSearch.ts";
 import { FolderWatch } from "./watch.ts";
@@ -117,6 +119,9 @@ export interface Work {
   programs: Programs;
   /** The folder of a chat is taken away: whoever has something running there ends it. */
   onLeave: (path: string) => Promise<void>;
+  /** What can be run from an open file, and one of those for a terminal. */
+  plays(threadId: string, path: string): Play[];
+  play(threadId: string, path: string, id: string): ByHand;
   /** Which Python runs in a folder. */
   pythons: Pythons;
   plans: PlanBook;
@@ -164,7 +169,7 @@ export function createWork({ db, store, team, dataDir, ghPath, claudePath, trash
   /** What it is asked with is a chat's folder: a copy, or the repo itself. */
   const pythons = new Pythons(dataDir, (root) => store.getProject(branches.copyAt(root)?.projectId ?? "")?.rootPath ?? root);
   const programs = new Programs(db);
-  const terminals: Terminals = new Terminals({ pythonsIn: (folder) => pythons.look(folder), store, files, changes, before: async (threadId) => { const copy = branches.copyAt(store.getThread(threadId)?.worktreePath ?? ""); return copy && sharedText(await packages.beforeTerminal(copy.path)); }, used: (threadId) => copies.used(threadId) });
+  const terminals: Terminals = new Terminals({ pythonsIn: (folder) => pythons.look(folder), store, files, changes, isCopy: (threadId) => branches.copyAt(store.getThread(threadId)?.worktreePath ?? "") !== null, says: readyText, used: (threadId) => copies.used(threadId) });
   const previews: Previews = new Previews({ db, store, snapshots, changes, dataDir, packages, programs, pythons, fill: (threadId) => branches.fill(threadId) });
   const copies: Copies = new Copies({ db, store, branches, changes, settings, terminals, previews, runs: () => connected() });
   const watch = new FolderWatch(() => changes.tell("files"));
@@ -232,6 +237,14 @@ export function createWork({ db, store, team, dataDir, ghPath, claudePath, trash
     previews,
     programs,
     onLeave: async () => {},
+    plays(threadId, path) {
+      const view = files.read(threadId, path);
+      return view.state === "text" ? playsOf(files.folderOf(threadId), path, view.text, pythons) : [];
+    },
+    play(threadId, path, id) {
+      const view = files.read(threadId, path);
+      return playByHand(files.folderOf(threadId), path, view.state === "text" ? view.text : "", id, pythons);
+    },
     pythons,
     plans,
     async getRepo(at, step) {

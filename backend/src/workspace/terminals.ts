@@ -12,6 +12,7 @@ import { AppError } from "../lib/errors.ts";
 import { exec } from "../lib/exec.ts";
 import { realPath } from "../lib/realPath.ts";
 import type { ChatFiles } from "./files.ts";
+import { inShell } from "./plays.ts";
 
 const MAX_PER_CHAT = 12;
 /** So much of what was written is there again after a reload. */
@@ -41,7 +42,10 @@ export interface ByHand {
   /** One line. */
   text: string;
   run: boolean;
+  /** Runs of files and tests: all take the same terminal, one after the other. */
+  shared?: boolean;
 }
+const aboutOf = (by: ByHand) => (by.shared ? "runs" : `${by.cwd}\n${by.text}`);
 
 interface Terminal {
   id: string;
@@ -67,13 +71,15 @@ interface Terminal {
   first: string | null;
   /** Which program of the preview it was opened for. */
   about: string | null;
+  /** The folder its last command was for. */
+  at: string;
   ended: Promise<void>;
   code: number | null | undefined;
 }
 
 /** Real shells of the user in a chat's folder. Kept in memory only: nothing of them goes into the database, a log or to an agent. */
 export class Terminals {
-  private readonly deps: { /** What goes first in PATH, so `python` is the one of the folder it is typed in. */ pythonsIn?: (folder: string) => string; /** Before one opens in a copy of a repo; what it gives back is written on top. Null = it is no copy. */ before?: (threadId: string) => Promise<string | null>; store: ChatStore; files: ChatFiles; changes: Changes; /** Somebody opened or closed a terminal in this chat. */ used?: (threadId: string) => void; shell?: { command: string; args: string[] } };
+  private readonly deps: { /** What goes first in PATH, so `python` is the one of the folder it is typed in. */ pythonsIn?: (folder: string) => string; /** It is a copy of a repo: no Python of the user's folder is handed on by name. */ isCopy?: (threadId: string) => boolean; /** Written on top of a new one. */ says?: (folder: string) => string; store: ChatStore; files: ChatFiles; changes: Changes; /** Somebody opened or closed a terminal in this chat. */ used?: (threadId: string) => void; shell?: { command: string; args: string[] } };
   private readonly all = new Map<string, Terminal>();
 
   constructor(deps: Terminals["deps"]) {
@@ -86,31 +92,27 @@ export class Terminals {
 
   async open(threadId: string, cols: number, rows: number, by: ByHand | null = null): Promise<{ id: string }> {
     const { store, files } = this.deps;
-    const folderNow = () => {
-      const thread = store.getThread(threadId);
-      if (!thread) throw threadNotFound();
-      if (thread.archivedAt !== null) throw new AppError("conflict", "This chat is in the archive. Bring it back to use its terminal.");
-      return files.folderOf(threadId);
-    };
-    folderNow();
-    const first = (await this.deps.before?.(threadId)) ?? null;
-    // The chat can have gone away meanwhile.
-    const folder = folderNow();
+    const thread = store.getThread(threadId);
+    if (!thread) throw threadNotFound();
+    if (thread.archivedAt !== null) throw new AppError("conflict", "This chat is in the archive. Bring it back to use its terminal.");
+    const folder = files.folderOf(threadId);
     const mine = [...this.all.values()].filter((t) => t.threadId === threadId);
-    const about = by && `${by.cwd}\n${by.text}`;
+    const about = by && aboutOf(by);
     // Pressed again: the same one, when nothing runs in it.
     const before = about === null ? undefined : mine.find((t) => t.about === about && t.code === undefined && /^(sh|bash|zsh|fish|dash|ksh)$/.test(this.programOf(t)));
     if (before && by) {
       if (before.first === null) {
         // Whatever stands in the line goes first.
-        before.pty.write(`\x05\x15${by.text}${by.run ? "\r" : ""}`);
+        before.pty.write(`\x05\x15${before.at === by.cwd ? "" : `cd ${inShell(by.cwd)} && `}${by.text}${by.run ? "\r" : ""}`);
         before.entered ||= by.run;
+        before.at = by.cwd;
       }
       return { id: before.id };
     }
     if (mine.length >= MAX_PER_CHAT) throw new AppError("conflict", `${MAX_PER_CHAT} terminals are open in this chat. Close one first.`);
     const { command, args } = this.deps.shell ?? { command: shellOf(), args: argsOf(shellOf(), this.deps.pythonsIn?.(folder)) };
-    const t = await this.begin(threadId, folder, command, args, withFirst(first === null ? cleanEnv() : withoutPython(cleanEnv()), command, this.deps.pythonsIn?.(folder)), cols, rows, first, by);
+    const base = this.deps.isCopy?.(threadId) === true ? withoutPython(cleanEnv()) : cleanEnv();
+    const t = await this.begin(threadId, folder, command, args, withFirst(base, command, this.deps.pythonsIn?.(folder), folder), cols, rows, this.deps.says?.(folder) || null, by);
     if (by) setTimeout(() => this.begun(t), FIRST_MS).unref();
     this.deps.used?.(threadId);
     return { id: t.id };
@@ -146,7 +148,7 @@ export class Terminals {
     const numbers = new Set([...this.all.values()].filter((t) => t.threadId === threadId).map((t) => t.number));
     let number = 1;
     while (numbers.has(number)) number += 1;
-    const t: Terminal = { id: randomUUID(), threadId, folder, pty, number, program: command.split("/").at(-1)!, kept: first ? [first] : [], keptSize: first?.length ?? 0, screens: new Set(), pending: "", batch: undefined, quiet: undefined, held: undefined, entered: false, line: "", first: by && `${by.text}${by.run ? "\r" : ""}`, about: by && `${by.cwd}\n${by.text}`, leaving: false, ended: new Promise((r) => (over = r)), code: undefined };
+    const t: Terminal = { id: randomUUID(), threadId, folder, pty, number, program: command.split("/").at(-1)!, kept: first ? [first] : [], keptSize: first?.length ?? 0, screens: new Set(), pending: "", batch: undefined, quiet: undefined, held: undefined, entered: false, line: "", first: by && `${by.text}${by.run ? "\r" : ""}`, about: by && aboutOf(by), at: by?.cwd ?? folder, leaving: false, ended: new Promise((r) => (over = r)), code: undefined };
     this.all.set(t.id, t);
     pty.onData((data) => this.data(t, data));
     pty.onExit(({ exitCode }) => {
@@ -340,18 +342,45 @@ export function cleanEnv(): Record<string, string> {
 }
 
 /**
+ * Programs of the packages of the folder one is in (`vite`, `tsc`), going up to the chat's folder. They come last in PATH:
+ * an agent can write in there, and nothing of it may stand in for `git` or `ls`.
+ */
+const NODE_ZSH = `_z7_node() {
+  emulate -L zsh
+  local d=$PWD
+  local -a now
+  now=("\${(@)path:#$Z7_ROOT*/node_modules/.bin}")
+  while [[ $d == "$Z7_ROOT" || $d == "$Z7_ROOT"/* ]]; do [[ -d $d/node_modules/.bin ]] && now+=("$d/node_modules/.bin"); d=\${d:h}; done
+  [[ "$now" == "$path" ]] || path=("\${(@)now}")
+}
+typeset +x Z7_ROOT
+precmd_functions+=(_z7_node)
+chpwd_functions+=(_z7_node)
+`;
+const NODE_BASH = `_z7_node() {
+  local d=$PWD now= x IFS=:
+  for x in $PATH; do case "$x" in "$Z7_ROOT"*/node_modules/.bin) ;; *) now="$now:$x" ;; esac; done
+  while [ "$d" = "$Z7_ROOT" ] || [ "\${d#"$Z7_ROOT"/}" != "$d" ]; do [ -d "$d/node_modules/.bin" ] && now="$now:$d/node_modules/.bin"; d=\${d%/*}; done
+  [ "\${now#:}" = "$PATH" ] || PATH=\${now#:}
+}
+export -n Z7_ROOT
+cd() { builtin cd "$@" && _z7_node; }
+PROMPT_COMMAND="_z7_node\${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+`;
+
+/**
  * The user's own shell files put their programs first, so ours have to come after them. zsh looks for its files in
  * ZDOTDIR: ours read the user's own, one by one, and then put the folder in front.
  */
-function withFirst(env: Record<string, string>, shell: string, first: string | undefined): Record<string, string> {
+function withFirst(env: Record<string, string>, shell: string, first: string | undefined, root: string): Record<string, string> {
   if (first === undefined) return env;
-  const now = { ...env, PATH: `${first}:${env.PATH ?? ""}` };
+  const now = { ...env, PATH: `${first}:${env.PATH ?? ""}:${join(root, "node_modules", ".bin")}`, ...(/\/(zsh|bash)$/.test(shell) ? { Z7_ROOT: root } : {}) };
   if (!shell.endsWith("/zsh")) return now;
   const at = `${first}.zsh`;
   mkdirSync(at, { recursive: true });
   for (const name of [".zshenv", ".zprofile", ".zshrc", ".zlogin"]) {
     // Between two of them the user's own folder is back, so what their files look up is right.
-    const text = `ZDOTDIR=$Z7_ZDOTDIR\n[ -f "$ZDOTDIR/${name}" ] && . "$ZDOTDIR/${name}"\nZ7_ZDOTDIR=$ZDOTDIR\n${name === ".zlogin" ? `path=(${JSON.stringify(first)} \${path:#${first}})\n${env.ZDOTDIR === undefined ? "unset ZDOTDIR" : ":"}\nunset Z7_ZDOTDIR\n` : `ZDOTDIR=${JSON.stringify(at)}\n`}`;
+    const text = `ZDOTDIR=$Z7_ZDOTDIR\n[ -f "$ZDOTDIR/${name}" ] && . "$ZDOTDIR/${name}"\nZ7_ZDOTDIR=$ZDOTDIR\n${name === ".zlogin" ? `path=(${JSON.stringify(first)} \${path:#${first}})\n${env.ZDOTDIR === undefined ? "unset ZDOTDIR" : ":"}\nunset Z7_ZDOTDIR\n${NODE_ZSH}` : `ZDOTDIR=${JSON.stringify(at)}\n`}`;
     if (!existsSync(join(at, name)) || readFileSync(join(at, name), "utf8") !== text) writeFileSync(join(at, name), text);
   }
   return { ...now, Z7_ZDOTDIR: env.ZDOTDIR ?? env.HOME ?? "", ZDOTDIR: at };
@@ -362,7 +391,7 @@ const argsOf = (shell: string, first: string | undefined): string[] => {
   if (!shell.endsWith("/bash")) return ["-l"];
   // bash takes a file of ours only when it is no login shell, so it reads what a login would.
   const file = `${first}.bash`;
-  writeFileSync(file, `[ -f /etc/profile ] && . /etc/profile\nfor f in ~/.bash_profile ~/.bash_login ~/.profile; do [ -f "$f" ] && . "$f" && break; done\nexport PATH='${first}':"$PATH"\n`);
+  writeFileSync(file, `[ -f /etc/profile ] && . /etc/profile\nfor f in ~/.bash_profile ~/.bash_login ~/.profile; do [ -f "$f" ] && . "$f" && break; done\nexport PATH='${first}':"$PATH"\n${NODE_BASH}`);
   return ["--init-file", file, "-i"];
 };
 

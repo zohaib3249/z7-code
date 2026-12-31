@@ -393,6 +393,16 @@ export interface LineComment {
   text: string;
 }
 
+/** Something a play button of an open file starts. */
+export interface Play {
+  id: string;
+  /** What the button says. */
+  text: string;
+  /** Where in the file it stands; null = it is for the whole file. */
+  line: number | null;
+  /** The command, to read. */
+  about: string;
+}
 /** A program of the computer that can open a file. */
 export interface OutsideApp {
   /** Where it is. */
@@ -754,7 +764,9 @@ export interface WorkMethods {
   "code.textAt": { params: { threadId: string; path: string; at: string }; result: TextAt };
   "terminal.list": { params: { threadId: string }; result: { terminals: TerminalInfo[] } };
   /** `preview` = in the folder of one of the preview's programs (null = the first page), with its settings and its command: `run` it, or only have it stand there. */
-  "terminal.open": { params: { threadId: string; cols: number; rows: number; preview?: { part: string | null; run: boolean } }; result: { id: string } };
+  "terminal.open": { params: { threadId: string; cols: number; rows: number; preview?: { part: string | null; run: boolean }; /** One of `code.plays`. */ play?: { path: string; id: string } }; result: { id: string } };
+  /** What can be run from this file, as it is saved. */
+  "code.plays": { params: { threadId: string; path: string }; result: { plays: Play[] } };
   "terminal.close": { params: { threadId: string; id: string }; result: Record<string, never> };
   /** `by` = the page that asks; its next search ends this one. `unsaved` = text by path that is searched in place of the file. */
   "code.search": { params: { threadId: string; by: string; query: TextQuery; unsaved: Record<string, string> }; result: TextSearch };

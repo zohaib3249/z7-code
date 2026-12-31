@@ -282,6 +282,7 @@ test("after a chat: the folder goes when all of it is somewhere else, and stays 
   assert.equal((await end(same))!.own.count, 0);
   assert.equal(existsSync(same.path), false);
   const other = await s.start({ new: "other" });
+  rmSync(join(other.path, ".env"));
   writeFileSync(join(other.path, ".env"), "MADE_UP=changed");
   assert.deepEqual((await end(other))!.own, { count: 1, files: [".env"] });
   assert.ok(existsSync(join(other.path, ".env")));

@@ -179,7 +179,7 @@ test("the socket: the page may, a program or another site may not, and nothing i
   page.close();
 });
 
-test("in a copy: what has to be done first is done, its words are on top, and no Python of the user's folder is handed on", async (t) => {
+test("in a copy: what is ready stands on top, and no Python of the user's folder is handed on", async (t) => {
   const { terminals: _, id, watch, store, work, team } = await setup(t);
   const old = { venv: process.env.VIRTUAL_ENV, path: process.env.PATH };
   process.env.VIRTUAL_ENV = "/own/.venv";
@@ -189,9 +189,8 @@ test("in a copy: what has to be done first is done, its words are on top, and no
     if (old.venv === undefined) delete process.env.VIRTUAL_ENV;
     else process.env.VIRTUAL_ENV = old.venv;
   });
-  const asked: string[] = [];
-  let words: string | null = "Careful\r\n";
-  const terminals = new Terminals({ store, files: work.files, changes: team.changes, before: async (thread) => (asked.push(thread), words) });
+  let isCopy = true;
+  const terminals = new Terminals({ store, files: work.files, changes: team.changes, isCopy: () => isCopy, says: () => "Ready\r\n" });
   t.after(() => terminals.stop());
   const look = async () => {
     const a = watch((await terminals.open(id, 200, 24)).id, terminals);
@@ -200,13 +199,12 @@ test("in a copy: what has to be done first is done, its words are on top, and no
     return a.text;
   };
   const copy = await look();
-  assert.ok(copy.startsWith("Careful\r\n") && copy.includes("[] 0 end-2"), copy);
-  words = null;
+  assert.ok(copy.startsWith("Ready\r\n") && copy.includes("[] 0 end-2"), copy);
+  isCopy = false;
   assert.match(await look(), /\[\/own\/\.venv\] 1 end-2/, "in the user's own folder it is a window like any other");
-  assert.deepEqual(asked, [id, id]);
 });
 
-test("the user's terminal in a real copy: what is written into its packages stays out of the user's own folder", async (t) => {
+test("the user's terminal in a real copy works with the packages of the user's own folder: set up once", async (t) => {
   const s = fakeGitHub(t, { accounts: [{ login: "me", active: true, repos: [{ owner: "me", name: "shop" }] }] });
   await s.work.github.refresh();
   const { path, project } = s.clone(s.onHub("me", "shop", { ".gitignore": ".venv/\n", "requirements.txt": "six==1\n" }), "shop");
@@ -214,14 +212,53 @@ test("the user's terminal in a real copy: what is written into its packages stay
   const r = await s.work.branches.reserve(project.id, { new: "fix" });
   const { id } = s.store.createThread({ projectId: project.id, model: "m", runtimeMode: "auto-accept-edits", workspaceKind: r.kind, branch: r.branch, worktreePath: r.path, baseRef: r.base });
   const copy = (await s.work.branches.prepare(s.store.getThread(id)!, "Fix", new AbortController().signal)).path;
-  assert.equal(sharedFrom(join(copy, ".venv")), join(path, ".venv"), "shared until somebody types there");
   const one = await s.work.terminals.open(id, 80, 24);
   let text = "";
   const hands = s.work.terminals.attach(id, one.id, { waiting: 0, out: (d) => void (text += d), size: () => {}, ended: () => {} })!;
   hands.type("(cd .venv/lib/python3*/site-packages && touch new.py); echo end-$((1+1))\r");
   await until(() => text.includes("end-2"), "the answer");
+  assert.match(text, /Python packages are shared with/);
   const has = (root: string) => execFileSync("find", ["-L", join(root, ".venv/lib"), "-name", "new.py"], { encoding: "utf8" }) !== "";
-  assert.deepEqual([has(copy), has(path)], [true, false]);
+  assert.deepEqual([sharedFrom(join(copy, ".venv")), has(copy), has(path)], [join(path, ".venv"), true, true]);
+});
+
+for (const shell of ["/bin/zsh", "/bin/bash"])
+  test(`programs of the packages run by their name in ${shell}, of the folder one is in, and never in place of the system's`, async (t) => {
+    const { terminals, id, watch, dir } = await setup(t);
+    const top = realpathSync(mkdtempSync(join(tmpdir(), "z7-shell-")));
+    const { HOME, ZDOTDIR } = process.env;
+    t.after(() => {
+      process.env.HOME = HOME;
+      if (ZDOTDIR !== undefined) process.env.ZDOTDIR = ZDOTDIR;
+      rmSync(top, { recursive: true, force: true });
+    });
+    delete process.env.ZDOTDIR;
+    Object.assign(process.env, { HOME: top, SHELL: shell });
+    for (const at of ["", "web"]) {
+      mkdirSync(join(dir, at, "node_modules/.bin"), { recursive: true });
+      for (const name of ["made-up-tool", "ls"]) writeFileSync(join(dir, at, "node_modules/.bin", name), `#!/bin/sh\necho "${name}-of-[${at}]"\n`, { mode: 0o755 });
+    }
+    const seen = watch((await terminals.open(id, 200, 24)).id);
+    seen.type("made-up-tool; cd web && made-up-tool; ls; cd /; made-up-tool; echo end-$((1+1))\r");
+    await until(() => seen.text.includes("end-2"), `the end\n${seen.text}`);
+    assert.ok(seen.text.includes("made-up-tool-of-[]") && seen.text.includes("made-up-tool-of-[web]"), seen.text);
+    assert.ok(!seen.text.includes("ls-of-"), seen.text);
+    assert.match(seen.text, /not found/, "outside of the project it is not there");
+  });
+
+test("runs of files take one terminal after the other, each in its folder", async (t) => {
+  const { terminals, id, watch, dir } = await setup(t);
+  mkdirSync(join(dir, "a b"));
+  const by = (cwd: string, text: string) => ({ cwd, env: {}, text, run: true, shared: true });
+  const one = await terminals.open(id, 200, 24, by(dir, "echo in-$(basename \"$PWD\")-$((1+1))"));
+  const seen = watch(one.id);
+  await until(() => /in-z7-term-\w+-2/.test(seen.text), "the first");
+  await until(() => /^(ba)?sh$/.test(terminals.list(id)[0]!.program), "it is over");
+  assert.equal((await terminals.open(id, 200, 24, by(join(dir, "a b"), "echo in-$(basename \"$PWD\")-$((1+2))"))).id, one.id);
+  await until(() => seen.text.includes("in-a b-3"), `the second\n${seen.text}`);
+  await terminals.open(id, 200, 24, by(dir, "sleep 30"));
+  await until(() => terminals.list(id)[0]!.program === "sleep", "it runs");
+  assert.notEqual((await terminals.open(id, 200, 24, by(dir, "echo x"))).id, one.id, "one that is busy is left alone");
 });
 
 test("python in the user's terminal is the one of the folder it is typed in, after their own shell files; with several it asks once", async (t) => {

@@ -24,7 +24,7 @@ import { Held, standIns } from "../programs/held.ts";
 import { type Program, Programs } from "../programs/programs.ts";
 import { bringNode, closedFor, halfOf, sameLock, type Packages } from "../workspace/packages.ts";
 import { Pythons } from "../workspace/pythons.ts";
-import { bringSettings, settingFiles } from "../workspace/settingFiles.ts";
+import { bringSettings, settingFiles, settingsClosed } from "../workspace/settingFiles.ts";
 import { cleanEnv } from "../workspace/terminals.ts";
 import { findApps, type Found, listed, missingOf, type Part, partOf, type Plan, withoutText } from "./apps.ts";
 import { installCommand, lockOf, portIn, repoAbove, usualPort, withPort, wordsOf } from "./command.ts";
@@ -697,7 +697,7 @@ export class Previews {
     if (s.which === "before" && parts.some((p) => missingOf(s.root, p) !== null)) throw new AppError("conflict", "The page was not there before.");
     // The chat's start may be bringing them right now.
     if (s.which === "now") await this.deps.packages?.ready(chatFolder);
-    if (from !== null && s.which === "now") s.closes = closedFor(from);
+    if (from !== null && s.which === "now") s.closes = [...closedFor(from), ...settingsClosed(from)];
     if (from !== null) await this.bring(s, from, parts);
     if (signal.aborted) return;
     // The files from before have no packages of their own in git; Python's are used where they are.
@@ -928,7 +928,7 @@ export class Previews {
     }
     if (!s.command.withFiles) return;
     if (s.which === "now" && this.deps.packages) await this.deps.packages.bringSettings(from, s.root);
-    else await bringSettings(from, s.root, {}, halfOf(s.root), s.which === "before");
+    else await bringSettings(from, s.root, {}, halfOf(s.root), s.which === "before", s.own);
   }
 
   /** Runs it and keeps what it writes. Gives back its exit code; null = it never ran. */

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { locked } from "../lib/lock.ts";
 import { runGit } from "../test/fakeGitHub.ts";
-import { closedFor, isTiedTo, Packages, sharedFrom, sharedText, venvsIn } from "./packages.ts";
+import { closedFor, isTiedTo, Packages, readyText, sharedFrom, venvsIn } from "./packages.ts";
 
 /** A repo with a real Python environment, and a copy of it. The folder's name has a space: paths in scripts must stand that. */
 function setup(t: TestContext, { files = {}, at = "", ignore = ".venv/\nnode_modules/\n" }: { files?: Record<string, string>; at?: string; ignore?: string } = {}) {
@@ -78,32 +78,14 @@ test("an agent can't write into them; before an install the copy gets its own, w
   assert.equal(s.python("import six; print(six.VERSION)"), "mine", "it stays its own");
 });
 
-test("before the user's terminal opens the copy gets its own, and nothing is shared there later; what can't be kept apart is said", async (t) => {
+test("the user's terminal says what is ready to run, and that the Python packages are shared", async (t) => {
   const s = setup(t);
-  const before = s.whole();
+  assert.match(readyText(s.own), /Ready to run here: Python 3[\d.]* \(\.venv\)\./);
+  assert.doesNotMatch(readyText(s.own), /shared/);
   await s.bring();
-  assert.deepEqual(await s.packages.beforeTerminal(s.copy), []);
-  assert.equal(sharedFrom(s.its), null);
-  // Typed by the user, so without the lock.
-  execFileSync("/bin/sh", ["-c", "echo \"VERSION = 'mine'\" | tee .venv/lib/python3*/site-packages/six.py >/dev/null && touch .venv/bin/new"], { cwd: s.copy });
-  assert.deepEqual([s.python("import six; print(six.VERSION)"), s.whole(), s.status()], ["mine", before, ""]);
-
-  // The terminal was there first.
-  rmSync(s.its, { recursive: true });
-  await s.bring();
-  assert.equal(sharedFrom(s.its), null);
-  assert.equal(s.python("import six; print(six.VERSION)"), "theirs");
-
-  // Without a place for the clone it stays shared.
-  await s.packages.stop(s.copy);
-  rmSync(s.its, { recursive: true });
-  await s.bring();
-  chmodSync(dirname(s.copy), 0o555);
-  t.mock.method(console, "error", () => {});
-  const left = await s.packages.beforeTerminal(s.copy).finally(() => chmodSync(dirname(s.copy), 0o755));
-  assert.deepEqual(left, [{ rel: ".venv", from: s.venv }]);
-  assert.match(sharedText(left), /changes them there too/);
-  assert.equal(s.python("import six; print(six.VERSION)"), "theirs", "it still works");
+  mkdirSync(join(s.copy, "node_modules/.bin"), { recursive: true });
+  assert.match(readyText(s.copy), /\(\.venv\), the programs in node_modules\.[^]*shared with .*shop\/\.venv: what you install here is there in all your chats/);
+  assert.equal(readyText(join(s.own, "src")), "");
 });
 
 test("other requirements on the branch, now or later: not shared any more, and said once", async (t) => {

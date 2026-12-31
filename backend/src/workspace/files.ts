@@ -64,7 +64,8 @@ export class ChatFiles {
     if (found.state !== "ready") return { state: "gone", sizeBytes: 0 };
     const at = this.locate(found.root, path);
     if (at === null) return { state: "gone", sizeBytes: 0 };
-    if (at === "outside") return { state: "outside", sizeBytes: 0 };
+    // The `.env` of the user's own folder, linked into a copy.
+    if (at === "outside") return { state: isSecretPath(path) ? "secret" : "outside", sizeBytes: 0 };
     const sizeBytes = at.stat.size;
     if (at.stat.isDirectory()) return { state: "folder", sizeBytes: 0 };
     if (isSecretPath(path) || isSecretPath(at.real)) return { state: "secret", sizeBytes };

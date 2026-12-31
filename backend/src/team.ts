@@ -85,6 +85,7 @@ import { mayUseRepoSettings } from "./tools/repoSettings.ts";
 import { ToolServers } from "./tools/servers/servers.ts";
 import type { SessionTool } from "./tools/servers/types.ts";
 import { closedFor, INSTALLS_PYTHON, PACKAGES_LINE, PACKAGES_TEXT } from "./workspace/packages.ts";
+import { settingsClosed } from "./workspace/settingFiles.ts";
 import { scriptsOf, scriptsText } from "./workspace/scripts.ts";
 import { foldersText } from "./workspace/folders.ts";
 import { registerTerminalMethods } from "./terminal/methods.ts";
@@ -450,6 +451,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       // A copy works with the Python packages of the user's own folder and must not change them.
       const own = thread.workspaceKind === "new" ? (store.getProject(thread.projectId)?.rootPath ?? null) : null;
       const theirs = own === null ? [] : closedFor(own);
+      const kept = own === null ? [] : settingsClosed(own);
       const program = providerOf(thread.model);
       const scripts = project !== null && !noRepo && thread.interactionMode !== "plan" && snapshot.uses.includes("commands") ? scriptsOf(dataDir, project) : null;
       const mapText = noRepo || !snapshot.uses.includes("read") ? "" : codeMapText(codeMap.startText(thread.id, folder, project?.rootPath ?? null));
@@ -460,7 +462,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         const solo = soloAgent(snapshot, soloMode(thread.mode), [OWN_LIST_TEXT, told.text, scripts === null ? "" : scriptsText(scripts), noRepo ? soloNoRepoText(opens) : "", known ? soloReposText(team.root) : "", soloSkills(copies, usable), folder === null ? "" : innerText(folder), theirs.length > 0 ? PACKAGES_LINE : "", !noRepo && thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "", mapText, memory.startText(thread), tickets.textFor(thread.id)], pages);
         const held = guard.closed(thread, solo.agent, [], OTHER_PROGRAMS.find((p) => p.id === program)?.asks === true);
         const folders = [...(copies === null ? [] : [copies]), ...(pages === null ? [] : [pages]), ...pluginFolders, ...told.readFolders, ...(team ? [team.root, ...team.code] : []), ...theirs.flatMap((c) => (c.how === "run" ? [] : [c.path])), ...added];
-        return { ...solo, plugin: null, ...(scripts === null ? {} : { scripts }), readFolders: [...new Set(folders.flatMap((f) => (existsSync(f) ? [f, realpathSync(f)] : [f])))], ownSettings: false, tools: [], jira: false, ...(known || neighbours.length > 0 ? { map: true } : {}), openSkill: copies === null ? {} : Object.fromEntries(usable.map((s) => [s.name, `read ${join(copies, "skills", s.name, "SKILL.md")}`])), closed: { ...held, rules: [...held.rules, ...theirs] }, ...freeOf(guard.free), ...(noRepo ? { noRepo } : {}), ...(opens ? { opens } : {}) };
+        return { ...solo, plugin: null, ...(scripts === null ? {} : { scripts }), readFolders: [...new Set(folders.flatMap((f) => (existsSync(f) ? [f, realpathSync(f)] : [f])))], ownSettings: false, tools: [], jira: false, ...(known || neighbours.length > 0 ? { map: true } : {}), openSkill: copies === null ? {} : Object.fromEntries(usable.map((s) => [s.name, `read ${join(copies, "skills", s.name, "SKILL.md")}`])), closed: { ...held, rules: [...held.rules, ...theirs, ...kept] }, ...freeOf(guard.free), ...(noRepo ? { noRepo } : {}), ...(opens ? { opens } : {}) };
       }
       const agent = agentForSession(snapshot, {
         copies: join(dataDir, "agent-copies"),
@@ -485,7 +487,7 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         byItself,
       });
       const held = guard.closed(thread, agent.agent, tools.list().servers.flatMap((s) => (s.kind === "program" && all.some((t) => t.id === s.id) ? [s.command, ...s.args] : [])));
-      const closed = { ...held, rules: [...held.rules, ...theirs] };
+      const closed = { ...held, rules: [...held.rules, ...theirs, ...kept] };
       return {
         ...agent,
         ...(scripts === null ? {} : { scripts }),

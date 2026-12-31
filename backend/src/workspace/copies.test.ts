@@ -1,9 +1,12 @@
 // Copies of repos: what is in the way of removing one, what goes by itself, and that a chat gets its copy back.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CopyRow } from "../../../shared/work.ts";
+import { locked } from "../lib/lock.ts";
+import { settingsClosed } from "./settingFiles.ts";
 import { fakeGitHub, runGit } from "../test/fakeGitHub.ts";
 import { FakeProvider } from "../test/fakeProvider.ts";
 import { until } from "../test/fakeClaude.ts";
@@ -192,7 +195,7 @@ test("links in a copy are removed as links; a file the preview brought along is 
   assert.ok(existsSync(join(s.path, "node_modules/big.js")));
 });
 
-test("a copy has the settings files of the user's folder: missing ones come, newer ones too, changed ones stay", async (t) => {
+test("a copy uses the settings files of the user's folder as they are; its own ones stay", async (t) => {
   const s = await setup(t);
   const [own, long] = [(p: string) => join(s.path, p), new Date(Date.now() - DAY)];
   writeFileSync(own(".env"), "A=made-up");
@@ -201,24 +204,35 @@ test("a copy has the settings files of the user's folder: missing ones come, new
   const c = await s.chat("idea");
   const its = join(c.path, ".env");
   const again = () => s.branches.prepare(s.store.getThread(c.id)!, "x", ok);
-  assert.deepEqual([readFileSync(its, "utf8"), statSync(its).mode & 0o777, runGit(c.path, "status", "--porcelain")], ["A=made-up", 0o600, ""]);
+  assert.deepEqual([readlinkSync(its), readFileSync(its, "utf8"), runGit(c.path, "status", "--porcelain")], [own(".env"), "A=made-up", ""]);
   assert.deepEqual(s.whats((await s.rows()).get("idea")), []);
+  assert.equal(s.work.files.read(c.id, ".env").state, "secret");
   assert.doesNotMatch(JSON.stringify(s.db.prepare("SELECT * FROM copies").all()), /made-up/, "what is in it is kept nowhere");
-
-  rmSync(its);
-  await again();
-  assert.ok(existsSync(its), "a copy without it gets it");
   writeFileSync(own(".env"), "A=made-up-newer");
-  assert.deepEqual(s.whats((await s.rows()).get("idea")), [], "nobody touched the older one, so nothing is lost with it");
-  await again();
-  assert.equal(readFileSync(its, "utf8"), "A=made-up-newer");
+  assert.equal(readFileSync(its, "utf8"), "A=made-up-newer", "at once");
+  const run = (command: string) => execFileSync(...locked("/bin/sh", ["-c", command], { closed: { roots: [c.path], rules: settingsClosed(s.path) } }), { cwd: c.path, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  assert.throws(() => run("echo B=1 >> .env"), /not permitted/, "an agent can't change it");
+  assert.equal(run("cat .env"), "A=made-up-newer");
 
+  // A copy of the file from before, that nobody touched, and one that somebody did.
+  rmSync(its);
+  copyFileSync(own(".env"), its);
+  const { atime, mtime } = statSync(own(".env"));
+  utimesSync(its, atime, mtime);
+  await again();
+  assert.ok(lstatSync(its).isSymbolicLink());
+  rmSync(its);
   writeFileSync(its, "A=changed-in-the-copy");
-  writeFileSync(own(".env"), "A=made-up-newest!");
   await again();
   assert.equal(readFileSync(its, "utf8"), "A=changed-in-the-copy");
   assert.deepEqual((await s.rows()).get("idea")!.stays, [{ what: "own", count: 1, files: [".env"] }]);
-  assert.equal(readFileSync(own(".env"), "utf8"), "A=made-up-newest!");
+  assert.equal(readFileSync(own(".env"), "utf8"), "A=made-up-newer");
+
+  // The user's is gone: the link holds nothing.
+  rmSync(its);
+  await again();
+  rmSync(own(".env"));
+  assert.deepEqual(s.whats((await s.rows()).get("idea")), []);
 });
 
 test("a settings file never comes where git would take it, or through a link that leads out of the repo", async (t) => {

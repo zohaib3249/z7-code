@@ -13,8 +13,8 @@ import { bringSettings, type Brought } from "./settingFiles.ts";
 
 // A copy of a repo works with the packages that are installed in the user's own folder, so nothing is installed twice.
 // Python: `.venv` here is a folder of links to what is in the user's, so it is ignored by git like a real one and only
-// links go when it is deleted. Nothing of an agent can write through them (`closedFor`). Before an install or a
-// terminal of the user, or when the two can't share, it becomes one of its own. Node: always one of its own, as bundlers don't follow links well.
+// links go when it is deleted. Nothing of an agent can write through them (`closedFor`). Before an install of an
+// agent, or when the two can't share, it becomes one of its own. In the user's own terminal it stays shared: one environment, set up once. Node: always one of its own, as bundlers don't follow links well.
 // "One of its own" is a clone: on a Mac's disk it takes no room until something in it changes.
 
 const NAMES = new Set([".venv", "venv"]);
@@ -34,16 +34,27 @@ export const PACKAGES_LINE = "The Python environment in this copy of the repo is
 export const INSTALLS_PYTHON = /\b(pip3?|uv|poetry|pipenv|conda)\b.*\b(install|add|sync|update|remove|uninstall)\b|\b(python3?\s+-m\s+venv|virtualenv|uv\s+venv)\b/;
 export const PACKAGES_TEXT = `The Python environment in this copy of the repo is there already; don't make a new one. It may be the user's own, shared: then only looking is possible. Before an install (pip, uv, poetry …) the app gives this copy one of its own, as long as the install is a command by itself and not inside a script or a Makefile. If a script fails because it can't write there, run its install by itself first. If this branch asks for other packages than the ones that are there, install them the usual way.`;
 
-/** On top of the user's terminal when it could not be kept apart from the packages of their own folder. */
-export const sharedText = (shared: readonly { rel: string; from: string }[]): string =>
-  shared.map(({ rel, from }) => `Careful: the Python packages here are the ones in ${from}. What you install or remove in this terminal changes them there too.\r\nTo keep them apart, make new ones first: rm -rf '${rel}' && python3 -m venv '${rel}'\r\n\r\n`).join("");
+/** On top of the user's terminal: what is ready to run in it, and what is shared. */
+export function readyText(root: string): string {
+  const venvs = venvsIn(root);
+  const version = (rel: string) => /^version(?:_info)?\s*=\s*([\d.]+)/m.exec(readFileSync(join(root, rel, "pyvenv.cfg"), "utf8"))?.[1];
+  const python = (rel: string) => {
+    try {
+      return `Python${version(rel) === undefined ? "" : ` ${version(rel)}`} (${rel})`;
+    } catch {
+      return `Python (${rel})`;
+    }
+  };
+  const ready = [...venvs.slice(0, 3).map(python), ...(venvs.length > 3 ? [`${venvs.length - 3} more`] : []), ...(isFolder(join(root, "node_modules", ".bin")) ? ["the programs in node_modules"] : [])];
+  const shared = [...new Set(venvs.flatMap((rel) => sharedFrom(join(root, rel)) ?? []))];
+  const lines = [ready.length === 0 ? "" : `Ready to run here: ${ready.join(", ")}.`, shared.length === 0 ? "" : `Python packages are shared with ${shared.join(" and ")}: what you install here is there in all your chats.`].filter(Boolean);
+  return lines.map((l) => `\x1b[2m${l.replace(/[\x00-\x1f\x7f]/g, "")}\x1b[0m\r\n`).join("");
+}
 
 export class Packages {
   private readonly lock = new KeyedLock();
   /** Copies whose node_modules were looked after since the app started. */
   private readonly looked = new Map<string, { over: AbortController; done: Promise<void> }>();
-  /** Copies where the user has or had a terminal: nothing is shared there. */
-  private readonly apart = new Set<string>();
   /** Keeps which folders of a copy take no room of their own. */
   private readonly keep: (copy: string, paths: string[]) => void;
 
@@ -102,22 +113,6 @@ export class Packages {
     if (INSTALLS.test(command)) await this.lock.run(copy, () => this.ownAll(copy));
   }
 
-  /**
-   * Before the user's own terminal opens in a copy. The lock is only around agents, so an install typed there would go into
-   * the user's folder: the copy gets its own first. Gives back what is shared all the same, and where it leads.
-   */
-  async beforeTerminal(copy: string): Promise<{ rel: string; from: string }[]> {
-    return this.lock.run(copy, async () => {
-      await this.ownAll(copy).catch((err: unknown) => console.error(`${copy} could not get Python packages of its own`, err));
-      const left = venvsIn(copy).flatMap((rel) => {
-        const from = sharedFrom(join(copy, rel));
-        return from === null ? [] : [{ rel, from }];
-      });
-      if (left.length === 0) this.apart.add(copy);
-      return left;
-    });
-  }
-
   private async ownAll(copy: string): Promise<void> {
     for (const rel of venvsIn(copy)) {
       const from = sharedFrom(join(copy, rel));
@@ -155,7 +150,6 @@ export class Packages {
       this.looked.delete(p);
       this.outer.delete(p);
     }
-    this.apart.delete(copy);
   }
 
   private async bringPython(from: string, copy: string, inner: readonly string[]): Promise<string[]> {
@@ -173,7 +167,7 @@ export class Packages {
       const shared = there?.isDirectory() === true && sharedFrom(to) !== null;
       if ((there && !shared) || !isFolder(dirname(to))) continue;
       const same = await sameNeeds(from, copy, dirname(rel), theirs.filter((r) => r !== rel).map(dirname));
-      if (same && !this.apart.has(this.besideOf(copy)) && canShare(source) && !isTiedTo(source, from)) {
+      if (same && canShare(source) && !isTiedTo(source, from)) {
         if (!shared) link(source, to, this.besideOf(copy));
         this.kept(copy, [rel]);
         continue;

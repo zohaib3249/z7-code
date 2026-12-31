@@ -1,3 +1,4 @@
+import { withKeys } from "../../logic/keys.ts";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { WorkFile } from "../../../../shared/protocol.ts";
 import { sizeText } from "../../logic/artifacts.ts";
@@ -28,8 +29,6 @@ const CLOSED = {
   folder: ["This is a folder", "Open it in the list to see what is inside."],
 };
 
-export const MAC = /Mac/.test(navigator.platform);
-export const keyName = (mac: string, other: string): string => (MAC ? mac : other);
 const DRAG = "application/x-z7-tab";
 
 export interface PaneTools {
@@ -194,7 +193,7 @@ export function Pane({ desk, threadId, group, at, focused, docs, unsaved, git, s
             );
           })}
         </div>
-        {split && active !== null && <IconButton icon="split" label={`Two files side by side (${keyName("⌘\\", "Ctrl+\\")})`} onClick={split} className="mx-1 self-center" />}
+        {split && active !== null && <IconButton icon="split" label={withKeys("Two files side by side", "split")} onClick={split} className="mx-1 self-center" />}
       </div>
       {active !== null && doc ? <Shown key={doc.view?.state === "text" ? "text" : doc.path} desk={desk} threadId={threadId} at={at} doc={doc} git={git.get(doc.path)} archived={archived} waiting={doc.path !== active} tools={tools} /> : active !== null ? <Blank title="Loading…" /> : <Nothing tools={tools} />}
       {asking && (

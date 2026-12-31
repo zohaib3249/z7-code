@@ -1,3 +1,4 @@
+import { withKeys } from "../../logic/keys.ts";
 import { changeAt, changeFrom, type LineChange, undoOf } from "../../logic/lineChange.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -20,7 +21,7 @@ import { Peek } from "./Peek.tsx";
 import { tidy, useHelp, type Tidy } from "./language.ts";
 import { CHANGE_MARK, PLAY_MARK, useChangeMarks, usePlayMarks, useSymbols } from "./marks.ts";
 import { languageName, LOOK, ModelBuffer, monaco, pickedLook, placeIn, uriOf } from "./monaco.ts";
-import { keyName, PathLine, type PaneTools } from "./Panes.tsx";
+import { PathLine, type PaneTools } from "./Panes.tsx";
 import { Palette } from "./QuickOpen.tsx";
 import { ViewFile } from "./view/View.tsx";
 
@@ -246,7 +247,7 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
           <>
             {plays.length > 0 && !viewing && !doc.theirs && (
               <>
-                <button type="button" aria-label={plays[0]!.text} title={`${plays[0]!.text} (${keyName("⌃F5", "Ctrl+F5")})\n${plays[0]!.about}`} disabled={starting} onClick={() => void playIt(plays[0]!)} className={`${ITEM} text-good! disabled:opacity-50`}>
+                <button type="button" aria-label={plays[0]!.text} title={`${withKeys(plays[0]!.text, "z7.run")}\n${plays[0]!.about}`} disabled={starting} onClick={() => void playIt(plays[0]!)} className={`${ITEM} text-good! disabled:opacity-50`}>
                   <Icon name="play" size={13} />
                 </button>
                 {plays.length > 1 && <Menu label="Pick what to run" icon="down" className="h-full! w-5! rounded-none! [&_svg]:size-2.5" items={plays.slice(0, 40).map((p) => ({ id: p.id, text: p.text, onPick: () => void playIt(p) }))} />}
@@ -283,7 +284,7 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
             )}
             {forChat && !roomy && <Menu label="More for this file" className="h-full! w-8! rounded-none!" items={[{ text: `Ask in chat about ${marked ? linesText(marked) : "this file"}`, onPick: () => say.current.ask() }, { text: `Change ${marked ? linesText(marked) : "this file"}…`, onPick: () => say.current.change() }]} />}
             {!readOnly && !doc.theirs && (doc.unsaved || doc.gone || doc.saving === "now") && (
-              <Button look={mine ? "main" : "plain"} className="ml-1 min-h-5.5! px-2! text-xs! pointer-coarse:min-h-7!" disabled={doc.saving === "now"} title={`Save (${keyName("⌘S", "Ctrl+S")})`} onClick={() => void desk.save(path)}>
+              <Button look={mine ? "main" : "plain"} className="ml-1 min-h-5.5! px-2! text-xs! pointer-coarse:min-h-7!" disabled={doc.saving === "now"} title={withKeys("Save", "save")} onClick={() => void desk.save(path)}>
                 {doc.saving === "now" ? "Saving…" : "Save"}
               </Button>
             )}
@@ -344,7 +345,7 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
               </button>
             )}
             <span className="flex-1" />
-            {!viewing && <><button type="button" title={`Go to a line (${keyName("⌃G", "Ctrl+G")})`} onClick={() => act("editor.action.gotoLine")} className={`${ITEM} tabular-nums`}>
+            {!viewing && <><button type="button" title={withKeys("Go to a line", "editor.action.gotoLine")} onClick={() => act("editor.action.gotoLine")} className={`${ITEM} tabular-nums`}>
               Ln {mark.line}, Col {mark.column}
               {mark.count > 0 && ` (${mark.count} marked)`}
             </button>

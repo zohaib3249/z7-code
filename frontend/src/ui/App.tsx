@@ -1,3 +1,4 @@
+import { isKey, isSecond } from "../logic/keys.ts";
 import { useEffect, useMemo, useState, type ComponentType } from "react";
 import { ChatDraft, moveDraft } from "../logic/newChat.ts";
 import { uploadFile } from "../logic/upload.ts";
@@ -64,7 +65,9 @@ export function App({ client, start }: { client: WsClient; /** How it was opened
   const [going, setGoing] = useState(false);
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "k") return;
+      if (isSecond(e)) return;
+      if (isKey("settings", e) && !document.querySelector("dialog[open]")) return (e.preventDefault(), goTo(HREF.settings));
+      if (!isKey("go", e)) return;
       const at = e.target instanceof Element ? e.target : null;
       // Ctrl K clears the line in a terminal, and begins a command in the editor.
       if (at?.closest(".monaco-editor") || (!e.metaKey && at?.closest(".xterm"))) return;

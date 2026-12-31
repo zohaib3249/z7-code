@@ -189,8 +189,16 @@ export class Desk {
     return this.state.groups.reduce((n, g) => n + (g.tabs.includes(path) ? 1 : 0), 0) < 2;
   }
 
+  /** Closed since the page was opened, the last one at the end. */
+  private readonly gone: string[] = [];
+  reopen(): void {
+    const open = new Set(this.state.groups.flatMap((g) => g.tabs));
+    for (let path = this.gone.pop(); path !== undefined; path = this.gone.pop()) if (!open.has(path)) return this.open(path);
+  }
+
   /** What was not saved stays in the browser unless `drop`. */
   close(path: string, group = this.state.focus, drop = false): void {
+    this.gone.push(path);
     if (drop) this.drop(path);
     this.group(group, (g) => {
       const at = g.tabs.indexOf(path);

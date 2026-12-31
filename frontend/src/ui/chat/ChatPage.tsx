@@ -1,4 +1,5 @@
-import { Fragment, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { isKey, isSecond, onKeys, ownKeys, pressed, withKeys } from "../../logic/keys.ts";
+import { Fragment, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, useSyncExternalStore } from "react";
 import { atWork } from "../../../../shared/states.ts";
 import type { MethodParams, PartLine, Project, Thread } from "../../../../shared/protocol.ts";
 import { whoAnswers } from "../../../../shared/providers.ts";
@@ -48,7 +49,6 @@ const NONE: readonly PartLine[] = [];
 const TWO_FIT = 900;
 /** Below this the head keeps only what is used all the time; the rest is in its menu. */
 const ONE_ROW = 768;
-const MAC = /Mac/.test(navigator.platform);
 
 /** What was opened with "+" in this chat, until it is closed. */
 function useOpened(threadId: string): [readonly SideTab[], (next: readonly SideTab[]) => void] {
@@ -72,6 +72,7 @@ function useOpened(threadId: string): [readonly SideTab[], (next: readonly SideT
 }
 
 export function ChatPage({ top, openMenu, client, threadId, project, repoId, name, threads, repos, draft, draftOf, spot }: { /** Where it was read last time. Null = at the newest message. */ spot: Spot | null; /** The first row on a phone, for as long as there is no chat to show. */ top: ReactNode; openMenu: () => void; client: WsClient; threadId: string; project: Project | undefined; /** What the server knows the repo by, see App. */ repoId: string | undefined; /** The repo as the left bar calls it. */ name: string; threads: readonly Thread[]; /** All there are, to connect one. */ repos: readonly Choice[]; draft: ChatDraft; draftOf: (about: string) => ChatDraft }) {
+  useSyncExternalStore(onKeys, ownKeys);
   const { status, message, data, older, live } = useThread(client, threadId);
   /** Also the list may be from before, or the connection gone for long. */
   const past = use(Past) || status === "kept";
@@ -108,7 +109,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   useEffect(() => {
     if (!hasCode) return;
     const jump = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.key.toLowerCase() !== "e") return;
+      if (isSecond(e) || !isKey("code", e)) return;
       if (!e.metaKey && (e.target as Element | null)?.closest?.(".xterm")) return;
       e.preventDefault();
       e.stopPropagation();
@@ -211,7 +212,9 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   termKey.current = hasTerminal ? toggleTerminal : null;
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.altKey || e.code !== "Backquote" || !termKey.current || document.querySelector("dialog[open]")) return;
+      if (isSecond(e) || !isKey("terminal", e) || !termKey.current || document.querySelector("dialog[open]")) return;
+      // Of Ctrl and a letter a terminal makes something itself.
+      if (/^ctrl\+[a-z]$/.test(pressed(e)) && (e.target as Element | null)?.closest?.(".xterm")) return;
       e.preventDefault();
       e.stopPropagation();
       termKey.current();
@@ -438,7 +441,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
         <header className={`relative flex min-h-11 items-center gap-x-3 border-b border-line px-3 ${wide ? "" : "flex-wrap"}`}>
           <nav aria-label="Agent or code" className={!hasCode ? "hidden" : "segments my-1.5"}>
             {(["agent", "code"] as const).map((page) => (
-              <button key={page} type="button" aria-current={place.page === page ? "page" : undefined} title={`${page === "agent" ? `The chat with ${who}` : "All files of this branch, to change them yourself"} (${MAC ? "⇧⌘E" : "Ctrl+Shift+E"} goes to the other)`} onClick={() => show({ page })}>
+              <button key={page} type="button" aria-current={place.page === page ? "page" : undefined} title={withKeys(page === "agent" ? `The chat with ${who}` : "All files of this branch, to change them yourself", "code")} onClick={() => show({ page })}>
                 {page === "agent" ? "Agent" : "Code"}
                 {page === "agent" && isCode && working}
               </button>
@@ -447,7 +450,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
           {where(wide ? `${parts.length > 0 ? "max-w-[50%]" : "max-w-[34%]"} shrink-0` : "min-w-40 flex-1")}
           {title(wide ? "flex-1" : "order-1 basis-full pb-2")}
           <div className={`ml-auto flex shrink-0 items-center gap-2 ${plain ? "my-1.5" : ""}`}>
-            {hasTerminal && <IconButton icon="terminal" label={`${term === null ? "Open" : "Hide"} the terminal (${MAC ? "⌃`" : "Ctrl+`"})`} aria-pressed={term !== null} onClick={toggleTerminal} className={term !== null ? "bg-picked text-ink" : ""} />}
+            {hasTerminal && <IconButton icon="terminal" label={withKeys(`${term === null ? "Open" : "Hide"} the terminal`, "terminal")} aria-pressed={term !== null} onClick={toggleTerminal} className={term !== null ? "bg-picked text-ink" : ""} />}
             {hasCode && <PullButton words={pullWords} whole={parts.length > 0 ? wholePull(places, pulls.views) : null} shown={!isCode && view !== "chat" && tab === "pull"} open={pull} />}
             {haltInHead}
             <div role="group" aria-label="What to show" className={isCode ? "hidden" : "segments"}>

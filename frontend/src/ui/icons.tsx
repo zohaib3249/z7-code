@@ -145,6 +145,12 @@ const SHAPES = {
   ),
   phone: <path d="M5 2h6v12H5zM7.5 11.8h1" />,
   laptop: <path d="M3.5 3.5h9V10h-9zM1.8 12.5h12.4" />,
+  keyboard: (
+    <>
+      <rect x="1.5" y="4" width="13" height="8.5" rx="1.5" />
+      <path d="M4.2 6.8h.01M6.7 6.8h.01M9.3 6.8h.01M11.8 6.8h.01M5 9.8h6" />
+    </>
+  ),
   sliders: (
     <>
       <path d="M2.5 5h5M11 5h2.5M2.5 11H5M8.5 11h5" />

@@ -6,6 +6,7 @@ What is new in each version of Z7 Code, the newest first.
 
 ### New
 
+- **VS Code's shortcuts, and your own.** Settings has a page Shortcuts with all of them. Search by what one does or by its key, and give it another one. New are ⌘W, ⇧⌘T, ⇧⌘S and those to go from tab to tab.
 - **Say once where a project is set up.** When a repo is on your computer twice, its chats can take the `.env`, the installed packages and the VS Code launch file from the folder where you set it up. Find it under “Where it is set up” in the menu of the repo, or in the preview.
 - **Code finds what is wrong.** Errors and broken code rules are underlined while you type. The new Problems list shows them by file, for the open files or the whole project, and “Ask the chat to fix them” hands them to the agent. The project's own TypeScript, ESLint, Ruff and Python types decide.
 - **Linters for projects that have none.** Python gets Ruff, JavaScript and TypeScript get Oxlint. Each is fetched once, the first time you open such a file.
@@ -20,6 +21,7 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
+- **Closing “Go to anything” no longer empties the page** in the newest browsers.
 - **The preview finds more of VS Code.** Tasks that start something are offered also when there is no launch file.
 - **An install that stopped halfway is put right.** Before, a page failed with an error about a missing or broken file. Now the chat's copy gets the whole packages again.
 - **A file you ask for lands in your project.** Agents write it straight there and tell you where it is. What they only need for a moment is called a temporary file in the chat.

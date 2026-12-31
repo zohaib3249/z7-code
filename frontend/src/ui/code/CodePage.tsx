@@ -1,3 +1,4 @@
+import { isSecond, keysText, meaning, ON_MAC, onKeys, ownKeys, pressed } from "../../logic/keys.ts";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Problem } from "../../../../shared/language.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
@@ -22,7 +23,7 @@ import { NoFolder } from "../chat/Changes.tsx";
 import { later } from "../later.tsx";
 import { type Command, editorCommands, inTurn, lookCommands } from "./commands.ts";
 import { editorNow, loadEditor } from "./editor.ts";
-import { keyName, MAC, Pane, type PaneTools } from "./Panes.tsx";
+import { Pane, type PaneTools } from "./Panes.tsx";
 import { useOutside } from "./outside.ts";
 import { Problems } from "./Problems.tsx";
 import { QuickOpen } from "./QuickOpen.tsx";
@@ -39,7 +40,7 @@ const TWO_FIT = 760;
 const SPLIT_FIT = 1000;
 /** The editor keeps at least this much beside the list. */
 const EDITOR_MIN = 380;
-const LISTS: Record<CodeList, { words: string; icon: IconName; keys?: string }> = { files: { words: "Files", icon: "file" }, search: { words: "Search", icon: "search", keys: keyName("⇧⌘F", "Ctrl+Shift+F") }, changes: { words: "Changes", icon: "branch", keys: keyName("⌃⇧G", "Ctrl+Shift+G") }, problems: { words: "Problems", icon: "warning", keys: keyName("⇧⌘M", "Ctrl+Shift+M") } };
+const LISTS: Record<CodeList, { words: string; icon: IconName }> = { files: { words: "Files", icon: "file" }, search: { words: "Search", icon: "search" }, changes: { words: "Changes", icon: "branch" }, problems: { words: "Problems", icon: "warning" } };
 const HIDDEN = "z7:code:list-hidden";
 /** What is said and good fits into the line at the bottom up to here; the rest gets a line of its own. */
 const SHORT = 90;
@@ -98,6 +99,7 @@ export function CodePage({ client, data, place, visible, show, folders, play, se
   const width = useWidth(box);
   const wide = width >= TWO_FIT;
   const [desk] = useState(() => new Desk({ client, threadId, drafts, channel: () => channelOf(threadId), storage: localStorage, ready: loadEditor, tidy: (path) => editorNow().beforeSave(threadId, path), buffer: (path, text, onEdit) => new (editorNow().ModelBuffer)(threadId, path, text, onEdit) }));
+  useSyncExternalStore(onKeys, ownKeys);
   const { docs, groups, focus, unsaved } = useSyncExternalStore(desk.onChange, desk.getState);
   const project = useAnswer(client, "problems.list", visible ? { threadId } : null, ["problems"]);
   /** Of each file that was looked at, what is wrong in it right now. */
@@ -243,9 +245,9 @@ export function CodePage({ client, data, place, visible, show, folders, play, se
     list("search");
   };
   const starts: Command[] = [
-    { id: "open", text: "Open a file by its name", keys: keyName("⌘P", "Ctrl+P"), run: () => setFinding("") },
-    { id: "search", text: "Search in all files", keys: LISTS.search.keys, run: search },
-    { id: "all", text: "Everything the editor can do", keys: keyName("⇧⌘P", "Ctrl+Shift+P"), run: () => setFinding(">") },
+    { id: "open", text: "Open a file by its name", keys: keysText("open"), run: () => setFinding("") },
+    { id: "search", text: "Search in all files", keys: keysText("search"), run: search },
+    { id: "all", text: "Everything the editor can do", keys: keysText("all"), run: () => setFinding(">") },
   ];
   const locked = thread.archivedAt !== null;
   const canSplit = width >= SPLIT_FIT;
@@ -258,9 +260,10 @@ export function CodePage({ client, data, place, visible, show, folders, play, se
       ...(active === null || diff !== null
         ? []
         : [
-            { id: "save", text: "Save", keys: keyName("⌘S", "Ctrl+S"), run: () => void desk.save(active) },
-            { id: "save.all", text: "Save all files", keys: keyName("⇧⌘S", "Ctrl+Shift+S"), run: () => void desk.saveAll() },
-            { id: "close", text: "Close this file", keys: MAC ? "⌃W" : undefined, run: () => close([active]) },
+            { id: "save", text: "Save", keys: keysText("save"), run: () => void desk.save(active) },
+            { id: "save.all", text: "Save all files", keys: keysText("save.all"), run: () => void desk.saveAll() },
+            { id: "close", text: "Close this file", keys: keysText("close"), run: () => close([active]) },
+            { id: "reopen", text: "Open the file again that was closed last", keys: keysText("reopen"), run: () => desk.reopen() },
             ...(tabs.length > 1 ? [{ id: "close.others", text: "Close the other files", run: () => close(tabs.filter((t) => t !== active)) }, { id: "close.all", text: "Close all files", run: () => close(tabs) }] : []),
             ...(work.has(active) ? [{ id: "compare", text: "Show what changed in this file", run: () => compare(active) }] : []),
             { id: "history", text: "Show the history of this file", run: () => openHistory(active) },
@@ -274,12 +277,12 @@ export function CodePage({ client, data, place, visible, show, folders, play, se
       starts[0]!,
       { id: "files", text: "Show the files", run: () => list("files") },
       starts[1]!,
-      { id: "changes", text: "Show the changes", keys: LISTS.changes.keys, run: () => list("changes") },
-      { id: "problems", text: "Show the problems", keys: LISTS.problems.keys, run: () => list("problems") },
+      { id: "changes", text: "Show the changes", keys: keysText("changes"), run: () => list("changes") },
+      { id: "problems", text: "Show the problems", keys: keysText("problems"), run: () => list("problems") },
       { id: "problems.check", text: "Check the whole project for problems", run: () => (list("problems"), void client.request("problems.check", { threadId }).catch((err: unknown) => setSaid({ words: plainError(err), bad: true }))) },
       { id: "changes.all", text: "See all changes on one page", run: seeAll },
-      ...(wide ? [{ id: "list", text: isHidden ? "Show the list" : "Hide the list", keys: keyName("⌘B", "Ctrl+B"), run: () => hide(!isHidden) }] : []),
-      ...(canSplit ? [{ id: "split", text: groups.length > 1 ? "Go to the other side" : "Two files side by side", keys: keyName("⌘\\", "Ctrl+\\"), run: () => desk.split() }] : []),
+      ...(wide ? [{ id: "list", text: isHidden ? "Show the list" : "Hide the list", keys: keysText("list"), run: () => hide(!isHidden) }] : []),
+      ...(canSplit ? [{ id: "split", text: groups.length > 1 ? "Go to the other side" : "Two files side by side", keys: keysText("split"), run: () => desk.split() }] : []),
       ...lookCommands(!wide),
     ];
   };
@@ -301,30 +304,47 @@ export function CodePage({ client, data, place, visible, show, folders, play, se
     else if (diff !== null) void desk.save(diff.path);
     else if (active !== null) void desk.save(active);
   };
-  /** What these keys do here; null = nothing of ours. */
+  const beside = (by: number) => {
+    const at = tabs.indexOf(active ?? "");
+    const next = tabs[(at + by + tabs.length) % Math.max(1, tabs.length)];
+    if (at >= 0 && next !== undefined) open(next, null, groups[focus]!.glance === next);
+  };
+  /** By the ids of `SHORTCUTS`. Null = not now: the key goes on to the editor or the browser. */
+  const runOf = (id: string, inText: boolean): (() => void) | null => {
+    switch (id) {
+      case "open": return () => setFinding("");
+      case "all": return () => setFinding(">");
+      case "search": return search;
+      case "changes":
+      case "problems": return () => list(id);
+      case "list": return wide ? () => hide(!isHidden) : null;
+      case "save": return () => saveKeys(false);
+      case "save.all": return () => saveKeys(true);
+      case "close": return active !== null && diff === null ? () => close([active]) : null;
+      case "reopen": return () => desk.reopen();
+      case "next": return () => step(1);
+      case "back": return () => step(-1);
+      case "tab.right": return () => beside(1);
+      case "tab.left": return () => beside(-1);
+      case "split": return () => canSplit && desk.split();
+      case "look.wrap": return inText ? () => lookCommands(!wide)[0]!.run() : null;
+      case "look.bigger": return inText ? () => setEditorLook({ size: editorLook().size + 1 }) : null;
+      case "look.smaller": return inText ? () => setEditorLook({ size: editorLook().size - 1 }) : null;
+      case "look.usual": return inText ? () => setEditorLook({ size: USUAL.size }) : null;
+    }
+    // One of the editor's own that has another key now.
+    const editor = diff === null && (inText || id === "z7.run") ? editors.current.get(focus) : undefined;
+    const action = editor?.getAction(id);
+    return action?.isSupported() ? () => void action.run() : null;
+  };
+  /** What this key does here; null = nothing of ours. */
   const forKeys = (e: KeyboardEvent): (() => void) | null => {
     const target = e.target instanceof Element ? e.target : null;
     // Ctrl and a letter mean something else to what runs in a terminal.
-    if (!e.metaKey && target?.closest(".xterm")) return null;
-    const key = e.key.toLowerCase();
+    if (isSecond(e) || (!e.metaKey && target?.closest(".xterm"))) return null;
     const inText = target?.closest(".monaco-editor") != null;
-    if (key === "f1") return () => setFinding(">");
-    if (inText && e.code === "KeyZ" && e.altKey && !e.metaKey && !e.ctrlKey) return () => lookCommands(!wide)[0]!.run();
-    if (!(e.metaKey || e.ctrlKey) || e.altKey) return null;
-    if (key === "tab" && e.ctrlKey) return () => step(e.shiftKey ? -1 : 1);
-    if (key === "p") return () => setFinding(e.shiftKey ? ">" : "");
-    if (key === "s") return () => saveKeys(e.shiftKey);
-    if (key === "f" && e.shiftKey) return search;
-    if (key === "m" && e.shiftKey) return () => list("problems");
-    if (key === "g" && e.shiftKey && e.ctrlKey) return () => list("changes");
-    if (inText && (key === "=" || key === "+")) return () => setEditorLook({ size: editorLook().size + 1 });
-    if (e.shiftKey) return null;
-    if (key === "b" && wide) return () => hide(!isHidden);
-    if (e.code === "Backslash") return () => canSplit && desk.split();
-    if (key === "w" && MAC && e.ctrlKey && active !== null && diff === null) return () => close([active]);
-    if (inText && key === "-") return () => setEditorLook({ size: editorLook().size - 1 });
-    if (inText && key === "0") return () => setEditorLook({ size: USUAL.size });
-    return null;
+    const what = meaning(pressed(e), ownKeys(), ON_MAC);
+    return what === null ? null : what === "none" ? (inText ? () => {} : null) : runOf(what.id, inText);
   };
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
@@ -368,7 +388,8 @@ export function CodePage({ client, data, place, visible, show, folders, play, se
         {(wide || isOpen) && (
           <nav aria-label="What to list" className={`flex shrink-0 items-center gap-1 border-line bg-canvas ${wide ? "w-11 flex-col border-r py-1.5" : "h-11 border-b px-2"}`}>
             {(Object.keys(LISTS) as CodeList[]).map((id) => {
-              const { words, icon, keys } = LISTS[id];
+              const { words, icon } = LISTS[id];
+              const keys = keysText(id);
               const on = isOpen && place.list === id;
               return (
                 <button key={id} type="button" aria-label={id === "changes" && count > 0 ? `${words}, ${count} not committed` : id === "problems" ? `${words}, ${countText(wrongAll)}` : words} title={keys ? `${words} (${keys})` : words} aria-current={on ? "page" : undefined} onClick={() => (on && wide ? hide(true) : id === "search" ? search() : list(id))} className={`relative inline-flex size-8 shrink-0 items-center justify-center rounded-md pointer-coarse:size-10 ${on ? "bg-picked text-ink" : "text-quiet hover:bg-hover hover:text-ink"}`}>

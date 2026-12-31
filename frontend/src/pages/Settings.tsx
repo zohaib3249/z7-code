@@ -20,6 +20,7 @@ import { ComputerSection } from "../ui/settings/Computer.tsx";
 import { CopiesDialog, CopiesRows } from "../ui/settings/Copies.tsx";
 import { DevicesSection } from "../ui/settings/Devices.tsx";
 import { FreeSection } from "../ui/settings/FreeSection.tsx";
+import { ShortcutsSection } from "../ui/settings/Shortcuts.tsx";
 import { FolderDialog } from "../ui/settings/FolderDialog.tsx";
 import { ProgramsSection } from "../ui/settings/Programs.tsx";
 import { GOOGLE_STATE, GoogleDialog } from "../ui/settings/GoogleDialog.tsx";
@@ -95,6 +96,7 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
         </>
       )}
       {page === "appearance" && <AppearanceSection />}
+      {page === "shortcuts" && <ShortcutsSection />}
       {page === "providers" && (
         <>
         <ProvidersSection client={client} />

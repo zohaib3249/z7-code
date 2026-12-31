@@ -46,6 +46,8 @@ a refresh button that says how old the list is; Inbox count, automations on, Ski
 - A press on a repo starts a chat there. Four icons with their names stand at the bottom (Settings, Inbox, Databases, Servers), with a number where something needs
   the user. Limits, Agents and rules, Artifacts and Skills repo are in the list of Settings. There the bar becomes the list of its pages (`frontend/src/logic/settingsPages.ts`), with search and "Back".
 - **⌘K** (Ctrl K) opens "Go to anything" (`ui/Palette.tsx`, `logic/palette.ts`): chats, archived ones too, what was said in them, places to start, pages and settings. Not in a terminal with Ctrl nor in the editor, where these keys mean something else.
+- **Shortcuts** (Settings, Shortcuts: `ui/settings/Shortcuts.tsx`, `logic/keys.ts`): VS Code's keys, each can be changed or taken away. Kept in the browser (`z7:keys`), for this computer only. A key that is taken says by what.
+  The editor's own actions keep their usual key in the editor itself; once changed, the page listens for the new one and the old one does nothing. After ⌘K in the editor the next key is left to the editor.
 - A page that can't be drawn says so in its place; the bar and the rest stay (`frontend/src/ui/Fence.tsx`).
 - **In messages** (28 Dec): from two letters the search also looks in what the user and agents wrote, all chats, one hit per chat (`backend/src/chats/search.ts`).
   A press opens the chat at that message (`?msg=`, `frontend/src/ui/chat/jump.ts`), also when it is older than what is loaded or in a folded part.

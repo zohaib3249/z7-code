@@ -27,7 +27,8 @@ export function Palette({ client, data, places, here, onOpenRepo, onClose }: { c
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
   }, []);
-  useEffect(() => document.getElementById(`${id}:${on}`)?.scrollIntoView({ block: "nearest" }), [id, on]);
+  // Newer browsers give back a promise from it, which React would take for the way to clean up.
+  useEffect(() => void document.getElementById(`${id}:${on}`)?.scrollIntoView({ block: "nearest" }), [id, on]);
   const go = (to: string | undefined) => {
     if (to === undefined) return;
     onClose();

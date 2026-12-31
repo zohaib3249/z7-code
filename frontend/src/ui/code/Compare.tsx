@@ -1,3 +1,4 @@
+import { withKeys } from "../../logic/keys.ts";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { TextAt } from "../../../../shared/protocol.ts";
 import type { Desk } from "../../logic/desk.ts";
@@ -10,7 +11,6 @@ import { type EditorLook, editorLook, onEditorLook } from "../../logic/editorLoo
 import { WholeButton } from "../chat/fold.tsx";
 import { FileKind } from "./FileKind.tsx";
 import { LOOK, monaco, pickedLook, placeIn, uriOf, type ModelBuffer } from "./monaco.ts";
-import { keyName } from "./Panes.tsx";
 
 const WORDS = { now: ["Last commit", "Now"], staged: ["Last commit", "Next commit"], branch: ["When the branch began", "Now"] } as const;
 const NOT_TEXT: Record<Exclude<TextAt["state"], "text" | "none">, string> = { binary: "This file has no text to compare.", secret: "This file may hold passwords or keys, so its changes are not shown here. Open the file to see it.", huge: "This file is too big to compare here." };
@@ -117,7 +117,7 @@ export function Compare({ client, threadId, desk, diff, staged, locked, back, de
           </Button>
         )}
         {live && doc?.unsaved && (
-          <Button className="min-h-7! px-2.5! text-xs!" disabled={doc.saving === "now" || doc.theirs !== null} title={`Save (${keyName("⌘S", "Ctrl+S")})`} onClick={() => void desk.save(path)}>
+          <Button className="min-h-7! px-2.5! text-xs!" disabled={doc.saving === "now" || doc.theirs !== null} title={withKeys("Save", "save")} onClick={() => void desk.save(path)}>
             {doc.saving === "waiting" ? "Saved when connected" : "Save"}
           </Button>
         )}

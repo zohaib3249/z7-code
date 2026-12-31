@@ -10,7 +10,7 @@ import { fenceProblem } from "./fenced.ts";
 import type { Languages } from "./languages.ts";
 
 export const PROBLEMS = `mcp__${USER_SERVER}__problems`;
-export const PROBLEMS_LINE = `${PROBLEMS}: the errors and broken code rules in the files you changed, from the project's own TypeScript, ESLint, Ruff and Python types (Oxlint and Ruff of the app where the project has no rules), as the user sees them in the editor. Call it when you finished changing code and before you say you are done, put right what your change brought, and call it again until that is gone.`;
+export const PROBLEMS_LINE = `${PROBLEMS}: the errors and broken code rules in the files you changed, from the project's own TypeScript, ESLint, Ruff and Python types (Oxlint and Ruff of the app where the project has no rules), as the user sees them in the editor. Call it when you finished changing code and before you say you are done, put right what your change brought, and call it again until that is gone. The rules are the project's: change one, loosen it or turn it off (eslint.config, .oxlintrc.json, ruff or pyproject.toml, tsconfig, or a comment in the code) only when the user asked for it or said yes.`;
 
 const MOST_SHOWN = 60;
 const MOST_ELSEWHERE = 15;

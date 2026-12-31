@@ -19,6 +19,7 @@ import { VersionRow } from "../ui/settings/VersionRow.tsx";
 import { ComputerSection } from "../ui/settings/Computer.tsx";
 import { CopiesDialog, CopiesRows } from "../ui/settings/Copies.tsx";
 import { DevicesSection } from "../ui/settings/Devices.tsx";
+import { ExtensionsSection } from "../ui/settings/Extensions.tsx";
 import { FreeSection } from "../ui/settings/FreeSection.tsx";
 import { ShortcutsSection } from "../ui/settings/Shortcuts.tsx";
 import { FolderDialog } from "../ui/settings/FolderDialog.tsx";
@@ -97,6 +98,7 @@ export function Settings({ client, rest }: { client: WsClient; rest: string[] })
       )}
       {page === "appearance" && <AppearanceSection />}
       {page === "shortcuts" && <ShortcutsSection />}
+      {page === "extensions" && <ExtensionsSection client={client} />}
       {page === "providers" && (
         <>
         <ProvidersSection client={client} />

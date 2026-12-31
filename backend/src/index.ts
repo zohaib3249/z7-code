@@ -45,6 +45,7 @@ import { lockAround, SAVED_SIGN_INS, SIGN_IN_KEY } from "./lib/lock.ts";
 import { onlyOne } from "./lib/onlyOne.ts";
 import { quitOnSignals } from "./lib/quit.ts";
 import { Backups, openWithBackups } from "./db/backups.ts";
+import { Extensions } from "./extensions/extensions.ts";
 import { Version, versionHere } from "./version/version.ts";
 import { askClaude } from "./providers/claude/ask.ts";
 import { askUsage } from "./limits/ask.ts";
@@ -291,8 +292,9 @@ try {
   const devices = new Devices({ db, changes: team.changes, dataDir: config.dataDir, port: config.devicesPort, helper: config.helperPath ?? HELPER });
   const backups = new Backups({ db, dataDir: config.dataDir, changes: team.changes });
   const version = new Version({ now: versionHere(), runs: inApp ? "app" : "folder", changes: team.changes, github: work.github, offline, from: config.releasesUrl });
+  const extensions = new Extensions({ folder: join(config.dataDir, "extensions"), from: config.extensionsUrl, changes: team.changes });
   const frame = await startFrameServer();
-  const server = await startServer({ db, backups, version, workflows, servers, bus, store, stream, runs, contexts, otherLimits: new OtherLimits((id, account) => others.usage(id, account), team.changes), team, work, automations, auto, switches, checklist, helpers, stops, computer, ...(process.platform === "darwin" ? { programs: new Programs(config.computerFile === undefined ? realMac : onlyLooks) } : {}), laters, running, databases, devices, doing, frame }, { port: config.port, dataDir: config.dataDir, pageDir: config.pageDir });
+  const server = await startServer({ db, backups, version, extensions, workflows, servers, bus, store, stream, runs, contexts, otherLimits: new OtherLimits((id, account) => others.usage(id, account), team.changes), team, work, automations, auto, switches, checklist, helpers, stops, computer, ...(process.platform === "darwin" ? { programs: new Programs(config.computerFile === undefined ? realMac : onlyLooks) } : {}), laters, running, databases, devices, doing, frame }, { port: config.port, dataDir: config.dataDir, pageDir: config.pageDir });
   // Only now: when the port was free, no other Z7 Code is working on these chats.
   team.recover();
   work.snapshots.sweep();

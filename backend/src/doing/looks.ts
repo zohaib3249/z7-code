@@ -13,6 +13,7 @@ const file = (f: ReviewFile) => `${f.path}${f.from ? ` (was ${f.from})` : ""} [$
 const look = (name: string, group: string, method: MethodName, about: string, takes: Record<string, string>, run: Look["look"]): Look => ({ kind: "look", name, group, method, about, takes, look: run });
 const auto = (a: AutomationFields) => ({ starts: whenText(a.trigger), agent: a.agent ?? "none, it reminds", repo: a.repo ? `${a.repo.owner}/${a.repo.name}` : "every repo", stops: STOPS[a.stop], does: a.what });
 
+export const X = "Extensions of the code page";
 const SHOWN_CHATS = 100;
 const ONLY = {
   open: (c: FoundChat) => !c.archived,
@@ -75,6 +76,15 @@ export const LOOKS: readonly Look[] = [
   look("mcp_servers", "Plugins, skills and MCP servers", "tools.list", "The MCP servers, on or off, and what is still to be filled in", {}, async (_, ctx) => {
     const { servers, needs } = await ctx.read("tools.list", {});
     return servers.map((s) => ({ name: s.name, about: s.about, on: s.on, still_to_fill_in: needs[s.id] ?? [], last_test: s.tested?.message ?? null }));
+  }),
+  look("extensions", X, "extensions.list", "The extensions for the code page: colour themes, icon sets, snippets and languages, and which look is used", {}, async (_, ctx) => {
+    const { extensions, use } = await ctx.read("extensions.list", {});
+    return { extensions: extensions.map((e) => ({ name: e.id, title: e.title, themes: e.themes.map((t) => ({ id: t.id, title: t.title, for: t.dark ? "dark" : "light" })), icons: e.icons, snippets: e.snippets, languages: e.languages })), used: use };
+  }),
+  look("extension_search", X, "extensions.search", "Search extensions on Open VSX. Only light ones can be added: no language servers, debuggers or other programs", { words: "What to search for", kind: "themes, icons, snippets or languages" }, async (given, ctx) => {
+    const kind = str(given, "kind", 20);
+    if (kind !== "themes" && kind !== "icons" && kind !== "snippets" && kind !== "languages") throw wrong("`kind` is one of: themes, icons, snippets, languages.");
+    return (await ctx.read("extensions.search", { text: str(given, "words", 100), kind })).found.map((e) => ({ name: e.id, title: e.title, about: e.about, downloads: e.downloads, added_already: e.here }));
   }),
   look("artifacts", "Artifacts", "artifacts.list", "The artifacts that were made", { "all?": "true = of all chats, not only this one" }, async (given, ctx) => (await ctx.read("artifacts.list", { threadId: given.all === true ? null : ctx.threadId, deleted: false })).artifacts.slice(0, 100).map((a) => ({ id: a.id, title: a.title, kind: a.kind, version: a.version, chat: a.chat }))),
   settingsLook,

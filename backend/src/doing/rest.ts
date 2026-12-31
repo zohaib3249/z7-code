@@ -9,10 +9,12 @@ import { checkReady, readFields } from "../automations/fields.ts";
 import { quoted } from "../jira/tools.ts";
 import { AppError } from "../lib/errors.ts";
 import { checkFields } from "../tools/servers/servers.ts";
+import { X } from "./looks.ts";
 import { changeSetting } from "./settings.ts";
 import { type Ctx, type Do, exact, fact, type Given, listed, many, maybe, num, type Ready, Stopped, str, theOne, words, wrong, yes } from "./kinds.ts";
 
 const MOST_CHATS = 200;
+const orWrongAsync = <T>(work: Promise<T>): Promise<T> => work.catch((err: unknown) => Promise.reject(err instanceof AppError ? wrong(err.message) : err));
 const chatHref = (id: string) => `/chat/${encodeURIComponent(id)}`;
 /** What the app says no to while the card is made goes to Claude. */
 const orWrong = <T>(work: () => T): T => {
@@ -703,6 +705,68 @@ const server: Parameters<typeof turnOf>[3] = async (given, ctx) => {
   return { id: s.id, title: `the MCP server ${s.name}`, on: s.on, facts: [s.kind === "program" ? exact("Program", [s.command, ...s.args].join(" ")) : exact("Address", s.url)] };
 };
 
+// ---------- extensions of the code page ----------
+
+const EXTENSIONS_PAGE = "/settings/extensions";
+const extensions: readonly Do[] = [
+  {
+    kind: "ask",
+    name: "add_extension",
+    group: X,
+    methods: ["extensions.add"],
+    about: "Add a colour theme, icon set, snippets or a language to the code page. Its look counts at once",
+    takes: { name: "As `extension_search` names it, like publisher.name" },
+    prepare: async (given, ctx) => {
+      const e = await orWrongAsync(ctx.read("extensions.look", { id: str(given, "name", 200) }));
+      if (e.here) throw wrong("It is added already. `use_look` picks what counts.");
+      return { words: `Add the extension ${e.title}`, yes: "Add", facts: [exact("From Open VSX", e.id), ...(e.about ? [fact("It says about itself", e.about)] : []), fact("Used by", many(e.downloads, "download"))], careful: ["Only its colours, icons, snippets and languages are taken. No program of it is run."], with: { id: e.id } };
+    },
+    check: async (step, ctx) => {
+      if ((await ctx.read("extensions.look", { id: step.with.id as string })).here) throw new Stopped("It was added meanwhile.");
+    },
+    run: async (step, ctx) => {
+      await ctx.call("extensions.add", { id: step.with.id as string });
+      return { said: "It is added and counts on the page Code.", href: EXTENSIONS_PAGE };
+    },
+  },
+  {
+    kind: "ask",
+    name: "remove_extension",
+    group: X,
+    methods: ["extensions.remove"],
+    about: "Remove an extension of the code page",
+    takes: { name: "As `extensions` names it" },
+    prepare: async (given, ctx) => {
+      const e = theOne((await ctx.read("extensions.list", {})).extensions, str(given, "name", 200), "extension", (x) => [x.id, x.title]);
+      return { words: `Remove the extension ${e.title}`, yes: "Remove", facts: [exact("Name", e.id)], with: { id: e.id } };
+    },
+    run: async (step, ctx) => {
+      await ctx.call("extensions.remove", { id: step.with.id as string });
+      return { said: "Removed.", href: EXTENSIONS_PAGE };
+    },
+  },
+  {
+    kind: "ask",
+    name: "use_look",
+    group: X,
+    methods: ["extensions.use"],
+    about: "Pick which added colour theme or icon set the code page uses",
+    takes: { for: "dark, light or icons", look: "The id from `extensions`, or usual for the app's own" },
+    prepare: async (given, ctx) => {
+      const [of, said] = [str(given, "for", 20), str(given, "look", 200)];
+      if (of !== "dark" && of !== "light" && of !== "icons") throw wrong("`for` is one of: dark, light, icons.");
+      const all = (await ctx.read("extensions.list", {})).extensions.flatMap((e): { id: string; title: string }[] => (of === "icons" ? e.icons : e.themes.filter((t) => t.dark === (of === "dark"))));
+      const one = said === "usual" ? null : theOne(all, said, "look", (x) => [x.id, x.title]);
+      const place = { dark: "colours when it is dark", light: "colours when it is light", icons: "icons" }[of];
+      return { words: `Use ${one ? one.title : "the app's own"} for the ${place}`, yes: "Use it", facts: [], with: { of, id: one?.id ?? null } };
+    },
+    run: async (step, ctx) => {
+      await ctx.call("extensions.use", { [step.with.of as string]: step.with.id as string | null });
+      return { said: "It counts now on the page Code.", href: EXTENSIONS_PAGE };
+    },
+  },
+];
+
 export const REST: readonly Do[] = [
   ...chats,
   removeCopies,
@@ -712,6 +776,7 @@ export const REST: readonly Do[] = [
   ...tickets,
   endProgram,
   openApp,
+  ...extensions,
   addPlugin,
   turnOf("turn_plugin", "Turn a plugin or skill on or off", "plugins", plugin, "plugins.turn", "/settings/plugins"),
   removeOf("remove_plugin", "Remove a plugin or skill", "plugins", plugin, "plugins.remove"),

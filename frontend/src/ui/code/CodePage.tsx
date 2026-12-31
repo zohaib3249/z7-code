@@ -1,5 +1,5 @@
 import { isSecond, keysText, meaning, ON_MAC, onKeys, ownKeys, pressed } from "../../logic/keys.ts";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import type { Problem } from "../../../../shared/language.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
 import type { WsClient } from "../../rpc/socket.ts";
@@ -17,6 +17,7 @@ import { useWho } from "../../logic/who.ts";
 import { Blank, Button, ErrorText, Exact, IconButton, Menu } from "../bits.tsx";
 import { Divider, useSize } from "../Divider.tsx";
 import { useAnswer, useWidth } from "../hooks.ts";
+import { extras, onExtras } from "../../logic/extensions.ts";
 import { Icon, type IconName } from "../icons.tsx";
 import { ChangedTree } from "../chat/ChangedTree.tsx";
 import { NoFolder } from "../chat/Changes.tsx";
@@ -100,6 +101,9 @@ export function CodePage({ client, data, place, visible, show, folders, play, se
   const wide = width >= TWO_FIT;
   const [desk] = useState(() => new Desk({ client, threadId, drafts, channel: () => channelOf(threadId), storage: localStorage, ready: loadEditor, tidy: (path) => editorNow().beforeSave(threadId, path), buffer: (path, text, onEdit) => new (editorNow().ModelBuffer)(threadId, path, text, onEdit) }));
   useSyncExternalStore(onKeys, ownKeys);
+  const { names } = useSyncExternalStore(onExtras, extras);
+  /** The colours of an added theme, for all of this page. */
+  const painted = useMemo(() => (names === null ? undefined : (Object.fromEntries(Object.entries(names).map(([name, c]) => [`--color-${name}`, c])) as CSSProperties)), [names]);
   const { docs, groups, focus, unsaved } = useSyncExternalStore(desk.onChange, desk.getState);
   const project = useAnswer(client, "problems.list", visible ? { threadId } : null, ["problems"]);
   /** Of each file that was looked at, what is wrong in it right now. */
@@ -383,7 +387,7 @@ export function CodePage({ client, data, place, visible, show, folders, play, se
   const inStatus = said !== null && !said.bad && wide && said.words.length <= SHORT;
   const isOpen = wide ? !isHidden : file === null && diff === null;
   return (
-    <div ref={setBox} className="flex min-h-0 flex-1 flex-col">
+    <div ref={setBox} style={painted} className={`flex min-h-0 flex-1 flex-col ${painted ? "bg-page text-ink" : ""}`}>
       <div className={`flex min-h-0 flex-1 ${wide ? "" : "flex-col"}`}>
         {(wide || isOpen) && (
           <nav aria-label="What to list" className={`flex shrink-0 items-center gap-1 border-line bg-canvas ${wide ? "w-11 flex-col border-r py-1.5" : "h-11 border-b px-2"}`}>

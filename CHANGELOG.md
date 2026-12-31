@@ -6,6 +6,7 @@ What is new in each version of Z7 Code, the newest first.
 
 ### New
 
+- **Extensions, the light kind.** Settings has a page Extensions: add colours, file icons, snippets and languages made for VS Code, like Dracula or Catppuccin. Most take less than 1 MB. No program in them is ever run. You can also ask for one in a chat; the agent shows a card and waits for your yes.
 - **Agent and code side by side.** Between “Agent” and “Code” is now “Side by side” (⌥⌘E on a Mac): the chat on the left, your files on the right. Drag the line between them. A file you press in the chat opens beside it. It needs a window that is wide enough for both.
 - **VS Code's shortcuts, and your own.** Settings has a page Shortcuts with all of them. Search by what one does or by its key, and give it another one. New are ⌘W, ⇧⌘T, ⇧⌘S and those to go from tab to tab.
 - **Say once where a project is set up.** When a repo is on your computer twice, its chats can take the `.env`, the installed packages and the VS Code launch file from the folder where you set it up. Find it under “Where it is set up” in the menu of the repo, or in the preview.
@@ -22,6 +23,7 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
+- **Agents leave your code rules alone.** They change or switch off a rule only when you asked for it or said yes.
 - **Closing “Go to anything” no longer empties the page** in the newest browsers.
 - **The preview finds more of VS Code.** Tasks that start something are offered also when there is no launch file.
 - **An install that stopped halfway is put right.** Before, a page failed with an error about a missing or broken file. Now the chat's copy gets the whole packages again.

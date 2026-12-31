@@ -10,7 +10,7 @@ let editor: Editor | undefined;
 
 /** The text editor is by far the biggest part of the app. It comes by itself, so the list of files and the terminal never wait for it. */
 export function loadEditor(): Promise<void> {
-  loading ??= Promise.all([import("./monaco.ts"), import("./language.ts"), TextFile.load()]).then(([loaded, language]) => void (editor = { ...loaded, beforeSave: (threadId, path) => language.beforeSave(threadId, path, { fix: editorLook().saveFix, format: editorLook().saveFormat }) }));
+  loading ??= Promise.all([import("./monaco.ts"), import("./language.ts"), TextFile.load(), import("./added.ts")]).then(([loaded, language]) => void (editor = { ...loaded, beforeSave: (threadId, path) => language.beforeSave(threadId, path, { fix: editorLook().saveFix, format: editorLook().saveFormat }) }));
   // Asked again the next time.
   loading.catch(() => (loading = undefined));
   return loading;

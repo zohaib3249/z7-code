@@ -1,3 +1,4 @@
+import { followExtensions } from "../logic/extensions.ts";
 import { isKey, isSecond } from "../logic/keys.ts";
 import { useEffect, useMemo, useState, type ComponentType } from "react";
 import { ChatDraft, moveDraft } from "../logic/newChat.ts";
@@ -60,6 +61,7 @@ export function App({ client, start }: { client: WsClient; /** How it was opened
   /** Only the page itself, without the left bar. */
   const bare = new URLSearchParams(query).has("full") && route.page === "artifacts";
   const alone = bare || route.page === "setup";
+  useEffect(() => followExtensions(client), [client]);
   const [picking, setPicking] = useState(false);
   /** "Go to anything" is open. */
   const [going, setGoing] = useState(false);

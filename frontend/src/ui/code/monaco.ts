@@ -7,6 +7,8 @@ import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import type { TextChange } from "../../../../shared/language.ts";
 import type { Buffer } from "../../logic/desk.ts";
 import { colour, isDark, onTheme } from "../../logic/theme.ts";
+import { extras, onExtras } from "../../logic/extensions.ts";
+import { full, themeRules } from "../../logic/extensionLook.ts";
 import type { EditorLook } from "../../logic/editorLook.ts";
 
 export { monaco };
@@ -43,10 +45,15 @@ monaco.editor.registerCommand("editor.action.quickCommand", () => void window.di
 // ---------- the look ----------
 
 function paint() {
-  const c = colour;
+  const { theme, names } = extras();
+  // An added theme gives the app's own names other colours, so what it does not speak of fits too.
+  const c = (name: string, strength = 1): string => {
+    const own = names?.[name];
+    return own === undefined ? colour(name, strength) : own.slice(0, 7) + Math.round((own.length > 7 ? parseInt(own.slice(7), 16) : 255) * strength).toString(16).padStart(2, "0");
+  };
   const plain = (name: string) => c(name).slice(1, 7);
   monaco.editor.defineTheme("z7", {
-    base: isDark() ? "vs-dark" : "vs",
+    base: (theme?.dark ?? isDark()) ? "vs-dark" : "vs",
     inherit: true,
     rules: [
       { token: "", foreground: plain("ink") },
@@ -83,6 +90,7 @@ function paint() {
       { token: "function", foreground: plain("code-function") },
       { token: "method", foreground: plain("code-function") },
       { token: "decorator", foreground: plain("code-function") },
+      ...(theme ? themeRules(theme) : []),
     ],
     colors: {
       "editor.background": c("page"),
@@ -167,12 +175,14 @@ function paint() {
       "diffEditor.unchangedRegionForeground": c("quiet"),
       "diffEditorGutter.insertedLineBackground": c("added"),
       "diffEditorGutter.removedLineBackground": c("removed"),
+      ...Object.fromEntries(Object.entries(theme?.colors ?? {}).map(([name, value]) => [name, full(value)])),
     },
   });
   monaco.editor.setTheme("z7");
 }
 paint();
 onTheme(paint);
+onExtras(paint);
 // The letters may come after the first drawing; the editor measures them once.
 void document.fonts.load('13px "Geist Mono Variable"').then(() => monaco.editor.remeasureFonts());
 

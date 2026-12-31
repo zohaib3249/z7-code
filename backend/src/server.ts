@@ -14,6 +14,7 @@ import { registerRawContext } from "./chats/raw.ts";
 import { registerThreadHas } from "./chats/has.ts";
 import type { Backups } from "./db/backups.ts";
 import { registerBackupMethods } from "./db/methods.ts";
+import { type Extensions, registerExtensionMethods, registerExtensionRoute } from "./extensions/extensions.ts";
 import type { Version } from "./version/version.ts";
 import { registerChatMethods } from "./chats/methods.ts";
 import type { ChatStore } from "./chats/store.ts";
@@ -93,6 +94,7 @@ export interface ServerDeps {
   backups?: Backups;
   /** Is there a newer Z7 Code? */
   version?: Version;
+  extensions?: Extensions;
   /** `.github/workflows`, run here. */
   workflows?: Workflows;
   /** Servers over ssh, and Kubernetes clusters. */
@@ -136,6 +138,7 @@ export function startServer(deps: ServerDeps, opts: ServerOptions): Promise<Runn
   });
   registerAttachmentRoutes(app, deps.work.attachments, deps.store);
   registerFileRoutes(app, deps.work.files);
+  if (deps.extensions) registerExtensionRoute(app, deps.extensions);
   registerEditingRoutes(app, deps.work.editing);
   if (deps.workflows) registerWorkflowRoutes(app, deps.workflows);
   if (deps.servers) registerServerRoutes(app, deps.servers);
@@ -171,6 +174,7 @@ export function startServer(deps: ServerDeps, opts: ServerOptions): Promise<Runn
   if (deps.workflows) registerWorkflowMethods(methods, deps.workflows);
   if (deps.servers) registerServerMethods(methods, deps.servers);
   deps.version?.register(methods);
+  if (deps.extensions) registerExtensionMethods(methods, deps.extensions);
   deps.doing?.register(methods);
   const topics: Topics = {
     thread: (conn, msg, ended) => openThreadSub(conn, msg, { store: deps.store, bus: deps.bus, stream: deps.stream }, ended),

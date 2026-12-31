@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { extras, onExtras } from "../../../logic/extensions.ts";
 import { type IconSet } from "../../../logic/fileIcons.ts";
 import { editorLook, onEditorLook } from "../../../logic/editorLook.ts";
 import { isDark, onTheme } from "../../../logic/theme.ts";
@@ -19,11 +20,11 @@ function load(): void {
     () => void (coming = undefined),
   );
 }
-const read = () => (now ??= { set: editorLook().icons === "plain" ? null : (usual ?? null), dark: isDark() });
+const read = () => (now ??= { set: editorLook().icons === "plain" ? null : (extras().icons ?? usual ?? null), dark: isDark() });
 function listen(fn: () => void): () => void {
   listeners.add(fn);
   load();
-  if (listeners.size === 1) offs = [onTheme(tell), onEditorLook(tell)];
+  if (listeners.size === 1) offs = [onTheme(tell), onEditorLook(tell), onExtras(tell)];
   return () => {
     listeners.delete(fn);
     if (listeners.size === 0) for (const off of offs.splice(0)) off();

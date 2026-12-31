@@ -23,6 +23,12 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
+- **“I take over” holds.** After it, Claude does only what you write: no tests, review or pull request by themselves, and no more questions about them. “Let Claude lead again” under Steps turns it back on. You can take over there at any time, too.
+- **Asked once.** When a step isn't finished you are asked about it one time. Changed notes and documents no longer start tests.
+- **Pages open with what they showed last.** They load again only when something changed, and pull requests show at once while GitHub is asked behind them. The new refresh button gets the newest right away.
+- **Much less work in the background.** Logs and builds that a running preview writes no longer make every page load again.
+- **You can send while agents work**, also when the chat is still catching up.
+- **The preview finds your `.env` again** when it is a link to another folder of the same project.
 - **Agents leave your code rules alone.** They change or switch off a rule only when you asked for it or said yes.
 - **Closing “Go to anything” no longer empties the page** in the newest browsers.
 - **The preview finds more of VS Code.** Tasks that start something are offered also when there is no launch file.

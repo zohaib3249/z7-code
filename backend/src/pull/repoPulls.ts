@@ -20,6 +20,8 @@ import { writeWords } from "./words.ts";
 
 /** Pages that ask again within this time get what was read before. */
 const FRESH_MS = 60_000;
+/** Older than this nobody is told that it is so. */
+export const TOO_OLD_MS = 10 * 60_000;
 const SHOWN_BRANCHES = 30;
 const SHOWN_COMMITS = 20;
 const KEPT = 20;
@@ -82,9 +84,9 @@ export class AllPulls {
 
   // ---------- all of them ----------
 
-  async list(threadId: string, rel: string): Promise<RepoPulls> {
+  async list(threadId: string, rel: string, /** For a page, see `ChatPull.get`. */ soon = false): Promise<RepoPulls> {
     const at = await this.must(threadId, rel);
-    const [known, stale] = await Promise.all([this.open(at).catch(asWords), this.refresh(at, [at.main])]);
+    const [known, stale] = await Promise.all([this.open(at, soon).catch(asWords), this.refresh(at, [at.main], soon)]);
     const { open, more, mayPush } = typeof known === "string" ? (this.opens.get(repoKey(at.repo))?.list ?? { open: [], more: 0, mayPush: null }) : known;
     const free = await this.free(at, new Set(open.filter((p) => !p.fork).map((p) => p.branch)));
     return { repo: at.repo, main: at.main, open, more, mayPush, branches: free.slice(0, SHOWN_BRANCHES), moreBranches: Math.max(0, free.length - SHOWN_BRANCHES), problem: typeof known === "string" ? known : stale };
@@ -94,22 +96,39 @@ export class AllPulls {
   forget(repo: RepoName): void {
     const known = this.opens.get(repoKey(repo));
     if (known) known.at = 0;
+    for (const f of this.fetched.values()) f.at = 0;
   }
 
-  private async open({ repo }: At): Promise<OpenList> {
+  private async open(at: At, soon = false): Promise<OpenList> {
+    const { repo } = at;
     const key = repoKey(repo);
     const known = this.opens.get(key);
     if (known && Date.now() - known.at < FRESH_MS) return known.list;
+    if (known && soon && Date.now() - known.at < TOO_OLD_MS) {
+      // Asked behind it, once.
+      known.at = Date.now();
+      this.askOpen(repo).then(
+        (list) => JSON.stringify(list) !== JSON.stringify(known.list) && this.deps.team.changes.tell("pulls"),
+        () => {
+          known.at = 0;
+          this.deps.team.changes.tell("pulls");
+        },
+      );
+      return known.list;
+    }
+    return this.askOpen(repo);
+  }
+  private async askOpen(repo: RepoName): Promise<OpenList> {
     const { pulls, access } = this.deps.work;
     const { pulls: all, total, mayPush } = await pulls.openOf(repo);
     const mine = access.accountsFor(repo).map((l) => l.toLowerCase());
     const list = { open: all.map((p): OpenPull => ({ ...p, mine: mine.includes(p.author.toLowerCase()) })), more: Math.max(0, total - all.length), mayPush };
-    this.opens.set(key, { at: Date.now(), list });
+    this.opens.set(repoKey(repo), { at: Date.now(), list });
     return list;
   }
 
   /** What git knows of GitHub, at most once a minute. The answer is what went wrong. */
-  private refresh({ projectId, path, rel, threadId }: At, branches: readonly string[]): Promise<string | null> {
+  private refresh({ projectId, path, rel, threadId }: At, branches: readonly string[], soon = false): Promise<string | null> {
     const { store, work } = this.deps;
     const root = store.getProject(projectId)?.rootPath;
     // The user's folder can be another clone, and a repo inside is theirs: there only the named ones are asked for.
@@ -120,6 +139,10 @@ export class AllPulls {
     const problem = whole ? work.branches.refresh(projectId) : work.branches.refreshInner(path, branches);
     if (this.fetched.size > 200) this.fetched.clear();
     this.fetched.set(key, { at: Date.now(), problem });
+    if (soon && known && Date.now() - known.at < TOO_OLD_MS) {
+      problem.then(() => this.deps.team.changes.tell("pulls"), () => {});
+      return known.problem;
+    }
     return problem;
   }
 

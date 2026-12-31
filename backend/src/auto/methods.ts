@@ -14,7 +14,9 @@ export function registerAutoMethods(registry: MethodRegistry, auto: Auto): void 
   registry.register("auto.stopFor", (p) => nothing(auto.stopFor(id(fields(p).threadId), fields(p).stop as AutoStop)));
   registry.register("auto.pause", (p) => nothing(auto.pause(id(fields(p).threadId))));
   registry.register("auto.goOn", (p) => nothing(auto.goOn(id(fields(p).threadId))));
-  registry.onlyPage("auto.stopFor", "auto.pause", "auto.goOn");
+  registry.register("auto.takeOver", (p) => nothing(auto.takeOver(id(fields(p).threadId))));
+  registry.register("auto.handBack", (p) => nothing(auto.handBack(id(fields(p).threadId))));
+  registry.onlyPage("auto.stopFor", "auto.pause", "auto.goOn", "auto.takeOver", "auto.handBack");
 }
 
 export function registerSwitchMethods(registry: MethodRegistry, switches: Switches): void {

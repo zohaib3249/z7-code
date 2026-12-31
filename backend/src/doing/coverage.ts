@@ -2,7 +2,7 @@ import type { MethodName } from "../../../shared/protocol.ts";
 
 /** Never to be asked for in a chat: `list.test.ts` fails when one of them gets on the list. "x.*" = all that begin so. */
 export const NEVER: Record<string, readonly (MethodName | `${string}.*`)[]> = {
-  "says yes for the user": ["decision.answer", "plans.start", "plans.refuse", "auto.goOn", "auto.stopFor", "auto.pause", "switch.answer"],
+  "says yes for the user": ["decision.answer", "plans.start", "plans.refuse", "auto.goOn", "auto.stopFor", "auto.pause", "auto.takeOver", "auto.handBack", "switch.answer"],
   "makes the lock, guardrails or permissions looser": ["guardrails.save", "guardrails.remove", "guardrails.test", "allowances.remove", "thread.set", "project.useSettings"],
   "devices": ["devices.*"],
   "accounts, sign-ins and secrets": ["accounts.*", "signIn.*", "api.*", "jira.connect", "jira.disconnect", "slack.connect", "slack.disconnect", "google.start", "google.disconnect", "thread.account", "providers.*", "tools.save", "plugins.save", "limits.letGo", "limits.goOn", "limits.stopAll"],
@@ -23,7 +23,7 @@ export const NOT_HERE: Record<string, readonly MethodName[]> = {
     "debug.echo", "waiting.why", "decision.get", "docs.view", "files.archive", "files.find", "files.list", "files.read", "files.search", "folders.list", "given.get", "given.preview", "google.check", "google.get", "google.transcripts",
     "guardrails.list", "guardrails.stopped", "helpers.get", "helpers.items", "helpers.list", "inbox.about", "jira.board", "jira.check", "jira.get", "kube.contexts", "kube.namespaces", "kube.targets", "kube.variables",
     "limits.chat", "limits.program", "tools.calls", "codemap.places", "codemap.api", "codemap.unread", "codemap.group", "codemap.get", "codemap.file", "codemap.part", "codemap.find", "memory.all", "memory.list", "memory.ofChat", "memory.places", "models.list", "notes.list", "notices.list", "plans.check", "plans.get", "preview.get", "preview.has", "preview.seen", "programs.list", "project.settings",
-    "pull.changes", "pull.commits", "pull.file", "pull.revisions", "repos.map", "repos.refresh", "project.setupFolders", "repos.state", "reviews.changes", "reviews.file", "reviews.fixed", "reviews.notes", "reviews.remarks",
+    "pull.changes", "pull.commits", "pull.file", "pull.revisions", "repos.map", "repos.refresh", "pull.again", "project.setupFolders", "repos.state", "reviews.changes", "reviews.file", "reviews.fixed", "reviews.notes", "reviews.remarks",
     "rules.count", "rules.get", "rules.list", "rules.newest", "sessions.bringing", "sessions.list", "sessions.look", "setup.get", "skills.list", "skillsRepo.look", "slack.channels", "slack.check", "slack.get",
     "version.get", "version.look", "team.counts", "thread.added", "thread.context", "thread.has", "thread.history", "thread.money", "thread.raw", "thread.rawHelper", "thread.step", "thread.rawText", "thread.usage", "ticket.chats", "later.list",
   ],

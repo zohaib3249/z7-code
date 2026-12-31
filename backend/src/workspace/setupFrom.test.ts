@@ -10,7 +10,7 @@ import type { Project } from "../chats/types.ts";
 import { parseRemote } from "../git/remote.ts";
 import { runGit } from "../test/fakeGitHub.ts";
 import { readFileSync } from "node:fs";
-import { SetupFrom } from "./setupFrom.ts";
+import { isInSameRepo, SetupFrom } from "./setupFrom.ts";
 
 test("finds the other folder with the same repo and says what is in it; another repo, a chat's copy and its own folder are refused", async (t) => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "z7-setup-")));
@@ -46,6 +46,8 @@ test("finds the other folder with the same repo and says what is in it; another 
   const seen = await setup.look("p");
   assert.deepEqual(seen, { own: { path: own, has: [] }, from: null, found: [{ path: full, has: [".env", "Node packages", "VS Code launch file"] }, { path: bare, has: [] }] });
   assert.ok(!JSON.stringify(seen).includes("never-shown"));
+  // A link of a copy may lead to the same file of the same repo, nowhere else.
+  assert.deepEqual([[join(full, ".env"), ".env"], [join(full, "be/.env"), "be/.env"], [join(beside, ".env"), ".env"], [join(full, "other"), ".env"], [join(home, ".aws/credentials"), ".env"]].map(([file, rel]) => isInSameRepo(file!, rel!, own)), [true, true, false, false, false]);
   await assert.rejects(setup.set("p", own), /own folder, which is used already/);
   await assert.rejects(setup.set("p", copy), /belongs to a chat/);
   await assert.rejects(setup.set("p", beside), /not the same repo as shop/);

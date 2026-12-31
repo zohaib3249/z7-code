@@ -213,6 +213,88 @@ test("it ends without saying a step is over: asked to go on twice, then it stops
   assert.match(h.round().why!, /without finishing/);
 });
 
+test("“I take over” holds for what comes after it, until the user hands it back", async (t) => {
+  const h = await home(t);
+  const a = await h.agent();
+  await h.rounds().took(h.threadId, "code");
+  a.complete("I did something.");
+  for (let i = 2; i < 4; i++) {
+    await until(() => a.turns.length === i && a.current !== null, "asked again", 5000);
+    a.complete("Hm.", `m${i}`);
+  }
+  await h.team.decisions.answer((await h.waits("auto")).id, { choice: "no" }, "no");
+  assert.deepEqual([h.round().state, h.view().taken], ["stopped", true]);
+  const quiet = async (rounds = h.rounds()) => {
+    const before = h.answers();
+    await h.say("Now change the other file");
+    const b = await h.agent();
+    assert.match(b.current!.text, /The user took this work over/);
+    assert.match(await rounds.took(h.threadId, "code"), /no steps to report/);
+    await assert.rejects(h.report("test", "none"), /took this work over/);
+    h.run(b, "Edit", { file_path: join(b.opts.cwd, "other.ts") });
+    b.complete("Changed.", `q${before}`);
+    await h.ended();
+    await rounds.look(h.threadId);
+    assert.deepEqual([h.answers(), h.round().state, h.view().taken], [before + 1, "stopped", true]);
+    assert.equal(h.team.decisions.listOpen().length, 0);
+  };
+  await quiet();
+  await quiet(h.restart());
+  await h.rounds().handBack(h.threadId);
+  assert.equal(h.view().taken, false);
+  await h.say("Now the next one");
+  const c = await h.agent();
+  assert.doesNotMatch(c.current!.text, /took this work over/);
+  assert.match(await h.rounds().took(h.threadId, "code"), /goes by itself/);
+  assert.equal(h.round().state, "running");
+  await h.rounds().takeOver(h.threadId);
+  assert.deepEqual([h.round().state, h.view().taken], ["stopped", true]);
+});
+
+test("a round the user took over before that was kept counts too", async (t) => {
+  const h = await home(t);
+  await h.agent();
+  await h.rounds().took(h.threadId, "code");
+  await h.rounds().takeOver(h.threadId);
+  h.db.prepare("UPDATE auto_rounds SET data_json = json_set(json_remove(data_json, '$.taken'), '$.why', 'You took it over from here.')").run();
+  assert.equal(h.view().taken, true);
+});
+
+test("only a document changed: no tests and no pull request by themselves; code: they start", async (t) => {
+  const h = await home(t);
+  const a = await h.agent();
+  h.run(a, "Edit", { file_path: join(a.opts.cwd, "docs/NOTES.md") });
+  a.complete("Written down.");
+  await h.ended();
+  await h.rounds().look(h.threadId);
+  assert.deepEqual([h.view().round, h.answers()], [null, 1]);
+  await h.say("And the code");
+  const b = await h.agent();
+  h.run(b, "Edit", { file_path: join(b.opts.cwd, "docs/NOTES.md") });
+  h.run(b, "Edit", { file_path: join(b.opts.cwd, "export.ts") });
+  b.complete("Done.", "m2");
+  await until(() => b.current?.text.includes("You changed files") === true, "the steps start");
+});
+
+test("asked once about a step: after the user wrote something else, it ends without asking again", async (t) => {
+  const h = await home(t);
+  const a = await h.agent();
+  await h.rounds().took(h.threadId, "code");
+  a.complete("I did something.");
+  for (let i = 2; i < 4; i++) {
+    await until(() => a.turns.length === i && a.current !== null, "asked again", 5000);
+    a.complete("Hm.", `m${i}`);
+  }
+  await h.waits("auto");
+  await h.say("Do this other thing");
+  const b = await h.agent();
+  await h.rounds().took(h.threadId, "code");
+  b.complete("Did it.", "m9");
+  await until(() => h.round().state === "stopped", "it ends");
+  assert.deepEqual([h.answers(), h.view().taken, h.team.decisions.listOpen().length], [4, false, 0]);
+  assert.match(h.round().why!, /asked about it once/);
+});
+
 test("the user writes in the middle: the lead is told once, and the work goes on after", async (t) => {
   const h = await home(t);
   const a = await h.agent();

@@ -1,6 +1,7 @@
 import { STAGE_NAMES, type AutoRound, type AutoStep, type AutoView } from "../../../../shared/auto.ts";
-import { filesText, roundTitle, stepTime, STOP_CHOICES } from "../../logic/auto.ts";
+import { filesText, isLive, roundTitle, stepTime, STOP_CHOICES } from "../../logic/auto.ts";
 import { oneEach, taskText } from "../../logic/helpers.ts";
+import { useWho } from "../../logic/who.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, ErrorText } from "../bits.tsx";
 import { useAction, useAnswer } from "../hooks.ts";
@@ -15,7 +16,10 @@ export function StepsPanel({ client, threadId, view, connected, openPlan, openCh
   const money = useAnswer(client, "thread.money", { threadId }, ["auto"]).data;
   const list = useAnswer(client, "checklist.get", { threadId }, ["checklist"]).data;
   const stop = useAction({ again: true });
+  const lead = useAction({ again: true });
+  const off = !connected || lead.phase !== "ready";
   const round = view.round!;
+  const who = useWho();
   const { title, about } = roundTitle(round);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -47,12 +51,28 @@ export function StepsPanel({ client, threadId, view, connected, openPlan, openCh
           <ChecklistLine view={list} open={openChecklist} />
         </div>
       </div>
-      {view.can && (
+      {view.can && view.taken && (
+        <footer className="border-t border-line px-5 py-3">
+          <div className="mx-auto flex w-full max-w-[640px] flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <span className="text-quiet">You lead. {who} does only what you write.</span>
+            <Button disabled={off} onClick={() => void lead.run(() => client.request("auto.handBack", { threadId }))}>
+              Let {who} lead again
+            </Button>
+            <ErrorText>{lead.error}</ErrorText>
+          </div>
+        </footer>
+      )}
+      {view.can && !view.taken && (
         <footer className="border-t border-line px-5 py-3">
           <div className="mx-auto flex w-full max-w-[640px] flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <span className="text-quiet">Stop for me</span>
             <Select aria-label="Stop for me" value={view.stop} options={STOP_CHOICES} disabled={!connected || stop.phase !== "ready"} onPick={(to) => void stop.run(() => client.request("auto.stopFor", { threadId, stop: to }))} />
-            <ErrorText>{stop.error}</ErrorText>
+            {isLive(round) && (
+              <Button look="quiet" disabled={off} title={`The steps end. ${who} then does only what you write`} onClick={() => void lead.run(() => client.request("auto.takeOver", { threadId }))}>
+                I take over
+              </Button>
+            )}
+            <ErrorText>{stop.error ?? lead.error}</ErrorText>
           </div>
         </footer>
       )}

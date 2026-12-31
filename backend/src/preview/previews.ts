@@ -24,6 +24,7 @@ import { Held, standIns } from "../programs/held.ts";
 import { type Program, Programs } from "../programs/programs.ts";
 import { bringNode, closedFor, halfOf, isCutOff, sameLock, setupFolders, type Packages } from "../workspace/packages.ts";
 import { Pythons } from "../workspace/pythons.ts";
+import { isInSameRepo } from "../workspace/setupFrom.ts";
 import { bringSettings, settingFiles, settingsClosed } from "../workspace/settingFiles.ts";
 import { cleanEnv } from "../workspace/terminals.ts";
 import { findApps, type Found, listed, missingOf, type Part, partOf, type Plan, withoutText } from "./apps.ts";
@@ -792,7 +793,7 @@ export class Previews {
     const signal = AbortSignal.any([s.over.signal, r.over.signal]);
     const { part } = r;
     const { env, hide } = this.envFor(s, part, r.held, python);
-    if (part.envFile !== null && hide === null) s.notes.push(`The settings file ${relative(s.root, part.envFile)} is not there, so ${part.name} starts without it.`);
+    if (part.envFile !== null && hide === null) s.notes.push(existsSync(part.envFile) ? `The settings file ${relative(s.root, part.envFile)} leads to a place that is not this project, so ${part.name} starts without it. Choose the folder it is in under “Where it is set up” in the menu of the repo.` : `The settings file ${relative(s.root, part.envFile)} is not there, so ${part.name} starts without it. If you have it in another folder of this project, choose that one under “Where it is set up” in the menu of the repo.`);
     for (let again = false; ; again = true) {
       const { words, port, more } = await this.portFor(s, r, env, taken);
       if (signal.aborted) return;
@@ -886,10 +887,10 @@ export class Previews {
   /** Null = the file it names is not there. What is in it goes to its program and nowhere else. */
   private fileEnv(s: Pick<Side, "root" | "from" | "also">, part: Part): Record<string, string> | null {
     if (part.envFile === null) return {};
-    // Not in the copy: the user's own folder has it. Never one from outside of both.
+    // Not in the copy: the user's own folder has it. Never one from outside of both, unless it is the same file in another folder with the same repo.
     for (const [root, path] of [[s.root, part.envFile], ...[...(s.from === null ? [] : [s.from]), ...s.also].map((f) => [f, join(f, relative(s.root, part.envFile!))])] as [string, string][]) {
       try {
-        if (!realpathSync(path).startsWith(`${realpathSync(root)}/`) || statSync(path).size > 1024 * 1024) continue;
+        if ((!realpathSync(path).startsWith(`${realpathSync(root)}/`) && !isInSameRepo(realpathSync(path), relative(s.root, part.envFile), s.from ?? s.root)) || statSync(path).size > 1024 * 1024) continue;
         return parseEnv(readFileSync(path, "utf8")) as Record<string, string>;
       } catch {
         // not there

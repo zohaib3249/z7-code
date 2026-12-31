@@ -18,11 +18,13 @@ import { quote } from "../lib/quote.ts";
 import type { RunManager } from "../runs/RunManager.ts";
 import type { Team } from "../team.ts";
 import type { Work } from "../workspace/work.ts";
-import { AllPulls } from "./repoPulls.ts";
+import { AllPulls, TOO_OLD_MS } from "./repoPulls.ts";
 import type { BranchState, CommentWork, InnerPull, OnePull, OwnGoAlong, PullTalk, PullTask, PullView, PutAway } from "./types.ts";
 
 /** Pages that ask again within this time get what was read before. */
 const FRESH_MS = 15_000;
+/** A page shows what is known and hears of what is new, so for it GitHub is asked less often. */
+const FRESH_FOR_PAGE_MS = 60_000;
 const SHOWN = 20;
 const MAX_COMMENTS = 200;
 const JOB = "comment";
@@ -84,11 +86,11 @@ export class ChatPull {
   }
 
   /** `rel` = a repo inside the chat's own, by its folder. */
-  async get(threadId: string, rel = ""): Promise<PullView> {
+  async get(threadId: string, rel = "", /** For a page: what is known at once, and it is told when GitHub says something else. */ soon = false): Promise<PullView> {
     await this.deps.work.branches.follow(threadId);
-    const view = await this.view(threadId, rel);
+    const view = await this.view(threadId, rel, soon);
     if (rel !== "") return view;
-    const inner = await this.innerViews(threadId);
+    const inner = await this.innerViews(threadId, soon);
     const works = [...(view.not === null ? [view] : []), ...inner.map((i) => i.view)].filter((v) => v.pull !== null || (v.here?.commits ?? 0) > 0);
     if ((view.not === null || works.length > 0) && [view, ...inner.map((i) => i.view)].every((v) => v.problem === null)) this.mark(this.thread(threadId), works.length > 0 ? works : [view]);
     return { ...view, inner: inner.map(({ path, view: v }) => ({ path, can: v.not === null, commits: v.here?.commits ?? 0, unsaved: v.here?.unsaved ?? 0, pull: v.pull && { number: v.pull.number, state: v.pull.state } })) satisfies InnerPull[] };
@@ -101,12 +103,12 @@ export class ChatPull {
     return [{ rel: "", view: own }, ...(await Promise.all(inner.map(async ({ path }) => ({ rel: path, view: await this.view(threadId, path) }))))];
   }
 
-  private innerViews(threadId: string): Promise<{ path: string; view: PullView }[]> {
+  private innerViews(threadId: string, soon: boolean): Promise<{ path: string; view: PullView }[]> {
     const path = this.thread(threadId).worktreePath;
-    return Promise.all((path === null ? [] : innerHere(path)).map(async (rel) => ({ path: rel, view: await this.view(threadId, rel) })));
+    return Promise.all((path === null ? [] : innerHere(path)).map(async (rel) => ({ path: rel, view: await this.view(threadId, rel, soon) })));
   }
 
-  private async view(threadId: string, rel: string): Promise<PullView> {
+  private async view(threadId: string, rel: string, soon = false): Promise<PullView> {
     const thread = this.thread(threadId);
     const { branches, access } = this.deps.work;
     const on = async () => {
@@ -128,7 +130,7 @@ export class ChatPull {
     const quiet = rel !== "" && here?.commits === 0 && !this.known.get(key)?.pull && branches.copyAt(thread.worktreePath!)?.inner?.[rel]?.merged === undefined;
     const read: Read = quiet
       ? { pull: null, comments: [], at: 0 }
-      : await this.read(at.repo, at.branch).catch((err: unknown) => {
+      : await this[soon ? "readSoon" : "read"](at.repo, at.branch).catch((err: unknown) => {
           if (!(err instanceof AppError)) throw err;
           problem = err.message;
           return this.known.get(key) ?? { pull: null, comments: [], at: 0 };
@@ -209,9 +211,9 @@ export class ChatPull {
   }
 
   /** Any one of the repo, by its number. */
-  async one(threadId: string, rel: string, number: number): Promise<OnePull> {
+  async one(threadId: string, rel: string, number: number, soon = false): Promise<OnePull> {
     const ref = await this.others.ref(threadId, rel, number);
-    const { pull, comments } = await this.read(ref, number);
+    const { pull, comments } = await this[soon ? "readSoon" : "read"](ref, number);
     const logins = this.deps.work.access.accountsFor(ref).map((l) => l.toLowerCase());
     const thread = this.thread(threadId);
     return { pull: pull!, mine: logins.includes(pull!.author.toLowerCase()), comments: comments.map((c) => this.talk(thread, pull!, c, logins)) };
@@ -483,6 +485,28 @@ export class ChatPull {
 
   private draftOf(pull: PullSummary, commentId: string) {
     return this.deps.team.decisions.about(pullKey(pull)).filter((d) => d.kind === "reply" && d.details.to.kind === "pull" && d.details.to.comment.id === commentId);
+  }
+
+  /** The user wants the newest now. */
+  again(threadId: string, rel: string, number: number | null): Promise<void> {
+    return this.forget(threadId, rel, number);
+  }
+
+  /** What is known, also when it is not new. Then GitHub is asked behind it, and the pages hear when something is different. */
+  private readSoon(repo: RepoName, what: string | number): Promise<Read> {
+    const known = this.known.get(typeof what === "number" ? pullKey({ ...repo, number: what }) : keyOf(repo, what));
+    if (!known || Date.now() - known.at > TOO_OLD_MS) return this.read(repo, what);
+    if (Date.now() - known.at < (known.pull?.checks === "running" ? FRESH_MS : FRESH_FOR_PAGE_MS)) return Promise.resolve(known);
+    const said = ({ pull, comments }: Read) => JSON.stringify([pull, comments]);
+    this.read(repo, what).then(
+      (next) => said(next) !== said(known) && this.deps.team.changes.tell("pulls"),
+      () => {
+        // The next look waits for the answer, and says what is wrong.
+        known.at = 0;
+        this.deps.team.changes.tell("pulls");
+      },
+    );
+    return Promise.resolve(known);
   }
 
   /** `what` = a branch, or the number of a pull request. */

@@ -72,6 +72,38 @@ test("the list: open ones with their words, branches without one, and few questi
   assert.ok(away.branches.some((b) => b.name === "only-here"));
 });
 
+test("a page gets what is known at once and hears when GitHub says something else; “newest” asks at once; away: the next look says so", async (t) => {
+  const h = await chat(t, { pulls: [{ number: 3, title: "Mine", branch: "mine" }] });
+  await h.others.list(h.threadId, "", true);
+  await h.pull.one(h.threadId, "", 3, true);
+  const maps = h as unknown as { others: { opens: Map<string, { at: number }>; fetched: Map<string, { at: number }> }; pull: { known: Map<string, { at: number }> } };
+  const age = (ms: number) => [maps.others.opens, maps.others.fetched, maps.pull.known].forEach((all) => all.forEach((k) => (k.at = Date.now() - ms)));
+  let told = 0;
+  t.after(h.team.changes.listen((what) => void (what === "pulls" && (told += 1))));
+  const titles = async () => [(await h.others.list(h.threadId, "", true)).open[0]!.title, (await h.pull.one(h.threadId, "", 3, true)).pull.title];
+  h.edit(3, { title: "Renamed" });
+  assert.deepEqual(await titles(), ["Mine", "Mine"]);
+  age(2 * 60_000);
+  assert.deepEqual(await titles(), ["Mine", "Mine"], "nobody waits for GitHub");
+  await until(() => told >= 3, "it is told");
+  assert.deepEqual(await titles(), ["Renamed", "Renamed"]);
+  h.edit(3, { title: "Again" });
+  assert.deepEqual(await titles(), ["Renamed", "Renamed"]);
+  await h.pull.again(h.threadId, "", 3);
+  assert.deepEqual(await titles(), ["Again", "Again"]);
+  h.edit(3, { title: "Later" });
+  age(11 * 60_000);
+  assert.deepEqual(await titles(), ["Later", "Later"], "too old to show");
+  age(2 * 60_000);
+  h.change((w) => (w.refuse = [{ call: "graphql", say: "error connecting to api.github.com" }]));
+  told = 0;
+  assert.equal((await h.others.list(h.threadId, "", true)).problem, null);
+  await until(() => told > 0, "it is told");
+  await until(() => [...maps.others.opens.values()][0]!.at === 0, "it failed");
+  const away = await h.others.list(h.threadId, "", true);
+  assert.deepEqual([away.open.length, /GitHub/.test(away.problem!)], [1, true]);
+});
+
 test("a new one from a branch that is only here: it says what is sent, and pushes with the click", async (t) => {
   const h = await chat(t);
   h.branch("APP-7-week-export", { "a.ts": "1\n", "b.ts": "2\n" });

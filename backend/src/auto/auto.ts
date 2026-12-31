@@ -25,13 +25,16 @@ import type { RunManager } from "../runs/RunManager.ts";
 import { OwnToolError, type OwnTool } from "../tools/ownServer.ts";
 import { ADD_FOLDER } from "../workspace/folders.ts";
 import { Kept } from "./kept.ts";
-import { besideNote, END, END_HERE, foundChanges, goOnText, NEXT, type Report, reportTool, ROUND_TEXT, WHO } from "./words.ts";
+import { besideNote, END, END_HERE, foundChanges, goOnText, NEXT, type Report, reportTool, ROUND_TEXT, TAKEN, TAKEN_NOTE, WHO } from "./words.ts";
 
 const LOOK_MS = 20_000;
 const TRIES = 3;
 /** How often the lead is asked to go on when it ends without saying that a step is over. */
 const NUDGES = 2;
 const SENT_BACK = 2;
+/** How a round ended that the user took over, before that was kept by itself. */
+const TAKEN_BEFORE = "You took it over from here.";
+const DOCUMENT = /\.(md|markdown|rst|adoc)$/i;
 /** GitHub needs a moment until the checks of a new commit are in its list. */
 const SETTLE_MS = 20_000;
 const NO_CHECKS_MS = 2 * 60_000;
@@ -79,6 +82,10 @@ interface Data {
   mayOpen: boolean;
   /** It ended without sending anything, because the user wants it so. */
   kept?: boolean;
+  /** The user leads from here: no steps by themselves until they hand it back. */
+  taken?: boolean;
+  /** The user was asked already what to do at a step that Claude does not finish. */
+  askedOnce?: boolean;
   /** It is held because of what the user wrote about sending: going on is their yes. */
   wished?: boolean;
   /** Where the branch is on GitHub. */
@@ -233,6 +240,35 @@ export class Auto {
     return this.live.has(threadId);
   }
 
+  /** The user took it over, here or in the chat this does a part for. */
+  private isTaken(threadId: string): boolean {
+    if (this.live.has(threadId)) return false;
+    const last = this.lastOver(threadId);
+    if (last) return last.data.taken ?? (last.state === "stopped" && last.data.why === TAKEN_BEFORE);
+    const from = this.origin(threadId);
+    return from !== null && this.isTaken(from);
+  }
+  /** The user leads from here on. What is being answered goes on, it only starts nothing after it. */
+  takeOver(threadId: string): Promise<void> {
+    return this.lock.run(threadId, () => {
+      const round = this.live.get(threadId);
+      if (round) this.overTaken(round);
+    });
+  }
+  /** The next work goes on by itself again. */
+  handBack(threadId: string): Promise<void> {
+    return this.lock.run(threadId, () => {
+      const round = this.live.has(threadId) ? null : this.lastOver(threadId);
+      if (!round || !this.isTaken(threadId)) return;
+      round.data.taken = false;
+      this.save(round);
+    });
+  }
+  private overTaken(round: Round): void {
+    round.data.taken = true;
+    this.over(round, "stopped", "You took it over. From here on Claude does only what you write: no tests, review or pull request by themselves. To hand it back, open Steps and press “Let Claude lead again”.");
+  }
+
   // ---------- the lead ----------
 
   tool(threadId: string): OwnTool {
@@ -244,6 +280,7 @@ export class Auto {
     return this.lock.run(threadId, () => {
       if (send === "no" && this.kept.of(threadId) !== "no" && this.saidBy(this.running(threadId))) this.kept.keep(threadId);
       if ((way !== "plan" && way !== "code" && way !== "ui") || !this.can(threadId)) return "";
+      if (this.isTaken(threadId)) return TAKEN;
       const stop = this.stopOf(threadId);
       const round = this.live.get(threadId);
       const byUser = this.byUser(this.running(threadId));
@@ -341,6 +378,7 @@ export class Auto {
   /** At the end of a step. Returns what the lead does next. */
   private async take(threadId: string, report: Report): Promise<string> {
     if (!this.can(threadId)) throw new OwnToolError("This chat doesn't go on by itself. Say in your answer what you did.");
+    if (this.isTaken(threadId)) throw new OwnToolError(TAKEN);
     let round = this.live.get(threadId) ?? (report.step === "pull" && report.outcome === "done" ? this.afterAll(threadId) : undefined);
     if (!round && (report.step === "review" || report.step === "pull")) throw new OwnToolError('The work is over, or none was begun. If you changed files since, run the tests and report step "test"; if not, end your answer.');
     round ??= this.begin(threadId, "code");
@@ -348,6 +386,7 @@ export class Auto {
     if (round.state === "paused" && !this.resumes(round)) throw new OwnToolError("The user paused this work. End your answer now.");
     if (data.watch) return "Kept. Commit what you changed and end your answer: the app sends it and watches the checks.";
     data.nudges = 0;
+    data.askedOnce = false;
     const works = this.deps.helpers.list(threadId).filter((h) => h.parentId === null && (h.state === "working" || h.state === "needs"));
     if (works.length > 0) throw new OwnToolError(NEXT.works(works.map((h) => h.title)));
     const next = await this.checked(round, report);
@@ -642,7 +681,7 @@ export class Auto {
       } else if (choice === "yes") {
         if (what === "pull") round.data.mayOpen = true;
         await this.goOnNow(round);
-      } else if (what === "held") this.over(round, "stopped", "You took it over from here.");
+      } else if (what === "held") this.overTaken(round);
       else {
         round.data.mayOpen = true;
         this.sleep(round, "The pull request is not open. Press Continue when it should be, or write what should be different.");
@@ -709,6 +748,7 @@ export class Auto {
     const { data, threadId } = round;
     if (data.mayOpen || data.wished) this.kept.allowed(threadId);
     data.wished = false;
+    data.askedOnce = false;
     this.wake(round);
     data.goes += 1;
     this.save(round);
@@ -784,7 +824,7 @@ export class Auto {
     if (said && "block" in said) return said;
     const round = this.live.get(threadId);
     if (call.tool === "Bash" && typeof call.input.command === "string" && sends(call.input.command) && (round || this.keeps(threadId))) return !round || this.kept.of(threadId) === "no" ? { block: "Blocked: the user wants nothing sent from here, no push and no pull request. Leave the work committed on its branch and say where it is. If they ask for the pull request now, report step \"pull\" with a title and a text: the app asks them once and opens it." } : { block: "Blocked: nothing is pushed, opened or merged by an agent. Commit your work; the app sends it at the step “Pull request”." };
-    if (!round?.data.planned && this.can(threadId) && this.stopOf(threadId) === "plan" && !round?.data.watch && (call.tool === ADD_FOLDER || readOnly(call.tool, call.input) !== null)) return { block: "Blocked: the user wants to read the plan before anything changes. Look around as much as you need, show the plan with the plan tool, and end your answer. They start it with the button under the plan." };
+    if (!round?.data.planned && this.can(threadId) && this.stopOf(threadId) === "plan" && !this.isTaken(threadId) && !round?.data.watch && (call.tool === ADD_FOLDER || readOnly(call.tool, call.input) !== null)) return { block: "Blocked: the user wants to read the plan before anything changes. Look around as much as you need, show the plan with the plan tool, and end your answer. They start it with the button under the plan." };
     if (round && call.helper === null && !said) {
       const waits = this.waitingMessage(threadId);
       if (waits !== null && !this.told.has(waits)) {
@@ -817,6 +857,7 @@ export class Auto {
       this.save(round);
       return null;
     }
+    if (!round && this.byUser(run) && this.isTaken(threadId)) return TAKEN_NOTE;
     return round && this.byUser(run) ? besideNote(this.at(round), round.state === "paused") : null;
   }
 
@@ -833,8 +874,8 @@ export class Auto {
       if (!last || this.isBusy(threadId) || this.deps.switches?.waits(threadId)) return;
       const edited = last.status === "completed" && this.byUser(last) && this.edits(last.id);
       if (!round) {
-        // It changed files without saying that it would.
-        if (!edited || !this.can(threadId) || this.deps.db.prepare("SELECT 1 FROM auto_rounds WHERE thread_id = ? AND created_at >= ?").get(threadId, last.requestedAt)) return;
+        // It changed files without saying that it would. Notes and documents need no tests and no review.
+        if (!edited || !this.editsCode(last.id) || this.isTaken(threadId) || !this.can(threadId) || this.deps.db.prepare("SELECT 1 FROM auto_rounds WHERE thread_id = ? AND created_at >= ?").get(threadId, last.requestedAt)) return;
         // Answers from before this was there stay as they were.
         if (Date.now() - Date.parse(last.completedAt ?? "") > RESTART_MS) return;
         round = this.begin(threadId, "test");
@@ -870,7 +911,10 @@ export class Auto {
       if (data.gaveUp) return void this.hold(round, `The tests failed ${TRIES} times. Read what Claude says about it, and write how it should go on.`);
       // It is woken by itself. Once that can't come any more, this looks again within seconds.
       if (this.deps.later?.waits(threadId)) return;
+      // Asked once is enough: what the user wrote after that is done now, and the step is theirs.
+      if (data.askedOnce) return this.over(round, "stopped", `The steps end here, at “${STAGE_NAMES[this.at(round)]}”. You were asked about it once, so you are not asked again.`);
       if (!this.byUser(last)) data.nudges += 1;
+      if (data.nudges >= NUDGES) data.askedOnce = true;
       if (data.nudges >= NUDGES) return void this.hold(round, `Claude stopped at the step “${STAGE_NAMES[this.at(round)]}” without finishing it. Read its last answer, then write what should happen, or let it go on.`);
       this.save(round);
       await this.push(round, [this.deps.later?.lost(threadId, last.completedAt ?? last.requestedAt), goOnText(this.at(round))].filter(Boolean).join(" "), `after:${last.id}`);
@@ -984,7 +1028,7 @@ export class Auto {
     const { store } = this.deps;
     if (!store.getThread(threadId)) throw threadNotFound();
     const round = this.live.get(threadId) ?? this.lastOver(threadId);
-    return { stop: this.stopOf(threadId), can: this.can(threadId), round: round && this.shown(round) };
+    return { stop: this.stopOf(threadId), can: this.can(threadId), taken: this.can(threadId) && this.isTaken(threadId), round: round && this.shown(round) };
   }
 
   private lastOver(threadId: string): Round | null {
@@ -1043,6 +1087,10 @@ export class Auto {
   }
   private edits(runId: string): boolean {
     return this.deps.db.prepare("SELECT 1 FROM items WHERE run_id = ? AND type = 'file_change' AND status = 'completed' LIMIT 1").get(runId) !== undefined;
+  }
+  private editsCode(runId: string): boolean {
+    const all = this.deps.db.prepare("SELECT COALESCE(json_extract(payload_json, '$.input.file_path'), '') AS path FROM items WHERE run_id = ? AND type = 'file_change' AND status = 'completed'").all(runId) as { path: string }[];
+    return all.some(({ path }) => !DOCUMENT.test(path));
   }
   private changedFiles(round: Round): boolean {
     return this.deps.db.prepare("SELECT 1 FROM items WHERE thread_id = ? AND type = 'file_change' AND status = 'completed' AND created_at >= ? LIMIT 1").get(round.threadId, round.createdAt) !== undefined;

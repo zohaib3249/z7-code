@@ -14,7 +14,7 @@ import type { WsClient } from "../../rpc/socket.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
 import { Blank, Button, ErrorText, Pill, type PillTone, TextField } from "../bits.tsx";
 import { Select } from "../Select.tsx";
-import { useAnswer, useConnection, useNow, useOnce } from "../hooks.ts";
+import { lastAnswer, useAnswer, useConnection, useNow, useOnce } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { Outside } from "../inbox/DecisionView.tsx";
 import { useKept } from "../inbox/kept.ts";
@@ -56,7 +56,7 @@ const ABOUT: readonly string[] = ["pulls", "files", "decisions", "jobs"];
 /** Those of all repos of a chat, also while none of them is open. */
 export function usePulls(client: WsClient, threadIds: readonly string[], look: boolean): Pulls {
   const key = threadIds.join(" ");
-  const [state, setState] = useState<Omit<Pulls, "refresh">>({ views: {}, errors: {} });
+  const [state, setState] = useState<Omit<Pulls, "refresh">>(() => ({ views: Object.fromEntries(threadIds.flatMap((id) => { const last = lastAnswer("pull.get", { threadId: id }); return last ? [[id, last]] : []; })), errors: {} }));
   const connected = useConnection(client) === "open";
   const latest = useRef(0);
   const refresh = useCallback(() => {

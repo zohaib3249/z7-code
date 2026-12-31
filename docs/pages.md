@@ -558,6 +558,9 @@ helper can be opened and told something; Pause; money used; "Stop for me" choice
 - "Stop for me": only when needed, after the plan, before the pull request. A branch that was there before is always asked about.
 - In the user's own folder it ends after the review: no commit, nothing sent.
 - While it works on a branch, automations leave its pull request alone and take what is still open after that.
+- "I take over" (on the question, or in Steps) holds for all that comes after it: no steps, no questions, Claude does only what the user writes.
+  "Let Claude lead again" in Steps, or starting a plan, ends that. About a step it does not finish, the user is asked once; after their next message it ends.
+- Changed documents (`.md` and the like) alone begin no round.
 
 ## Track 2: agents, rules and what needs you
 

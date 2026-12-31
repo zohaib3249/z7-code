@@ -3,8 +3,8 @@ import type { FreeBranch, OpenPull } from "../../../../shared/team.ts";
 import { many } from "../../logic/pull.ts";
 import { age } from "../../logic/sidebar.ts";
 import { visible } from "../../logic/tools.ts";
-import { Button, ErrorText, Pill, TextField } from "../bits.tsx";
-import { useAnswer, useNow } from "../hooks.ts";
+import { Button, ErrorText, IconButton, Pill, TextField } from "../bits.tsx";
+import { useAction, useAnswer, useNow } from "../hooks.ts";
 import { type Part, State } from "./PullParts.tsx";
 
 const WHERE: Record<FreeBranch["where"], string> = { here: "Only on this computer", github: "On GitHub", both: "Here and on GitHub" };
@@ -16,6 +16,7 @@ export function AllPulls({ client, threadId, repo, own, open, make }: Part & { /
   const { data, error, refresh } = useAnswer(client, "pull.list", { threadId, repo }, ["pulls"]);
   const [typed, setTyped] = useState("");
   const now = useNow();
+  const again = useAction({ again: true });
   if (!data) {
     return error ? (
       <div className="flex flex-col items-start gap-2 px-5 py-5">
@@ -31,6 +32,7 @@ export function AllPulls({ client, threadId, repo, own, open, make }: Part & { /
   const branches = data.branches.filter((b) => has(`${b.name} ${b.subject} ${b.by}`));
   return (
     <div className="flex flex-col gap-6 px-5 py-5">
+      <ErrorText>{again.error}</ErrorText>
       {data.problem && (
         <div className="flex flex-wrap items-center gap-2">
           <ErrorText>{data.problem}</ErrorText>
@@ -43,7 +45,10 @@ export function AllPulls({ client, threadId, repo, own, open, make }: Part & { /
       <section aria-label="Open pull requests" className="flex flex-col gap-2">
         <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-medium">Open pull requests</h2>
-          {data.mayPush !== false && <Button onClick={() => make(null)}>New pull request</Button>}
+          <span className="flex items-center gap-1.5">
+            <IconButton icon="refresh" label="Get the newest from GitHub" disabled={again.phase !== "ready"} className={again.phase !== "ready" ? "motion-safe:animate-spin" : ""} onClick={() => void again.run(() => client.request("pull.again", { threadId, repo }).then(refresh))} />
+            {data.mayPush !== false && <Button onClick={() => make(null)}>New pull request</Button>}
+          </span>
         </div>
         {pulls.length === 0 ? <p className="rows px-4 py-3 text-sm text-quiet">{typed.trim() !== "" ? "None fits what you typed." : data.problem ? "They could not be loaded." : "None is open in this repo."}</p> : (
           <ul className="rows">

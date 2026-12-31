@@ -267,6 +267,8 @@ export interface TeamMethods extends DatabaseMethods {
   /** After the merge: the folder of the branch goes, never with work in it that is nowhere else. */
   "pull.putAway": { params: { threadId: string }; result: PutAway };
   /** All open ones of the chat's repo, and the branches without one. */
+  /** The user wants the newest: the next look asks GitHub. */
+  "pull.again": { params: { threadId: string; repo?: string; number?: number | null }; result: Record<string, never> };
   "pull.list": { params: { threadId: string; repo?: string }; result: RepoPulls };
   "pull.one": { params: { threadId: string; repo?: string; number: number }; result: OnePull };
   /** What a new one from this branch would send. `base` null = into the main branch. */

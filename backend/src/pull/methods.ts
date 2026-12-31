@@ -43,7 +43,8 @@ export function registerPullMethods(registry: MethodRegistry, pull: ChatPull): v
     await work;
     return {};
   };
-  registry.register("pull.get", (p) => pull.get(id(fields(p).threadId), repo(p)));
+  registry.register("pull.get", (p) => pull.get(id(fields(p).threadId), repo(p), true));
+  registry.register("pull.again", (p) => nothing(pull.again(id(fields(p).threadId), repo(p), other(p))));
   registry.register("pull.open", (p) => {
     const { threadId, title, text, draft, commandId } = fields(p);
     return pull.open(id(threadId), { title: free(title, 1_000), text: free(text, 60_000), draft: draft === true, commandId: id(commandId), repo: repo(p), sure: fields(p).sure === true });
@@ -71,8 +72,8 @@ export function registerPullMethods(registry: MethodRegistry, pull: ChatPull): v
   registry.register("pull.take", (p) => pull.take(id(fields(p).threadId), id(fields(p).commandId), repo(p)));
   registry.register("pull.putAway", (p) => pull.putAway(id(fields(p).threadId)));
 
-  registry.register("pull.list", (p) => pull.others.list(id(fields(p).threadId), repo(p)));
-  registry.register("pull.one", (p) => pull.one(id(fields(p).threadId), repo(p), numberOf(p)));
+  registry.register("pull.list", (p) => pull.others.list(id(fields(p).threadId), repo(p), true));
+  registry.register("pull.one", (p) => pull.one(id(fields(p).threadId), repo(p), numberOf(p), true));
   registry.register("pull.from", (p) => pull.others.from(id(fields(p).threadId), repo(p), branch(fields(p).branch), fields(p).base ? branch(fields(p).base) : null));
   registry.register("pull.openFrom", (p) => {
     const { threadId, base, head, title, text, draft, commandId, sure } = fields(p);

@@ -45,6 +45,8 @@ export interface AutoView {
   stop: AutoStop;
   /** Work goes on by itself here. False = another way of working, or an automation started the chat. */
   can: boolean;
+  /** The user took the last work over: nothing goes on by itself until they hand it back. */
+  taken: boolean;
   round: AutoRound | null;
 }
 
@@ -69,6 +71,8 @@ export interface AutoMethods {
   "auto.get": { params: { threadId: string }; result: AutoView };
   "auto.stopFor": { params: { threadId: string; stop: AutoStop }; result: Record<string, never> };
   "auto.pause": { params: { threadId: string }; result: Record<string, never> };
+  "auto.takeOver": { params: { threadId: string }; result: Record<string, never> };
+  "auto.handBack": { params: { threadId: string }; result: Record<string, never> };
   /** Twice is once. */
   "auto.goOn": { params: { threadId: string }; result: Record<string, never> };
 }

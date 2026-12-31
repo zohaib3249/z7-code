@@ -1,6 +1,7 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ChangedWhat, MethodName, MethodParams, MethodResult, Project, RepoSettingsView } from "../../../shared/protocol.ts";
 import { Action, type ActionState } from "../logic/action.ts";
+import { Answers as Memory } from "../logic/answers.ts";
 import { plainError } from "../logic/errors.ts";
 import { readRoute, type Route } from "../logic/route.ts";
 import { pastText } from "../logic/sidebar.ts";
@@ -151,21 +152,25 @@ export function useOnce() {
   };
 }
 
-/** What is around a chat: the last answer shows at once while a new one is asked for. Never for what is filled in or confirmed from it. */
+/** These show their last answer at once also when it may be old, while a new one is asked for; all others only when nothing changed since. Never for what is filled in or confirmed from it. */
 const AGAIN: ReadonlySet<MethodName> = new Set<MethodName>(["agents.list", "agreed.get", "artifacts.list", "artifacts.writing", "auto.get", "automations.needs", "changes.file", "changes.get", "checklist.counts", "checklist.get", "clone.get", "code.commitFiles", "code.log", "code.review", "code.reviewFile", "code.state", "comments.list", "helpers.get", "helpers.list", "inbox.feed", "later.list", "limits.chat", "limits.get", "memory.ofChat", "plans.get", "preview.has", "providers.list", "pull.changes", "pull.commits", "pull.file", "pull.get", "pull.list", "pull.one", "pull.revisions", "repos.list", "reviews.file", "terminal.list", "thread.context", "thread.has", "thread.money", "thread.usage", "ticket.chats", "ticket.of", "tools.calls", "workflows.get", "workflows.run", "workflows.runs"]);
-const answers = new Map<string, unknown>();
-/** The left list, and what stands beside a chat, are drawn from these too: this device keeps the last ones. */
-const LASTING: ReadonlySet<MethodName> = new Set<MethodName>(["auto.get", "checklist.counts", "helpers.list", "pull.get", "repos.list", "thread.has", "ticket.chats"]);
-/** Diffs can be long, so only so many. */
-const MOST_ANSWERS = 200;
-function remember(key: string, data: unknown): void {
-  answers.delete(key);
-  answers.set(key, data);
-  if (answers.size > MOST_ANSWERS) answers.delete(answers.keys().next().value!);
+const answers = new Memory();
+const heard = new WeakSet<WsClient>();
+/** From the first question on, also for answers no page shows right now. */
+function hear(client: WsClient): void {
+  if (heard.has(client)) return;
+  heard.add(client);
+  client.onChanged((what) => answers.changed(what));
 }
-function lastAnswer(key: string, method: MethodName, params: unknown): unknown {
-  if (!answers.has(key) && LASTING.has(method)) answers.set(key, kept.answer(JSON.stringify([method, params])));
-  return answers.get(key);
+/** The left list, and what stands beside a chat, are drawn from these too: this device keeps the last ones. */
+const LASTING: ReadonlySet<MethodName> = new Set<MethodName>(["auto.get", "checklist.counts", "helpers.list", "pull.get", "repos.list", "thread.has", "ticket.chats", "pull.list", "inbox.feed", "agents.list", "providers.list", "changes.get", "plans.get"]);
+export function lastAnswer<M extends MethodName>(method: M, params: MethodParams<M> | null): MethodResult<M> | undefined {
+  const key = JSON.stringify([method, params]);
+  if (!answers.has(key) && LASTING.has(method)) {
+    const before = kept.answer(key);
+    if (before !== undefined) answers.keep(key, before, [], "");
+  }
+  return answers.get(key, AGAIN.has(method)) as MethodResult<M> | undefined;
 }
 
 /**
@@ -175,23 +180,24 @@ function lastAnswer(key: string, method: MethodName, params: unknown): unknown {
  */
 export function useAnswer<M extends MethodName>(client: WsClient, method: M, params: MethodParams<M> | null, about: readonly ChangedWhat[]): { data: MethodResult<M> | null; error: string | null; refresh: () => void } {
   const key = JSON.stringify([method, params, about]);
-  const [state, setState] = useState<{ data: MethodResult<M> | null; error: string | null }>(() => ({ data: AGAIN.has(method) ? ((lastAnswer(key, method, params) as MethodResult<M> | undefined) ?? null) : null, error: null }));
+  const [state, setState] = useState<{ data: MethodResult<M> | null; error: string | null }>(() => ({ data: lastAnswer(method, params) ?? null, error: null }));
   const latest = useRef(0);
   /** The newest question that was answered. A later one may still be on its way: with a slow answer, one always is. */
   const answered = useRef(0);
   const connected = useConnection(client) === "open";
   const refresh = useCallback(() => {
-    const [m, p] = JSON.parse(key) as [M, MethodParams<M> | null];
+    const [m, p, topics] = JSON.parse(key) as [M, MethodParams<M> | null, ChangedWhat[]];
     if (p === null) return;
     const mine = ++latest.current;
+    hear(client);
+    const mark = answers.mark(topics);
     client.request(m, p).then(
       (data) => {
         if (mine <= answered.current) return;
         answered.current = mine;
-        if (AGAIN.has(m)) {
-          remember(key, data);
-          if (LASTING.has(m)) kept.saveAnswer(JSON.stringify([m, p]), data);
-        }
+        const at = JSON.stringify([m, p]);
+        if (topics.length > 0 || AGAIN.has(m)) answers.keep(at, data, topics, mark);
+        if (LASTING.has(m)) kept.saveAnswer(at, data);
         setState({ data, error: null });
       },
       (err: unknown) => mine === latest.current && setState((s) => ({ data: s.data, error: plainError(err) })),
@@ -218,7 +224,7 @@ export function useAnswers<M extends "code.review" | "changes.get" | "comments.l
   const ids = threadIds.join(" ");
   const topics = about.join(" ");
   const keyOf = useCallback((threadId: string) => JSON.stringify([method, { threadId }]), [method]);
-  const [of, setOf] = useState<Answers<MethodResult<M>>>(() => Object.fromEntries(threadIds.flatMap((id) => (answers.has(keyOf(id)) ? [[id, { data: answers.get(keyOf(id)) as MethodResult<M>, error: null }]] : []))));
+  const [of, setOf] = useState<Answers<MethodResult<M>>>(() => Object.fromEntries(threadIds.flatMap((id) => (answers.has(keyOf(id)) ? [[id, { data: answers.get(keyOf(id), true) as MethodResult<M>, error: null }]] : []))));
   const latest = useRef(new Map<string, number>());
   const answered = useRef(new Map<string, number>());
   const connected = useConnection(client) === "open";
@@ -231,7 +237,7 @@ export function useAnswers<M extends "code.review" | "changes.get" | "comments.l
         (data) => {
           if (mine <= (answered.current.get(threadId) ?? 0)) return;
           answered.current.set(threadId, mine);
-          remember(keyOf(threadId), data);
+          answers.keep(keyOf(threadId), data, [], "");
           put(() => ({ data, error: null }));
         },
         (err: unknown) => mine === latest.current.get(threadId) && put(({ data }) => ({ data, error: plainError(err) })),

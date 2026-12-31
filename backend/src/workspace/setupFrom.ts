@@ -109,14 +109,23 @@ export async function clonesOf(repo: RepoName, home: string): Promise<string[]> 
   return out;
 }
 
-function isClone(folder: string, repo: RepoName): boolean {
-  let config;
+/** Is `file` the one at `rel` in another clone of the repo in `own`? */
+export function isInSameRepo(file: string, rel: string, own: string): boolean {
+  if (!file.endsWith(sep + rel)) return false;
+  const name = parseRemote(originOf(own) ?? "");
+  return name !== null && isClone(file.slice(0, -rel.length - 1), name);
+}
+
+function originOf(folder: string): string | undefined {
   try {
-    config = readFileSync(join(folder, ".git", "config"), "utf8");
+    return /\[remote "origin"\][^[]*?\burl\s*=\s*(\S+)/.exec(readFileSync(join(folder, ".git", "config"), "utf8"))?.[1];
   } catch {
-    return false;
+    return undefined;
   }
-  const url = /\[remote "origin"\][^[]*?\burl\s*=\s*(\S+)/.exec(config)?.[1];
+}
+
+function isClone(folder: string, repo: RepoName): boolean {
+  const url = originOf(folder);
   const name = url === undefined ? null : parseRemote(url, [repo.host]);
   return name !== null && repoKey(name) === repoKey(repo);
 }

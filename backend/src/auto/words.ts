@@ -98,8 +98,12 @@ export const NEXT = {
   user: "The user wrote something meanwhile. End your answer now with one short sentence; their message comes next, and after it you go on with this work.",
 } as const;
 
+/** The user leads the chat, so no steps go on by themselves. */
+export const TAKEN = "The user took this work over and leads it. Do exactly what they ask in their message, then end your answer. There are no steps to report. Run tests, start a review or open a pull request only when they ask for it, and don't offer or ask about it.";
+export const TAKEN_NOTE = `<note>${TAKEN}</note>`;
+
 export const goOnText = (stage: AutoStage) => `Go on with the work. It is at the step “${STAGE_NAMES[stage]}”. Before you repeat a command that changes something, check that it did not take effect already. When the step is over, report it with ${REPORT}. If you can't go on without the user, ask them with mcp__user__ask.`;
-export const foundChanges = (kept: boolean) => `You changed files, so this goes on up to ${kept ? "the commit; nothing is sent, as the user wants it" : "the pull request"}. ${NEXT.test}`;
+export const foundChanges = (kept: boolean) => `You changed files, so this goes on up to ${kept ? "the commit; nothing is sent, as the user wants it" : "the pull request"}. ${NEXT.test} If the user said that they want no tests, or there is nothing to test, don't run any and don't ask: report it once with outcome "cannot" or "none".`;
 
 /** For a message of the user while the work goes on, paused or not. */
 export const besideNote = (stage: AutoStage, paused: boolean) =>

@@ -20,7 +20,7 @@ import type { ThreadData } from "../../rpc/threadStore.ts";
 import { pickable } from "../AgentPicker.tsx";
 import { Button, Dialog, ErrorText, IconButton, Link } from "../bits.tsx";
 import { AddContext, SlackOffers } from "../context/AddContext.tsx";
-import { goTo, useAction, useAnswer } from "../hooks.ts";
+import { goTo, useAction, useAnswer, useConnection } from "../hooks.ts";
 import { OpenElsewhere, useOpenIn } from "./Elsewhere.tsx";
 import { UsageLine } from "./Usage.tsx";
 import { RunCommand } from "../skills/PluginParts.tsx";
@@ -43,6 +43,8 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
   const { thread, runs, items } = data;
   const s = useSyncExternalStore(draft.onChange, draft.getState);
   const plain = thread.projectId === WITHOUT_REPO;
+  /** Enough to send: while agents work hard the chat may be catching up, and a message need not wait for that. */
+  const open = useConnection(client) === "open";
   const agents = useAnswer(client, "agents.list", { projectId: plain ? null : repoId }, ["agents", "settings"]);
   const written = useAnswer(client, "comments.list", { threadId: thread.id }, ["comments"]).data;
   const comments = written ? [...written.comments, ...written.beside] : [];
@@ -161,7 +163,7 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
           agent={thread.agentType}
           agentTitle={(thread.agentSnapshot as AgentSnapshot | null)?.title ?? who}
           onAgent={(agent) => void set({ agent })}
-          canSend={draft.isReady(comments.length > 0) && connected}
+          canSend={draft.isReady(comments.length > 0) && open}
           onSend={send}
           label="Send"
           model={<ModelPicker side="up" client={client} account={thread.account} onAccount={thread.partOf === null ? (account) => void way.run(async () => {
@@ -190,7 +192,7 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
       )}
       {ofPlugin && <RunCommand client={client} plugin={ofPlugin.plugin} command={ofPlugin.command} chat={thread.id} start={ofPlugin.start} onUse={(output) => draft.change({ text: [draft.getState().text.trimEnd(), output].filter(Boolean).join("\n\n") })} onClose={() => setOfPlugin(null)} />}
       <div className="flex min-h-5 flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-quiet">
-        {!connected && !archived && <NotYet draft={draft} />}
+        {!open && !archived && <NotYet draft={draft} />}
         {s.sending && !connected && <span className="text-ask">This is sent as soon as the connection is back.</span>}
         <UsageLine client={client} data={data} />
         <FreeMark client={client} />

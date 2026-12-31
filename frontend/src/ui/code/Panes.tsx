@@ -2,6 +2,8 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragE
 import type { WorkFile } from "../../../../shared/protocol.ts";
 import { sizeText } from "../../logic/artifacts.ts";
 import { tabNames, type Desk, type Doc, type Group } from "../../logic/desk.ts";
+import type { Problem } from "../../../../shared/language.ts";
+import { type Count, countText } from "../../logic/language.ts";
 import { nameOf } from "../../logic/tree.ts";
 import { rawHref, viewerOf } from "../../logic/viewer.ts";
 import type { WsClient } from "../../rpc/socket.ts";
@@ -44,6 +46,14 @@ export interface PaneTools {
   closers: Map<number, (paths: readonly string[]) => void>;
   /** The line at the bottom of the page, for what there is to say about the open file. */
   status: HTMLElement | null;
+  /** What is wrong in each file. */
+  problems: ReadonlyMap<string, Count>;
+  /** Of an open file, as it is right now; null = it is not looked at any more. */
+  found: (path: string, list: readonly Problem[]) => void;
+  /** Said at the bottom of the page. */
+  say: (words: string, bad?: boolean) => void;
+  /** All problems, in the list. */
+  showProblems: () => void;
   /** Offered while no file is open. */
   starts: Command[];
 }
@@ -144,6 +154,7 @@ export function Pane({ desk, threadId, group, at, focused, docs, unsaved, git, s
             const on = path === active;
             const isUnsaved = unsaved.has(path);
             const kind = gitKind(git.get(path));
+            const wrong = tools.problems.get(path);
             return (
               <div
                 key={path}
@@ -162,7 +173,7 @@ export function Pane({ desk, threadId, group, at, focused, docs, unsaved, git, s
               >
                 {(spot === path || (spot === "" && i === group.tabs.length - 1)) && <span className={`absolute inset-y-0 z-10 w-0.5 bg-accent ${spot === path ? "-left-px" : "-right-px"}`} />}
                 <FileKind path={path} />
-                <button type="button" role="tab" aria-selected={on} title={[path, kind && KIND[kind].toLowerCase(), isUnsaved && "not saved", docs.get(path)?.gone && "deleted"].filter(Boolean).join(", ")} onClick={() => desk.open(path, { group: at, glance: group.glance === path })} onDoubleClick={() => desk.keep(path)} className={`min-w-0 truncate self-stretch ${kind ? TONE[kind] : ""} ${group.glance === path ? "italic" : ""} ${docs.get(path)?.gone ? "line-through" : ""}`}>
+                <button type="button" role="tab" aria-selected={on} title={[path, kind && KIND[kind].toLowerCase(), isUnsaved && "not saved", docs.get(path)?.gone && "deleted", wrong && countText(wrong)].filter(Boolean).join(", ")} onClick={() => desk.open(path, { group: at, glance: group.glance === path })} onDoubleClick={() => desk.keep(path)} className={`min-w-0 truncate self-stretch ${wrong?.errors ? "text-bad" : kind ? TONE[kind] : ""} ${group.glance === path ? "italic" : ""} ${docs.get(path)?.gone ? "line-through" : ""}`}>
                   {names[i]}
                 </button>
                 <button type="button" aria-label={`Close ${names[i]}${isUnsaved ? ", not saved" : ""}`} title="Close" onClick={() => close([path])} className="group/x -ml-0.5 mr-1 flex size-5 shrink-0 items-center justify-center rounded-md hover:bg-hover">

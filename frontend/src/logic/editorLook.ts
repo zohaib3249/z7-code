@@ -10,8 +10,11 @@ export interface EditorLook {
   heads: boolean;
   /** Before the names of files: pictures in colour, or grey signs. */
   icons: "colour" | "plain";
+  /** Done with a file each time it is saved. */
+  saveFix: boolean;
+  saveFormat: boolean;
 }
-export const USUAL: EditorLook = { size: 13, minimap: true, wrap: null, heads: true, icons: "colour" };
+export const USUAL: EditorLook = { size: 13, minimap: true, wrap: null, heads: true, icons: "colour", saveFix: false, saveFormat: false };
 export const SIZES = { min: 9, max: 28 };
 const KEY = "z7:editor";
 const bounded = (n: number) => Math.max(SIZES.min, Math.min(SIZES.max, Math.round(n)));
@@ -28,7 +31,7 @@ function parsed(saved: string | null): Partial<Record<keyof EditorLook, unknown>
 export function readEditorLook(saved: string | null): EditorLook {
   const is = parsed(saved);
   const flag = (value: unknown, usual: boolean) => (typeof value === "boolean" ? value : usual);
-  return { size: typeof is?.size === "number" && Number.isFinite(is.size) ? bounded(is.size) : USUAL.size, minimap: flag(is?.minimap, USUAL.minimap), wrap: typeof is?.wrap === "boolean" ? is.wrap : null, heads: flag(is?.heads, USUAL.heads), icons: is?.icons === "plain" ? "plain" : "colour" };
+  return { size: typeof is?.size === "number" && Number.isFinite(is.size) ? bounded(is.size) : USUAL.size, minimap: flag(is?.minimap, USUAL.minimap), wrap: typeof is?.wrap === "boolean" ? is.wrap : null, heads: flag(is?.heads, USUAL.heads), icons: is?.icons === "plain" ? "plain" : "colour", saveFix: flag(is?.saveFix, USUAL.saveFix), saveFormat: flag(is?.saveFormat, USUAL.saveFormat) };
 }
 
 let look: EditorLook | undefined;

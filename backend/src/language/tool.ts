@@ -10,7 +10,7 @@ import { fenceProblem } from "./fenced.ts";
 import type { Languages } from "./languages.ts";
 
 export const PROBLEMS = `mcp__${USER_SERVER}__problems`;
-export const PROBLEMS_LINE = `${PROBLEMS}: the errors and broken code rules in the files you changed, from the project's own TypeScript, ESLint, Ruff and Python types, as the user sees them in the editor. Call it when you finished changing code and before you say you are done, put right what your change brought, and call it again until that is gone.`;
+export const PROBLEMS_LINE = `${PROBLEMS}: the errors and broken code rules in the files you changed, from the project's own TypeScript, ESLint, Ruff and Python types (Oxlint and Ruff of the app where the project has no rules), as the user sees them in the editor. Call it when you finished changing code and before you say you are done, put right what your change brought, and call it again until that is gone.`;
 
 const MOST_SHOWN = 60;
 const MOST_ELSEWHERE = 15;
@@ -84,7 +84,7 @@ export function answer({ problems, more, checkers }: Checked, files: readonly st
   const done = checkers.filter((c) => c.state === "ok");
   const failed = checkers.filter((c) => c.state === "failed");
   const said: string[] = [];
-  if (checkers.length === 0) said.push("Nothing here is checked: these files have no TypeScript project, no ESLint settings, and no Ruff or Pyright. Run the project's own check if it has one.");
+  if (checkers.length === 0) said.push("Nothing here is checked: no checker here knows these files. Run the project's own check if it has one.");
   else if (own.length === 0 && done.length > 0) said.push(`No problems ${files === null ? "in the project" : `in ${files.length === 1 ? "this file" : `these ${files.length} files`}`}. Checked with ${[...new Set(done.map((c) => c.name))].join(", ")}.`);
   if (own.length > 0) said.push(`${own.length + (files === null ? more : 0)} ${own.length === 1 ? "problem" : "problems"}:\n${listed(shown, MOST_SHOWN)}${own.length > MOST_SHOWN ? `\n… and ${own.length - MOST_SHOWN} more. Put these right first, or give \`paths\`.` : ""}`);
   if (elsewhere.length > 0) said.push(`Errors in files that are not changed here. Your change may have caused them; those that were there before stay as they are:\n${listed(elsewhere, MOST_ELSEWHERE)}`);

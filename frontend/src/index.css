@@ -4,6 +4,20 @@
 
 /* The look. Every colour has a light and a dark value; the computer decides which, or the user in Settings (logic/theme.ts).
    Components use these names only, never a colour of their own. */
+/* Only the editor asks for these, so no class keeps them. */
+@theme static {
+  /* The names in code, told apart like most editors do it. */
+  --color-code-word: light-dark(#8b2fa8, #c792dc);
+  --color-code-function: light-dark(#7a5200, #e3d08f);
+  --color-code-type: light-dark(#0b6e7d, #5fcab6);
+  --color-code-name: light-dark(#0c4a94, #a3d3f7);
+  --color-code-fixed: light-dark(#0062b8, #6cb8f5);
+  --color-code-text: light-dark(#a03418, #dfa285);
+  --color-code-number: light-dark(#0a7350, #b5d3a4);
+  --color-code-note: light-dark(#51764a, #7fa677);
+  --color-code-tag: light-dark(#8c1c2e, #6aaee6);
+}
+
 @theme {
   --font-sans: -apple-system, BlinkMacSystemFont, "Geist Variable", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Geist Mono Variable", monospace;

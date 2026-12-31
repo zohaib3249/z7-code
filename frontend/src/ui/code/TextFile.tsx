@@ -5,6 +5,9 @@ import type { LineEnds, WorkFile } from "../../../../shared/protocol.ts";
 import { sizeText } from "../../logic/artifacts.ts";
 import type { Desk, Doc } from "../../logic/desk.ts";
 import { editorLook, onEditorLook } from "../../logic/editorLook.ts";
+import type { Problem } from "../../../../shared/language.ts";
+import { plainError } from "../../logic/errors.ts";
+import { countOf, countText } from "../../logic/language.ts";
 import { nameOf } from "../../logic/tree.ts";
 import { firstShown, hasText, keepShown, rawHref, viewerOf, type Shown } from "../../logic/viewer.ts";
 import { useWho } from "../../logic/who.ts";
@@ -13,6 +16,7 @@ import { useAnswer, useWidth } from "../hooks.ts";
 import { linesText } from "./ChangeThis.tsx";
 import { Icon } from "../icons.tsx";
 import { Peek } from "./Peek.tsx";
+import { tidy, useHelp, type Tidy } from "./language.ts";
 import { CHANGE_MARK, useChangeMarks, useSymbols } from "./marks.ts";
 import { languageName, LOOK, ModelBuffer, monaco, pickedLook, placeIn, uriOf } from "./monaco.ts";
 import { keyName, PathLine, type PaneTools } from "./Panes.tsx";
@@ -59,8 +63,8 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
 
   const marked = mark.count > 0 ? { from: mark.from, to: mark.to } : null;
   const forChat = !view.secret && !archived;
-  const say = useRef({ ask: () => {}, change: () => {}, peek: (_line: number) => {}, next: () => {} });
-  say.current = { ask: () => tools.ask(path, marked), change: () => tools.change(path, marked), peek: (line) => peekAt(line), next: () => goChange(1) };
+  const say = useRef({ ask: () => {}, change: () => {}, peek: (_line: number) => {}, next: () => {}, tidy: (_what: Tidy) => {} });
+  say.current = { ask: () => tools.ask(path, marked), change: () => tools.change(path, marked), peek: (line) => peekAt(line), next: () => goChange(1), tidy: (what) => void tidyUp(what) };
   const mayAsk = useRef<monaco.editor.IContextKey<boolean> | null>(null);
 
   useLayoutEffect(() => {
@@ -82,6 +86,8 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
     made.onDidChangeModel(onMark);
     made.onMouseDown((e) => e.target.element?.classList.contains(CHANGE_MARK) && e.target.position && say.current.peek(e.target.position.lineNumber));
     made.addAction({ id: "z7.nextChange", label: "Show the next change", keybindings: [monaco.KeyMod.Alt | monaco.KeyCode.F3], run: () => say.current.next() });
+    for (const [what, label, key] of [["format", "Tidy up the format of this file", monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF], ["imports", "Sort the imports and take out the unused ones", monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyO], ["missing", "Add the imports that are missing", null], ["all", "Fix what the code rules can fix", null]] as const)
+      made.addAction({ id: `z7.${what}`, label, precondition: "!editorReadonly", contextMenuGroupId: "1_modification", ...(key === null ? {} : { keybindings: [key] }), run: () => say.current.tidy(what) });
     mayAsk.current = made.createContextKey("z7ForChat", false);
     for (const [id, label] of [["ask", "Ask in chat"], ["change", "Change this…"]] as const)
       made.addAction({ id: `z7.${id}`, label, precondition: "z7ForChat", contextMenuGroupId: "0_claude", contextMenuOrder: id === "ask" ? 1 : 2, run: () => say.current[id]() });
@@ -175,7 +181,29 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
     editor.focus();
   };
   const symbols = useSymbols(editor, model);
-  const problems = useProblems(threadId, path);
+  const markers = useProblems(threadId, path);
+  const { help, problems: known, failed } = useHelp({ client: tools.client, desk, threadId, path, model, off: view.secret || view.readOnly === "cut", say: tools.say });
+  const { found } = tools;
+  // What the editor finds by itself counts too, as in a JSON file.
+  const problems = useMemo(() => (help?.knows ? known : [...known, ...markers.filter((m) => !m.owner.startsWith("z7.")).map((m): Problem => ({ path, at: [m.startLineNumber, m.startColumn, m.endLineNumber, m.endColumn], level: m.severity === monaco.MarkerSeverity.Error ? "error" : "warning", from: "", rule: null, link: null, text: m.message, fixable: false }))]), [help, known, markers, path]);
+  useEffect(() => {
+    if (model && !view.secret) found(path, problems);
+  }, [found, path, problems, model, view.secret]);
+  const wrong = countOf(problems);
+  /** The project's own indent, unless the user picked another one for this file. */
+  useEffect(() => {
+    const own = help?.indent;
+    if (own && model) model.updateOptions({ insertSpaces: own.spaces, tabSize: own.size, indentSize: own.size });
+  }, [model, help?.indent?.spaces, help?.indent?.size]);
+  async function tidyUp(what: Tidy) {
+    if (!editor || !model || readOnly || doc.theirs) return;
+    try {
+      if ((await tidy(model, what)) || what !== "format") return;
+      await editor.getAction("editor.action.formatDocument")?.run();
+    } catch (err) {
+      tools.say(plainError(err), true);
+    }
+  }
   const act = (id: string) => (editor?.focus(), void editor?.getAction(id)?.run());
   const goTo = (line: number) => (editor?.setPosition({ lineNumber: line, column: 1 }), editor?.revealLineInCenterIfOutsideViewport(line), editor?.focus());
   const indent = useIndent(model);
@@ -270,9 +298,16 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
         mine &&
         createPortal(
           <>
-            {problems.length > 0 && (
-              <button type="button" title="Go to the next problem in this file" onClick={() => act("editor.action.marker.next")} className={`${ITEM} ${problems.some((p) => p.severity === monaco.MarkerSeverity.Error) ? "text-bad!" : "text-ask!"}`}>
-                {problems.length === 1 ? "1 problem" : `${problems.length} problems`}
+            {wrong.errors + wrong.warnings > 0 && (
+              <button type="button" aria-label={`${countText(wrong)} in this file. Show them.`} title={`${countText(wrong)} in this file. Show them.`} onClick={tools.showProblems} className={`${ITEM} gap-1 tabular-nums`}>
+                {wrong.errors > 0 && <><Icon name="failed" size={13} className="text-bad" />{wrong.errors}</>}
+                {wrong.warnings > 0 && <><Icon name="warning" size={13} className={`text-ask ${wrong.errors > 0 ? "ml-1" : ""}`} />{wrong.warnings}</>}
+              </button>
+            )}
+            {(failed ?? help?.missing) && !viewing && (
+              <button type="button" title={(failed ?? help?.missing)!} onClick={() => tools.say((failed ?? help?.missing)!, true)} className={`${ITEM} gap-1 text-ask!`}>
+                <Icon name="alert" size={13} />
+                <span className="max-sm:hidden">{failed ? "Code rules not checked" : help?.by.length ? "Only partly checked" : "Not checked"}</span>
               </button>
             )}
             <span className="flex-1" />
@@ -302,6 +337,7 @@ export function TextFile({ desk, threadId, at, doc, view, git, archived, waiting
                 {view.ends.toUpperCase()}
               </Menu>
             )}
+            {help && help.by.length > 0 && <span title={`Checked with ${help.by.join(" and ")}${help.formatter ? `, tidied up with ${help.formatter}` : ""}`} className="flex h-full shrink-0 items-center px-1.5 max-lg:hidden">{help.by.join(", ")}</span>}
             <button type="button" title="Pick another language for the colours" onClick={() => setPicking(true)} className={ITEM}>
               {languageName(languageId)}
             </button></>}

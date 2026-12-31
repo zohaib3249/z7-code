@@ -3,6 +3,7 @@ import type { ChangedFile, FileRow, WorkFile } from "../../../../shared/protocol
 import { bring, HELD, type Held, heldIn, hold, nowHeld } from "../../logic/bring.ts";
 import { plainError } from "../../logic/errors.ts";
 import { dropped, picked as chosen, type Sent } from "../../logic/servers/upload.ts";
+import { type Count, countText } from "../../logic/language.ts";
 import { folderOf, movedTo, nameOf, onScreen, pathIn, treeLines, type FileTree, type Naming } from "../../logic/tree.ts";
 import { isArchive, rawHref, unpackedName } from "../../logic/viewer.ts";
 import type { WsClient } from "../../rpc/socket.ts";
@@ -31,6 +32,8 @@ export interface TreeProps {
   git: ReadonlyMap<string, WorkFile>;
   /** Different from where the branch started, committed or not. */
   kinds: ReadonlyMap<string, ChangedFile["kind"]>;
+  /** What is wrong in each file, and in each folder all of it together. */
+  problems: ReadonlyMap<string, Count>;
   /** Text in the editor that is not saved. */
   unsaved: ReadonlySet<string>;
   file: string | null;
@@ -52,7 +55,7 @@ function foldersOf(paths: Iterable<string>): Set<string> {
 }
 
 /** The files of the branch, with everything that can be done to them. */
-export function Tree({ client, threadId, tree, git, kinds, unsaved, file, locked, open, asked, onMoved, say }: TreeProps) {
+export function Tree({ client, threadId, tree, git, kinds, problems, unsaved, file, locked, open, asked, onMoved, say }: TreeProps) {
   const state = useSyncExternalStore(tree.onChange, tree.getState);
   const connected = useConnection(client) === "open";
   const [naming, setNaming] = useState<Naming | null>(null);
@@ -379,9 +382,10 @@ export function Tree({ client, threadId, tree, git, kinds, unsaved, file, locked
     const isFolder = row.kind === "folder";
     const now = gitKind(git.get(row.path));
     const before = now === null ? kinds.get(row.path) : undefined;
-    const dot = isFolder ? (l.open ? null : changedIn.has(row.path) ? "bg-ask" : branchIn.has(row.path) ? "bg-quiet/50" : null) : unsaved.has(row.path) ? "bg-ink" : null;
+    const dot = isFolder ? (l.open ? null : problems.get(row.path)?.errors ? "bg-bad" : changedIn.has(row.path) ? "bg-ask" : branchIn.has(row.path) ? "bg-quiet/50" : null) : unsaved.has(row.path) ? "bg-ink" : null;
+    const wrong = problems.get(row.path);
     const isOver = over !== null && over !== "" && (row.path === over || row.path.startsWith(`${over}/`));
-    const about = [row.path, now && KIND[now].toLowerCase(), before && `${KIND[before].toLowerCase()} in this branch, committed`, unsaved.has(row.path) && "not saved"];
+    const about = [row.path, now && KIND[now].toLowerCase(), before && `${KIND[before].toLowerCase()} in this branch, committed`, unsaved.has(row.path) && "not saved", wrong && countText(wrong)];
     return (
       <div
         key={l.key}
@@ -413,7 +417,8 @@ export function Tree({ client, threadId, tree, git, kinds, unsaved, file, locked
       >
         {isFolder ? <Icon name="right" size={14} className={`shrink-0 text-quiet transition-transform duration-100 ${l.open ? "rotate-90" : ""}`} /> : <span aria-hidden className="w-3.5 shrink-0" />}
         {row.secret ? <Icon name="lock" size={14} className="mx-px shrink-0 text-quiet" /> : <FileKind path={row.path} folder={isFolder} open={isFolder && l.open} />}
-        <span className={`min-w-0 flex-1 truncate ${now ? TONE[now] : ""}`}>{row.name}</span>
+        <span className={`min-w-0 flex-1 truncate ${wrong?.errors ? "text-bad" : now ? TONE[now] : ""}`}>{row.name}</span>
+        {wrong && !isFolder && <span className={`shrink-0 text-xs tabular-nums group-hover:hidden ${wrong.errors > 0 ? "text-bad" : "text-ask"}`}>{Math.min(99, wrong.errors + wrong.warnings)}</span>}
         {dot && <span className={`mr-[3px] size-1.5 shrink-0 rounded-full ${dot}`} />}
         {!isFolder && (now ?? before) && <span className={`w-3 shrink-0 text-center text-xs group-hover:hidden ${now ? TONE[now] : "text-quiet"}`}>{KIND[(now ?? before)!].charAt(0)}</span>}
         <button

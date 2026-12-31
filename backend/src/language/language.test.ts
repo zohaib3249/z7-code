@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -11,8 +11,11 @@ import { between, coloursOf, spanAt } from "./answers.ts";
 import { typeProblems } from "./check.ts";
 import { indentOf, settingsFrom } from "./editorConfig.ts";
 import { runFenced } from "./fenced.ts";
+import { Helper, noHelpers } from "./helpers.ts";
 import { allowOnce, allowOncePython, Languages } from "./languages.ts";
+import { oxProblem } from "./oxlint.ts";
 import { answer, changedIn, problemsTool } from "./tool.ts";
+import { oxlintFor } from "./tools.ts";
 
 const made: string[] = [];
 const folder = () => {
@@ -91,7 +94,7 @@ describe("with the project's own TypeScript", { skip: !hasFence() }, () => {
   symlinkSync(realPath(join(import.meta.dirname, "../../node_modules/typescript")), join(root, "node_modules/typescript"));
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
   const dataDir = folder();
-  const languages = new Languages({ folderOf: () => root, ownOf: (r) => r, pythons: { pick: () => ({ env: null, said: false }) }, dataDir, tell: () => {} });
+  const languages = new Languages({ folderOf: () => root, ownOf: (r) => r, pythons: { pick: () => ({ env: null, said: false }) }, dataDir, tell: () => {}, helpers: noHelpers() });
   after(() => languages.stop());
   const card = 'import { b } from "./other";\nexport const text: number = price(3);\n';
 
@@ -153,4 +156,31 @@ describe("with the project's own TypeScript", { skip: !hasFence() }, () => {
     assert.equal((await tries(`require("fs").readFileSync("src/card.ts")`)).code, 0);
     assert.equal((await tries(`process.exit(process.env.ANTHROPIC_API_KEY === undefined ? 0 : 1)`)).code, 0);
   });
+});
+
+test("Oxlint counts bytes, the editor letters; a rule keeps the name one switches it off with", () => {
+  const text = 'const a = "ü€";\nconst é = 1; debugger;\n';
+  const bytes = Buffer.from(text);
+  const p = oxProblem("a.js", bytes, { message: "no", code: "eslint(no-debugger)", severity: "warning", filename: "a.js", labels: [{ span: { offset: bytes.indexOf("debugger"), length: 9 } }] });
+  assert.deepEqual([p.at, p.rule, p.level], [[2, 14, 2, 23], "no-debugger", "warning"]);
+  assert.equal(oxProblem("a.jsx", bytes, { message: "no", code: "react(jsx-key)", severity: "error", filename: "", labels: [] }).rule, "react/jsx-key");
+  assert.equal(oxProblem("a.js", bytes, { message: "Unexpected token", severity: "error", filename: "", labels: [] }).level, "error");
+});
+
+test("the app's own linter looks only where the project has none", () => {
+  const root = folder();
+  for (const d of ["plain", "biome", "own"]) mkdirSync(join(root, d));
+  writeFileSync(join(root, "biome/biome.json"), "{}");
+  writeFileSync(join(root, "own/.oxlintrc.json"), "{}");
+  assert.deepEqual(oxlintFor(root, "plain/a.ts"), { own: null, config: null });
+  assert.equal(oxlintFor(root, "biome/a.ts"), null);
+  assert.equal(oxlintFor(root, "own/a.ts")?.config, join(root, "own/.oxlintrc.json"));
+  assert.equal(oxlintFor(root, "plain/a.py"), null);
+});
+
+test("a helper that is not exactly the file it should be is never used", async () => {
+  const root = folder();
+  const helper = new Helper(join(root, "x"), "x", [{ from: "data:application/octet-stream;base64,AAAA", sum: "sha256:00", to: "." }]);
+  assert.equal(await helper.get(), null);
+  assert.deepEqual(readdirSync(root), []);
 });

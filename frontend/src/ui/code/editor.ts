@@ -1,6 +1,7 @@
+import { editorLook } from "../../logic/editorLook.ts";
 import { later } from "../later.tsx";
 
-type Editor = typeof import("./monaco.ts");
+type Editor = typeof import("./monaco.ts") & { beforeSave: (threadId: string, path: string) => Promise<void> };
 
 export const TextFile = later(() => import("./TextFile.tsx").then((m) => m.TextFile));
 
@@ -9,7 +10,7 @@ let editor: Editor | undefined;
 
 /** The text editor is by far the biggest part of the app. It comes by itself, so the list of files and the terminal never wait for it. */
 export function loadEditor(): Promise<void> {
-  loading ??= Promise.all([import("./monaco.ts"), TextFile.load()]).then(([loaded]) => void (editor = loaded));
+  loading ??= Promise.all([import("./monaco.ts"), import("./language.ts"), TextFile.load()]).then(([loaded, language]) => void (editor = { ...loaded, beforeSave: (threadId, path) => language.beforeSave(threadId, path, { fix: editorLook().saveFix, format: editorLook().saveFormat }) }));
   // Asked again the next time.
   loading.catch(() => (loading = undefined));
   return loading;

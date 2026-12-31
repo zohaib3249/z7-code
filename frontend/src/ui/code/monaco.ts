@@ -4,6 +4,7 @@ import HtmlWorker from "monaco-editor/language/html/html.worker?worker";
 import JsonWorker from "monaco-editor/language/json/json.worker?worker";
 import TsWorker from "monaco-editor/language/typescript/ts.worker?worker";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
+import type { TextChange } from "../../../../shared/language.ts";
 import type { Buffer } from "../../logic/desk.ts";
 import { colour, isDark, onTheme } from "../../logic/theme.ts";
 import type { EditorLook } from "../../logic/editorLook.ts";
@@ -49,24 +50,39 @@ function paint() {
     inherit: true,
     rules: [
       { token: "", foreground: plain("ink") },
-      { token: "comment", foreground: plain("quiet"), fontStyle: "italic" },
-      { token: "keyword", foreground: plain("violet") },
-      { token: "string", foreground: plain("added-ink") },
-      { token: "number", foreground: plain("ask") },
-      { token: "regexp", foreground: plain("teal") },
-      { token: "type", foreground: plain("accent") },
-      { token: "tag", foreground: plain("teal") },
-      { token: "attribute.name", foreground: plain("ask") },
-      { token: "attribute.value", foreground: plain("added-ink") },
+      { token: "comment", foreground: plain("code-note"), fontStyle: "italic" },
+      { token: "keyword", foreground: plain("code-word") },
+      { token: "string", foreground: plain("code-text") },
+      { token: "number", foreground: plain("code-number") },
+      { token: "regexp", foreground: plain("code-tag") },
+      { token: "type", foreground: plain("code-type") },
+      { token: "tag", foreground: plain("code-tag") },
+      { token: "attribute.name", foreground: plain("code-name") },
+      { token: "attribute.value", foreground: plain("code-text") },
       { token: "delimiter", foreground: plain("quiet") },
-      { token: "string.key.json", foreground: plain("accent") },
-      { token: "string.value.json", foreground: plain("added-ink") },
-      { token: "variable", foreground: plain("ink") },
+      { token: "string.key.json", foreground: plain("code-name") },
+      { token: "string.value.json", foreground: plain("code-text") },
+      { token: "variable", foreground: plain("code-name") },
+      { token: "annotation", foreground: plain("code-function") },
       // The editor has colours of its own for these.
-      { token: "string.sql", foreground: plain("added-ink") },
-      { token: "predefined.sql", foreground: plain("accent") },
+      { token: "string.sql", foreground: plain("code-text") },
+      { token: "predefined.sql", foreground: plain("code-function") },
       { token: "operator.sql", foreground: plain("quiet") },
       { token: "delimiter.parenthesis", foreground: plain("quiet") },
+      { token: "tag.python", foreground: plain("code-function") },
+      // Names, as the project's own tools or `guess.ts` tell them.
+      { token: "namespace", foreground: plain("code-type") },
+      { token: "class", foreground: plain("code-type") },
+      { token: "enum", foreground: plain("code-type") },
+      { token: "interface", foreground: plain("code-type") },
+      { token: "typeParameter", foreground: plain("code-type") },
+      { token: "parameter", foreground: plain("code-name") },
+      { token: "property", foreground: plain("code-name") },
+      { token: "enumMember", foreground: plain("code-fixed") },
+      { token: "constant", foreground: plain("code-fixed") },
+      { token: "function", foreground: plain("code-function") },
+      { token: "method", foreground: plain("code-function") },
+      { token: "decorator", foreground: plain("code-function") },
     ],
     colors: {
       "editor.background": c("page"),
@@ -180,6 +196,9 @@ export const LOOK: monaco.editor.IEditorOptions & monaco.editor.IGlobalEditorOpt
   overviewRulerBorder: false,
   hideCursorInOverviewRuler: true,
   fixedOverflowWidgets: true,
+  "semanticHighlighting.enabled": true,
+  suggest: { showStatusBar: true, preview: false, localityBonus: true },
+  lightbulb: { enabled: monaco.editor.ShowLightbulbIconMode.OnCode },
   stickyScroll: { enabled: false },
   guides: { bracketPairs: "active", bracketPairsHorizontal: false, indentation: true },
   occurrencesHighlight: "singleFile",
@@ -240,6 +259,11 @@ export class ModelBuffer implements Buffer {
     const at = (n: number) => this.model.getPositionAt(n);
     this.model.pushStackElement();
     this.model.pushEditOperations([], [{ range: monaco.Range.fromPositions(at(start), at(old.length - end)), text: now.slice(start, now.length - end) }], () => null);
+    this.model.pushStackElement();
+  }
+  change(changes: readonly TextChange[]): void {
+    this.model.pushStackElement();
+    this.model.pushEditOperations([], changes.map((c) => ({ range: new monaco.Range(...c.at), text: c.text, forceMoveMarkers: false })), () => null);
     this.model.pushStackElement();
   }
   /** It may still be on the screen until the next file is there, so nothing blinks. */

@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import type { Problem } from "../../../../shared/language.ts";
 import type { ThreadData } from "../../rpc/threadStore.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { diffText, type DiffOf, readDiff, toPart, type ChatView, type CodeList } from "../../logic/route.ts";
@@ -7,6 +8,7 @@ import { browserDrafts, type Draft } from "../../logic/drafts.ts";
 import { editorLook, setEditorLook, USUAL } from "../../logic/editorLook.ts";
 import { plainError } from "../../logic/errors.ts";
 import { inTreeOrder } from "../../logic/fileTree.ts";
+import { byFile, countOf, countText, marksOf } from "../../logic/language.ts";
 import { mention } from "../../logic/mention.ts";
 import { hasGit, type Place, placeText } from "../../logic/parts.ts";
 import { FileTree } from "../../logic/tree.ts";
@@ -21,6 +23,7 @@ import { later } from "../later.tsx";
 import { type Command, editorCommands, inTurn, lookCommands } from "./commands.ts";
 import { editorNow, loadEditor } from "./editor.ts";
 import { keyName, MAC, Pane, type PaneTools } from "./Panes.tsx";
+import { Problems } from "./Problems.tsx";
 import { QuickOpen } from "./QuickOpen.tsx";
 import { Commits, Row } from "./Commits.tsx";
 import { ChangeThis, savedFor, type Lines } from "./ChangeThis.tsx";
@@ -35,7 +38,7 @@ const TWO_FIT = 760;
 const SPLIT_FIT = 1000;
 /** The editor keeps at least this much beside the list. */
 const EDITOR_MIN = 380;
-const LISTS: Record<CodeList, { words: string; icon: IconName; keys?: string }> = { files: { words: "Files", icon: "file" }, search: { words: "Search", icon: "search", keys: keyName("⇧⌘F", "Ctrl+Shift+F") }, changes: { words: "Changes", icon: "branch", keys: keyName("⌃⇧G", "Ctrl+Shift+G") } };
+const LISTS: Record<CodeList, { words: string; icon: IconName; keys?: string }> = { files: { words: "Files", icon: "file" }, search: { words: "Search", icon: "search", keys: keyName("⇧⌘F", "Ctrl+Shift+F") }, changes: { words: "Changes", icon: "branch", keys: keyName("⌃⇧G", "Ctrl+Shift+G") }, problems: { words: "Problems", icon: "warning", keys: keyName("⇧⌘M", "Ctrl+Shift+M") } };
 const HIDDEN = "z7:code:list-hidden";
 /** What is said and good fits into the line at the bottom up to here; the rest gets a line of its own. */
 const SHORT = 90;
@@ -93,13 +96,28 @@ export function CodePage({ client, data, place, visible, show, folders, seeAll, 
   const [box, setBox] = useState<HTMLElement | null>(null);
   const width = useWidth(box);
   const wide = width >= TWO_FIT;
-  const [desk] = useState(() => new Desk({ client, threadId, drafts, channel: () => channelOf(threadId), storage: localStorage, ready: loadEditor, buffer: (path, text, onEdit) => new (editorNow().ModelBuffer)(threadId, path, text, onEdit) }));
+  const [desk] = useState(() => new Desk({ client, threadId, drafts, channel: () => channelOf(threadId), storage: localStorage, ready: loadEditor, tidy: (path) => editorNow().beforeSave(threadId, path), buffer: (path, text, onEdit) => new (editorNow().ModelBuffer)(threadId, path, text, onEdit) }));
   const { docs, groups, focus, unsaved } = useSyncExternalStore(desk.onChange, desk.getState);
+  const project = useAnswer(client, "problems.list", visible ? { threadId } : null, ["problems"]);
+  /** Of each file that was looked at, what is wrong in it right now. */
+  const [live, setLive] = useState<ReadonlyMap<string, readonly Problem[]>>(new Map());
+  const found = useCallback((path: string, list: readonly Problem[]) => setLive((old) => (old.get(path) === list || (list.length === 0 && old.get(path)?.length === 0) ? old : new Map(old).set(path, list))), []);
+  const tabsOpen = groups.flatMap((g) => g.tabs).join("\n");
+  useEffect(() => {
+    const here = new Set(tabsOpen.split("\n"));
+    setLive((old) => ([...old.keys()].every((p) => here.has(p)) ? old : new Map([...old].filter(([p]) => here.has(p)))));
+    // A closed file is in the server's list as it was last.
+    project.refresh();
+  }, [tabsOpen]);
+  const problems = useMemo(() => byFile(project.data?.problems ?? [], live), [project.data, live]);
+  const wrong = useMemo(() => marksOf(problems), [problems]);
+  const wrongAll = useMemo(() => countOf([...problems.values()].flat()), [problems]);
   /** What stands in the box for opening files and for commands; null = it is closed. */
   const [finding, setFinding] = useState<string | null>(null);
   const [said, setSaid] = useState<{ words: string; bad: boolean } | null>(null);
   const changes = useAnswer(client, "changes.get", { threadId }, ["files"]);
   const kinds = useMemo(() => new Map((changes.data?.files ?? []).map((f) => [f.path, f.kind])), [changes.data]);
+  const sayStable = useCallback((words: string, bad = false) => setSaid({ words, bad }), []);
   const git = useAnswer(client, "code.state", { threadId }, ["files"]);
   const work = useMemo(() => new Map((git.data?.files ?? []).map((f) => [f.path, f])), [git.data]);
   const { open: file, at: line } = place;
@@ -254,13 +272,15 @@ export function CodePage({ client, data, place, visible, show, folders, seeAll, 
       { id: "files", text: "Show the files", run: () => list("files") },
       starts[1]!,
       { id: "changes", text: "Show the changes", keys: LISTS.changes.keys, run: () => list("changes") },
+      { id: "problems", text: "Show the problems", keys: LISTS.problems.keys, run: () => list("problems") },
+      { id: "problems.check", text: "Check the whole project for problems", run: () => (list("problems"), void client.request("problems.check", { threadId }).catch((err: unknown) => setSaid({ words: plainError(err), bad: true }))) },
       { id: "changes.all", text: "See all changes on one page", run: seeAll },
       ...(wide ? [{ id: "list", text: isHidden ? "Show the list" : "Hide the list", keys: keyName("⌘B", "Ctrl+B"), run: () => hide(!isHidden) }] : []),
       ...(canSplit ? [{ id: "split", text: groups.length > 1 ? "Go to the other side" : "Two files side by side", keys: keyName("⌘\\", "Ctrl+\\"), run: () => desk.split() }] : []),
       ...lookCommands(!wide),
     ];
   };
-  const tools: PaneTools = { client, ask: askAbout, change: (path, lines) => setChanging({ path, lines }), compare, reveal, editors: editors.current, closers: closers.current, status, starts };
+  const tools: PaneTools = { client, problems: wrong, found, say: sayStable, showProblems: () => list("problems"), ask: askAbout, change: (path, lines) => setChanging({ path, lines }), compare, reveal, editors: editors.current, closers: closers.current, status, starts };
   /** After a dialog gave the keyboard back to where it was. */
   const focusSoon = () => requestAnimationFrame(() => editors.current.get(desk.getState().focus)?.focus());
   /** The files as they were in turn when Ctrl went down, and which one is on the screen. */
@@ -291,6 +311,7 @@ export function CodePage({ client, data, place, visible, show, folders, seeAll, 
     if (key === "p") return () => setFinding(e.shiftKey ? ">" : "");
     if (key === "s") return () => saveKeys(e.shiftKey);
     if (key === "f" && e.shiftKey) return search;
+    if (key === "m" && e.shiftKey) return () => list("problems");
     if (key === "g" && e.shiftKey && e.ctrlKey) return () => list("changes");
     if (inText && (key === "=" || key === "+")) return () => setEditorLook({ size: editorLook().size + 1 });
     if (e.shiftKey) return null;
@@ -333,7 +354,7 @@ export function CodePage({ client, data, place, visible, show, folders, seeAll, 
       </div>
     );
   const shown = canSplit ? groups.map((g, i) => [g, i] as const) : [[groups[focus]!, focus] as const];
-  const say = (words: string, bad = false) => setSaid({ words, bad });
+  const say = sayStable;
   const count = (git.data?.files.length ?? 0) + (git.data?.more ?? 0);
   const inStatus = said !== null && !said.bad && wide && said.words.length <= SHORT;
   const isOpen = wide ? !isHidden : file === null && diff === null;
@@ -346,8 +367,9 @@ export function CodePage({ client, data, place, visible, show, folders, seeAll, 
               const { words, icon, keys } = LISTS[id];
               const on = isOpen && place.list === id;
               return (
-                <button key={id} type="button" aria-label={id === "changes" && count > 0 ? `${words}, ${count} not committed` : words} title={keys ? `${words} (${keys})` : words} aria-current={on ? "page" : undefined} onClick={() => (on && wide ? hide(true) : id === "search" ? search() : list(id))} className={`relative inline-flex size-8 shrink-0 items-center justify-center rounded-md pointer-coarse:size-10 ${on ? "bg-picked text-ink" : "text-quiet hover:bg-hover hover:text-ink"}`}>
+                <button key={id} type="button" aria-label={id === "changes" && count > 0 ? `${words}, ${count} not committed` : id === "problems" ? `${words}, ${countText(wrongAll)}` : words} title={keys ? `${words} (${keys})` : words} aria-current={on ? "page" : undefined} onClick={() => (on && wide ? hide(true) : id === "search" ? search() : list(id))} className={`relative inline-flex size-8 shrink-0 items-center justify-center rounded-md pointer-coarse:size-10 ${on ? "bg-picked text-ink" : "text-quiet hover:bg-hover hover:text-ink"}`}>
                   <Icon name={icon} size={18} />
+                  {id === "problems" && wrongAll.errors + wrongAll.warnings > 0 && <span className={`absolute -right-0.5 -bottom-0.5 min-w-4 rounded-full px-1 text-center text-[10px] leading-4 font-medium tabular-nums ${wrongAll.errors > 0 ? "bg-bad text-on-bad" : "bg-ask text-page"}`}>{wrongAll.errors + wrongAll.warnings > 99 ? "99+" : wrongAll.errors || wrongAll.warnings}</span>}
                   {id === "changes" && count > 0 && <span className="absolute -right-0.5 -bottom-0.5 min-w-4 rounded-full bg-main px-1 text-center text-[10px] leading-4 font-medium text-on-main tabular-nums">{count > 99 ? "99+" : count}</span>}
                 </button>
               );
@@ -366,6 +388,7 @@ export function CodePage({ client, data, place, visible, show, folders, seeAll, 
               tree={tree}
               git={work}
               kinds={kinds}
+              problems={wrong}
               unsaved={unsaved}
               file={active}
               locked={locked}
@@ -384,6 +407,7 @@ export function CodePage({ client, data, place, visible, show, folders, seeAll, 
           <div className={`${place.list === "search" ? "flex" : "hidden"} min-h-0 flex-1 flex-col`}>
             <Search client={client} threadId={threadId} desk={desk} unsaved={unsaved} locked={locked} visible={visible && isOpen && place.list === "search"} ask={ask} open={(path, line, mark) => open(path, line, true, mark)} say={say} />
           </div>
+          {place.list === "problems" && <Problems client={client} threadId={threadId} files={problems} project={project.data ?? undefined} refresh={project.refresh} open={(path, line, mark) => open(path, line, true, mark)} toChat={locked ? null : addToChat} say={say} />}
           {place.list === "changes" && unknown}
           {place.list === "changes" && changes.data?.state === "plain" && <NoFolder state="plain" />}
           {place.list === "changes" && changes.data && changes.data.state !== "plain" && (

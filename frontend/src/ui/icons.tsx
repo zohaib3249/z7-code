@@ -83,6 +83,8 @@ const SHAPES = {
     </>
   ),
   alert: <path d="M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 5v3.5M8 11h.01" />,
+  warning: <path d="M8 2.8 14 13H2zM8 6.6v3M8 11.4h.01" />,
+  failed: <path d="M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM6.2 6.2l3.6 3.6M9.8 6.2 6.2 9.8" />,
   clock: <path d="M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 5v3.2l2 1.3" />,
   stop: <rect x="4.5" y="4.5" width="7" height="7" rx="1" fill="currentColor" />,
   pause: <path d="M6 4.5v7M10 4.5v7" strokeWidth="2" />,

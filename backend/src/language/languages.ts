@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import type { CallHelp, CodeSpot, FileChanges, FileHelp, Fix, LanguageMethods, ProjectProblems, Span, Suggestion } from "../../../shared/language.ts";
+import type { CallHelp, CodeSpot, FileChanges, FileHelp, Fix, LanguageMethods, Problem, ProjectProblems, Span, Suggestion } from "../../../shared/language.ts";
 import { AppError } from "../lib/errors.ts";
 import { realPath } from "../lib/realPath.ts";
 import { isSecretPath } from "../tools/guards.ts";
@@ -13,9 +13,10 @@ import { indentOf, settingsFrom } from "./editorConfig.ts";
 import { fenceProblem, startFenced, type Where } from "./fenced.ts";
 import { type LintMessage, Runner } from "./linter.ts";
 import { type CodeAction, LanguageServer, type LspDiagnostic, type LspRange, type WorkspaceEdit, changesOf, rangeOf, spanOf } from "./lsp.ts";
-import { Pyright } from "./pyright.ts";
+import { type Helpers, helpersIn } from "./helpers.ts";
+import { type Ox, oxFix, oxText } from "./oxlint.ts";
 import { ruffFix, ruffFormat, type RuffFound, ruffProblem, ruffText, spotSpan } from "./ruff.ts";
-import { adapter, formatFolder, isNative, isPython, languageOf, lintFolder, pythonTools, RELOADS, typeScriptFor } from "./tools.ts";
+import { adapter, formatFolder, isNative, isPython, languageOf, lintFolder, oxlintFor, pythonTools, RELOADS, typeScriptFor } from "./tools.ts";
 
 type Result<M extends keyof LanguageMethods> = LanguageMethods[M]["result"];
 type At = { line: number; column: number };
@@ -44,6 +45,7 @@ interface World {
   /** By file, for the quick fixes: what the code rules said, and about which text. */
   lint: Map<string, { text: string; messages: LintMessage[] }>;
   ruff: Map<string, { text: string; found: RuffFound[] }>;
+  ox: Map<string, { text: string; found: Problem[] }>;
 }
 
 export interface LanguagesDeps {
@@ -54,13 +56,13 @@ export interface LanguagesDeps {
   pythons: Pick<Pythons, "pick">;
   dataDir: string;
   tell(): void;
-  pyright?: Pyright;
+  helpers?: Helpers;
 }
 
 /** What makes the editor know the project: names, imports, problems, fixes. Each folder is checked by its own tools. */
 export class Languages {
   private readonly deps: LanguagesDeps;
-  private readonly pyright: Pyright;
+  private readonly helpers: Helpers;
   private readonly servers = new Map<string, Entry>();
   private readonly worlds = new Map<string, World>();
   private readonly fixes = new Map<string, () => Promise<FileChanges>>();
@@ -72,7 +74,7 @@ export class Languages {
 
   constructor(deps: LanguagesDeps) {
     this.deps = deps;
-    this.pyright = deps.pyright ?? new Pyright(deps.dataDir);
+    this.helpers = deps.helpers ?? helpersIn(deps.dataDir);
     this.watch = new FolderWatch((_, names) => {
       for (const [root, which] of names) this.moved(root, which);
     });
@@ -95,16 +97,17 @@ export class Languages {
     if (stopped !== null) return { ...none, missing: stopped };
     const entry = await this.entry(root, path);
     entry?.server.text(path, languageOf(path)!, text);
-    const python = isPython(path) ? pythonTools(this.deps.pythons, root, dirname(join(root, path))) : null;
-    const lints = python ? python.ruff !== null : lintFolder(root, path) !== null;
+    const python = isPython(path);
+    const ruff = isPython(path) ? this.ruffFor(root, path) : null;
+    const rules = ruff !== null ? "Ruff" : python ? null : lintFolder(root, path) !== null ? "ESLint" : this.oxFor(root, path) !== null ? "Oxlint" : null;
     const prettier = python ? null : formatFolder(root, path);
     return {
       ...none,
-      by: [...(entry ? [entry.name] : []), ...(lints ? [python ? "Ruff" : "ESLint"] : [])],
+      by: [...(entry ? [entry.name] : []), ...(rules === null ? [] : [rules])],
       knows: entry !== null,
-      rules: lints,
-      missing: entry || languageOf(path) === null ? null : python ? (this.pyright.isComing() ? "The helper for Python is being fetched. That happens once." : "The helper for Python could not be fetched. Check the internet connection, then open the file again.") : "TypeScript is not installed in this project, so only this file by itself is checked. Install the project's packages to get all of it.",
-      formatter: python ? (python.ruff ? "Ruff" : null) : prettier ? "Prettier" : (entry?.server.canDo("documentFormattingProvider") ?? false) ? "TypeScript" : null,
+      rules: rules !== null,
+      missing: entry || languageOf(path) === null ? null : python ? (this.helpers.pyright.isComing() ? "The helper for Python is being fetched. That happens once." : "The helper for Python could not be fetched. Check the internet connection, then open the file again.") : "TypeScript is not installed in this project, so only this file by itself is checked. Install the project's packages to get all of it.",
+      formatter: python ? (ruff ? "Ruff" : null) : prettier ? "Prettier" : (entry?.server.canDo("documentFormattingProvider") ?? false) ? "TypeScript" : null,
     };
   }
 
@@ -115,11 +118,24 @@ export class Languages {
   async problems(threadId: string, path: string, of: "names" | "rules"): Promise<Result<"language.problems">> {
     const root = this.root(threadId);
     if (isSecretPath(path) || fenceProblem() !== null) return { problems: [], failed: null };
-    if (of === "rules") return this.rules(root, path);
+    if (of === "rules") {
+      const said = await this.rules(root, path);
+      if (said.failed === null) this.renew(root, path, said.problems, ["ESLint", "Ruff", "Oxlint"]);
+      return said;
+    }
     const entry = await this.ready(root, path);
     if (!entry) return { problems: [], failed: null };
-    const found = await entry.server.problems(path);
-    return { problems: found.map((d) => problemOf(path, d, entry.python ? "Python" : "TypeScript")), failed: null };
+    const problems = (await entry.server.problems(path)).map((d) => problemOf(path, d, entry.python ? "Python" : "TypeScript"));
+    this.renew(root, path, problems, ["TypeScript", "Python"]);
+    return { problems, failed: null };
+  }
+
+  /** What was put right in the editor also goes from the list of the whole project. */
+  private renew(root: string, path: string, now: readonly Problem[], from: readonly string[]): void {
+    const known = this.checks.get(root);
+    if (known?.view.state !== "done") return;
+    const rest = known.view.problems.filter((p) => p.path !== path || !from.includes(p.from));
+    known.view = { ...known.view, problems: [...rest, ...now.filter((p) => p.level !== "hint")] };
   }
 
   private async rules(root: string, path: string): Promise<Result<"language.problems">> {
@@ -128,13 +144,19 @@ export class Languages {
     if (text === null) return { problems: [], failed: null };
     try {
       if (isPython(path)) {
-        const { ruff } = pythonTools(this.deps.pythons, root, dirname(join(root, path)));
+        const ruff = this.ruffFor(root, path);
         if (ruff === null) return { problems: [], failed: null };
         const found = await ruffText(this.where(root), ruff, path, text);
         world.ruff.set(path, { text, found });
         return { problems: found.map((f) => ruffProblem(root, f)), failed: null };
       }
       const folder = lintFolder(root, path);
+      const ox = folder === null ? this.oxFor(root, path) : null;
+      if (ox !== null) {
+        const found = (await oxText(this.where(root), ox, path, text)).filter((p) => p.rule !== null || !typeScriptFor(root, path));
+        world.ox.set(path, { text, found });
+        return { problems: found, failed: null };
+      }
       if (folder === null) return { problems: [], failed: null };
       const { messages, links } = await world.runner.ask({ do: "lint", folder, path: join(root, path), text });
       world.lint.set(path, { text, messages });
@@ -247,6 +269,8 @@ export class Languages {
         if (m.ruleId !== null) offer(`Allow this once: ${m.ruleId}`, "quickfix", false, () => Promise.resolve([{ path, changes: [allowOnce(text, m.line ?? 1, m.ruleId!, /x$/.test(path))] }]));
       }
     }
+    const ox = world.ox.get(path);
+    if (ox?.text === text) for (const p of ox.found) if (p.rule !== null && touches(p.at, at)) offer(`Allow this once: ${p.rule}`, "quickfix", false, () => Promise.resolve([{ path, changes: [allowOnce(text, p.at[0], p.rule!, /x$/.test(path))] }]));
     const ruff = world.ruff.get(path);
     if (ruff?.text === text) {
       for (const f of ruff.found) {
@@ -274,9 +298,9 @@ export class Languages {
     const where = this.where(root);
     try {
       if (isPython(path)) {
-        const { ruff } = pythonTools(this.deps.pythons, root, dirname(join(root, path)));
+        const ruff = this.ruffFor(root, path);
         if (what === "missing") return { files: [] };
-        if (ruff === null) throw new AppError("conflict", "This project has no Ruff, which would do this for Python. Add it to the project's packages, then try again.");
+        if (ruff === null) throw new AppError("conflict", this.helpers.ruff.isComing() ? "The helper that does this for Python is still being fetched. Try again in a moment." : "The helper that does this for Python could not be fetched. Check the internet connection, then try again.");
         return as(await (what === "format" ? ruffFormat(where, ruff, path, text) : ruffFix(where, ruff, path, text, what === "imports" ? "I,F401" : undefined)));
       }
       if (what === "format") {
@@ -290,6 +314,8 @@ export class Languages {
       }
       if (what === "all") {
         const folder = lintFolder(root, path);
+        const ox = folder === null ? this.oxFor(root, path) : null;
+        if (ox !== null) return as(await oxFix(where, ox, path, text));
         return folder === null ? { files: [] } : as((await this.world(root).runner.ask({ do: "lintFix", folder, path: join(root, path), text })).text);
       }
       const entry = await this.ready(root, path);
@@ -335,10 +361,10 @@ export class Languages {
     this.checks.set(root, now);
     this.deps.tell();
     void this.whole(root, null, stop.signal)
-      .then((done) => (now.view = { state: "done", at: new Date().toISOString(), ...done }))
+      .then((done) => (now.view = { state: "done", at: new Date().toISOString(), old: false, ...done }))
       .catch((err: unknown) => {
         console.error("the project could not be checked", err);
-        now.view = { ...now.view, state: "done", at: new Date().toISOString(), problems: [], more: 0, checkers: [{ name: "The check", folder: "", state: "failed", why: plainWhy(err) }] };
+        now.view = { ...now.view, state: "done", at: new Date().toISOString(), old: false, problems: [], more: 0, checkers: [{ name: "The check", folder: "", state: "failed", why: plainWhy(err) }] };
       })
       .finally(() => {
         now.stop = null;
@@ -349,7 +375,7 @@ export class Languages {
   /** `files` = only what these reach; null = all. */
   async whole(root: string, files: readonly string[] | null, signal: AbortSignal): Promise<Checked> {
     const real = realPath(root);
-    return checkProject({ where: this.where(real), files, pythons: this.deps.pythons, pyright: this.pyright.here(), signal });
+    return checkProject({ where: this.where(real), files, pythons: this.deps.pythons, helpers: this.helpers, signal });
   }
 
   /** The folder is taken away: nothing of ours stays open in it. */
@@ -384,7 +410,7 @@ export class Languages {
 
   private world(root: string): World {
     let w = this.worlds.get(root);
-    if (!w) this.worlds.set(root, (w = { docs: new Map(), runner: new Runner(() => this.where(root)), used: 0, lint: new Map(), ruff: new Map() }));
+    if (!w) this.worlds.set(root, (w = { docs: new Map(), runner: new Runner(() => this.where(root)), used: 0, lint: new Map(), ruff: new Map(), ox: new Map() }));
     w.used = Date.now();
     this.watch.look(root);
     return w;
@@ -432,15 +458,15 @@ export class Languages {
     let helper: string | null = null;
     if (python) {
       // The page is told when it has come, and asks again.
-      const coming = this.pyright.here() === null;
-      if (coming) void this.pyright.get().then((got) => got !== null && this.deps.tell());
-      helper = this.pyright.here();
+      const coming = this.helpers.pyright.here() === null;
+      if (coming) void this.helpers.pyright.get().then((got) => got !== null && this.deps.tell());
+      helper = this.helpers.pyright.here();
       if (helper === null) return null;
     }
     const where = this.where(root);
     const node = process.execPath;
     const server = python
-      ? new LanguageServer({ root, child: startFenced(where, node, [join(helper!, "langserver.index.js"), "--stdio"]), settings: (section) => this.pythonSettings(root, section) })
+      ? new LanguageServer({ root, child: startFenced(where, node, [helper!, "--stdio"]), settings: (section) => this.pythonSettings(root, section) })
       : new LanguageServer({ root, child: isNative(ts!) ? startFenced(where, node, [join(ts!.folder, "bin/tsc"), "--lsp", "--stdio"]) : startFenced(where, node, [adapter(), "--stdio"]), settings: scriptSettings, options: { disableAutomaticTypingAcquisition: true, tsserver: { path: join(ts!.folder, "lib/tsserver.js") }, preferences: { includeCompletionsForModuleExports: true, includeCompletionsForImportStatements: true, includeCompletionsWithInsertText: true, includeCompletionsWithSnippetText: true, includePackageJsonAutoImports: "auto", allowIncompleteCompletions: true, providePrefixAndSuffixTextForRename: false } } });
     const entry: Entry = { key, root, python, name: python ? "Python" : `TypeScript ${ts!.version}`, server, used: Date.now() };
     this.servers.set(key, entry);
@@ -457,6 +483,21 @@ export class Languages {
       this.end(entry);
       return null;
     }
+  }
+
+  /** The project's own; else the app's, which is fetched now if it is not there yet. */
+  private ruffFor = (root: string, path: string): string | null => pythonTools(this.deps.pythons, root, dirname(join(root, path))).ruff ?? this.fetched("ruff");
+  private oxFor(root: string, path: string): Ox | null {
+    const ox = oxlintFor(root, path);
+    const program = ox && (ox.own ?? this.fetched("oxlint"));
+    return program ? { program, config: ox.config } : null;
+  }
+  private fetched(which: "ruff" | "oxlint"): string | null {
+    const helper = this.helpers[which];
+    const here = helper.here();
+    // The page is told when it has come, and asks again.
+    if (here === null && !helper.isComing()) void helper.get().then((got) => got !== null && this.deps.tell());
+    return here;
   }
 
   private pythonSettings(root: string, section: string): unknown {
@@ -476,6 +517,7 @@ export class Languages {
     w?.docs.delete(path);
     w?.lint.delete(path);
     w?.ruff.delete(path);
+    w?.ox.delete(path);
     for (const e of this.servers.values()) if (e.root === root) e.server.close(path);
   }
 
@@ -485,6 +527,8 @@ export class Languages {
       this.worlds.get(root)?.runner.stop();
       if (names === null || [...names].some((n) => /lock|requirements|pyproject/.test(n))) for (const e of own) this.end(e);
     }
+    const check = this.checks.get(root);
+    if (check && (names === null || [...names].some((n) => languageOf(n) !== null))) check.view = { ...check.view, old: true };
     if (names !== null) {
       const files = [...names].map((path) => {
         const at = statSync(join(root, path), { throwIfNoEntry: false });
@@ -508,7 +552,7 @@ const scriptSettings = (section: string): unknown => {
   return section === "typescript" || section === "javascript" || section === "js/ts" ? { preferences } : section.endsWith(".preferences") ? preferences : null;
 };
 
-const NEVER: ProjectProblems = { state: "never", at: null, problems: [], more: 0, checkers: [] };
+const NEVER: ProjectProblems = { state: "never", at: null, old: false, problems: [], more: 0, checkers: [] };
 
 function editorSettings(root: string, path: string): Record<string, string> {
   const files: { text: string; path: string }[] = [];

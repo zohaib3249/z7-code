@@ -382,7 +382,9 @@ chat / No, Stop.
 Two big tabs on top of every chat page: **Agent** (everything built so far) and **Code** (a whole page editor on the same
 separate copy). Switching keeps both as they are: running answer, scroll place, open files, unsaved text. In the address, so
 a reload returns to it. `Cmd+Shift+E` or a button jumps between them; a path in the chat opens there at its line.
-Built with Monaco (the editor inside VS Code, MIT) in our own look; no whole VS Code server.
+Built with Monaco (the editor inside VS Code, MIT) in our own look; no whole VS Code server. Names, imports, problems and fixes come from the project's own TypeScript,
+ESLint, Prettier, Ruff and Python types (`backend/src/language/`), which run without the internet and can't change a file. Pyright,
+Ruff and Oxlint are fetched when first needed, pinned by checksum, and only stand in where the project has none.
 - **Around it:** a narrow row of signs picks the list on the left (files, search, changes with their number) and holds how the editor
   looks. The list's width can be dragged and is kept, Cmd+B hides it. One status line at the bottom: branch, changed, to push, problems, line,
   indent, line ends, language, size; what can be changed there is a button.

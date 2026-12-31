@@ -15,7 +15,7 @@ export const LINT_CONFIG = /^(eslint\.config\.[cm]?[jt]s|\.eslintrc(\.(js|cjs|js
 const LINT_NAMES = [...["js", "mjs", "cjs", "ts", "mts", "cts"].map((e) => `eslint.config.${e}`), ".eslintrc", ...["js", "cjs", "json", "yml", "yaml"].map((e) => `.eslintrc.${e}`)];
 const FORMAT_NAMES = [".prettierrc", ...["json", "json5", "yml", "yaml", "toml", "js", "mjs", "cjs", "ts", "mts", "cts"].map((e) => `.prettierrc.${e}`), ...["js", "mjs", "cjs", "ts", "mts", "cts"].map((e) => `prettier.config.${e}`)];
 /** When one of these changes, what was loaded is old. */
-export const RELOADS = /(^|\/)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|pyproject\.toml|uv\.lock|requirements[^/]*\.txt|\.eslintignore|\.prettierignore|\.editorconfig|eslint\.config\.[cm]?[jt]s|\.eslintrc[^/]*|\.prettierrc[^/]*|prettier\.config\.[^/]+)$/;
+export const RELOADS = /(^|\/)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|pyproject\.toml|uv\.lock|requirements[^/]*\.txt|\.eslintignore|\.prettierignore|\.editorconfig|eslint\.config\.[cm]?[jt]s|\.eslintrc[^/]*|\.?oxlint[^/]+|\.prettierrc[^/]*|prettier\.config\.[^/]+)$/;
 
 export const languageOf = (path: string): string | null => SCRIPTS[extname(path).toLowerCase()] ?? (PYTHON.has(extname(path).toLowerCase()) ? "python" : null);
 export const isPython = (path: string): boolean => PYTHON.has(extname(path).toLowerCase());
@@ -48,6 +48,15 @@ export function lintFolder(root: string, path: string): string | null {
   if (!LINTED.test(path)) return null;
   for (const at of upTo(root, dirname(join(root, path)))) if (LINT_NAMES.some((n) => existsSync(join(at, n))) || /"eslintConfig"\s*:/.test(readSmall(join(at, "package.json")))) return has(at, "eslint") ? at : null;
   return null;
+}
+const OX_NAMES = [".oxlintrc.json", ".oxlintrc.jsonc", "oxlint.config.ts"];
+/** For files no ESLint looks at: the project's own Oxlint and its rules, where it has some. Null = something else is meant to look. */
+export function oxlintFor(root: string, path: string): { own: string | null; config: string | null } | null {
+  if (!LINTED.test(path) || /\.min\.js$/.test(path) || lintFolder(root, path) !== null) return null;
+  const folders = [...upTo(root, dirname(join(root, path)))];
+  if (folders.some((at) => ["biome.json", "biome.jsonc"].some((n) => existsSync(join(at, n))))) return null;
+  const first = (names: string[]) => folders.flatMap((at) => names.map((n) => join(at, n))).find((f) => existsSync(f)) ?? null;
+  return { own: first(["node_modules/oxlint/bin/oxlint"]), config: first(OX_NAMES) };
 }
 /** Where the project's own Prettier is found from; null = it does not use it. */
 export function formatFolder(root: string, path: string): string | null {

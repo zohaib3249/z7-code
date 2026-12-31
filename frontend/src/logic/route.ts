@@ -93,7 +93,7 @@ export type SideTab = (typeof SIDE_TABS)[number];
 const FIRST_TAB: Record<ChatMode, SideTab> = { auto: "changes", brainstorm: "decisions", plan: "plan", investigate: "agents", debug: "changes" };
 /** `steps` = the chat works by itself. */
 export const firstTab = (mode: ChatMode | null, steps = false): SideTab => (steps && mode === "auto" ? "steps" : FIRST_TAB[mode ?? "auto"]);
-export const CODE_LISTS = ["files", "search", "changes"] as const;
+export const CODE_LISTS = ["files", "search", "changes", "problems"] as const;
 export type CodeList = (typeof CODE_LISTS)[number];
 export interface ChatView {
   /** The two big tabs. What is open in one stays in the address while the other is looked at. */

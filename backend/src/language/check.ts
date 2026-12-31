@@ -7,9 +7,11 @@ import { filesOfAll } from "../workspace/files.ts";
 import type { Pythons } from "../workspace/pythons.ts";
 import { lintProblem, plainWhy } from "./answers.ts";
 import { runFenced, type Where } from "./fenced.ts";
+import type { Helpers } from "./helpers.ts";
 import { Runner } from "./linter.ts";
+import { oxFiles } from "./oxlint.ts";
 import { ruffFiles, ruffProblem } from "./ruff.ts";
-import { isPython, LINT_CONFIG, lintFolder, pythonTools, typeScriptFor } from "./tools.ts";
+import { isPython, LINT_CONFIG, lintFolder, oxlintFor, pythonTools, typeScriptFor } from "./tools.ts";
 
 const MOST = 2000;
 const MOST_FOLDERS = 15;
@@ -31,10 +33,10 @@ interface Job {
  * The project's own checks, over all of it: TypeScript for each project file, ESLint for each folder with rules, Ruff,
  * and the types of Python where the repo asks for that. With `files` only what has to do with these.
  */
-export async function checkProject({ where, files, pythons, pyright, signal }: { where: Where; files: readonly string[] | null; pythons: Pick<Pythons, "pick">; pyright: string | null; signal: AbortSignal }): Promise<Checked> {
+export async function checkProject({ where, files, pythons, helpers, signal }: { where: Where; files: readonly string[] | null; pythons: Pick<Pythons, "pick">; helpers: Helpers; signal: AbortSignal }): Promise<Checked> {
   const { root } = where;
   const all = await filesOfAll(root);
-  const jobs = [...typeJobs(where, all, files, signal), ...ruleJobs(where, all, files), ...pythonJobs(where, all, files, pythons, pyright, signal)];
+  const jobs = [...typeJobs(where, all, files, signal), ...ruleJobs(where, all, files), ...(await oxJobs(where, files ?? all, helpers, signal)), ...(await pythonJobs(where, all, files, pythons, helpers, signal))];
   const problems: Problem[] = [];
   const checkers: CheckerState[] = [];
   const next = async (): Promise<void> => {
@@ -148,7 +150,28 @@ function ruleJobs(where: Where, all: readonly string[], files: readonly string[]
   }));
 }
 
-function pythonJobs(where: Where, all: readonly string[], files: readonly string[] | null, pythons: Pick<Pythons, "pick">, helper: string | null, signal: AbortSignal): Job[] {
+/** Files without an ESLint: the project's own Oxlint, or the app's. */
+async function oxJobs(where: Where, files: readonly string[], helpers: Helpers, signal: AbortSignal): Promise<Job[]> {
+  const { root } = where;
+  const byFolder = new Map<string, ReturnType<typeof oxlintFor>>();
+  const groups = new Map<string, { ox: { own: string | null; config: string | null }; files: string[] }>();
+  for (const f of files) {
+    if (!/\.([cm]?[jt]sx?|vue|svelte|astro)$/.test(f) || /\.min\.js$/.test(f) || !existsSync(join(root, f))) continue;
+    if (!byFolder.has(dirname(f))) byFolder.set(dirname(f), oxlintFor(root, f));
+    const ox = byFolder.get(dirname(f));
+    if (!ox) continue;
+    const key = JSON.stringify(ox);
+    if (!groups.has(key)) groups.set(key, { ox, files: [] });
+    groups.get(key)!.files.push(f);
+  }
+  const ours = [...groups.values()].some((g) => g.ox.own === null) ? await helpers.oxlint.get() : null;
+  return [...groups.values()].slice(0, MOST_FOLDERS).flatMap(({ ox, files: some }) => {
+    const program = ox.own ?? ours;
+    return program === null ? [] : [{ name: "Oxlint", folder: ox.config === null ? "" : folderName(root, dirname(ox.config)), run: () => oxFiles(where, { program, config: ox.config }, some, signal) }];
+  });
+}
+
+async function pythonJobs(where: Where, all: readonly string[], files: readonly string[] | null, pythons: Pick<Pythons, "pick">, helpers: Helpers, signal: AbortSignal): Promise<Job[]> {
   const { root } = where;
   const meant = (files ?? all).filter((f) => isPython(f) && existsSync(join(root, f)));
   if (meant.length === 0) return [];
@@ -159,11 +182,13 @@ function pythonJobs(where: Where, all: readonly string[], files: readonly string
   for (const folder of [...folders].slice(0, MOST_FOLDERS)) {
     const inner = meant.map((f) => join(root, f)).filter((f) => f.startsWith(`${folder}/`) && ![...folders].some((o) => o.length > folder.length && o.startsWith(`${folder}/`) && f.startsWith(`${o}/`)));
     if (inner.length === 0) continue;
-    const { ruff, strict, home } = pythonTools(pythons, root, folder);
+    const { ruff: ownRuff, strict, home } = pythonTools(pythons, root, folder);
+    const ruff = ownRuff ?? (await helpers.ruff.get());
     if (ruff) jobs.push({ name: "Ruff", folder: folderName(root, folder), run: async () => (await ruffFiles(where, ruff, files ? inner : [folder], signal)).map((f) => ruffProblem(root, f)) });
     if (strict) {
       const own = home === null ? null : join(home, "bin/pyright");
-      const [command, first] = own && existsSync(own) ? [own, []] : helper ? [process.execPath, [join(helper, "index.js")]] : [null, []];
+      const helper = strict ? await helpers.pyright.get() : null;
+      const [command, first] = own && existsSync(own) ? [own, []] : helper ? [process.execPath, [join(dirname(helper), "index.js")]] : [null, []];
       if (command) jobs.push({ name: "Python types", folder: folderName(root, folder), run: () => pythonTypes(where, command, [...first, "--outputjson", ...(home ? ["--pythonpath", join(home, "bin/python")] : []), ...(files ? inner : ["-p", folder])], folder, signal) });
     }
   }

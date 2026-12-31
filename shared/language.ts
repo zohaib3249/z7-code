@@ -87,6 +87,8 @@ export interface CheckerState {
 export interface ProjectProblems {
   state: "never" | "running" | "done";
   at: string | null;
+  /** Files changed since then. */
+  old: boolean;
   problems: Problem[];
   /** So many more were found. */
   more: number;
@@ -104,14 +106,14 @@ export interface LanguageMethods {
   /** `names` = what doesn't fit together, `rules` = the code rules of the project. `failed` = why there is no answer, in plain words. */
   "language.problems": { params: InFile & { of: "names" | "rules" }; result: { problems: Problem[]; failed: string | null } };
   "language.suggest": { params: InFile & { line: number; column: number; sign: string | null }; result: { list: Suggestion[]; all: boolean } };
-  "language.more": { params: InFile & { id: string }; result: { more: string; doc: string; changes: TextChange[] } };
+  "language.more": { params: { id: string }; result: { more: string; doc: string; changes: TextChange[] } };
   "language.hover": { params: InFile & { line: number; column: number }; result: { text: string; at: Span | null } };
   "language.places": { params: InFile & { line: number; column: number; what: "definition" | "references" | "implementation" | "typeDefinition" }; result: { places: CodeSpot[] } };
   "language.rename": { params: InFile & { line: number; column: number; name: string }; result: { files: FileChanges } };
   "language.call": { params: InFile & { line: number; column: number }; result: { help: CallHelp | null } };
   "language.colours": { params: InFile; result: { data: number[] } };
   "language.fixes": { params: InFile & { at: Span }; result: { fixes: Fix[] } };
-  "language.fix": { params: InFile & { id: string }; result: { files: FileChanges } };
+  "language.fix": { params: { id: string }; result: { files: FileChanges } };
   /** For the whole file. `imports` = sort them and take the unused away; `missing` = add those that are not there; `all` = everything the checkers can put right. */
   "language.tidy": { params: InFile & { what: "format" | "imports" | "missing" | "all" }; result: { files: FileChanges } };
   "problems.list": { params: { threadId: string }; result: ProjectProblems };

@@ -2,6 +2,21 @@
 
 What is new in each version of Z7 Code, the newest first.
 
+## Not released yet
+
+### New
+
+- **Code finds what is wrong.** Errors and broken code rules are underlined while you type. The new Problems list shows them by file, for the open files or the whole project, and “Ask the chat to fix them” hands them to the agent. The project's own TypeScript, ESLint, Ruff and Python types decide.
+- **Linters for projects that have none.** Python gets Ruff, JavaScript and TypeScript get Oxlint. Each is fetched once, the first time you open such a file.
+- **Imports by themselves.** Suggestions come from the whole project and its packages and bring their import along. “Sort the imports” takes out the unused ones, and missing ones are added in one go.
+- **Quick fixes.** The light bulb (⌘. or Ctrl+.) offers what can put a problem right, or allows it once. Rename a name everywhere, go to where it is defined, see all places it is used.
+- **Tidy up.** ⇧⌥F formats a file the way the project wants it, with Prettier, Ruff or `.editorconfig`. In the look menu of Code you can have that, and the fixes of the code rules, done each time you save.
+- **Agents look at the same problems.** After changing code they check it and put right what they broke before they say they are done.
+
+### Better
+
+- **More colour in Code.** Files and folders have the pictures you know from VS Code, files with errors are red, and names, functions, types and tags in the code each have a colour.
+
 ## 0.6.0 (31 December 2026)
 
 ### New

@@ -1,7 +1,9 @@
+import type { FileChanges, TextChange } from "../../../shared/language.ts";
 import type { LineEnds, OpenedFile } from "../../../shared/protocol.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import type { Draft, Drafts } from "./drafts.ts";
 import { plainError } from "./errors.ts";
+import { applied } from "./language.ts";
 import { movedTo, nameOf } from "./tree.ts";
 
 /** The text of an open file, as the editor holds it. Lines end with "\n". */
@@ -9,6 +11,8 @@ export interface Buffer {
   get(): string;
   /** Changes only what is different, and can be undone. */
   set(text: string): void;
+  /** The same, piece by piece, so that the cursor stays where it is. */
+  change?(changes: readonly TextChange[]): void;
   close(): void;
 }
 
@@ -68,6 +72,8 @@ export interface DeskDeps {
   channel: () => Channel;
   storage: Pick<Storage, "getItem" | "setItem">;
   settleMs?: number;
+  /** Before the user saves: puts the text in order, if the user wants that. */
+  tidy?: (path: string) => Promise<void>;
 }
 
 const EMPTY: Group = { tabs: [], active: null, glance: null };
@@ -233,6 +239,8 @@ export class Desk {
     const { client, threadId } = this.deps;
     if (client.status !== "open") return this.patch(path, ends ? { error: "Z7 Code can't be reached, so the line ends are as before. Pick them again when it is back." } : { saving: "waiting" });
     this.patch(path, { saving: "now", error: null });
+    // Saving comes first: whatever goes wrong with the rest is no reason not to.
+    if (this.deps.tidy) await this.deps.tidy(path).catch((err: unknown) => console.error("not tidied up before saving", err));
     const text = buffer.get();
     const base = doc.gone ? null : (this.bases.get(path)?.version ?? null);
     try {
@@ -253,6 +261,32 @@ export class Desk {
 
   async saveAll(): Promise<void> {
     await Promise.all([...this.state.docs.values()].filter((d) => d.unsaved).map((d) => this.save(d.path)));
+  }
+
+  /**
+   * Changes in several files at once, from a rename or a fix. Open files change in the editor and are not saved yet; the
+   * others are saved right away. What could not be changed comes back.
+   */
+  async change(files: FileChanges): Promise<string[]> {
+    const { client, threadId } = this.deps;
+    const left: string[] = [];
+    for (const { path, changes } of files) {
+      const buffer = this.buffers.get(path);
+      if (buffer) {
+        if (this.state.docs.get(path)?.theirs) left.push(path);
+        else if (buffer.change) buffer.change(changes);
+        else buffer.set(applied(buffer.get(), changes));
+        continue;
+      }
+      try {
+        const now = await client.request("code.open", { threadId, path, secret: false });
+        if (now.state !== "text" || now.readOnly !== null || this.state.unsaved.has(path)) left.push(path);
+        else if ((await client.request("code.save", { threadId, path, text: applied(now.text, changes), base: now.version })).state !== "saved") left.push(path);
+      } catch {
+        left.push(path);
+      }
+    }
+    return left;
   }
 
   /** Two texts of one file: ours goes over theirs. */

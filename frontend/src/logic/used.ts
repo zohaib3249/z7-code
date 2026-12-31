@@ -15,6 +15,7 @@ export interface Source {
 
 const OURS: Record<string, Source> = {
   code_map: { name: "Code map", icon: "map" },
+  problems: { name: "Problems", icon: "warning" },
   memory: { name: "Memory", icon: "book" },
   chat_notes: { name: "Chat notes", icon: "comment" },
   connections: { name: "Connected repos", icon: "flows" },

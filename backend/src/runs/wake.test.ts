@@ -107,10 +107,10 @@ test("not for ever: so many times in an answer, so many questions; not one that 
 });
 
 /** As `home`, with all it takes to write while one works. */
-async function working(t: TestContext, answerMs?: number, quiet = () => false) {
+async function working(t: TestContext, answerMs?: number, quiet = () => false, alone = () => false) {
   const h = await home(t);
   h.helpers.close();
-  const desk = new HelperDesk({ quiet, db: h.db, store: h.store, bus: h.bus, changes: h.team.changes, rulesOf: () => 0, runs: () => h.runs, ...(answerMs === undefined ? {} : { answerMs }) });
+  const desk = new HelperDesk({ quiet, alone, db: h.db, store: h.store, bus: h.bus, changes: h.team.changes, rulesOf: () => 0, runs: () => h.runs, ...(answerMs === undefined ? {} : { answerMs }) });
   desk.start();
   t.after(() => desk.close());
   h.a.busy = true;
@@ -167,6 +167,16 @@ test("the list looks through the chat once, however many agents there are", asyn
   h.write("m2", "ag3", "For the third");
   assert.equal(reads(), before);
   assert.deepEqual(h.lines().map((l) => l.told.map((m) => m.text)), [["For the first"], [], ["For the third"], []]);
+});
+
+test("with questions switched off a helper asks nobody, also not the main agent, and is told to decide", async (t) => {
+  let alone = true;
+  const h = await working(t, undefined, undefined, () => alone);
+  h.start("one", "ag1");
+  const by = { agentId: "ag1", startedBy: "one" };
+  assert.match(h.call(ASK_MAIN, { question: "Which one?" }, "q1", by)!, /switched questions off.*say in your answer what is missing/);
+  alone = false;
+  assert.equal(h.call(ASK_MAIN, { question: "Which one?" }, "q2", by), null, "switched in the middle of the work");
 });
 
 test("one that asks and goes on meanwhile; one whose main agent says nothing goes on alone; nobody reachable: it is kept", async (t) => {

@@ -1,3 +1,4 @@
+import { ALONE } from "./noQuestions.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { AskLine, HelperLine, HelperNote, HelperView, PartLine } from "../../../shared/helpers.ts";
 import { fullName, nameFromWork } from "../../../shared/agentNames.ts";
@@ -73,6 +74,8 @@ export interface HelperDeps {
   answerMs?: number;
   /** The user switched questions off: one that would be asked about waits instead. */
   quiet?: () => boolean;
+  /** The user switched questions off, whatever else agents may do: helpers ask nobody. */
+  alone?: () => boolean;
 }
 /** A question that is with the main agent, or on the way. */
 interface Open {
@@ -349,6 +352,7 @@ export class HelperDesk {
   }
 
   private mayAsk(item: HelperItem | null): string | null {
+    if (this.deps.alone?.() === true) return ALONE;
     if (item === null) return `Blocked: only an agent that the main agent started asks it. ${DECIDE}`;
     if (item.parentItemId !== null) return `Blocked: the agent that started you waits for you, so it can't answer. ${DECIDE}`;
     const { threadId, runId, payload } = item;

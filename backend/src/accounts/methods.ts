@@ -59,7 +59,11 @@ export function registerAccountMethods(registry: MethodRegistry, accounts: Accou
     const id = textOf(threadId, 200);
     const to = account === null ? null : textOf(account, 60);
     if (!store.getThread(id)) throw threadNotFound();
-    await accounts.move(id, to, () => void store.setAccount(id, to));
+    await accounts.move(id, to, () => {
+      store.setAccount(id, to);
+      // The limit was the other account's: the next message is tried at once.
+      store.forgetLimit(id);
+    });
     return {};
   }, { pageOnly: true });
 }

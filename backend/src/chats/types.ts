@@ -125,6 +125,8 @@ export interface Run {
   checkpointAfter: string | null;
   /** The user took its changes back. */
   undoneAt: string | null;
+  /** The user said that it goes on after the limit, whatever is set for all. */
+  goesOn?: boolean;
 }
 
 export interface Item<P = unknown> {

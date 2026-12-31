@@ -152,7 +152,8 @@ test("timeline: a used-up plan is no failure, and only the newest can be told no
   const last = (runs: Run[]) => timeline([item("u", "1", "user_message")], runs).at(-1) as { text: string; action: string | null };
   assert.deepEqual([last([limit(60_000)]).action, last([limit(-1)]).action, last([limit(60_000), run("2", "completed")]).action], ["stop-limit", null, null]);
   const told = last([limit(60_000, { stopRequestedAt: "2026-01-01T00:00:00.000Z" as Run["stopRequestedAt"] })]);
-  assert.deepEqual([told.action, told.text], [null, "Used up. Send a message when you want to go on."]);
+  assert.deepEqual([told.action, told.text], [null, "Used up."], "when it goes on is chosen at the message box");
+  assert.equal(last([limit(0, { usageLimitResetAt: null, stopRequestedAt: "2026-01-01T00:00:00.000Z" as Run["stopRequestedAt"] })]).text, "Used up. Send a message when you want to go on.");
   const byButton = last([limit(0, { usageLimitResetAt: null })]) as { tone?: string; action: string | null };
   assert.deepEqual([byButton.tone, byButton.action], ["quiet", "stop-limit"]);
 });

@@ -478,6 +478,30 @@ test("switched off that it goes on by itself: it waits for a click, also what Cl
   await until(() => h.runsOf(a).length === 2 && h.runsOf(b).length === 2, "both go on");
 });
 
+test("one chat goes on after Claude's limit because the user said so, also where that is switched off, or after they said no", async (t) => {
+  const h = setup(t, { goOnAfterReset: false });
+  const [a, b] = [h.chat(), h.chat()];
+  const resetAt = new Date(Date.now() + HOUR).toISOString();
+  for (const [id, text] of [[a, "one"], [b, "two"]] as const) {
+    await h.send(h.runs, id, text);
+    (await h.provider.answering(text)).end({ status: "failed", failure: { kind: "usage_limit", message: "limit", resetAt } });
+    await until(() => isLimited(h.last(id)), "it stops");
+  }
+  await h.send(h.runs, a, "and then this");
+  await h.runs.stop(a);
+  assert.equal(h.last(a).queueHeld, true);
+  await h.stops.resume(a);
+  assert.deepEqual([h.runsOf(a)[0]!.goesOn, h.runsOf(a)[0]!.stopRequestedAt, h.last(a).queueHeld], [true, null, false]);
+  h.runs.checkLimits(Date.now() + HOUR - 1000);
+  await rest();
+  assert.equal(h.runsOf(a).length, 2, "not before the reset");
+  h.runs.checkLimits(Date.now() + HOUR + 1000);
+  await until(() => h.runsOf(a).length === 3, "it goes on");
+  await rest();
+  assert.equal(h.runsOf(b).length, 1, "the other one waits for the user");
+  await assert.rejects(h.stops.resume(h.chat()), /no longer waits for a limit/);
+});
+
 test("money stops nobody, however much it is", async (t) => {
   const h = setup(t);
   h.limits.spent("x", 100_000);

@@ -389,7 +389,7 @@ function runNote(run: Run, noticed: boolean, last: boolean): { tone: Tone; text:
       if (run.errorClass !== "usage_limit") return note("bad", text);
       // Nothing went wrong: it was stopped and goes on. When stands beside the newest one.
       if (!last || (run.usageLimitResetAt !== null && Date.parse(run.usageLimitResetAt) < Date.now())) return note("quiet", text);
-      return run.stopRequestedAt === null ? note("quiet", text, "stop-limit") : note("quiet", `${text} Send a message when you want to go on.`);
+      return run.stopRequestedAt === null ? note("quiet", text, "stop-limit") : note("quiet", run.usageLimitResetAt === null ? `${text} Send a message when you want to go on.` : text);
     }
     case "interrupted":
       if (run.stopRequestedAt !== null) return note("quiet", "You stopped this answer.");

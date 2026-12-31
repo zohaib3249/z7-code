@@ -207,18 +207,28 @@ export class RunManager {
 
   /** `now` for tests. `asked` = the user wants it, also when they switched off that it happens by itself. */
   checkLimits(now = Date.now(), asked = false): void {
-    if (!asked && this.deps.limits?.goesOn() === false) return;
+    const all = asked || this.deps.limits?.goesOn() !== false;
     const goes: string[] = [];
     for (const threadId of this.runs.limited()) {
       if (this.deps.limits?.hold(threadId)) continue;
       const last = this.runs.latest(threadId);
-      if (!last || last.errorClass !== "usage_limit" || last.stopped || last.resetAt === null || last.endedAt === null) continue;
+      if (!last || last.errorClass !== "usage_limit" || last.stopped || last.resetAt === null || last.endedAt === null || !(all || last.goesOn)) continue;
       const [ends, failed] = [Date.parse(last.resetAt), Date.parse(last.endedAt)];
       // A limit that was over before it was hit says nothing about when to try again.
       if (ends <= failed || ends > now || now - ends > LIMIT_STALE_MS) continue;
       goes.push(threadId);
     }
-    void this.goOnInOrder(goes);
+    // What the user wrote meanwhile comes after that, or alone where nothing goes on by itself.
+    void this.goOnInOrder(goes).then(() => this.startWaiting());
+  }
+
+  /** The user wants this chat to go on when the limit is over, also after they said no or where that is switched off for all. */
+  resumeAfterLimit(threadId: string): Promise<void> {
+    return this.lock.run(threadId, () => {
+      const last = this.runs.latest(threadId);
+      if (last?.errorClass !== "usage_limit" || this.active.has(threadId)) throw new AppError("conflict", "This chat no longer waits for a limit. Send a message to go on.");
+      this.deps.store.setGoesOn(threadId, last.id);
+    });
   }
 
   /** One line for all who ask, one chat after the other, so they keep their order; how many work at once is up to the line. Never rejects. */
@@ -450,7 +460,9 @@ export class RunManager {
       this.joinWaiting(threadId);
       if (this.joins(input)) return { kind: "started", runId: this.active.get(threadId)!.handle.runId };
       // Waiting messages go first, even when nothing is running.
-      const wait = this.isBusy(threadId) || (!input.first && this.runs.nextQueued(threadId) !== null) || !this.hasRoom(threadId);
+      // While the limit lasts it would only fail the same way. The user can still send it now.
+      const limited = !input.first && this.isLimited(threadId);
+      const wait = this.isBusy(threadId) || limited || (!input.first && this.runs.nextQueued(threadId) !== null) || !this.hasRoom(threadId);
       const late = this.lateQuestion(threadId);
       const { run, duplicate } = store.sendMessage({ ...input, status: wait ? "queued" : "starting" });
       if (duplicate) return { kind: "replayed", runId: run.id };
@@ -461,7 +473,7 @@ export class RunManager {
         this.launch(run);
         return { kind: "started", runId: run.id };
       }
-      this.startNext(threadId, true);
+      this.startNext(threadId, !limited);
       return { kind: "queued", runId: run.id, position: this.runs.queuedCount(threadId) };
     });
   }

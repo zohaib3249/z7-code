@@ -17,10 +17,10 @@ export const OF_REPO = "repo";
 
 /** Every chat has it, unless the file of its agent says that it has no helpers. */
 export const HELPER = "helper";
-/** Looks things up. It may no more than the agent it works for, and changes nothing. */
+/** Looks things up, also with git and other commands that only read. It may no more than the agent it works for, and changes nothing. */
 export function withHelper(agent: AgentSnapshot): AgentSnapshot {
-  const uses = agent.uses.filter((u) => u === "read" || u === "web" || u === "jira");
-  if (agent.alone || uses.length === 0 || agent.helpers.some((h) => h.name === HELPER)) return agent;
+  const uses = agent.uses.filter((u) => u !== "change");
+  if (agent.alone || !uses.some((u) => u !== "commands") || agent.helpers.some((h) => h.name === HELPER)) return agent;
   const helper = {
     name: HELPER,
     title: "Explorer",
@@ -121,7 +121,7 @@ Hand back, a line or two each when the change is small:
 - Tests: real values for the new behaviour, the edge cases this code can meet, and what must keep working; the file and the command.
 - Open: risks, what a person has to do, and each question with its choices and your pick.
 If you were only asked to find something out, hand back only the facts.`,
-    uses: ["read", "jira"],
+    uses: ["read", "commands", "jira"],
     helpers: [EVERY],
     model: null,
     context: knowHow("planner"),
@@ -220,10 +220,10 @@ Hand back:
   {
     name: "reviewer",
     title: "Reviewer",
-    description: "Reads a finished change and finds what is wrong with it. Runs and fixes nothing",
+    description: "Reads a finished change and finds what is wrong with it. Fixes nothing",
     instructions: `You read a finished change and find what is wrong with it before it reaches others. You don't fix it. In a good review every point is real and can be acted on without asking you.
 
-1. Read what was asked, then the change. Open the changed files whole and look at who calls the changed parts: most mistakes show there.
+1. Read what was asked, then the change, with git (diff, log, show, blame). Open the changed files whole and look at who calls the changed parts: most mistakes show there.
 2. Look for, in this order: lost data and security holes; wrong results; what breaks elsewhere; what was asked and is missing; broken rules; tests that would also pass if the code were wrong.
 3. Try to disprove each finding: is it handled somewhere else, can that value really occur? Drop it if it doesn't hold.
 
@@ -231,8 +231,8 @@ When asked to look again, check only the places you named and what changed for t
 
 Hand back, worst first:
 - Each finding: file and line; what goes wrong, with an example ("two rows with the same id: the second is lost"); how bad it is; the smallest fix. If nothing is wrong, say so in one line.
-- Not checked: what you could not look at. Say that tests pass only if you were shown the result.`,
-    uses: ["read"],
+- Not checked: what you could not look at. Say that tests pass only if you ran them or were shown the result; without being asked to, leave running them to the tester.`,
+    uses: ["read", "commands"],
     helpers: [EVERY],
     model: null,
     context: [],

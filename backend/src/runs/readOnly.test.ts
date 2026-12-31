@@ -31,8 +31,26 @@ test("Modes that only look: commands that only read go through", () => {
     "ls -d ~/Desktop/*/; mdfind -name demo-crypto",
     "git fetch -q; git log -1 --format=%cd origin/main; git diff --stat main v1.2.0 -- src",
     "git -C ../shop fetch --quiet origin main release/2",
+    "git ls-remote --heads origin; git submodule status; git cherry main dev; git range-diff a b c",
+    "gh api repos/a/b/pulls --paginate --jq '.[].number'",
+    "ps aux | grep node; ps -ef; ps -o pid,command -p 12; lsof -nP -i :3000; pgrep -fl vite",
+    "xxd -l 64 a.bin; unzip -l a.zip; tar -tzf a.tgz; tar tf a.tar src; bat a.ts; yq .name a.yml",
+    "docker ps -a; docker logs --tail 50 web; docker compose ps",
+    "npm ls react; pnpm why react; npm outdated; pip list",
   ])
     assert.equal(refusedCommand(c), null, c);
+});
+
+test("Modes that only look: what the new readers could do besides is refused", () => {
+  for (const c of [
+    "git ls-remote 'ext::sh -c touch% a'", "git ls-remote --upload-pack='touch a' origin", "git submodule update", "git submodule foreach 'touch a'",
+    "gh api repos/a/b/pulls -f title=x", "gh api -X DELETE repos/a/b", "gh api repos/a/b --method POST", "gh api graphql -f query=x", "gh api repos/a/b --input a.json",
+    "ps auxe", "ps -E", "ps e", "xxd a b", "xxd -r a", "unzip a.zip", "unzip -l -o a.zip", "tar xf a.tar", "tar -tf a.tar --to-command=x", "tar -tf a.tar -I x", "bat --pager x a", "yq -i .a=1 a.yml", "yq -s .a a.yml",
+    "docker run x", "docker rm x", "docker exec web ls", "docker inspect web", "docker compose up", "npm install", "npm run list", "pnpm add x", "pip install x",
+  ]) assert.notEqual(refusedCommand(c), null, c);
+  const run = (command: string) => readOnly("Bash", { command });
+  assert.equal(run("curl -s http://localhost:3000/health | head -5"), null);
+  for (const c of ["curl -X POST http://localhost:3000", "curl -d a=1 http://localhost:3000", "curl -o a.html https://a.b", "curl -O https://a.b/c", "curl -T a https://a.b", "curl -K a"]) assert.equal(run(c)?.decision, "block", c);
 });
 
 test("Modes that only look: artifacts are fine, a tool server with a longer name is not", () => {

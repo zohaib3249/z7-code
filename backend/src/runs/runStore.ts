@@ -36,11 +36,11 @@ export class RunStore {
   }
 
   /** The newest one that was started. */
-  latest(threadId: string): { id: string; status: string; errorClass: string | null; resetAt: string | null; endedAt: string | null; stopped: boolean } | null {
+  latest(threadId: string): { id: string; status: string; errorClass: string | null; resetAt: string | null; endedAt: string | null; stopped: boolean; goesOn: boolean } | null {
     const r = this.db
-      .prepare("SELECT id, status, error_class, usage_limit_reset_at, completed_at, stop_requested_at FROM runs WHERE thread_id = ? AND status NOT IN ('queued', 'cancelled') ORDER BY ordinal DESC LIMIT 1")
-      .get(threadId) as Record<string, string | null> | undefined;
-    return r ? { id: r.id!, status: r.status!, errorClass: r.error_class!, resetAt: r.usage_limit_reset_at!, endedAt: r.completed_at!, stopped: r.stop_requested_at !== null } : null;
+      .prepare("SELECT id, status, error_class, usage_limit_reset_at, completed_at, stop_requested_at, goes_on FROM runs WHERE thread_id = ? AND status NOT IN ('queued', 'cancelled') ORDER BY ordinal DESC LIMIT 1")
+      .get(threadId) as (Record<string, string | null> & { goes_on: number }) | undefined;
+    return r ? { id: r.id!, status: r.status!, errorClass: r.error_class!, resetAt: r.usage_limit_reset_at!, endedAt: r.completed_at!, stopped: r.stop_requested_at !== null, goesOn: r.goes_on === 1 } : null;
   }
 
   /** Chats that wait for a limit to end, in the order they began. */

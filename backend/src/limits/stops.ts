@@ -62,7 +62,7 @@ export interface StopsDeps {
   accountOf?: (threadId: string | null) => string;
   /** Those that chats are answering with right now. */
   atWork?: () => string[];
-  runs: () => Pick<RunManager, "followLimits" | "goOnAfterLimit" | "goOnInOrder" | "checkLimits" | "startWaiting" | "working">;
+  runs: () => Pick<RunManager, "followLimits" | "goOnAfterLimit" | "resumeAfterLimit" | "goOnInOrder" | "checkLimits" | "startWaiting" | "working">;
   now?: () => number;
   /** What this computer says. Cheap: it is asked often. */
   outside?: () => OutsideStop[];
@@ -265,6 +265,12 @@ export class Stops {
     for (const id of [threadId, ...store.partsOf(threadId)]) await runs().goOnAfterLimit(id);
     runs().startWaiting();
     changes.tell("limits");
+  }
+
+  /** One chat goes on by itself when Claude's own limit is over, whatever is set for all. */
+  async resume(threadId: string): Promise<void> {
+    await this.deps.runs().resumeAfterLimit(threadId);
+    this.deps.changes.tell("limits");
   }
 
   // ---------- the clock ----------

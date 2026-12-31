@@ -1048,6 +1048,8 @@ export const migrations: readonly Step[] = [
   `ALTER TABLE projects ADD COLUMN setup_from TEXT;`,
   // What was said, the newest first: searching it reads no command and no file of all chats.
   `CREATE INDEX items_said ON items(created_at) WHERE type IN ('user_message', 'assistant_message') AND parent_item_id IS NULL;`,
+  // The user wants this chat to go on after the limit, also when that is switched off for all.
+  `ALTER TABLE runs ADD COLUMN goes_on INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 /** Those of a time when agents had no names, or first names that said nothing. */

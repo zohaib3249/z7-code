@@ -34,6 +34,10 @@ export function registerLimitMethods(registry: MethodRegistry, deps: LimitsDeps)
     stops.letGo();
     return {};
   }, { pageOnly: true });
+  registry.register("limits.resume", async (p) => {
+    await stops.resume(textOf(fields(p).threadId, 200));
+    return {};
+  }, { pageOnly: true });
   registry.register("limits.goOn", async (p) => {
     await stops.goOn(textOf(fields(p).threadId, 200));
     return {};

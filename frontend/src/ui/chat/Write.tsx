@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import type { Hold } from "../../../../shared/limits.ts";
+import { atText, type Hold } from "../../../../shared/limits.ts";
 import { pageOf, readPicked } from "../../../../shared/pageComment.ts";
 import { JOBS } from "../../../../shared/commands.ts";
 import { SHORTEN } from "../../../../shared/context.ts";
@@ -20,7 +20,7 @@ import type { ThreadData } from "../../rpc/threadStore.ts";
 import { pickable } from "../AgentPicker.tsx";
 import { Button, Dialog, ErrorText, IconButton, Link } from "../bits.tsx";
 import { AddContext, SlackOffers } from "../context/AddContext.tsx";
-import { goTo, useAction, useAnswer, useConnection } from "../hooks.ts";
+import { goTo, useAction, useAnswer, useConnection, useNow } from "../hooks.ts";
 import { OpenElsewhere, useOpenIn } from "./Elsewhere.tsx";
 import { UsageLine } from "./Usage.tsx";
 import { RunCommand } from "../skills/PluginParts.tsx";
@@ -109,11 +109,11 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
   const last = runs.findLast((r) => r.status !== "queued" && r.status !== "cancelled");
   const hold = useAnswer(client, "limits.chat", { threadId: thread.id }, ["limits", "settings"]).data?.hold ?? null;
   const isShort = useAnswer(client, "computer.get", {}, ["computer"]).data?.line?.past === "memory";
-  const limited = last?.errorClass === "usage_limit" && last.usageLimitResetAt !== null && Date.parse(last.usageLimitResetAt) > Date.now();
+  const limited = last?.errorClass === "usage_limit" && last.usageLimitResetAt !== null && Date.parse(last.usageLimitResetAt) > Date.now() && providerOf(last.model) === providerOf(thread.model);
   const whyOf = (r: Run): keyof typeof WHY => (r.queueHeld ? "held" : running ? "answer" : hold ? "stopped" : limited ? "limit" : openIn ? "elsewhere" : isShort ? "memory" : "others");
   const inLine = waiting.some((r) => whyOf(r) === "others");
   const forWhat = useAnswer(client, "waiting.why", inLine ? { threadId: thread.id } : null, ["files", "limits", "settings"]).data;
-  const words = (why: keyof typeof WHY): string => (why === "others" && forWhat?.most ? `Waits because ${forWhat.most} ${forWhat.most === 1 ? "chat works" : "chats work"} already. You can allow more under Limits` : WHY[why]);
+  const words = (why: keyof typeof WHY): string => (why === "others" && forWhat?.most ? `Waits because ${forWhat.most} ${forWhat.most === 1 ? "chat works" : "chats work"} already. You can allow more under Limits` : why === "limit" ? `Sent by itself ${atText(last!.usageLimitResetAt!, Date.now())}, when the limit resets` : WHY[why]);
   /** The chat that works in the same folder. Only the user may let both. */
   const beside = inLine ? (forWhat?.chat ?? null) : null;
   const oneWhy = waiting.every((r) => whyOf(r) === whyOf(waiting[0]!));
@@ -133,6 +133,7 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
         </section>
       )}
       {hold && !archived && <Held client={client} threadId={thread.id} hold={hold} doing={question ? "asks" : running ? "works" : "still"} told={!running && last?.errorClass === "usage_limit"} connected={connected} />}
+      {limited && !hold && !running && !archived && <Limited client={client} run={last} who={PROVIDERS[providerOf(last.model)]} connected={connected} />}
       {openIn && !archived && <OpenElsewhere client={client} threadId={thread.id} openIn={openIn} connected={connected} onDone={refresh} />}
       <ErrorText>{s.error ?? way.error}</ErrorText>
       {archived ? (
@@ -149,7 +150,7 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
           atWork={running}
           text={s.text}
           onText={(text) => draft.change({ text })}
-          placeholder={question ? "Or answer in your own words" : byItself ? "Step in at any time" : running && waits ? `Write the next message. ${who} gets it when its agents are done` : running && agentsWork ? `Write any time. ${who} gets it now, its agents go on` : running ? `Write the next message. ${who} gets it after this answer` : thread.mode === "plan" && items.some((i) => i.type === "proposed_plan") ? "Ask for a change to the plan" : askFor(who)[thread.mode ?? "auto"]}
+          placeholder={question ? "Or answer in your own words" : byItself ? "Step in at any time" : running && waits ? `Write the next message. ${who} gets it when its agents are done` : running && agentsWork ? `Write any time. ${who} gets it now, its agents go on` : running ? `Write the next message. ${who} gets it after this answer` : limited && !hold && last.stopRequestedAt === null && program.id === "claude" ? "Write the next message. It is sent when the limit resets" : thread.mode === "plan" && items.some((i) => i.type === "proposed_plan") ? "Ask for a change to the plan" : askFor(who)[thread.mode ?? "auto"]}
           sending={s.sending}
           files={s.files}
           adding={s.adding}
@@ -227,6 +228,29 @@ function Unarchive({ client, threadId }: { client: WsClient; threadId: string })
   );
 }
 
+/** The plan is used up: when it resets, and whether this chat then goes on by itself. */
+function Limited({ client, run, who, connected }: { client: WsClient; run: Run; who: string; connected: boolean }) {
+  const action = useAction({ again: true });
+  const forAll = useAnswer(client, "settings.get", {}, ["settings"]).data?.settings.goOnAfterReset;
+  const now = useNow(30_000);
+  const at = run.usageLimitResetAt!;
+  if (forAll === undefined || Date.parse(at) <= now) return null;
+  const goes = run.stopRequestedAt === null && (forAll || run.goesOn === true);
+  const threadId = run.threadId;
+  return (
+    <section aria-label="Usage limit reached" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-line py-1.5 pr-1.5 pl-3 text-sm">
+      <p role="status" className="min-w-0 flex-[1_1_260px]">
+        {`${who}’s usage limit is reached. It resets ${atText(at, now)}. `}
+        <span className="text-quiet">{goes ? "This chat then resumes by itself." : "This chat stays stopped until you say so."}</span>
+      </p>
+      <ErrorText>{action.error}</ErrorText>
+      <Button disabled={action.phase !== "ready" || !connected} onClick={() => void action.run(() => (goes ? client.request("thread.stop", { threadId }) : client.request("limits.resume", { threadId })))}>
+        {goes ? "Don’t resume by itself" : "Resume when the limit resets"}
+      </Button>
+    </section>
+  );
+}
+
 /** Everything is stopped, so what is sent now waits too. */
 function Held({ client, threadId, hold, doing, told, connected }: { client: WsClient; threadId: string; hold: Hold; doing: Doing; /** The chat ends with why. */ told: boolean; connected: boolean }) {
   const go = useAction({ again: true });
@@ -250,7 +274,7 @@ function Held({ client, threadId, hold, doing, told, connected }: { client: WsCl
 const WHY = {
   held: "Not sent: the chat was stopped. Press Send now when you want",
   answer: "Sent when this answer ends, or as soon as only its agents work",
-  limit: "Waits until you can use Claude again",
+  limit: "Sent by itself when the limit resets",
   stopped: "Waits until the agents go on",
   others: "Starts by itself when another chat is done or waits for you",
   memory: "Starts by itself when this computer has more memory free",

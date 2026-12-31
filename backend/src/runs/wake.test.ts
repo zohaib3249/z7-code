@@ -208,7 +208,7 @@ test("a word of the user or their Stop lets one go on that waits for the main ag
 test("two may overlap when one only reads; else the user says so; where nobody is there it waits", async (t) => {
   let quiet = false;
   const h = await working(t, undefined, () => quiet);
-  const uses = { planner: ["read"], reviewer: ["read"], coder: ["read", "change", "commands"], "ui-designer": ["read", "change"], tester: ["read", "commands"] };
+  const uses = { planner: ["read", "commands"], reviewer: ["read", "commands"], coder: ["read", "change", "commands"], "ui-designer": ["read", "change"], tester: ["read", "change", "commands"] };
   h.db.prepare("UPDATE threads SET agent_snapshot_json = ? WHERE id = ?").run(JSON.stringify({ name: "lead", title: "Team", helpers: Object.entries(uses).map(([name, u]) => ({ name, title: name[0]!.toUpperCase() + name.slice(1), uses: u })) }), h.threadId);
   const call = (name: string, helper: string | null = null) => ({ tool: "Agent", input: { subagent_type: name, description: "Refund tests: run them" }, cwd: "/", helper, callId: `try-${name}` });
   const asks = (name: string) => h.desk.asksFirst(h.threadId, call(name));

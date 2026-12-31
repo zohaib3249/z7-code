@@ -82,6 +82,8 @@ export interface LimitMethods {
   "limits.stopAll": { params: Record<string, never>; result: Record<string, never> };
   "limits.letGo": { params: Record<string, never>; result: Record<string, never> };
   /** One chat goes on although the others are stopped. */
+  /** One chat goes on by itself when Claude's limit is over. */
+  "limits.resume": { params: { threadId: string }; result: Record<string, never> };
   "limits.goOn": { params: { threadId: string }; result: Record<string, never> };
 }
 

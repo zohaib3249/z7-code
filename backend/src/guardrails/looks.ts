@@ -43,6 +43,31 @@ export function looks({ words: [name = "", ...args] }: Command): boolean {
       return args.every((a) => /^(\+.*|-u|-R|-I\w*|--(utc|iso-8601.*|rfc.*))$/.test(a));
     case "hostname":
       return args.length === 0;
+    case "lsof":
+    case "pgrep":
+      return true;
+    case "ps":
+      // `ps auxe` and `ps -E` also show what each program was started with, passwords too.
+      return !args.some((a, i) => (a.startsWith("-") ? /^-[a-zA-Z]*E/.test(a) : /^[a-zA-Z]*e[a-zA-Z]*$/.test(a) && !/^-[a-zA-Z]*[oOpuUtCgG]$/.test(args[i - 1] ?? "")));
+    case "xxd":
+      // The second name is written to.
+      return !has(args, /^-[a-z]*r/) && args.filter((a, i) => !a.startsWith("-") && !/^-(l|c|g|s|o|len|cols|seek)$/.test(args[i - 1] ?? "")).length <= 1;
+    case "bat":
+      return args[0] !== "cache" && !has(args, /^--pag/, /^--gen/, /^--diag/);
+    case "yq":
+      return !has(args, /^-[a-zA-Z]*[is]/, /^--(in|split)/);
+    case "unzip":
+      return /^-(l|v|t|p|Z1?)$/.test(args[0] ?? "") && !has(args.slice(1), /^-/);
+    case "tar":
+      return /^-?[zjJv]*t[zjJvf]*$/.test(args[0] ?? "") && !has(args.slice(1), /^-(?!f$)/);
+    case "docker":
+      return /^(ps|images|logs|port|top|stats|version|info)$/.test(args[0] ?? "") || (args[0] === "container" && args[1] === "ls") || (args[0] === "compose" && /^(ps|logs|ls|images|top)$/.test(args[1] ?? ""));
+    case "npm":
+    case "pnpm":
+      return /^(ls|list|ll|why|explain|outdated|view|info)$/.test(args[0] ?? "");
+    case "pip":
+    case "pip3":
+      return /^(list|show|freeze)$/.test(args[0] ?? "") && !has(args, /^--log/);
     case "sed":
       return seds(args);
     case "awk":
@@ -171,7 +196,7 @@ export function withoutPattern(c: Command): Command {
   return without(args.findIndex((a) => !a.startsWith("-")));
 }
 
-const GIT_READS = new Set("status log diff show blame grep ls-files ls-tree rev-parse rev-list describe shortlog cat-file merge-base name-rev for-each-ref diff-tree show-ref count-objects check-ignore whatchanged show-branch".split(" "));
+const GIT_READS = new Set("status log diff show blame grep ls-files ls-tree rev-parse rev-list describe shortlog cat-file merge-base name-rev for-each-ref diff-tree show-ref count-objects check-ignore whatchanged show-branch cherry range-diff".split(" "));
 /** Options of git that write a file or start a program. Git also takes the start of a name: `--outp=x` is `--output=x`. */
 const GIT_OPENS = ["--output", "--ext-diff", "--textconv", "--filters", "--open-files-in-pager", "--upload-pack", "--exec"];
 const writesOrRuns = (word: string): boolean => {
@@ -194,7 +219,10 @@ function gits(args: readonly string[]): boolean {
     const names = rest.filter((a) => !a.startsWith("-"));
     return only(/^(-q|--quiet|-v|--verbose|--no-tags|--progress|--no-progress)$/, /^[A-Za-z0-9_][\w./-]*$/) && (names.length === 0 || /^(origin|upstream)$/.test(names[0]!)) && !names.includes("tag");
   }
+  if (what === "ls-remote") return only(/^(-q|--quiet|-h|--heads|--branches|-t|--tags|--refs|--symref)$/, /^[A-Za-z0-9_][\w./*-]*$/) && /^(origin|upstream)$/.test(rest.find((a) => !a.startsWith("-")) ?? "origin");
   switch (what) {
+    case "submodule":
+      return rest.length === 0 || (rest[0] === "status" && !has(rest.slice(1), /^-/));
     case "branch":
       return only(/^-(a|r|v|vv|av|avv|rv|ra|ar)$/, /^--(list|all|remotes|show-current|verbose|no-color|sort=.*|format=.*)$/) || (/^--(list|contains|no-contains|merged|no-merged|points-at)(=|$)/.test(rest.find((a) => !/^-(a|r)$/.test(a)) ?? "") && only(/^[^-]/, /^-(a|r)$/, /^--(list|contains|no-contains|merged|no-merged|points-at|sort|format)(=.*)?$/));
     case "tag":
@@ -215,4 +243,6 @@ function gits(args: readonly string[]): boolean {
 }
 
 const GH_READS: Record<string, RegExp> = { pr: /^(view|list|diff|checks|status)$/, issue: /^(view|list|status)$/, repo: /^(view|list)$/, run: /^(view|list)$/, release: /^(view|list)$/, workflow: /^(view|list)$/, label: /^list$/, search: /^(repos|issues|prs|commits|code)$/ };
-const ghs = ([what = "", how = "", ...rest]: readonly string[]) => Object.hasOwn(GH_READS, what) && GH_READS[what]!.test(how) && !has(rest, /^-w$/, /^--web/);
+/** `gh api` only asks as long as nothing is given to it: a field alone makes it a change. */
+const ghAsks = (args: readonly string[]) => /^[\w/]/.test(args[0] ?? "") && args[0] !== "graphql" && args.every((a, i) => i === 0 || /^(--paginate|--slurp|-i|--include)$/.test(a) || /^(-q|--jq|-t|--template)$/.test(a) || /^(-q|--jq|-t|--template)$/.test(args[i - 1]!) || /^--(jq|template)=/.test(a));
+const ghs = ([what = "", how = "", ...rest]: readonly string[]) => what === "api" ? ghAsks([how, ...rest]) : Object.hasOwn(GH_READS, what) && GH_READS[what]!.test(how) && !has(rest, /^-w$/, /^--web/);

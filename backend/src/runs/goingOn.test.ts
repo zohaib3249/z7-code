@@ -127,6 +127,27 @@ test("the usage limit: what waits is held, and it goes on by itself when the lim
   assert.equal(store.getThread(threadId)!.runState, "finished");
 });
 
+test("the usage limit: what is written while it lasts waits for the reset, unless the user sends it now", async (t) => {
+  const { provider, newManager, send, run, runs, ended, store, threadId } = setup(t);
+  const m = newManager();
+  const a = await send(m, "one");
+  const resetAt = new Date(Date.now() + 60_000).toISOString();
+  (await provider.answering("one")).end({ status: "failed", failure: { kind: "usage_limit", message: "limit", resetAt } });
+  await ended(a.runId);
+  await new Promise((r) => setTimeout(r, 20));
+  const [b, c] = [await send(m, "two"), await send(m, "three")];
+  assert.deepEqual([b.kind, run(b.runId).status, run(c.runId).status], ["queued", "queued", "queued"]);
+  await m.sendWaitingNow(threadId, c.runId);
+  (await provider.answering("three")).end({ status: "failed", failure: { kind: "usage_limit", message: "limit", resetAt } });
+  await ended(c.runId);
+  await new Promise((r) => setTimeout(r, 20));
+  store.setLimitReset(c.runId, new Date(Date.now() - 1).toISOString());
+  m.startWaiting();
+  (await provider.answering("two")).complete("2", "m2");
+  await ended(b.runId);
+  assert.equal(runs().length, 3);
+});
+
 test("the usage limit: not when the user said no, when it was over before, or a week late; a new message is tried at once", async (t) => {
   const { provider, newManager, send, runs, ended } = setup(t);
   const m = newManager();

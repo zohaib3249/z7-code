@@ -238,6 +238,8 @@ function GoesOn({ client, threadId, at, connected }: { client: WsClient; threadI
   const hold = useAnswer(client, "limits.chat", { threadId }, ["limits", "settings"]).data?.hold;
   if (itself === undefined || hold === undefined) return null;
   if (hold?.ends && at === null) return <span>It goes on by itself once {hold.ends}.</span>;
+  // The message box says when, and lets the user choose (`Limited` in Write.tsx).
+  if (hold === null && at !== null) return null;
   if (at === null || !itself) return <span>It goes on when you say so.</span>;
   return (
     <>

@@ -825,10 +825,25 @@ export class ChatStore {
     this.patchRun(runId, "stop_requested_at = COALESCE(stop_requested_at, ?)", [now()]);
   }
 
+  /** The user wants it to go on after the limit. What Stop held back waits for that too. */
+  setGoesOn(threadId: string, runId: string): void {
+    this.patchRun(runId, "goes_on = 1, stop_requested_at = NULL", []);
+    this.tx(() => {
+      const rows = this.db.prepare("UPDATE runs SET queue_held = 0 WHERE thread_id = ? AND status = 'queued' AND queue_held = 1 RETURNING *").all(threadId) as Row[];
+      return { result: undefined, events: [...rows.map((r): NewChatEvent => ({ type: "run.upserted", threadId, payload: runFromRow(r) })), ...this.lineState(threadId, now())] };
+    });
+  }
+
   /** When it goes on after a limit. Null = not by itself. Only for the one that waits for that. */
   setLimitReset(runId: string, at: string | null): void {
     const run = this.getRun(runId);
     if (run?.status === "failed" && run.errorClass === "usage_limit" && run.usageLimitResetAt !== at) this.patchRun(runId, "usage_limit_reset_at = ?", [at]);
+  }
+
+  /** The chat uses another account, so the end of this limit says nothing any more. */
+  forgetLimit(threadId: string): void {
+    const last = this.db.prepare("SELECT id FROM runs WHERE thread_id = ? AND status NOT IN ('queued', 'cancelled') ORDER BY ordinal DESC LIMIT 1").get(threadId) as { id: string } | undefined;
+    if (last) this.setLimitReset(last.id, null);
   }
 
   /** Its changes were taken back (`at` null = put there again). */
@@ -1273,6 +1288,7 @@ export function runFromRow(r: Row): Run {
     checkpointBefore: str(r.checkpoint_before),
     checkpointAfter: str(r.checkpoint_after),
     undoneAt: str(r.undone_at),
+    ...(r.goes_on === 1 ? { goesOn: true } : {}),
   };
 }
 

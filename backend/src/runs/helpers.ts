@@ -244,7 +244,7 @@ export class HelperDesk {
     const part = PART[name];
     if (part === undefined) return null;
     const agents = (this.deps.store.getThread(threadId)?.agentSnapshot as SessionAgent | null)?.helpers ?? [];
-    const reads = (who: string) => agents.find((h) => h.name === who)?.uses.every((u) => u !== "change" && u !== "commands") === true;
+    const reads = (who: string) => agents.find((h) => h.name === who)?.uses.includes("change") === false;
     if (reads(name)) return null;
     return this.running(threadId).find((h) => h.parentItemId === null && h.nativeId !== callId && PART[h.payload.name] !== undefined && PART[h.payload.name] !== part && !reads(h.payload.name)) ?? null;
   }

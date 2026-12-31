@@ -20,10 +20,13 @@ const TOOLS = new Set([
 /** Tool servers of the app itself: they only read, ask the user, or make something that is kept in the app and not in the repo. */
 const OWN_SERVERS = /^mcp__(user|jira|Artifacts)__/;
 
+/** Like WebFetch: a page or an answer of an address, only shown. */
+const ASKS: Fine = { command: (c) => onlyGets(c, "/"), file: () => false };
+
 /** Null = it only reads. `ask` = nobody but the user can know. */
 export function readOnly(tool: string, input: Record<string, unknown>): { decision: "block" | "ask"; reason: string } | null {
   if (tool === "Bash") {
-    const refused = typeof input.command === "string" ? refusedCommand(input.command) : "this";
+    const refused = typeof input.command === "string" ? refusedCommand(input.command, ASKS) : "this";
     return refused === null ? null : { decision: "block", reason: NO_COMMAND(refused) };
   }
   if (TOOLS.has(tool) || OWN_SERVERS.test(tool)) return null;

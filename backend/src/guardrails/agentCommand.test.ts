@@ -22,7 +22,7 @@ test("an agent that may not change files: what only looks runs, what changes is 
     "rm /tmp/x $FOO", "ls | xargs rm /tmp/x", "echo x > /tmp/../repo/f", "echo x > /tmp/$X", "cp -t/repo /tmp/x", "cp a.txt /tmp/{a,../repo}/x", "mv secret.ts /tmp/x", "touch /tmp",
   ]);
   all("ask", LOOKS, [
-    "python3 -c 'print(1)'", "node x.mjs", "./run.sh", "bash x.sh", "pnpm test", "npm run lint", "npx vitest", "pytest -q", "make", "psql -c 'select 1'", "aws logs tail x", "docker ps", "git fetch https://a.io/x.git", "FOO=1 git log", "f=a; cat $f", "for f in *; do sort $f; done", "curl -X POST http://localhost:3000/x", "curl -d a=1 http://localhost:3000", "curl -K x http://localhost", "curl -w '%output{f}x' http://localhost", "awk '{print > \"f\"}' a", "gh pr create", "gh api x -X POST", "$CMD", "tar xzf a.tgz",
+    "python3 -c 'print(1)'", "node x.mjs", "./run.sh", "bash x.sh", "pnpm test", "npm run lint", "npx vitest", "pytest -q", "make", "psql -c 'select 1'", "aws logs tail x", "docker exec web ls", "git fetch https://a.io/x.git", "FOO=1 git log", "f=a; cat $f", "for f in *; do sort $f; done", "curl -X POST http://localhost:3000/x", "curl -d a=1 http://localhost:3000", "curl -K x http://localhost", "curl -w '%output{f}x' http://localhost", "awk '{print > \"f\"}' a", "gh pr create", "gh api x -X POST", "$CMD", "tar xzf a.tgz",
   ]);
 });
 

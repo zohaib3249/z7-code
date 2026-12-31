@@ -23,6 +23,8 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
+- **Resume when the limit resets.** When your usage limit is reached, a line at the message box says when it resets and lets you choose whether this chat then resumes by itself. What you write meanwhile is sent then too.
+- **Reviewer, Planner and Explorer can use git.** They look at changes and history themselves with commands that only read, and no longer have to ask for a list of changed files. They still change nothing.
 - **“Agents don’t ask questions” counts for subagents too.** With it on they no longer ask the main agent either. They decide, and say in their answer what they decided and what was missing.
 - **Much faster everywhere.** The app no longer stands still while many agents work, text appears smoothly in long chats, and the computer has far less to do in the background. The app starts from a fifth of the code it needed before; every page loads when you open it.
 - **Long chats open at once.** They show the newest messages first and get older ones as you scroll up. After a break only what changed is loaded.

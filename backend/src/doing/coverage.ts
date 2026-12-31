@@ -5,7 +5,7 @@ export const NEVER: Record<string, readonly (MethodName | `${string}.*`)[]> = {
   "says yes for the user": ["decision.answer", "plans.start", "plans.refuse", "auto.goOn", "auto.stopFor", "auto.pause", "auto.takeOver", "auto.handBack", "switch.answer"],
   "makes the lock, guardrails or permissions looser": ["guardrails.save", "guardrails.remove", "guardrails.test", "allowances.remove", "thread.set", "project.useSettings"],
   "devices": ["devices.*"],
-  "accounts, sign-ins and secrets": ["accounts.*", "signIn.*", "api.*", "jira.connect", "jira.disconnect", "slack.connect", "slack.disconnect", "google.start", "google.disconnect", "thread.account", "providers.*", "tools.save", "plugins.save", "limits.letGo", "limits.goOn", "limits.stopAll"],
+  "accounts, sign-ins and secrets": ["accounts.*", "signIn.*", "api.*", "jira.connect", "jira.disconnect", "slack.connect", "slack.disconnect", "google.start", "google.disconnect", "thread.account", "providers.*", "tools.save", "plugins.save", "limits.letGo", "limits.goOn", "limits.resume", "limits.stopAll"],
   "data of others": ["db.*"],
   "takes back what happened in all chats": ["backups.*"],
   "the user's own terminal and editor": ["terminal.*", "outside.*", "code.save", "code.create", "code.move", "code.trash", "code.duplicate", "code.copy", "code.room", "code.unpack", "code.replace", "code.replaceBack", "code.stage", "code.discard", "code.who", "language.*"],

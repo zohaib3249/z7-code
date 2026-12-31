@@ -50,9 +50,9 @@ function heldChats({ db, stops, runs }: Omit<LimitsDeps, "limits">): HeldChat[] 
     const hold = stops.hold(id);
     // As the chat itself says: a moment longer it counts as stopping although it has ended.
     if (state === "running" || state === "waiting") return runs.isStopping(id) ? chat(state === "waiting" ? "Stops after you answer its question" : "Stops after the step it is at", null, true) : [];
-    const last = db.prepare("SELECT error_class AS error, usage_limit_reset_at AS reset, stop_requested_at AS stopped FROM runs WHERE thread_id = ? AND status NOT IN ('queued', 'cancelled') ORDER BY ordinal DESC LIMIT 1").get(id) as { error: string | null; reset: string | null; stopped: string | null } | undefined;
+    const last = db.prepare("SELECT error_class AS error, usage_limit_reset_at AS reset, stop_requested_at AS stopped, goes_on AS goesOn FROM runs WHERE thread_id = ? AND status NOT IN ('queued', 'cancelled') ORDER BY ordinal DESC LIMIT 1").get(id) as { error: string | null; reset: string | null; stopped: string | null; goesOn: number } | undefined;
     const limited = last?.error === "usage_limit" && last.stopped === null;
-    const goesOnAt = !stops.goesOn() ? null : hold ? (hold.waits ? null : hold.until) : (last?.reset ?? null);
+    const goesOnAt = !stops.goesOn() && last?.goesOn !== 1 ? null : hold ? (hold.waits ? null : hold.until) : (last?.reset ?? null);
     if (limited) return chat(hold ? STATE.stopped : `${STATE.stopped} by Claude’s own limit`, goesOnAt, true);
     const { n } = db.prepare("SELECT COUNT(*) AS n FROM runs WHERE thread_id = ? AND status = 'queued' AND queue_held = 0").get(id) as { n: number };
     return hold && n > 0 ? chat(n === 1 ? "A message waits" : `${n} messages wait`, goesOnAt, true) : [];

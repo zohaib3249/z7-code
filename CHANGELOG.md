@@ -2,18 +2,16 @@
 
 What is new in each version of Z7 Code, the newest first.
 
-## Not released yet
+## 0.6.0 (31 December 2026)
 
 ### New
 
 - **Any program can start agents of any other.** The agent of a chat can start others that work with Codex, Cursor, OpenCode, Grok, your own API models or Claude, several at once. Say it in the chat (“let Codex review this”), or give an agent its model on the Agents page. They show in the list and the graph like all others, ask you with the same cards, keep to the same guardrails, and can go on later with what they knew. Before, only Claude could start agents, and only with Claude's models.
 - **Code opens nearly every file.** Excel and other tables with their sheets, formulas and search, CSV, PDF, Word, slides, Markdown, web pages, notebooks, video, sound and more kinds of pictures. What is text as well has “View” and “Text”, and View shows what you are typing. Files it can't show can be saved as a copy.
 - **Look into zip, rar, 7z and other archives.** Click one to go through its folders and open the files in it. “Unpack” puts it into a folder of its own, “Unpack here” right beside it; both are in the right-click menu too. Nothing you have is replaced.
-
 - **Copy, cut and paste files in Code.** With the usual keys or a right click, also from one chat to another. Files and folders from Finder or any other program can be pasted or dropped into the list, or picked with “Add files from this computer”. Nothing you have is replaced: a taken name gets “copy”.
 - **See whole files in changes and pull requests.** Press “lines not changed” to open them, 20 at a time or all, or show the whole file with one button. Pull requests can stand before and after side by side.
 - **Changes in the editor.** The path line says how many changes a file has. Press it, or a mark beside the lines, to see the old lines right above the new ones, go from change to change, undo one, or compare the whole file.
-
 - **Agents don’t ask questions.** A new switch in Settings › General. With it on, agents decide what is open themselves, get help from another agent when it is hard, and work on without waiting for you. One that asks anyway is told to decide, and at the end they say what they decided. What needs your OK is left out, unless agents may do everything. It counts from your next message in each chat.
 
 ### Better

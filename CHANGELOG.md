@@ -6,6 +6,8 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
+- **Workflows start with what is already installed.** A run begins with the `.venv`, `venv` and `node_modules` of the folder the branch is worked in, as a copy of its own. Install steps then only add what is missing or different, and need no internet for the rest. Your own folders stay as they are.
+
 - **Stop ends a command that runs beside the chat.** The Stop button did nothing before. A command whose process is already gone (for example after the app was closed) leaves the list when you press Stop.
 - **A helper the team doesn't have is said in plain words.** When the agent asks for one of Claude's built-in helpers in a chat with a team, the agents list says it wasn't started and that the agent uses one of the team's own, instead of a raw permission message.
 

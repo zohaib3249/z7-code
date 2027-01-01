@@ -1,7 +1,7 @@
 import { existsSync, globSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { realPath } from "../lib/realPath.ts";
-import { copied } from "./code.ts";
+import { copied, moveVenv } from "./code.ts";
 import type { Job, StepOut } from "./job.ts";
 import { best, find } from "./versions.ts";
 
@@ -46,6 +46,8 @@ const checkout: Action = async (job, given) => {
   const code_ = process.platform === "win32" ? (copied(code.folder, to) ? 0 : 1) : await job.exec("cp", [process.platform === "darwin" ? "-cR" : "-R", `${code.folder}/.`, to], { hidden: true });
   if (code_ !== 0) return { ok: false, note: "The code could not be copied. Check that there is room on the disk, then run it again." };
   job.line("out", `${code.branch} at ${code.sha.slice(0, 7)}${code.unsaved > 0 ? `, with ${code.unsaved} ${code.unsaved === 1 ? "file" : "files"} that ${code.unsaved === 1 ? "is" : "are"} not committed` : ""}`);
+  if (code.envs.length > 0) job.line("out", `Starts with what is installed in the branch's folder: ${code.envs.join(", ")}`);
+  for (const env of code.envs) if (env !== "node_modules") moveVenv([join(code.envsFrom, env), join(code.folder, env)], join(to, env));
   const other = ref !== "" && ![code.sha, code.branch, `refs/heads/${code.branch}`].includes(ref) && !ref.startsWith("refs/pull/");
   if (other) job.line("warning", `It asks for “${ref}”. It got the branch you picked.`);
   if (submodules && submodules !== "false") job.line("warning", "Repos inside this one are not brought along.");

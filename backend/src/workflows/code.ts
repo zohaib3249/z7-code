@@ -1,4 +1,4 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cp } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import type { FlowPlace } from "../../../shared/workflows.ts";
@@ -24,6 +24,10 @@ export interface Code {
   title: string;
   author: string;
   unsaved: number;
+  /** Environments of the branch's folder it starts with, like ".venv" and "node_modules". */
+  envs: string[];
+  /** That folder. */
+  envsFrom: string;
   /** "owner/name", as GitHub calls it. */
   repo: string;
   main: string;
@@ -143,7 +147,49 @@ export async function getCode(root: string, to: string, { branch, asCommitted, s
     }
     unsaved += 1;
   }
-  return { folder: to, branch, sha, before: about[0]?.split(" ")[0] || "0".repeat(sha.length), author: about[1] ?? "", title: about.slice(2).join(" "), unsaved, repo: name ? `${name.owner}/${name.name}` : `local/${basename(root)}`, main: main || "main" };
+  const envsFrom = folder ?? (await foldersOf(root, true)).get(branch) ?? root;
+  const envs = await withEnvs(envsFrom, to, signal);
+  return { folder: to, envs, envsFrom, branch, sha, before: about[0]?.split(" ")[0] || "0".repeat(sha.length), author: about[1] ?? "", title: about.slice(2).join(" "), unsaved, repo: name ? `${name.owner}/${name.name}` : `local/${basename(root)}`, main: main || "main" };
+}
+
+/** Folders a project installs its packages into; they are in no commit. */
+const ENVS = [".venv", "venv", "node_modules"];
+/**
+ * What is installed in the folder the branch is worked in, so the run starts with it: an install only adds what is
+ * missing or different, and needs no internet for the rest. A clone of its own, so the user's stays as it is.
+ */
+async function withEnvs(from: string, to: string, signal: AbortSignal): Promise<string[]> {
+  const found: string[] = [];
+  for (const name of ENVS) {
+    if (signal.aborted) break;
+    if (!lstatSync(join(from, name), { throwIfNoEntry: false })?.isDirectory() || lstatSync(join(to, name), { throwIfNoEntry: false })) continue;
+    if (await cloneFolder(join(from, name), join(to, name), signal)) found.push(name);
+  }
+  return found;
+}
+
+/** A venv names its own folder in its scripts and activate files: in a copy they name the copy. `from` = where they may say it was. */
+export function moveVenv(from: readonly string[], to: string): void {
+  // The same folder can be named through a link (/var and /private/var on a Mac).
+  const was = [...new Set(from.flatMap((f) => [f, realPath(f), f.replace(/^\/private(?=\/)/, "")]))].filter((f) => f !== to);
+  for (const bin of ["bin", "Scripts"]) {
+    const dir = join(to, bin);
+    let names: string[];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      const file = join(dir, name);
+      const stat = lstatSync(file, { throwIfNoEntry: false });
+      if (!stat?.isFile() || stat.size > 1_000_000) continue;
+      const text = readFileSync(file, "latin1");
+      const named = was.filter((f) => text.includes(f)).sort((a, b) => b.length - a.length);
+      if (named.length === 0) continue;
+      writeFileSync(file, named.reduce((t, f) => t.split(f).join(to), text), "latin1");
+    }
+  }
 }
 
 /** All earlier commits and the tags too, for a workflow that asks for them. */

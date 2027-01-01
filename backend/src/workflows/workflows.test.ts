@@ -2,7 +2,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { Changes } from "../lib/changes.ts";
@@ -398,4 +398,26 @@ test("a run that was open when the app closed is shown as stopped", onMac, async
 test("versions", () => {
   for (const [v, w] of [["20.11.1", "20"], ["20.11.1", "20.x"], ["3.13.2", ">=3.10"], ["3.12.1", ">=3.10,<3.13"], ["22.1.0", "18 || 22"], ["20.4.0", "^20.1"], ["18.0.0", "lts/*"], ["3.10.4", "3.10"], ["20.1.0", "v20"]] as const) assert.ok(fits(v, w), `${v} ${w}`);
   for (const [v, w] of [["3.1.0", "3.10"], ["21.0.0", "20"], ["3.13.0", "<3.13"], ["21.0.0", "^20.1"], ["20.0.0", "lts/iron"]] as const) assert.ok(!fits(v, w), `${v} ${w}`);
+});
+
+test("it starts with what is installed in the branch's folder, in a clone of its own", onMac, async () => {
+  const s = setup({ "ci.yml": `on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cat node_modules/left-pad/index.js; .venv/bin/tool; echo added > node_modules/left-pad/extra.txt
+`, ".gitignore": "node_modules/\n.venv/\n" });
+  s.put("node_modules/left-pad/index.js", "module.exports = 1\n");
+  // A venv names its own folder in its scripts.
+  s.put(".venv/bin/tool", `#!/bin/sh\necho "tool of ${join(s.root, ".venv")}" | sed "s|$(pwd)|HERE|"\n`);
+  chmodSync(join(s.root, ".venv/bin/tool"), 0o755);
+  const run = await s.go("ci.yml");
+  const text = s.text(run, "a");
+  assert.equal(run.state, "passed", text);
+  assert.match(text, /Starts with what is installed in the branch's folder: \.venv, node_modules/);
+  assert.match(text, /module\.exports = 1/);
+  assert.match(text, /tool of HERE\/\.venv/, "its scripts name the clone, not the user's venv");
+  assert.ok(!existsSync(join(s.root, "node_modules/left-pad/extra.txt")), "the user's own stays as it was");
 });

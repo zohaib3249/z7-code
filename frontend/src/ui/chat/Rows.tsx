@@ -195,7 +195,7 @@ export function Rows({ client, rows, data, connected, clone, takeBack, onOpenCha
         if (r.tone === "busy" && !past) {
           const run = data.runs.find((x) => r.key === `${x.id}:note`);
           const words = r.action !== "start" ? (r.text.startsWith("Checking") ? r.text : null) : data.thread.worktreeState === "creating" ? "Making a separate copy of the repo" : "Getting ready";
-          if (run) return <Live key={r.key} data={data} run={run} who={who} words={words} open={onOpenAgent} />;
+          if (run) return <Live key={r.key} data={data} run={run} who={who} words={words} />;
         }
         return (
           <div key={r.key} className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm [overflow-wrap:anywhere] ${NOTE[r.tone]}`}>

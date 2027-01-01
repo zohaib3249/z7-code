@@ -20,7 +20,9 @@ test("a check counts as passed only when that can be seen", () => {
   assert.deepEqual(checks(ran("go test ./...; echo done", "ok  \tx/y\t0.2s")), ["tests passed"]);
   assert.deepEqual(checks(ran("cargo test", "", "failed")), ["tests failed"]);
   assert.deepEqual(checks(ran("pnpm typecheck && pnpm test", "x", "failed")), ["tests unclear", "types unclear"]);
-  assert.deepEqual(checks(ran("pnpm test", "", "completed", { run_in_background: true })), ["tests unclear"]);
+  assert.deepEqual(checks(ran("pnpm test", "Command running in background with ID: b1", "completed", { run_in_background: true })), ["tests unclear"]);
+  assert.deepEqual(checks(ran("pnpm test", "", "completed", { run_in_background: true })), ["tests passed"]);
+  assert.deepEqual(checks(ran("pnpm test", "", "running", { run_in_background: true })), ["tests unclear"]);
   assert.deepEqual(checks(ran("npm test", "3 tests failed", "completed", {}, "shell")), ["tests failed"], "another program may not say that a command failed");
   assert.deepEqual(checks(ran("node --test 'src/**/*.test.ts'")), ["tests passed"]);
 });

@@ -23,13 +23,14 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
+- **Long commands run in the background.** While a test suite, a build or an install runs, the agent goes on with other work and hears by itself when it is over. The chat says what it waits for, and Stop ends it too.
 - **Resume when the limit resets.** When your usage limit is reached, a line at the message box says when it resets and lets you choose whether this chat then resumes by itself. What you write meanwhile is sent then too.
 - **Reviewer, Planner and Explorer can use git.** They look at changes and history themselves with commands that only read, and no longer have to ask for a list of changed files. They still change nothing.
 - **“Agents don’t ask questions” counts for subagents too.** With it on they no longer ask the main agent either. They decide, and say in their answer what they decided and what was missing.
 - **Your branches are up to date before an agent starts.** With the first message of a chat, the branch you work on and main, dev and the like get what is new on GitHub, also in your own folder. Changes you have not committed are never touched. When something can't be brought in, the chat says why.
 - **The app no longer hangs when many chats are open.** Every changed file made it ask git and GitHub about every chat again. It now remembers the answers until a branch moves, and asks only for what is on the screen.
 - **macOS keeps what you allowed.** When you build the app on your own Mac, run `desktop/own-signature.sh` once. New builds then no longer ask for your folders again.
-- **What the agent does now is one light line.** A small star and a few words in place of the big card; press it for the command and the steps. It no longer slows the chat, and long answers are written out smoothly.
+- **What the agent does now is one light line.** Words with light passing over them in place of the big card; press it for the command and the steps. It no longer slows the chat, and long answers are written out smoothly.
 - **Faster while several agents work.** Looking at changed files no longer holds up the rest of the app, the same question is asked once for all who want it, and long chats open their list of agents quicker.
 - **It says when macOS is waiting for you.** After an update macOS may ask whether Z7 Code may open your files. The app shows that now instead of only loading.
 - **Much faster everywhere.** The app no longer stands still while many agents work, text appears smoothly in long chats, and the computer has far less to do in the background. The app starts from a fifth of the code it needed before; every page loads when you open it.

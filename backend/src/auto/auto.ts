@@ -492,7 +492,7 @@ export class Auto {
       found = find();
     }
     if (!found) throw new OwnToolError("The app saw no run of exactly this command in this work. Run it now, by itself, and report it exactly as it was run.");
-    if (found.payload.input.run_in_background === true || found.status === "running") throw new OwnToolError("This command runs in the background, so nobody saw how it ends. Run it again and wait for it.");
+    if (found.status === "running") throw new OwnToolError("This command still runs in the background. Wait until you are told that it is over, then report.");
     if (found.status !== "completed") throw new OwnToolError('This command ended with an error, so the tests did not pass. Report "failed", or run it again after the fix.');
     const later = (this.deps.store.allOfType(round.threadId, "file_change") as Item<ToolPayload>[]).some((i) => i.status === "completed" && i.createdAt > found.updatedAt);
     if (later) throw new OwnToolError("Files were changed after this run. Run the tests again, then report.");

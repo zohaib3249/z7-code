@@ -4,8 +4,16 @@ import type { PullSummary } from "../backend/src/github/pullTypes.ts";
 
 export const STATE = { waiting: "Waiting", working: "Working", needs: "Needs you", finished: "Finished", failed: "Failed", stopped: "Stopped" } as const;
 
-/** What an agent does while its answer runs. `waitsFor` = it only waits for the agents it started. */
-export const atWork = (who: string, waitsFor: readonly string[] | undefined): string => (waitsFor?.length ? `${who} is waiting for ${agentsText(waitsFor)}` : `${who} is working`);
+/** Before the words of a command an agent waits for; all others it waits for are agents. */
+export const COMMAND_MARK = "$ ";
+/** "an agent", "2 agents", "a command" */
+export function waitedText(waitsFor: readonly string[], one?: string): string {
+  const agents = waitsFor.filter((w) => !w.startsWith(COMMAND_MARK));
+  if (agents.length > 0) return agents.length === 1 && one !== undefined ? one : agentsText(agents);
+  return waitsFor.length === 1 ? "a command" : `${waitsFor.length} commands`;
+}
+/** What an agent does while its answer runs. `waitsFor` = it only waits for the agents and commands it started. */
+export const atWork = (who: string, waitsFor: readonly string[] | undefined): string => (waitsFor?.length ? `${who} is waiting for ${waitedText(waitsFor)}` : `${who} is working`);
 
 export type PullTone = "good" | "ask" | "bad" | "busy" | "quiet";
 /** How a pull request stands. Nothing else decides what it is called or whether it is ready. */

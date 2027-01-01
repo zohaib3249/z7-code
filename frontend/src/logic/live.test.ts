@@ -22,11 +22,15 @@ test("says in plain words what is done right now", () => {
   assert.deepEqual(words(tool("Read", { file_path: "/w/a.ts" }, { parentItemId: "h" })), ["Thinking", null], "another agent did that");
 });
 
-test("while it waits the agents are named, only those still at work", () => {
-  const live = liveOf([agent("Maya"), agent("Noor", { status: "completed" }), agent("Omar"), agent("Lena", { parentItemId: "x" }), tool("Read", { file_path: "/w/a" }, { status: "completed" })], run, ["Coder: Maya", "Coder: Omar"], "/w");
-  assert.equal(live.words, "2 agents are at work");
-  assert.deepEqual(live.agents.map((a) => [a.name, a.doing]), [["Coder: Maya", "Read a.ts"], ["Coder: Omar", "Read a.ts"]]);
-  assert.deepEqual([live.waits, live.steps, live.since], [true, 1, run.startedAt]);
+test("while it waits it says for what; a command beside it is not what it does", () => {
+  const two = liveOf([agent("Maya"), agent("Noor", { status: "completed" }), agent("Omar"), agent("Lena", { parentItemId: "x" }), tool("Read", { file_path: "/w/a" }, { status: "completed" })], run, ["Coder: Maya", "Coder: Omar"], "/w");
+  assert.deepEqual([two.words, two.waits, two.steps, two.since], ["Waiting for 2 agents", true, 1, run.startedAt]);
+  const tests = tool("Bash", { command: "pnpm test", description: "Run the tests", run_in_background: true });
+  const on = liveOf([tests], run, undefined, "/w");
+  assert.deepEqual([on.words, on.thinks, on.beside], ["Thinking", true, ["Run the tests"]]);
+  assert.equal(liveOf([tests], run, ["Run the tests"], "/w").words, "Waiting for: Run the tests");
+  assert.equal(liveOf([tests, { ...tests, id: "b" }], run, ["a", "b"], "/w").words, "Waiting for 2 commands");
+  assert.deepEqual(liveOf([{ ...tests, status: "completed" }], run, undefined, "/w").beside, []);
 });
 
 test("the clock", () => assert.deepEqual([0, 7_900, 760_000, 3_729_000].map(ranText), ["0:00", "0:07", "12:40", "1:02:09"]));

@@ -1,7 +1,6 @@
-import { fullName } from "../../../shared/agentNames.ts";
-import type { HelperPayload, Item, Run, ToolPayload } from "../../../shared/protocol.ts";
+import type { Item, Run, ToolPayload } from "../../../shared/protocol.ts";
 import { visible } from "./tools.ts";
-import { sourceOf, stepIcon, stepTitle } from "./used.ts";
+import { sourceOf, stepTitle } from "./used.ts";
 
 /** What an agent does right now, for the line under a chat that is at work. */
 export interface Live {
@@ -11,10 +10,9 @@ export interface Live {
   thinks: boolean;
   /** The command or the question, word for word. */
   detail: string | null;
-  icon: ReturnType<typeof stepIcon>;
-  /** Those it started that still work, the one started last at the end. */
-  agents: { id: string; name: string; task: string; doing: string | null; since: string }[];
-  /** It does nothing itself until they are done. */
+  /** Commands that go on beside it, in words. */
+  beside: string[];
+  /** It does nothing itself until its agents or commands are done. */
   waits: boolean;
   /** What it did in this answer so far. */
   steps: number;
@@ -50,22 +48,18 @@ function now({ type, payload }: Item, folder: string | null): Pick<Live, "words"
 
 const STEPS: ReadonlySet<Item["type"]> = new Set(["tool_call", "command", "file_change"]);
 
+const isBeside = ({ type, status, payload }: Item) => type === "command" && status === "running" && (payload as Partial<ToolPayload> | null)?.input?.run_in_background === true;
+const commandWords = ({ payload }: Item) => line((payload as ToolPayload).input.description) ?? line((payload as ToolPayload).input.command) ?? "a command";
+
 export function liveOf(items: readonly Item[], run: Pick<Run, "id" | "startedAt" | "requestedAt">, waitsFor: readonly string[] | undefined, folder: string | null): Live {
   const mine = items.filter((i) => i.runId === run.id && i.parentItemId === null);
-  const agents = (items.filter((i) => i.type === "subagent" && i.status === "running" && i.parentItemId === null) as Item<HelperPayload>[]).map(({ id, payload: p, createdAt }) => ({ id, name: fullName(p), task: line(p.task) ?? "", doing: line(p.lastAction), since: createdAt }));
+  const agents = items.filter((i) => i.type === "subagent" && i.status === "running" && i.parentItemId === null).length;
+  const beside = mine.filter(isBeside).map(commandWords);
   const waits = (waitsFor?.length ?? 0) > 0;
-  // Several at once: the one that began last is the news.
-  const step = mine.findLast((i) => (i.status === "running" || i.status === "pending") && (STEPS.has(i.type) || i.type === "reasoning" || i.type === "assistant_message"));
-  const said = waits ? { words: agents.length > 1 ? `${agents.length} agents are at work` : "An agent is at work", detail: null } : step ? now(step, folder) : { words: "Thinking", detail: null };
-  return {
-    ...said,
-    thinks: said.words === "Thinking",
-    icon: waits ? "flows" : step?.type === "assistant_message" ? "code" : step && (step.payload as Partial<ToolPayload> | null)?.tool ? stepIcon({ item: step }) : "brainstorm",
-    agents,
-    waits,
-    steps: mine.filter((i) => STEPS.has(i.type)).length,
-    since: run.startedAt ?? run.requestedAt,
-  };
+  // Several at once: the one that began last is the news. What goes on beside it is not what it does.
+  const step = mine.findLast((i) => (i.status === "running" || i.status === "pending") && !isBeside(i) && (STEPS.has(i.type) || i.type === "reasoning" || i.type === "assistant_message"));
+  const said = !waits ? (step ? now(step, folder) : { words: "Thinking", detail: null }) : agents > 0 || beside.length === 0 ? { words: agents > 1 ? `Waiting for ${agents} agents` : "Waiting for an agent", detail: null } : { words: beside.length === 1 ? `Waiting for: ${beside[0]}` : `Waiting for ${beside.length} commands`, detail: beside.length === 1 ? null : beside.join("\n") };
+  return { ...said, thinks: said.words === "Thinking", beside, waits, steps: mine.filter((i) => STEPS.has(i.type)).length, since: run.startedAt ?? run.requestedAt };
 }
 
 const THINKS = ["Thinking", "Pondering", "Brewing", "Tinkering", "Puzzling", "Cooking", "Mulling it over", "Noodling", "Connecting the dots", "Crafting", "Percolating", "Untangling", "Musing", "Simmering", "Sketching", "Whisking", "Hatching a plan", "Weaving", "Marinating", "Conjuring", "Digging in", "Exploring", "Composing", "Polishing"];

@@ -141,7 +141,8 @@ function checksIn(item: Item): Found[] {
   // Claude's own tool fails when the command does. Of others only the text is known.
   const known = (item.payload as ToolPayload).tool === "Bash";
   return found.map(({ sure, ...f }): Found => {
-    if (input.run_in_background === true) return { ...f, result: "unclear" };
+    // Of a chat from before: only that it began is known.
+    if (input.run_in_background === true && /^Command running in background/.test(output ?? "")) return { ...f, result: "unclear" };
     // Of several, a line of output does not say which one it is about.
     const own = found.length === 1 ? said : null;
     if (!sure) return { ...f, result: own ?? "unclear" };

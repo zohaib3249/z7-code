@@ -61,11 +61,15 @@ export class MessageMapper {
   private own = new Map<string, Tokens & { model: string }>();
   /** Calls that started or woke a helper which works in the background: the call is over at once, the helper later. */
   private background = new Set<string>();
+  /** Commands that go on beside the answer. They are in `background` too. */
+  private commands = new Set<string>();
   /** What each of those said last. */
   private lastSaid = new Map<string, string>();
   /** The main agent had its say, and helpers work or are only just back: how the turn ends if nothing more comes. */
   private soFar: { end: Omit<TurnEnd, "type" | "turnId" | "status"> & { status: "completed" | "failed" }; usage: readonly ModelTokens[] } | null = null;
   private stopping = false;
+  /** Commands it wants to go on beside it; they may still be refused. */
+  private asked = new Set<string>();
   /** What belongs to each reply: its texts, thoughts and calls. */
   private parts = new Map<string, { texts: number; thoughts: number; calls: string[] }>();
   /** The same by the id of each message Claude Code sent about it. */
@@ -77,6 +81,17 @@ export class MessageMapper {
   private flaggedHelpers = new Set<string>();
   /** The counters of this process after the turn before. */
   private counted: readonly ModelTokens[] = [];
+
+  /** `readOutput` = what a command wrote that went on beside the answer. */
+  constructor(readOutput: (file: string) => string = () => "") {
+    this.readOutput = readOutput;
+  }
+  private readonly readOutput: (file: string) => string;
+
+  /** A command goes on beside the answer. */
+  get runsBeside(): boolean {
+    return [...this.commands].some((id) => this.tools.get(id) === false);
+  }
 
   get activeTurn(): string | null {
     return this.turnId;
@@ -100,9 +115,11 @@ export class MessageMapper {
     this.helpers.clear();
     this.own.clear();
     this.background.clear();
+    this.commands.clear();
     this.lastSaid.clear();
     this.soFar = null;
     this.stopping = false;
+    this.asked.clear();
     this.parts.clear();
     this.sent.clear();
     this.failedCalls.clear();
@@ -223,6 +240,7 @@ export class MessageMapper {
       if (block.type === "tool_use") {
         if (this.tools.has(block.id)) continue;
         this.tools.set(block.id, false);
+        if (parent === null && block.name === "Bash" && (block.input as { run_in_background?: unknown } | null)?.run_in_background === true) this.asked.add(block.id);
         out.push({ type: "tool.started", toolUseId: block.id, name: block.name, input: (block.input ?? {}) as Record<string, unknown>, ...by });
       } else if (block.type === "text" && msg.error === undefined) {
         const count = this.countsOf(msg.message.id);
@@ -238,8 +256,9 @@ export class MessageMapper {
     const out: ProviderEvent[] = [];
     for (const block of msg.message.content) {
       if (block.type !== "tool_result" || this.tools.get(block.tool_use_id) !== false) continue;
-      if (this.background.has(block.tool_use_id) || (block.is_error !== true && goesOn(msg.tool_use_result))) {
+      if (this.background.has(block.tool_use_id) || (block.is_error !== true && (goesOn(msg.tool_use_result) || this.asked.has(block.tool_use_id)))) {
         this.background.add(block.tool_use_id);
+        if (this.asked.has(block.tool_use_id)) this.commands.add(block.tool_use_id);
         continue;
       }
       this.tools.set(block.tool_use_id, true);
@@ -310,13 +329,14 @@ export class MessageMapper {
     if (msg.subtype === "task_started" && msg.subagent_type !== undefined && msg.tool_use_id !== undefined && this.tools.has(msg.tool_use_id)) return [{ type: "main.rests" }];
     if (msg.subtype === "task_notification" && msg.tool_use_id !== undefined && this.background.has(msg.tool_use_id) && this.tools.get(msg.tool_use_id) === false) {
       this.tools.set(msg.tool_use_id, true);
+      if (this.commands.has(msg.tool_use_id)) return [{ type: "tool.done", toolUseId: msg.tool_use_id, output: this.readOutput(msg.output_file) || (msg.status === "completed" ? "" : msg.summary), isError: msg.status === "failed", ...(msg.status === "stopped" ? { stopped: true as const } : {}) }];
       const said = this.lastSaid.get(msg.tool_use_id) ?? "";
       if (this.flaggedHelpers.has(msg.tool_use_id) && msg.status === "failed") return [{ type: "tool.done", toolUseId: msg.tool_use_id, output: HELPER_FLAGGED_MESSAGE, isError: true }];
       if (msg.status === "stopped") return [{ type: "tool.done", toolUseId: msg.tool_use_id, output: said, isError: false, stopped: true }];
       return [{ type: "tool.done", toolUseId: msg.tool_use_id, output: said.startsWith(msg.summary.slice(0, 200)) ? said : msg.summary, isError: msg.status === "failed" }];
     }
     // Only now: helpers that are back are told to the main agent, and it goes on.
-    if (msg.subtype === "session_state_changed" && msg.state === "idle" && this.background.size > 0 && this.begun) return this.over();
+    if (msg.subtype === "session_state_changed" && msg.state === "idle" && this.background.size > 0 && this.begun) return this.runsBeside && !this.stopping ? [{ type: "main.rests" }] : this.over();
     return [];
   }
 

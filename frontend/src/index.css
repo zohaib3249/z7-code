@@ -105,21 +105,28 @@
   --color-shade: light-dark(rgb(9 9 11 / 0.1), rgb(0 0 0 / 0.55));
 }
 
-/* Both only turn and fade: the graphics card does that alone. What paints anew with every frame slows the whole app. */
+/* These only move and turn: the graphics card does that alone. What paints anew with every frame slows the whole app. */
 @keyframes turn {
-  0% {
-    transform: rotate(0deg) scale(1);
-  }
-  50% {
-    transform: rotate(180deg) scale(0.72);
-  }
-  100% {
-    transform: rotate(360deg) scale(1);
+  to {
+    transform: rotate(360deg);
   }
 }
-@keyframes light {
-  50% {
-    opacity: 0;
+@keyframes pass {
+  from {
+    transform: translateX(-100%);
+  }
+  65%,
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes pass-back {
+  from {
+    transform: translateX(100%);
+  }
+  65%,
+  to {
+    transform: translateX(-100%);
   }
 }
 
@@ -435,26 +442,32 @@
         linear-gradient(black, black);
     }
   }
-  /* What an agent does right now: a star that turns, and light that comes and goes over its words. */
-  .live-star {
-    animation: turn 2.8s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+  /* What an agent does right now: a small ring that turns, and light that passes over its words. */
+  .live-mark {
+    background: conic-gradient(transparent 8%, var(--color-main) 70%, var(--color-second));
+    mask: radial-gradient(closest-side, transparent calc(100% - 2.5px), black calc(100% - 2px));
+    animation: turn 1.1s linear infinite;
     will-change: transform;
   }
-  .live-words::after {
-    content: attr(data-words) / "";
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    color: transparent;
-    background: linear-gradient(90deg, var(--color-main), var(--color-second)) text;
-    animation: light 2.4s ease-in-out infinite;
-    will-change: opacity;
+  .live-words {
+    color: var(--color-quiet);
+  }
+  /* A soft window goes over the words, and the same words in it go the other way, so they stand still and only light up. */
+  .live-light {
+    mask: linear-gradient(90deg, transparent 15%, black 50%, transparent 85%);
+    animation: pass 2.4s ease-in-out infinite;
+    will-change: transform;
+    > * {
+      animation: pass-back 2.4s ease-in-out infinite;
+      will-change: transform;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
-    .live-star,
-    .live-words::after {
-      animation: none;
+    .live-words {
+      color: inherit;
+    }
+    .live-light {
+      display: none;
     }
   }
   /* Shown from before, and nobody knows if it still goes on: nothing moves. */

@@ -1,5 +1,4 @@
-import { agentsText } from "../../../shared/agentNames.ts";
-import { STATE } from "../../../shared/states.ts";
+import { STATE, waitedText } from "../../../shared/states.ts";
 import { notHere } from "../../../shared/notHere.ts";
 import type { Choice } from "./pick.ts";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
@@ -205,7 +204,7 @@ export function chatMark({ runState: state, badge, waitsFor }: Pick<Thread, "run
   if (badge === "auto" && (state === "finished" || state === "idle")) return { text: STATE.working, tone: "busy" };
   switch (state) {
     case "running":
-      if (waitsFor?.length) return { text: `Waiting for ${waitsFor.length === 1 ? "an agent" : agentsText(waitsFor)}`, tone: "busy" };
+      if (waitsFor?.length) return { text: `Waiting for ${waitedText(waitsFor, "an agent")}`, tone: "busy" };
       return { text: STATE.working, tone: "busy" };
     case "queued":
       return { text: STATE.waiting, tone: "quiet" };

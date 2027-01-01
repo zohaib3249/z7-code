@@ -2,6 +2,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ClaudeProvider } from "../providers/claude/provider.ts";
 import { createToolbox } from "../providers/claude/toolbox.ts";
@@ -502,4 +503,43 @@ test("the real Claude Code: a command whose time is up is ended, and starts noth
   assert.match(h.last(h.of("Team")[1]!), /took longer than its timeout and was ended/);
   assert.ok(!h.of("Team").some((r) => /was moved to the background/.test(wordsOf(r.messages))));
   assert.equal(h.of("Team").length, 2);
+});
+
+const beside = (command: string, description: string): ApiBlock => ({ tool: "Bash", input: { command, description, run_in_background: true } });
+const quick = (word: string): ApiBlock => ({ tool: "Bash", input: { command: `echo ${word}`, description: "Look" } });
+
+test("the real Claude Code: a command goes on beside the work, the answer waits for it, and the agent hears how it ended", { timeout: 90_000 }, async (t) => {
+  let waits: string[] | undefined;
+  const h = await real(t, {
+    lead: (last) => (/^Go$/m.test(last) ? beside("sleep 4; echo RESULT-42; exit 3", "Run the tests") : /running in (the )?background/i.test(last) ? quick("MEANWHILE") : /MEANWHILE/.test(last) ? { text: "I wait for the tests." } : /task-notification|RESULT-42|failed/i.test(last) ? { text: "The tests failed." } : { text: `What? ${last.slice(0, 300)}` }),
+    coder: () => null,
+  });
+  await h.send("Go");
+  await until(() => h.items().some((i) => i.text === "I wait for the tests."), "its first say");
+  await until(() => (waits = h.store.getThread(h.threadId)!.waitsFor) !== undefined, "it only waits");
+  assert.deepEqual(waits, ["$ Run the tests"]);
+  const command = () => h.items().find((i) => (i.payload as { input?: { description?: string } } | null)?.input?.description === "Run the tests")!;
+  assert.deepEqual([h.store.getThread(h.threadId)!.runState, command().status], ["running", "running"]);
+  await h.over("Go");
+  assert.deepEqual(h.items().filter((i) => i.type === "assistant_message").map((i) => i.text), ["I wait for the tests.", "The tests failed."]);
+  assert.deepEqual([command().status, (command().payload as { output: string }).output.trim()], ["failed", "RESULT-42"]);
+  assert.equal(new Set(h.items().map((i) => i.runId)).size, 1);
+});
+
+test("the real Claude Code: the user's Stop also ends what goes on beside it, and the chat goes on afterwards", { timeout: 90_000 }, async (t) => {
+  const mark = join(tmpdir(), `z7-test-beside-${process.pid}`);
+  const h = await real(t, {
+    lead: (last) => (/^Go$/m.test(last) ? beside(`sleep 2; touch '${mark}'`, "Slow") : /^Again$/m.test(last) ? { text: "Here." } : { text: "I wait." }),
+    coder: () => null,
+  });
+  await h.send("Go");
+  await until(() => h.store.getThread(h.threadId)!.waitsFor !== undefined, "it only waits");
+  await h.runs().stop(h.threadId);
+  await h.over("Go");
+  assert.equal(h.items().find((i) => i.type === "command")!.status, "cancelled");
+  await new Promise((r) => setTimeout(r, 2500));
+  assert.equal(existsSync(mark), false);
+  await h.send("Again");
+  await h.over("Again");
+  assert.equal(h.items().at(-1)!.text, "Here.");
 });

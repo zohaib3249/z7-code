@@ -142,7 +142,8 @@ test("helpers work beside the main agent, commands don't; only the main agent en
   const helper = { agent_id: "a1", agent_type: "coder" };
   assert.deepEqual((await ask("Agent", { prompt: "x", run_in_background: false }))!.updatedInput, { prompt: "x", run_in_background: true });
   assert.equal(await ask("Agent", { prompt: "x", run_in_background: false }, helper), undefined, "one below another is waited for");
-  assert.equal((await ask("Bash", { command: "npm start", run_in_background: true }))!.permissionDecision, "deny");
+  assert.equal(await ask("Bash", { command: "npm test", run_in_background: true }), undefined, "goes on beside the work");
+  assert.equal((await ask("Bash", { command: "npm test", run_in_background: true }, helper))!.permissionDecision, "deny");
   assert.equal((await ask("TaskStop", { task_id: "a2" }, helper))!.permissionDecision, "deny");
   assert.equal(await ask("TaskStop", { task_id: "a2" }), undefined);
 });

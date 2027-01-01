@@ -1,7 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { titleOf } from "../../../shared/agentName.ts";
-import { agentsText } from "../../../shared/agentNames.ts";
-import { pullState, STATE } from "../../../shared/states.ts";
+import { pullState, STATE, waitedText } from "../../../shared/states.ts";
 import type { RepoName } from "../../../shared/work.ts";
 import { repoKey } from "../git/remote.ts";
 import type { GitHub } from "../github/github.ts";
@@ -163,7 +162,7 @@ export class AutomationPages {
     return {
       now: [
         ...working.map((r) => ({ id: r.id, title: names.get(r.automationId) ?? "Automation", said: r.said, href: r.threadId ? chat(r.threadId) : null })),
-        ...busy.filter((t) => !working.some((r) => r.threadId === t.id)).map((t) => ({ id: t.id, title: t.title, said: t.run_state === "queued" ? STATE.waiting : t.run_state === "running" && t.waits_json !== null ? `Waiting for ${agentsText(JSON.parse(t.waits_json) as string[])}` : STATE.working, href: chat(t.id) })),
+        ...busy.filter((t) => !working.some((r) => r.threadId === t.id)).map((t) => ({ id: t.id, title: t.title, said: t.run_state === "queued" ? STATE.waiting : t.run_state === "running" && t.waits_json !== null ? `Waiting for ${waitedText(JSON.parse(t.waits_json) as string[])}` : STATE.working, href: chat(t.id) })),
       ],
       done: [
         ...store.runs({ states: ["done"] }, 200).filter((r) => (r.endedAt ?? "") >= since).map((r) => ({ id: r.id, said: r.said, href: r.data.href ?? (r.threadId ? chat(r.threadId) : null) })),

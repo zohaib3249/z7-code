@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import { randomUUID, type UUID } from "node:crypto";
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { query, type Query, type SDKMessage, type SDKRateLimitInfo, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { AsyncQueue } from "../../lib/asyncQueue.ts";
 import { ProviderStartError } from "../errors.ts";
@@ -12,7 +13,8 @@ import { startFailure, STOPPED_EARLY_MESSAGE } from "./errors.ts";
 import { Lineage } from "./lineage.ts";
 import { MessageMapper } from "./mapMessages.ts";
 import { Wakes } from "./wakes.ts";
-import { builtInCheck, buildQueryOptions, type PluginHookRun, sessionKey } from "./options.ts";
+import { builtInCheck, buildQueryOptions, keptIn, type PluginHookRun, sessionKey } from "./options.ts";
+import { hider } from "../../tools/hide.ts";
 import { isLocked, LOCK_NOTICE, lockProblem } from "../../lib/lock.ts";
 import { ownSandboxNotice } from "./ownSandbox.ts";
 import { spawnClaude, type ClaudeProcess } from "./spawn.ts";
@@ -25,6 +27,8 @@ const TOOLS_TIMEOUT_MS = 60_000;
 const SETTLE_MS = 1_500;
 /** So long an answer stays open for a helper that is about to be woken by a message that came too late. */
 const WAKE_MS = 5_000;
+/** A command beside the answer that never ends would keep the answer open for good. */
+const BESIDE_MS = 2 * 60 * 60_000;
 /** So long Claude Code gets to write down what was said before the user's Stop ends it. */
 const SAVE_MS = 300;
 const CONTEXT_TIMEOUT_MS = 5_000;
@@ -86,7 +90,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
   /** For the user, told with the first message. */
   private notices: { id: string; text: string }[] = [];
   private readonly prompts = new AsyncQueue<SDKUserMessage>();
-  private readonly mapper = new MessageMapper();
+  private readonly mapper: MessageMapper;
   private readonly approvals = new Approvals(
     (event) => this.deliver("event", event),
     () => this.mapper.activeTurn !== null,
@@ -116,6 +120,10 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
     this.threadId = opts.threadId;
     this.key = deps.key ?? sessionKey(opts);
     this.cwd = opts.cwd;
+    this.mapper = new MessageMapper((file) => {
+      const text = endOf(file);
+      return opts.skills?.free === undefined ? hider(keptIn(opts, deps.foldersOf))(text, "") : text;
+    });
     this.instructions = opts.skills?.instructions ?? "";
     this.wakes = new Wakes((agentId) => deps.helperOf?.(opts.threadId, agentId) ?? null);
     this.heard = deps.tools?.heard?.bind(deps.tools);
@@ -264,9 +272,14 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
 
   /** Never as the user, unless it is theirs: what the app or a helper says is no OK. */
   add({ text, images, from, id }: Addition): boolean {
-    if (this.ended || this.closing || this.mapper.activeTurn === null || !this.wakes.busy) return false;
+    if (this.ended || this.closing || this.mapper.activeTurn === null || !this.busyBeside) return false;
     this.push({ text, ...(images === undefined ? {} : { images }) }, from === "user" ? { uuid: (id ?? randomUUID()) as UUID } : { isSynthetic: true, origin: { kind: "coordinator" } });
     return true;
+  }
+
+  /** Agents or commands are at work in the background. */
+  private get busyBeside(): boolean {
+    return this.wakes.busy || this.mapper.runsBeside;
   }
 
   /** `next` = between two steps, or right away when nothing goes on. */
@@ -297,7 +310,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
     if (this.ended || this.closing) return;
     // Helpers in the background are left alone by it, so they end with the process: that way they can be woken later.
     // One that was only just asked for is not known to work yet, but it would.
-    const busy = this.wakes.busy || this.starts.size > 0;
+    const busy = this.busyBeside || this.starts.size > 0;
     if (busy) {
       this.stopped = true;
       this.approvals.leave();
@@ -337,6 +350,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
         for (const event of events) this.tell(event);
         if (msg.type === "system" && msg.subtype === "task_started" && msg.tool_use_id !== undefined) {
           clearTimeout(this.settling); // it goes on
+          if (msg.task_type === "local_bash" && msg.is_backgrounded === true) setTimeout(() => this.ended || void this.query.stopTask(msg.task_id).catch(() => {}), BESIDE_MS).unref();
           this.lineage.started(msg.task_id, msg.tool_use_id);
           if (msg.subagent_type !== undefined && this.mapper.activeTurn !== null) this.tell({ type: "helper.named", toolUseId: msg.tool_use_id, agentId: msg.task_id });
         }
@@ -409,6 +423,28 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
         console.error(`claude session "${name}" listener failed`, err);
       }
     }
+  }
+}
+
+const MOST_OUTPUT = 30_000;
+/** The end of what a command wrote: that is where it says how it went. */
+function endOf(file: string): string {
+  let [from, part] = [0, Buffer.alloc(0)];
+  try {
+    // Commands can write where it lies, so a link there is not followed.
+    const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const { size } = fstatSync(fd);
+      from = Math.max(0, size - MOST_OUTPUT);
+      part = Buffer.alloc(size - from);
+      readSync(fd, part, 0, part.length, from);
+    } finally {
+      closeSync(fd);
+    }
+    const text = part.toString("utf8");
+    return from === 0 ? text : `… (only the end)\n${text.slice(text.indexOf("\n") + 1)}`;
+  } catch {
+    return "";
   }
 }
 

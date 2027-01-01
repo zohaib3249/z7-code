@@ -4,6 +4,7 @@ import type { Attachment } from "../../../shared/work.ts";
 import type { ModelTokens, ProviderEvent, ToolPicture } from "../providers/types.ts";
 import type { RulesGiven } from "../rules/notes.ts";
 import type { ItemInput } from "./store.ts";
+import { COMMAND_MARK } from "../../../shared/states.ts";
 import type { ApprovalChoice, ApprovalPayload, HelperPayload, QuestionPayload, ItemStatus, ItemType, RunErrorClass, TodoListPayload, ToolPayload } from "./types.ts";
 
 /** Longer tool output is cut: a chat's snapshot carries every item. */
@@ -71,7 +72,14 @@ export class ProviderItems {
 
   /** The helpers the main agent only waits for now, by name. */
   waitsFor(): string[] {
-    return this.rests ? this.working(null) : [];
+    return this.rests ? [...this.working(null), ...this.beside()] : [];
+  }
+  /** Commands that go on beside it. */
+  private beside(): string[] {
+    return [...this.openTools.values()].flatMap(({ type, payload }) => {
+      const { input } = (payload ?? {}) as Partial<ToolPayload>;
+      return type === "command" && input?.run_in_background === true ? [COMMAND_MARK + String(input.description ?? input.command).slice(0, 120)] : [];
+    });
   }
   private working(parent: string | null): string[] {
     const by = parent === null ? undefined : this.idOf(parent);
@@ -165,7 +173,7 @@ export class ProviderItems {
         const { file_path: file } = (item.payload as ToolPayload).input;
         const pictures = (e.pictures ?? []).flatMap((p, i) => this.keepPicture(p, typeof file === "string" ? basename(file) : `Picture ${i + 1}`) ?? []);
         const payload = { ...(item.payload as ToolPayload), ...(given ? { rules: given.titles } : {}), ...(pictures.length === 0 ? {} : { pictures }), output: e.output.slice(0, MAX_TOOL_OUTPUT), truncated: e.output.length > MAX_TOOL_OUTPUT } satisfies ToolPayload;
-        const done = { ...item, status: e.isError || (payload.tool === MESSAGE && NOT_WOKEN.test(e.output)) ? ("failed" as const) : ("completed" as const), payload };
+        const done = { ...item, status: e.stopped ? ("cancelled" as const) : e.isError || (payload.tool === MESSAGE && NOT_WOKEN.test(e.output)) ? ("failed" as const) : ("completed" as const), payload };
         if (payload.tool === MESSAGE && done.status === "completed") this.messages.set(e.toolUseId, done);
         return [{ op: "save", item: done }];
       }

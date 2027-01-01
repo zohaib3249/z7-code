@@ -132,7 +132,10 @@ export function timeline(items: readonly Item[], runs: readonly Run[], checkpoin
   };
   top.forEach((item, at) => {
     const run = item.runId === null ? undefined : byId.get(item.runId);
-    if (run?.status === "queued") return;
+    // Keep a queued message visible while another answer or agent is still working.
+    // Its run steps are not useful until it starts, but hiding the message made it
+    // look as if Send had lost the user's text.
+    if (run?.status === "queued" && item.type !== "user_message") return;
     if (run && parts.at(-1)?.run !== run) parts.push({ from: rows.length, run });
     add(item, run);
     if (run && top[at + 1]?.runId !== item.runId) endOf(run);

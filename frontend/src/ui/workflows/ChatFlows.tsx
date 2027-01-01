@@ -32,11 +32,12 @@ interface Given {
 
 /** The workflows of the repo beside a chat, run with the code of that chat as it is now. With more than one repo each has its own section here. */
 export function ChatFlows({ client, projectId, branch, own, places, at, pick, run, hrefOf, connected, draft, toChat }: Given) {
-  // One repo: keep the flat view.
+  // One repo: keep the flat view, with the related ones (submodules, code-linked) under it.
   if (!places || places.length <= 1) {
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <OneRepoFlows client={client} projectId={projectId} branch={branch} own={own} run={run} hrefOf={hrefOf} connected={connected} draft={draft} toChat={toChat} />
+        {run === null && <RelatedSection client={client} projectId={projectId} />}
       </div>
     );
   }
@@ -66,6 +67,36 @@ export function ChatFlows({ client, projectId, branch, own, places, at, pick, ru
             <span className="min-w-0 truncate">{placeText(p)}</span>
           </div>
           <OneRepoFlows client={client} projectId={p.part?.projectId ?? projectId} branch={p.branch} own={p.part === null && own} run={null} hrefOf={(flow) => (pick(p.threadId), hrefOf(flow))} connected={connected} draft={draft} toChat={toChat} onRunPick={() => pick(p.threadId)} />
+        </section>
+      ))}
+      <RelatedSection client={client} projectId={projectId} />
+    </div>
+  );
+}
+
+/** Workflows of other repos next to this chat's own: submodules in the main repo and code-linked repos from Settings. Read-only here. */
+function RelatedSection({ client, projectId }: { client: WsClient; projectId: string }) {
+  const answer = useAnswer(client, "workflows.related", { projectId }, ["workflows", "files"]);
+  const related = answer.data?.related ?? [];
+  if (related.length === 0) return null;
+  return (
+    <div className="flex flex-col border-t border-line">
+      {related.map((r, i) => (
+        <section key={`${r.relation}:${r.label}:${i}`} aria-label={`Workflows in ${r.label}`} className="flex flex-col border-b border-line last:border-b-0">
+          <div className="flex min-h-9 items-center gap-2 bg-quiet/20 px-5 py-1.5 text-sm font-medium text-ink">
+            <Icon name={r.relation === "submodule" ? "folder" : "open"} size={13} />
+            <span className="min-w-0 truncate">{r.label}</span>
+            <span className="shrink-0 text-xs font-normal text-quiet">{r.relation === "submodule" ? "submodule" : "linked"}</span>
+          </div>
+          <ul className="rows px-5 py-3">
+            {r.workflows.map((w) => (
+              <li key={w.file} className="flex items-center gap-3 py-1.5">
+                <Icon name="play" size={11} />
+                <span className="min-w-0 flex-1 truncate">{w.name}</span>
+                <span className="shrink-0 text-xs text-quiet">{w.file}</span>
+              </li>
+            ))}
+          </ul>
         </section>
       ))}
     </div>

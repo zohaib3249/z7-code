@@ -107,9 +107,20 @@ export interface FlowStart {
   inputs: Record<string, string>;
 }
 
+/** Another repo next to this chat's own: a submodule of it, or a repo linked in Settings. */
+export interface RelatedFlows {
+  label: string;
+  relation: "submodule" | "link";
+  branch: string | null;
+  workflows: Workflow[];
+  runs: FlowRunRow[];
+}
+
 export interface WorkflowMethods {
   /** `branch` = only that one, with the files of the folder it is worked on in. */
   "workflows.get": { params: { projectId: string; branch?: string }; result: { workflows: Workflow[]; places: FlowPlace[] } };
+  /** Workflows of the repos next to the chat's own: its submodules, and repos linked to it in Settings. */
+  "workflows.related": { params: { projectId: string }; result: { related: RelatedFlows[] } };
   "workflows.runs": { params: { projectId: string; file?: string; branch?: string }; result: { runs: FlowRunRow[]; more: number } };
   "workflows.run": { params: { id: string }; result: FlowRun };
   /** `from` = the `next` of the answer before; 0 = from the start. */

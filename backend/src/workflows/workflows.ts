@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import type { FlowJob, FlowRun, FlowRunRow, FlowStart, FlowState, Workflow, WorkflowMethods } from "../../../shared/workflows.ts";
+import type { FlowJob, FlowRun, FlowRunRow, FlowStart, FlowState, RelatedFlows, Workflow, WorkflowMethods } from "../../../shared/workflows.ts";
 import type { ChatStore } from "../chats/store.ts";
 import type { Changes } from "../lib/changes.ts";
 import { cloneAt } from "../lib/clone.ts";
@@ -57,6 +57,8 @@ export interface WorkflowsDeps {
   docker?: Containers;
   /** Jobs at once on this computer. */
   atOnce?: number;
+  /** Code links from Settings: pairs of repos (name + folder of the other). */
+  codeLinks?: () => readonly { repo: string; with: string; folder: string }[];
 }
 
 /** The workflows of the repos, run here. */
@@ -120,6 +122,40 @@ export class Workflows {
       if (no) [j.notHere, j.docker] = [no.why, no.docker];
     }
     return { workflows, places: await placesOf(top, branch) };
+  }
+
+  /** Workflows of other repos that stand beside the chat's own: git submodules and code-linked repos from Settings. */
+  async related(projectId: string): Promise<WorkflowMethods["workflows.related"]["result"]> {
+    const top = this.top(projectId);
+    if (top === null) return { related: [] };
+    const out: RelatedFlows[] = [];
+    const seen = new Set<string>([top]);
+    const project = this.deps.store.listProjects().find((p) => p.id === projectId);
+    const thisName = project ? project.rootPath.split("/").filter(Boolean).pop() ?? "" : "";
+    const add = async (folder: string, label: string, relation: "submodule" | "link"): Promise<void> => {
+      if (seen.has(folder) || !existsSync(join(folder, FOLDER))) return;
+      seen.add(folder);
+      const workflows = this.filesOf(folder).map((file): Workflow => ({ ...aboutFile(file, readIn(folder, join(FOLDER, file)) ?? ""), auto: false, last: null }));
+      if (workflows.length === 0) return;
+      // Recent runs for this folder: nothing is in the DB for unregistered repos; show only the files.
+      out.push({ label, relation, branch: null, workflows, runs: [] });
+    };
+    // Submodules: read .gitmodules, each `path = ...` is a folder under top.
+    try {
+      const text = readFileSync(join(top, ".gitmodules"), "utf8");
+      for (const m of text.matchAll(/^\s*path\s*=\s*(.+?)\s*$/gm)) {
+        const sub = join(top, m[1]!);
+        await add(sub, m[1]!, "submodule");
+      }
+    } catch {
+      // No .gitmodules: fine.
+    }
+    // Code links from Settings: pair this repo with another folder.
+    for (const link of this.deps.codeLinks?.() ?? []) {
+      if (link.repo !== thisName && link.with !== thisName) continue;
+      await add(link.folder, link.folder.split("/").filter(Boolean).pop() ?? link.folder, "link");
+    }
+    return { related: out };
   }
 
   runs(projectId: string, { file, branch }: { file?: string | undefined; branch?: string | undefined } = {}): WorkflowMethods["workflows.runs"]["result"] {

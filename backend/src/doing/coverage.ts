@@ -28,7 +28,7 @@ export const NOT_HERE: Record<string, readonly MethodName[]> = {
     "version.get", "version.look", "team.counts", "thread.added", "thread.context", "thread.has", "thread.history", "thread.money", "thread.raw", "thread.rawFind", "thread.rawHelper", "thread.rawMore", "thread.step", "thread.rawText", "thread.usage", "ticket.chats", "later.list",
   ],
   "Claude has a tool or a way of its own for it": [
-    "problems.check", "workflows.get", "workflows.runs", "workflows.run", "workflows.log", "workflows.start", "workflows.again", "workflows.stop", "later.add", "later.change", "later.remove", "later.now", "programs.start", "programs.stop", "programs.again", "programs.longer", "programs.forget", "artifacts.rename", "artifacts.save", "artifacts.toRepo",
+    "problems.check", "workflows.get", "workflows.related", "workflows.runs", "workflows.run", "workflows.log", "workflows.start", "workflows.again", "workflows.stop", "later.add", "later.change", "later.remove", "later.now", "programs.start", "programs.stop", "programs.again", "programs.longer", "programs.forget", "artifacts.rename", "artifacts.save", "artifacts.toRepo",
     "codemap.again", "codemap.link", "memory.save", "memory.remove", "memory.back", "checklist.change", "agreed.change", "notes.save", "notes.remove", "code.message", "pull.write", "plans.save", "automations.write", "chat.connect", "chat.disconnect",
   ],
   "it is the user's word to an agent, or about what one wrote": [

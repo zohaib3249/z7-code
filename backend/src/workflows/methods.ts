@@ -23,6 +23,7 @@ export function registerWorkflowMethods(registry: MethodRegistry, flows: Workflo
     return looks.run(JSON.stringify([projectId, branch ?? null]), () => flows.get(projectId, branch));
   });
   registry.register("workflows.runs", (p) => flows.runs(id(fields(p).projectId), { file: maybe(fields(p).file), branch: maybe(fields(p).branch) }));
+  registry.register("workflows.related", (p) => flows.related(id(fields(p).projectId)));
   registry.register("workflows.run", (p) => flows.run(id(fields(p).id), true));
   registry.register("workflows.log", (p) => {
     const { id: run, job, from } = fields(p);

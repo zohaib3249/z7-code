@@ -191,7 +191,7 @@ try {
   team.jobs.gate = stops;
   const kubeconfig = join(config.dataDir, "kube", "config");
   const servers = new Servers({ db, secrets, changes: team.changes, ssh: new Ssh({ dataDir: config.dataDir, program: config.sshPath }), kube: new Kube({ program: config.kubectlPath, more: kubeconfig }), kubeconfig, aws: config.awsPath, docker: config.dockerBin, terminals: work.terminals, downloads: config.downloadsPath ?? join(homedir(), "Downloads"), ...(config.lan && { lan: { addresses: () => config.lan!.split(",") } }) });
-  const workflows = new Workflows({ db, store, changes: team.changes, dataDir: config.dataDir, docker: servers.docker });
+  const workflows = new Workflows({ db, store, changes: team.changes, dataDir: config.dataDir, docker: servers.docker, codeLinks: () => team.settings.get().codeLinks });
   team.has.workflows = (projectId) => workflows.has(projectId);
   const serverAgents = new ServerAgents(servers, () => team.guard.free);
   team.has.servers = () => servers.docker.here || servers.list().length > 0 || servers.access.all().size > 0;

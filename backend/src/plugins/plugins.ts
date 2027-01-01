@@ -16,6 +16,7 @@ import type { Secrets } from "../lib/keychain.ts";
 import { NO_PROGRAMS, rightsOf, runsOf } from "./manifest.ts";
 import { runProgram, type Ran } from "./run.ts";
 import type { Added, CommandSaid, FilledSetting, FoundInClaude, Looked, PluginList, PluginRow, Programs, ScriptField, SessionPlugin } from "./types.ts";
+import { shellLine } from "../lib/powershell.ts";
 
 /** What stands in the table. `parts` = where each skill lies in the kept copy. */
 interface Kept extends Omit<PluginRow, "id" | "on" | "tools" | "addedAt" | "skills" | "runs" | "commands" | "settings" | "missing"> {
@@ -225,7 +226,8 @@ export class Plugins implements InstalledSkills {
     const hook = row?.programs?.hooks[at];
     if (!row || !hook) return {};
     try {
-      const ran = await this.run(row, { command: ["/bin/sh", "-c", hook.command], changes: false, internet: true, seconds: hook.seconds }, JSON.stringify(event), where, of);
+      // Written for sh: on Windows Git's bash runs it when it is there.
+      const ran = await this.run(row, { command: shellLine(hook.command, "/bin/sh").flat(), changes: false, internet: true, seconds: hook.seconds }, JSON.stringify(event), where, of);
       if (ran.how === "done" || ran.code === 2) return heard(ran);
       console.warn(`a hook of the plugin ${id} did not work: ${ran.how} ${ran.err.slice(-300)}`);
     } catch (err) {

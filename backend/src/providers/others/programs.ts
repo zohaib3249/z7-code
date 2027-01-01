@@ -3,6 +3,7 @@ import type { ProviderId } from "../../../../shared/providers.ts";
 import type { Fence } from "../../lib/lock.ts";
 import { type ApiAccess, KEY_VAR } from "../api/connections.ts";
 import { apiFailure, apiGivesUp } from "../api/words.ts";
+import { gitBash } from "../../lib/powershell.ts";
 import { OWN_SERVER } from "./ownTools.ts";
 
 export type OtherId = Exclude<ProviderId, "claude">;
@@ -72,6 +73,16 @@ const quoted = (word: string) => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${wor
 const NO = { allow: [], deny: [] };
 const underscored = (tool: string) => `${OWN_SERVER}_${tool}`;
 const shellIn = (own: string) => join(own, "shell/zsh");
+/**
+ * The shell for OpenCode's commands, which must not get the key. On a Mac a script drops it, then starts zsh. On Windows Git's
+ * bash drops it from the file in BASH_ENV, which it reads before each command. Without Git OpenCode takes its own shell.
+ */
+export function keyless(own: string, platform: NodeJS.Platform = process.platform, bash: () => string | null = gitBash): { shell?: string; env: NodeJS.ProcessEnv; files: Record<string, string> } {
+  if (platform !== "win32") return { shell: shellIn(own), env: {}, files: { [shellIn(own)]: `#!/bin/sh\nunset ${KEY_VAR}\nexec /bin/zsh "$@"\n` } };
+  const found = bash();
+  const first = join(own, "shell", "first.sh");
+  return found === null ? { env: {}, files: {} } : { shell: found, env: { BASH_ENV: first.replaceAll("\\", "/") }, files: { [first]: `unset ${KEY_VAR}\n` } };
+}
 
 /** `more` = settings beside the ones that make it ask. */
 const openCodeEnv = (own: string, more: object = {}): NodeJS.ProcessEnv => ({
@@ -211,13 +222,14 @@ export const OTHER_PROGRAMS: readonly OtherProgram[] = [
     speaks: "acp",
     signIn: "",
     env: ({ own, api }) => ({
-      ...openCodeEnv(own, { enabled_providers: Object.keys(api?.provider ?? {}), provider: api?.provider ?? {}, shell: shellIn(own) }),
+      ...openCodeEnv(own, { enabled_providers: Object.keys(api?.provider ?? {}), provider: api?.provider ?? {}, ...(keyless(own).shell === undefined ? {} : { shell: keyless(own).shell }) }),
+      ...keyless(own).env,
       XDG_DATA_HOME: join(own, "d"),
       OPENCODE_DISABLE_MODELS_FETCH: "1",
       ...api?.vars,
     }),
     // Commands don't get the key: `env` would show it to the model.
-    files: ({ own }) => ({ [shellIn(own)]: `#!/bin/sh\nunset ${KEY_VAR}\nexec /bin/zsh "$@"\n` }),
+    files: ({ own }) => keyless(own).files,
     keeps: () => [],
     asks: true,
     shows: underscored,

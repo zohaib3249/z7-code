@@ -23,6 +23,7 @@ import { settingsClosed } from "../workspace/settingFiles.ts";
 import type { Pythons } from "../workspace/pythons.ts";
 import { cleanEnv } from "../workspace/terminals.ts";
 import { type Laters, MOST_IN_A_ROW } from "./laters.ts";
+import { shellLine } from "../lib/powershell.ts";
 
 const TICK_MS = 5000;
 const TELL_MS = 1000;
@@ -278,7 +279,7 @@ export class Running {
     const env = { ...base, ...held.env, PYTHONUNBUFFERED: "1", PATH: [standIns(dataDir), pythons.look(root), ...bins, base.PATH ?? ""].join(delimiter) };
     const rules = [...new Map(o.closed.map((c) => [JSON.stringify(c), c])).values()];
     const project = this.deps.store.getProject(this.deps.store.getThread(o.threadId)?.projectId ?? "");
-    const [program, args] = locked("/bin/bash", ["-c", o.command], { env, cwd, open: [root], closed: { roots: [root, ...(project ? [project.rootPath] : [])], rules, ...(this.deps.guard.free.all ? { free: true as const } : {}) } });
+    const [program, args] = locked(...shellLine(o.command, "/bin/bash"), { env, cwd, open: [root], closed: { roots: [root, ...(project ? [project.rootPath] : [])], rules, ...(this.deps.guard.free.all ? { free: true as const } : {}) } });
     const now = this.now();
     const until = o.minutes === null ? null : new Date(now.getTime() + o.minutes * 60_000).toISOString();
     db.prepare("INSERT INTO chat_programs (id, thread_id, by, name, command, folder, state, started_at, until_at, wake_json, closed_json) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?)").run(o.id, o.threadId, o.by, o.name, o.command, root === this.deps.store.getThread(o.threadId)?.worktreePath ? relative(realPath(root), cwd) : cwd, now.toISOString(), until, o.wake && JSON.stringify(o.wake), JSON.stringify(rules));

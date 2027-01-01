@@ -40,13 +40,17 @@ export function makePage(inside: string): void {
   run(process.execPath, [join(ROOT, "frontend/node_modules/vite/bin/vite.js"), "build", "--logLevel", "error", "--outDir", join(inside, "frontend/dist")], join(ROOT, "frontend"));
 }
 
+/** The kind of computer the app is made for, in Node's words (`process.platform`, `process.arch`). */
+export type Target = { os: NodeJS.Platform; cpu: string };
+export const HOST: Target = { os: process.platform, cpu: process.arch };
+
 /** `programs` = of our own, from the root of the repo. */
-export function makeBackend(inside: string, programs: readonly string[] = []): void {
+export function makeBackend(inside: string, programs: readonly string[] = [], target: Target = HOST): void {
   for (const part of ["package.json", "backend/package.json", "backend/src", "shared", "frontend/package.json", "frontend/src", "docs/licences", ...programs]) {
     mkdirSync(dirname(join(inside, part)), { recursive: true });
     copy(join(ROOT, part), join(inside, part), (path) => !isTest(path));
   }
-  copyPackages(inside);
+  copyPackages(inside, target);
   for (const program of programs) chmodSync(join(inside, program), 0o755);
 }
 
@@ -81,7 +85,7 @@ export const closeDoors = (program: string) =>
  * Only what the backend needs to run, from what is installed here, so the app has exactly the versions of the lockfile.
  * It keeps pnpm's own layout: every package is there once, and links lead to it.
  */
-export function copyPackages(inside: string): void {
+export function copyPackages(inside: string, target: Target = HOST): void {
   const store = join(ROOT, "node_modules/.pnpm");
   const from = (part: string, names?: string[]) => names ?? Object.keys((JSON.parse(readFileSync(join(ROOT, part, "package.json"), "utf8")) as { dependencies: Record<string, string> }).dependencies);
   // Of the page only what artifacts are made with when they are shown (backend/src/artifacts/component.ts).
@@ -95,11 +99,11 @@ export function copyPackages(inside: string): void {
     const beside = join(store, id, "node_modules");
     for (const name of namesIn(beside)) {
       const path = join(beside, name);
-      // A link that leads nowhere is a package for another kind of computer.
-      if (lstatSync(path).isSymbolicLink() && existsSync(path)) follow(path);
+      // A link that leads nowhere is a package for another kind of computer; so is one whose package.json names other systems.
+      if (lstatSync(path).isSymbolicLink() && existsSync(path) && fits(readManifest(path), target)) follow(path);
     }
     mkdirSync(join(inside, "node_modules/.pnpm", id), { recursive: true });
-    copy(beside, join(inside, "node_modules/.pnpm", id, "node_modules"), (path) => !isNotNeeded(path));
+    copy(beside, join(inside, "node_modules/.pnpm", id, "node_modules"), (path) => !isNotNeeded(path, target) && !isOtherComputers(path, target));
   };
   for (const [part, names] of wanted) {
     for (const name of names) {
@@ -130,14 +134,44 @@ function namesIn(folder: string): string[] {
   return readdirSync(folder).flatMap((n) => (n === ".bin" ? [] : n.startsWith("@") ? readdirSync(join(folder, n)).map((m) => join(n, m)) : [n]));
 }
 
-/** Large, and only for writing code with a package, for finding mistakes in it, or for other computers. */
-function isNotNeeded(path: string): boolean {
+/** Large, and only for writing code with a package, for finding mistakes in it, or for other computers. Only looks at the path. */
+export function isNotNeeded(path: string, target: Target = HOST): boolean {
   if (/\.(map|d\.[cm]?ts|tsbuildinfo)$/.test(path) || path.endsWith("/node_modules/.bin")) return true;
   if (/\/node-pty\/(src|deps|third_party|scripts|node_modules)$/.test(path)) return true;
-  // For a Mac the program of it is there ready-made, for Linux it is made when it is installed.
-  if (process.platform === "darwin" ? /\/node-pty\/prebuilds\/(?!darwin-arm64)[^/]+$/.test(path) : /\/node-pty\/(prebuilds|build\/(?!Release$)[^/]+|build\/Release\/(?!pty\.node$)[^/]+)$/.test(path)) return true;
-  // Links to packages that are not here would break the signature.
-  return lstatSync(path).isSymbolicLink() && !existsSync(path);
+  // For a Mac and for Windows the program of it is there ready-made, for Linux it is made when it is installed.
+  // What was made here for Linux (build/) is of no use on another system; the .pdb files only help a debugger.
+  if (target.os === "darwin" || target.os === "win32") {
+    const keep = `${target.os}-${target.cpu}`;
+    if (new RegExp(`/node-pty/prebuilds/(?!${keep}$)[^/]+$`).test(path) || (target.os !== HOST.os && /\/node-pty\/build$/.test(path)) || /\/node-pty\/prebuilds\/.+\.pdb$/.test(path)) return true;
+    return false;
+  }
+  return /\/node-pty\/(prebuilds|build\/(?!Release$)[^/]+|build\/Release\/(?!pty\.node$)[^/]+)$/.test(path);
+}
+
+/** Links to packages that are not here would break the signature. */
+function isOtherComputers(path: string, target: Target): boolean {
+  if (!lstatSync(path).isSymbolicLink()) return false;
+  return !existsSync(path) || !fits(readManifest(path), target);
+}
+
+type Manifest = { os?: string[]; cpu?: string[] };
+function readManifest(folder: string): Manifest {
+  try {
+    return JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as Manifest;
+  } catch {
+    return {};
+  }
+}
+
+/** The `os` and `cpu` of a package.json against the computer the app is for. "!name" leaves one out. */
+export function fits(manifest: Manifest, target: Target): boolean {
+  const ok = (list: string[] | undefined, value: string) => {
+    if (!list?.length) return true;
+    if (list.includes(`!${value}`)) return false;
+    const named = list.filter((n) => !n.startsWith("!"));
+    return named.length === 0 || named.includes(value);
+  };
+  return ok(manifest.os, target.os) && ok(manifest.cpu, target.cpu);
 }
 
 export async function getNode(kind: keyof typeof NODE.sha256, work: string): Promise<string> {

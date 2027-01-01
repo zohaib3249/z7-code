@@ -34,6 +34,10 @@ jobs:
           node-version: 26.0.0
           cache: pnpm
       - run: sudo apt-get update -q && sudo apt-get install -yq nsis
+      # pnpm installs the programs inside packages (Claude Code, rolldown, ...) only for the computer it runs on.
+      # The app is for Windows, so it gets the ones for Windows too; the lockfile lists them all already.
+      - name: Install the packages for Windows too, not only for this Linux
+        run: node -e 'const fs=require("fs"),f="package.json",p=JSON.parse(fs.readFileSync(f));p.pnpm={...p.pnpm,supportedArchitectures:{os:["current","win32"],cpu:["current","x64"]}};fs.writeFileSync(f,JSON.stringify(p,null,2)+"\n")'
       - run: pnpm install --frozen-lockfile
       - name: The app's registration at Google, for "Sign in with Google"
         env:

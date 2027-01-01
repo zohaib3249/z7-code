@@ -3,12 +3,13 @@
 // makensis wraps it into an installer; on Linux that is `apt install nsis`, on Windows it ships with the NSIS package.
 // GitHub does it, see README.md here.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { packager } from "@electron/packager";
-import { about, bundleMain, closeDoors, getNode, HERE, makeBackend, makePage, NAME, OUT, packing, run, say, stop, workFolder } from "./parts.ts";
+import { about, bundleMain, closeDoors, getNode, HERE, makeBackend, makePage, NAME, OUT, packing, say, stop, type Target, workFolder } from "./parts.ts";
 
 const SETUP = join(OUT, "z7-code-windows.exe");
+const WINDOWS: Target = { os: "win32", cpu: "x64" };
 
 // The Windows Node and the win32 shell come ready from the web, so any processor can build this.
 const work = workFolder();
@@ -18,7 +19,15 @@ try {
   await bundleMain(main);
   const inside = join(main, "z7");
   makePage(inside);
-  makeBackend(inside);
+  makeBackend(inside, [], WINDOWS);
+  // Without these the app has no terminals, no Claude chats and no artifacts. pnpm installs them only with the
+  // `supportedArchitectures` windows.yml sets; on a computer that is not Windows they are missing otherwise.
+  const store = readdirSync(join(inside, "node_modules/.pnpm"));
+  for (const name of ["@anthropic-ai+claude-agent-sdk-win32-x64@", "@rolldown+binding-win32-x64-msvc@"]) {
+    if (!store.some((id) => id.startsWith(name))) stop(`${name.slice(0, -1).replace("+", "/")} for Windows is not installed. Install the packages for Windows too (see the step in .github/workflows/windows.yml), then build again.`);
+  }
+  const pty = store.find((id) => id.startsWith("node-pty@"));
+  if (!pty || !existsSync(join(inside, "node_modules/.pnpm", pty, "node_modules/node-pty/prebuilds/win32-x64/pty.node"))) stop("The terminal program for Windows (node-pty) is missing. Run pnpm install again, then build again.");
 
   say("2/4  the window");
   const [app] = await packager({

@@ -24,6 +24,7 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
+- **Chats get a real title.** A moment after your first message the chat is called after what it is about, not after your first words. A name you gave stays, and older chats get theirs with your next message.
 - **Long commands run in the background.** While a test suite, a build or an install runs, the agent goes on with other work and hears by itself when it is over. The chat says what it waits for, and Stop ends it too.
 - **Resume when the limit resets.** When your usage limit is reached, a line at the message box says when it resets and lets you choose whether this chat then resumes by itself. What you write meanwhile is sent then too.
 - **Reviewer, Planner and Explorer can use git.** They look at changes and history themselves with commands that only read, and no longer have to ask for a list of changed files. They still change nothing.

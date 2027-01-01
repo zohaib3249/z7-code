@@ -55,7 +55,7 @@ export function dropTurn(store: ChatStore, runId: string): Dropped {
     for (const r of runs) db.prepare("DELETE FROM line_comments WHERE run_id = ?").run(r.id);
     const thread = store.getThread(last.threadId);
     // It was called after these words.
-    if (thread && first && thread.title !== DEFAULT_THREAD_TITLE && thread.title === titleFrom(first.text ?? "", files[0]?.name) && !hasMessageBefore(store, runs[0]!)) {
+    if (thread && first && thread.title !== DEFAULT_THREAD_TITLE && (thread.title === titleFrom(first.text ?? "", files[0]?.name) || thread.title === store.titled.get(thread.id)) && !hasMessageBefore(store, runs[0]!)) {
       db.prepare("DELETE FROM events WHERE thread_id = ? AND type = 'thread.upserted' AND json_extract(payload_json, '$.title') = ?").run(thread.id, thread.title);
       const row = db.prepare("UPDATE threads SET title = ? WHERE id = ? RETURNING *").get(DEFAULT_THREAD_TITLE, thread.id) as Row;
       events.push({ type: "thread.upserted", threadId: thread.id, payload: threadFromRow(row) });

@@ -79,6 +79,8 @@ export interface RunManagerDeps {
   elsewhereMs?: number;
   /** What stops everything: Claude's own limits, this computer, the user. Left out = nothing does. */
   limits?: LimitGate;
+  /** The user wrote a message, and the chat may need a better title. */
+  wrote?: (threadId: string) => void;
   /** An answer ended; its program still runs. */
   answered?: (threadId: string) => void;
   /** Other programs than Claude make a chat shorter when it has more than `at` in view. */
@@ -469,6 +471,7 @@ export class RunManager {
       if (wait && input.first) store.changeQueued(threadId, run.id, { first: true });
       if (!wait && late) this.dropQuestion(late, "You went on in the chat.");
       if ((run.ordinal === 1 || !hasMessageBefore(store, run)) && store.getThread(threadId)?.title === DEFAULT_THREAD_TITLE) store.renameThread(threadId, titleFrom(input.text, input.attachments?.[0]?.name));
+      if (run.source === "user") this.deps.wrote?.(threadId);
       if (!wait) {
         this.launch(run);
         return { kind: "started", runId: run.id };

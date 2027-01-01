@@ -49,6 +49,7 @@ import { Backups, openWithBackups } from "./db/backups.ts";
 import { Extensions } from "./extensions/extensions.ts";
 import { Version, versionHere } from "./version/version.ts";
 import { askClaude } from "./providers/claude/ask.ts";
+import { ChatNames } from "./chats/nameChat.ts";
 import { askUsage } from "./limits/ask.ts";
 import { OtherLimits } from "./limits/others.ts";
 import { Stops } from "./limits/stops.ts";
@@ -261,7 +262,8 @@ try {
   const contexts: ChatContexts = new ChatContexts(store, (threadId) => runs.contextOf(threadId), () => team.settings.get().shortenAt);
   const prompts = new SentPrompts(db);
   let agents: WithAgents;
-  const runs: RunManager = new RunManager({ answered: (threadId) => void contexts.keep(threadId).catch((err: unknown) => console.error(`could not keep how much of chat ${threadId} is in view`, err)), tooLong: (threadId) => contexts.isTooLong(threadId), limits: stops, db, store, stream, atOnce: () => computer.atOnce(team.settings.get().agentsAtOnce), unreachable: () => computer.network.lost(), skillsFor: (thread) => team.skillsFor(thread), pageOf: (thread, path) => team.pageTitle(thread.projectId, path), decided: (threadId, text) => work.agreed.note(threadId, text), remembered: (threadId, text) => team.memory.note(threadId, text), skillsNamed: (threadId, text, open) => team.skillsNamed(threadId, text, open), rulesGiven: (callId) => team.rulesGiven(callId), folderFor: async (thread, text, signal) => {
+  const names = new ChatNames(store, (question) => askClaude({ ...question, env: usual(), usage: (info) => stops.heard(info), reached, spent: (dollars) => team.guard.limits.spent("chat title", dollars), ...(config.claudePath === undefined ? {} : { executable: config.claudePath }) }));
+  const runs: RunManager = new RunManager({ wrote: (threadId) => void names.look(threadId), answered: (threadId) => void contexts.keep(threadId).catch((err: unknown) => console.error(`could not keep how much of chat ${threadId} is in view`, err)), tooLong: (threadId) => contexts.isTooLong(threadId), limits: stops, db, store, stream, atOnce: () => computer.atOnce(team.settings.get().agentsAtOnce), unreachable: () => computer.network.lost(), skillsFor: (thread) => team.skillsFor(thread), pageOf: (thread, path) => team.pageTitle(thread.projectId, path), decided: (threadId, text) => work.agreed.note(threadId, text), remembered: (threadId, text) => team.memory.note(threadId, text), skillsNamed: (threadId, text, open) => team.skillsNamed(threadId, text, open), rulesGiven: (callId) => team.rulesGiven(callId), folderFor: async (thread, text, signal) => {
     await noNewCopy(thread, computer);
     const where = await work.chats.folderFor(thread, text, signal);
     for (const t of [store.getThread(thread.id), ...store.partsOf(thread.id).map((id) => store.getThread(id))]) if (t && t.projectId !== WITHOUT_REPO) team.codeMap.soon(t.worktreePath ?? store.getProject(t.projectId)?.rootPath ?? "");

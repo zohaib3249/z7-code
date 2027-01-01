@@ -455,6 +455,9 @@ export class ChatStore {
     return searchMessages(this.db, text);
   }
 
+  /** Titles the app wrote from the user's words, by chat: they go when those words have to. */
+  readonly titled = new Map<string, string>();
+
   renameThread(threadId: string, title: string): Thread {
     const clean = title.trim();
     if (!clean) throw new AppError("bad_request", "Give the chat a name.");

@@ -116,8 +116,11 @@ export function copyPackages(inside: string): void {
 export function copy(from: string, to: string, take: (path: string) => boolean = () => true): void {
   if (!take(from)) return;
   const what = lstatSync(from);
-  // A link that leads nowhere is a package for another kind of computer that pnpm left behind. Skip it: packaging would try to stat the target.
-  if (what.isSymbolicLink()) { if (existsSync(from)) symlinkSync(readlinkSync(from), to); return; }
+  // A link that leads nowhere, or to a musl package we don't copy (copyPackages skips `-musl@` ids), is left out: the packager would try to stat the missing target.
+  if (what.isSymbolicLink()) {
+    if (!existsSync(from) || /-musl@/.test(realpathSync(from))) return;
+    return symlinkSync(readlinkSync(from), to);
+  }
   if (!what.isDirectory()) return copyFileSync(from, to, constants.COPYFILE_FICLONE);
   mkdirSync(to, { recursive: true });
   for (const name of readdirSync(from)) copy(join(from, name), join(to, name), take);

@@ -17,12 +17,13 @@ test("times, the step now and how it stands", () => {
 });
 
 test("in the chat: a line for each step; our own messages and the reports are not shown", () => {
-  const run = (id: string, source: string) => ({ id, source, status: "completed", mode: "auto" });
-  const item = (id: string, runId: string, type: string, text: string | null, payload: unknown = null) => ({ id, runId, type, status: "completed", text, payload, parentItemId: null, nativeId: null, createdAt: "", position: 0 });
+  const run = (id: string, source: string, ordinal: number) => ({ id, source, ordinal, status: "completed", mode: "auto" });
+  const item = (id: string, runId: string, type: string, text: string | null, payload: unknown = null, position = 0) => ({ id, runId, type, status: "completed", text, payload, parentItemId: null, nativeId: null, createdAt: "", position });
   const auto = { who: "Tester", stage: "test", bad: true };
   const rows = timeline(
-    [item("1", "a", "user_message", "Add it"), item("2", "a", "tool_call", null, { tool: "mcp__user__report", input: {}, output: "" }), item("3", "a", "notice", "2 failed", { auto }), item("4", "b", "user_message", "Go on"), item("5", "b", "notice", "Done.", { auto: { ...auto, bad: false, end: { pull: 4, changed: true } } })] as never,
-    [run("a", "user"), run("b", "auto")] as never,
+    [item("1", "a", "user_message", "Add it", null, 1_000_000), item("2", "a", "tool_call", null, { tool: "mcp__user__report", input: {}, output: "" }, 1_000_001), item("3", "a", "notice", "2 failed", { auto }, 1_000_002), item("4", "b", "user_message", "Go on", null, 2_000_000), item("6", "b", "user_message", "Use Codex helpers", null, 2_000_001), item("5", "b", "notice", "Done.", { auto: { ...auto, bad: false, end: { pull: 4, changed: true } } }, 2_000_002)] as never,
+    [run("a", "user", 1), run("b", "auto", 2)] as never,
   );
-  assert.deepEqual(rows.map((r) => r.kind), ["user", "auto", "auto"]);
+  // The app's own "Go on" is hidden; what the user wrote while that run worked is not.
+  assert.deepEqual(rows.map((r) => (r.kind === "user" ? `user ${r.item.id}` : r.kind)), ["user 1", "auto", "user 6", "auto"]);
 });

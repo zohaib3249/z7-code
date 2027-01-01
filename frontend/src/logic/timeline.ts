@@ -83,6 +83,9 @@ const OFFER = "mcp__user__offer_repo";
 
 export const isActive = (r: Pick<Run, "status">) => r.status === "starting" || r.status === "running" || r.status === "waiting";
 
+/** A run's first message stands at its ordinal times this (backend `POSITION_STRIDE`). */
+const POSITION_STRIDE = 1_000_000;
+
 const STARTED_BY_US: Partial<Record<Run["source"], string>> = {
   pr_watch: "Started by a watch on a pull request",
   schedule: "Started by an automation",
@@ -132,10 +135,7 @@ export function timeline(items: readonly Item[], runs: readonly Run[], checkpoin
   };
   top.forEach((item, at) => {
     const run = item.runId === null ? undefined : byId.get(item.runId);
-    // Keep a queued message visible while another answer or agent is still working.
-    // Its run steps are not useful until it starts, but hiding the message made it
-    // look as if Send had lost the user's text.
-    if (run?.status === "queued" && item.type !== "user_message") return;
+    if (run?.status === "queued") return;
     if (run && parts.at(-1)?.run !== run) parts.push({ from: rows.length, run });
     add(item, run);
     if (run && top[at + 1]?.runId !== item.runId) endOf(run);
@@ -194,14 +194,16 @@ export function timeline(items: readonly Item[], runs: readonly Run[], checkpoin
       case "user_message": {
         // Taken back before Claude got it.
         if (item.status === "cancelled") return;
+        // Only the message a run starts with is the app's own; what the user sends while it works joins the same run.
+        const opens = run !== undefined && item.position === run.ordinal * POSITION_STRIDE;
         // The notice before it says that it goes on.
-        if (run?.source === "restart_continue" || run?.source === "auto") return;
+        if (opens && (run.source === "restart_continue" || run.source === "auto")) return;
         const { later: mark } = (item.payload ?? {}) as { later?: LaterMark };
         if (mark?.by === "agent") {
           rows.push({ kind: "woken", key, mark, text: item.text ?? "", at: item.createdAt });
           return;
         }
-        const words = run && (run.source === "limit_resume" ? `${whoAnswers(run.model ?? "")} goes on` : STARTED_BY_US[run.source]);
+        const words = opens && (run.source === "limit_resume" ? `${whoAnswers(run.model ?? "")} goes on` : STARTED_BY_US[run.source]);
         if (words) rows.push({ kind: "note", key, tone: "quiet", text: words, action: null });
         else rows.push({ kind: "user", key, item });
         return;

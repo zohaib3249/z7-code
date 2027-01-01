@@ -6,6 +6,9 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
+- **Stop ends a command that runs beside the chat.** The Stop button did nothing before. A command whose process is already gone (for example after the app was closed) leaves the list when you press Stop.
+- **A helper the team doesn't have is said in plain words.** When the agent asks for one of Claude's built-in helpers in a chat with a team, the agents list says it wasn't started and that the agent uses one of the team's own, instead of a raw permission message.
+
 - **Talk to the agent while its helpers work.** Helpers it starts, on any program, now work in the background: the agent is free at once, answers your messages right away, and gets each helper's answer the moment that helper is done. A new message never stops them; only Stop does. Before, your message waited until all helpers were done, and could even end the answer and stop them.
 - **Helpers run on the program you meant.** When a Claude chat starts an agent of another program it has to name the model, and each helper's answer says which program and model did the work. Before, a helper could quietly run on Claude while the chat said Codex.
 

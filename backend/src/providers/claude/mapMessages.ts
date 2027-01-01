@@ -36,6 +36,13 @@ interface OpenBlock {
  * Turns one Claude process's messages into ProviderEvents. Knows which turn is running; sends nothing
  * itself. What a helper says and does names the call that started it.
  */
+/** Claude Code's own words when it refuses one of its built-in helpers in a chat with a team. */
+const HELPER_DENIED = /Agent type '([^']+)' has been denied by permission rule/;
+const plainRefusal = (text: string): string => {
+  const denied = HELPER_DENIED.exec(text);
+  return denied ? `Not started: this chat's team has no helper called “${denied[1]}”. The agent starts one of the team's own helpers instead.` : text;
+};
+
 export class MessageMapper {
   private turnId: string | null = null;
   /**
@@ -275,7 +282,7 @@ export class MessageMapper {
       // Only the new step of a list is of use in parts; the rest is text already.
       const data = (msg.tool_use_result as { task?: unknown } | null | undefined)?.task === undefined ? undefined : msg.tool_use_result;
       const pictures = picturesIn(block.content);
-      out.push({ type: "tool.done", toolUseId: block.tool_use_id, output: block.is_error === true ? resultText(block.content).replace(BY_HOOK, "") : resultText(block.content), isError: block.is_error === true, ...(data === undefined ? {} : { data }), ...(pictures.length === 0 ? {} : { pictures }) });
+      out.push({ type: "tool.done", toolUseId: block.tool_use_id, output: block.is_error === true ? plainRefusal(resultText(block.content).replace(BY_HOOK, "")) : resultText(block.content), isError: block.is_error === true, ...(data === undefined ? {} : { data }), ...(pictures.length === 0 ? {} : { pictures }) });
     }
     return out;
   }

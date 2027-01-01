@@ -268,3 +268,13 @@ test("while the main agent waits for a call of its own it is in a call; a helper
   feed(done("b1", { tool_use_result: { backgroundTaskId: "x" } }));
   assert.equal(mapper.inCall, false, "a command that goes on beside the answer");
 });
+
+test("a built-in helper that the chat's team doesn't have is said in plain words", () => {
+  const mapper = new MessageMapper();
+  mapper.startTurn("run-1");
+  mapper.map(m({ type: "assistant", parent_tool_use_id: null, user_message_uuid: "run-1", user_message_uuids: ["run-1"], message: { id: "msg-a", model: "claude-haiku-5-5", content: [{ type: "tool_use", id: "a1", name: "Agent", input: { subagent_type: "general-purpose", description: "Money pay", prompt: "x" } }] } }));
+  const out = mapper.map(m({ type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "a1", is_error: true, content: "Agent type 'general-purpose' has been denied by permission rule 'Agent(general-purpose)' from cliArg." }] } }));
+  const done = out.find((e) => e.type === "tool.done");
+  assert.ok(done && done.type === "tool.done");
+  assert.equal(done.output, "Not started: this chat's team has no helper called “general-purpose”. The agent starts one of the team's own helpers instead.");
+});

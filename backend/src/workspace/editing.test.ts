@@ -190,3 +190,12 @@ test("only our own page may do it: not a program without an address, and no othe
   assert.equal(readdirSync(dir).length, 2);
   await assert.rejects(ask({ origin: "https://evil.test" }));
 });
+
+test("on Windows a folder and a file go to the Recycle Bin, and no name can break out of its quotes", async () => {
+  const { recycleScript } = await import("./editing.ts");
+  const script = recycleScript(["C:\\repo\\a folder", "C:\\repo\\it's.txt"]);
+  assert.match(script, /foreach \(\$p in @\('C:\\repo\\a folder', 'C:\\repo\\it''s\.txt'\)\)/);
+  assert.match(script, /DeleteDirectory\(\$p, 'OnlyErrorDialogs', 'SendToRecycleBin'\)/);
+  assert.match(script, /DeleteFile\(\$p, 'OnlyErrorDialogs', 'SendToRecycleBin'\)/);
+  assert.match(recycleScript(["C:\\x\u2019; Remove-Item C:\\"]), /'C:\\x\u2019\u2019; Remove-Item C:\\'/);
+});

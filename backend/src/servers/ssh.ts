@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -9,9 +9,12 @@ import { AppError } from "../lib/errors.ts";
 import { quoted } from "./names.ts";
 import { exec, type ExecResult } from "../lib/exec.ts";
 import { locked, lockProblem, sshFolderOf } from "../lib/lock.ts";
+import { isWindows, spawnProgram, windowsBasics } from "../lib/onWindows.ts";
 
 // Every server has one signed-in ssh of its own (a "master"). Terminals, files and commands go through its socket and
 // can't sign in by themselves. The socket is as good as the password, so its folder is closed to agents (lib/lock.ts).
+// ssh of Windows has no such sockets: there each command signs in by itself, with a key or as this computer does, and
+// the master only holds a connection open to tell whether the server is still there.
 
 const CONNECT_S = 15;
 const SIGN_IN_MS = 45_000;
@@ -51,7 +54,7 @@ export class Ssh {
   readonly folder: string;
   private readonly program: string;
 
-  constructor({ dataDir, program = "/usr/bin/ssh" }: { dataDir: string; program?: string | undefined }) {
+  constructor({ dataDir, program = isWindows() ? "ssh" : "/usr/bin/ssh" }: { dataDir: string; program?: string | undefined }) {
     this.folder = sshFolderOf(dataDir);
     this.program = program;
   }
@@ -59,6 +62,8 @@ export class Ssh {
   /** Only this user may be in there: somebody else could have made it first, when it is in /tmp. */
   private prepare(): void {
     mkdirSync(this.folder, { recursive: true, mode: 0o700 });
+    // The folder is in the user's own profile there, which only they can open; and there is no password to ask for.
+    if (isWindows()) return;
     const at = lstatSync(this.folder);
     if (!at.isDirectory() || at.uid !== process.getuid!()) throw new AppError("conflict", "Another user of this computer blocks the folder for connections. Restart the computer, then try again.");
     if ((at.mode & 0o077) !== 0) chmodSync(this.folder, 0o700);
@@ -81,6 +86,7 @@ export class Ssh {
     this.prepare();
     if (f.key !== null) checkKey(f.key);
     if (known === null) throw this.ask(await this.scan(f, signal), null);
+    if (isWindows()) return this.connectEach(f, secret, known, signal);
     const id = randomBytes(4).toString("hex");
     const socket = join(this.folder, `m-${id}`);
     const hosts = this.hosts(id, known);
@@ -100,6 +106,37 @@ export class Ssh {
     } finally {
       pass?.close();
       rmSync(hosts, { force: true });
+    }
+  }
+
+  /** Windows: it is tried once, then a connection is held open, and each command signs in the same way by itself. */
+  private async connectEach(f: ServerFields, secret: string | null, known: string | null, signal: AbortSignal): Promise<Master> {
+    if (secret !== null) throw new SshError("other", "On Windows, Z7 Code can't sign in with a password or with a key that has a passphrase yet. Use a key without a passphrase, or sign in as this computer does, then connect again.");
+    const id = randomBytes(4).toString("hex");
+    const hosts = this.hosts(id, known);
+    const each = ["-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes"];
+    let kept = false;
+    try {
+      const trial = this.spawn(f, hosts, ["-T", ...each], null, ["exit"]);
+      let said = "";
+      trial.stderr!.setEncoding("utf8").on("data", (t: string) => (said = (said + t).slice(-8_000)));
+      const stop = () => trial.kill("SIGKILL");
+      signal.addEventListener("abort", stop, { once: true });
+      const timer = setTimeout(stop, SIGN_IN_MS);
+      const code = await new Promise<number | null>((done) => trial.once("close", done).once("error", () => done(null)));
+      clearTimeout(timer);
+      signal.removeEventListener("abort", stop);
+      if (signal.aborted) throw new SshError("other", "Stopped.");
+      if (code !== 0) {
+        if (/host key verification failed|identification has changed|host key for .* has changed/i.test(said)) throw this.ask(await this.scan(f, signal), known);
+        throw new SshError("other", problemOf(said, f, null, false));
+      }
+      const keeper = this.spawn(f, hosts, ["-N", "-T", ...each], null);
+      kept = true;
+      // The file of the known host goes when the connection does.
+      return new Master(this.program, keeper, hosts, (options, command) => [this.program, this.argsFor(f, hosts, [...options, ...each], command).args]);
+    } finally {
+      if (!kept) rmSync(hosts, { force: true });
     }
   }
 
@@ -138,12 +175,23 @@ export class Ssh {
 
   private spawn(f: ServerFields, hosts: string, more: string[], pass: Pass | null, command: string[] = []): ChildProcess {
     const own = f.signIn === "computer";
+    const { args, env } = this.argsFor(f, hosts, more, command, pass);
+    // The settings of ssh can name programs, and an agent can write there: behind the lock those get no further than the agent.
+    const line: [string, string[]] = own && lockProblem("ssh") === null ? locked(this.program, args, { env, open: [this.folder] }) : [this.program, args];
+    const child = spawnProgram(...line, { env, stdio: ["ignore", "ignore", "pipe"], detached: true, windowsHide: true });
+    live.add(child);
+    void gone(child).then(() => live.delete(child));
+    return child;
+  }
+
+  private argsFor(f: ServerFields, hosts: string, more: string[], command: string[], pass: Pass | null = null): { args: string[]; env: NodeJS.ProcessEnv } {
+    const own = f.signIn === "computer";
     const set = (o: Record<string, string | number>) => Object.entries(o).flatMap(([k, v]) => ["-o", `${k}=${v}`]);
     const args = [
       // Only what is chosen in the form counts, unless the user wants ssh as it is set up on this computer.
       ...(own ? [] : ["-F", "none"]),
       ...more,
-      ...set({ UserKnownHostsFile: hosts, GlobalKnownHostsFile: "/dev/null", HostKeyAlias: ALIAS, UpdateHostKeys: "no", CheckHostIP: "no", VerifyHostKeyDNS: "no", ConnectTimeout: CONNECT_S, ServerAliveInterval: 15, ServerAliveCountMax: 3, NumberOfPasswordPrompts: 1, ClearAllForwardings: "yes", ForwardAgent: "no", ForwardX11: "no", PermitLocalCommand: "no", ControlPersist: "no", RemoteCommand: "none", LogLevel: "ERROR" }),
+      ...set({ UserKnownHostsFile: isWindows() ? hostsFileOnWindows(hosts) : hosts, GlobalKnownHostsFile: isWindows() ? "NUL" : "/dev/null", HostKeyAlias: ALIAS, UpdateHostKeys: "no", CheckHostIP: "no", VerifyHostKeyDNS: "no", ConnectTimeout: CONNECT_S, ServerAliveInterval: 15, ServerAliveCountMax: 3, NumberOfPasswordPrompts: 1, ClearAllForwardings: "yes", ForwardAgent: "no", ForwardX11: "no", PermitLocalCommand: "no", ControlPersist: "no", RemoteCommand: "none", LogLevel: "ERROR" }),
       ...(own ? set({ BatchMode: "yes" }) : set({ IdentitiesOnly: "yes", IdentityAgent: "none", ...(f.key === null ? { PubkeyAuthentication: "no" } : {}) })),
       ...(more.some((m) => m.startsWith("PreferredAuthentications")) || own ? [] : set({ PreferredAuthentications: f.signIn === "key" ? "publickey" : "password,keyboard-interactive" })),
       ...(f.key === null ? [] : ["-i", keyPath(f.key)]),
@@ -153,15 +201,13 @@ export class Ssh {
       f.host,
       ...command,
     ];
-    const env: NodeJS.ProcessEnv = { ...Object.fromEntries(["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", ...(own ? ["SSH_AUTH_SOCK"] : []), ...Object.keys(process.env).filter((k) => k.startsWith("FAKE_"))].map((k) => [k, process.env[k]])), LC_ALL: "C", ...(pass === null ? {} : { SSH_ASKPASS: join(this.folder, "askpass"), SSH_ASKPASS_REQUIRE: "force", Z7_ASKPASS: pass.socket }) };
-    // The settings of ssh can name programs, and an agent can write there: behind the lock those get no further than the agent.
-    const line: [string, string[]] = own && lockProblem("ssh") === null ? locked(this.program, args, { env, open: [this.folder] }) : [this.program, args];
-    const child = spawn(...line, { env, stdio: ["ignore", "ignore", "pipe"], detached: true });
-    live.add(child);
-    void gone(child).then(() => live.delete(child));
-    return child;
+    const env: NodeJS.ProcessEnv = { ...windowsBasics(), ...Object.fromEntries(["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", ...(own ? ["SSH_AUTH_SOCK"] : []), ...Object.keys(process.env).filter((k) => k.startsWith("FAKE_"))].map((k) => [k, process.env[k]])), LC_ALL: "C", ...(pass === null ? {} : { SSH_ASKPASS: join(this.folder, "askpass"), SSH_ASKPASS_REQUIRE: "force", Z7_ASKPASS: pass.socket }) };
+    return { args, env };
   }
 }
+
+/** ssh splits this setting at spaces, as in "C:\Users\Ann Lee": in quotes, and with the slashes it reads anywhere. */
+export const hostsFileOnWindows = (path: string): string => `"${path.replaceAll("\\", "/")}"`;
 
 const gone = (child: ChildProcess): Promise<void> => new Promise((done) => (child.exitCode !== null || child.signalCode !== null ? done() : child.once("close", () => done()).once("error", () => done())));
 
@@ -173,11 +219,15 @@ export class Master {
   said = "";
   private readonly program: string;
   private readonly child: ChildProcess;
+  /** Windows: how a command signs in by itself. */
+  private readonly each: ((options: readonly string[], command: string[]) => [string, string[]]) | null;
 
-  constructor(program: string, child: ChildProcess, socket: string) {
+  /** `socket` is removed when it is gone; on Windows that is the file of the known host. */
+  constructor(program: string, child: ChildProcess, socket: string, each: Master["each"] = null) {
     this.program = program;
     this.child = child;
     this.socket = socket;
+    this.each = each;
     child.stderr!.setEncoding("utf8").on("data", (t: string) => (this.said = (this.said + t).slice(-8_000)));
     this.gone = gone(child).then(() => {
       this.over = true;
@@ -187,11 +237,12 @@ export class Master {
 
   /** The command line for something that goes through it. If it is gone, ssh fails instead of signing in anew. */
   args(options: readonly string[], ...command: string[]): [string, string[]] {
+    if (this.each !== null) return this.each(options, command);
     return [this.program, ["-F", "none", "-S", this.socket, "-o", "ControlMaster=no", "-o", "ProxyCommand=/usr/bin/false", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", ...options, "--", ALIAS, ...command]];
   }
 
   start(options: readonly string[], ...command: string[]): ChildProcess {
-    const child = spawn(...this.args(options, ...command), { stdio: ["pipe", "pipe", "pipe"], env: { PATH: process.env.PATH, HOME: process.env.HOME, LC_ALL: "C", ...(process.env.FAKE_SSH ? { FAKE_SSH: process.env.FAKE_SSH } : {}) } });
+    const child = spawnProgram(...this.args(options, ...command), { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env: { ...windowsBasics(), PATH: process.env.PATH, HOME: process.env.HOME, LC_ALL: "C", ...(process.env.FAKE_SSH ? { FAKE_SSH: process.env.FAKE_SSH } : {}) } });
     child.stdin!.on("error", () => {});
     live.add(child);
     void gone(child).then(() => live.delete(child));
@@ -326,7 +377,8 @@ export function checkKey(path: string): void {
   if (!stat?.isFile()) throw new SshError("other", "The key file is not there any more. Choose it again.");
   if (/\.ppk$/i.test(at)) throw new SshError("other", "This key is made for PuTTY, and ssh can't use it. In PuTTYgen choose “Export OpenSSH key”, then choose that file here.");
   if (/\.pub$/i.test(at)) throw new SshError("other", "This is the public half of a key. Choose the file with the same name without “.pub”.");
-  if ((stat.mode & 0o077) !== 0 && stat.uid === process.getuid!()) throw new SshError("key-open", "Other users of this computer can read this key file, so ssh refuses it. Change it so that only you can read it, then connect again.");
+  // Windows has no such modes; its ssh looks at who may read the file itself, and says so.
+  if (!isWindows() && (stat.mode & 0o077) !== 0 && stat.uid === process.getuid!()) throw new SshError("key-open", "Other users of this computer can read this key file, so ssh refuses it. Change it so that only you can read it, then connect again.");
 }
 export function closeKey(path: string): void {
   const at = keyPath(path);

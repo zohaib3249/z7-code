@@ -5,7 +5,7 @@ import { after, before, describe, it } from "node:test";
 import { sshFolderOf } from "../lib/lock.ts";
 import { tempHome } from "../test/tempHome.ts";
 import { checkPath, checkServer, quoted } from "./names.ts";
-import { closeKey, Ssh, SshError } from "./ssh.ts";
+import { closeKey, hostsFileOnWindows, Ssh, SshError } from "./ssh.ts";
 import { PASSPHRASE, throwawaySshd } from "./test/sshd.ts";
 
 const never = new AbortController().signal;
@@ -115,4 +115,8 @@ describe("what goes on a command line", () => {
     assert.equal(quoted("it's $(x)"), `'it'\\''s $(x)'`);
     assert.equal(checkPath("/a/../../b//c/"), "/b/c");
   });
+});
+
+it("on Windows the file of the known host is one setting even with a space in the path", () => {
+  assert.equal(hostsFileOnWindows("C:\\Users\\Ann Lee\\AppData\\Roaming\\Z7 Code\\ssh\\h-1a2b"), '"C:/Users/Ann Lee/AppData/Roaming/Z7 Code/ssh/h-1a2b"');
 });

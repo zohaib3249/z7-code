@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Awake } from "./awake.ts";
+import { Awake, awakeScript } from "./awake.ts";
 
 function setup() {
   const w = { now: 1_000_000, live: 0, most: 0, displays: [] as boolean[], kill: () => {} };
@@ -55,5 +55,12 @@ test("one that dies comes again, later each time, and after a few the user is to
 test("another system", () => {
   const a = new Awake(null, () => 0, () => {});
   a.set(true, true);
-  assert.deepEqual([a.on, a.problem], [false, "The app can do this only on a Mac."]);
+  assert.deepEqual([a.on, a.problem], [false, "The app can do this only on a Mac or on Windows."]);
+});
+
+test("Windows: PowerShell holds it with the system's own switch until the app ends", () => {
+  const s = awakeScript(false, 4242);
+  assert.match(s, /SetThreadExecutionState\(2147483649\)/);
+  assert.match(awakeScript(true, 1), /SetThreadExecutionState\(2147483651\)/);
+  assert.match(s, /Wait-Process -Id 4242$/);
 });

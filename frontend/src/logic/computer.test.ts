@@ -41,6 +41,9 @@ test("the lid: what it does now, and what it says beside it", () => {
   assert.equal(lidText({ on: true, problem: "It broke." }), "It broke.");
   assert.match(asleep(false), /^Closing the lid/);
   assert.match(asleep(true), /^Nothing runs/);
+  assert.match(lidText({ on: false, problem: null }, true), /lid do nothing/);
+  assert.match(asleep(false, true), /power settings of Windows.*The computer also stays awake/);
+  assert.match(awakeText(view({ windows: true }), "never"), /^Sleeps as set in the power settings of Windows/);
 });
 
 test("what is in use, in words", () => {

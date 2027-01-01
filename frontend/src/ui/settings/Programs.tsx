@@ -22,7 +22,7 @@ export function ProgramsSection({ client }: { client: WsClient }) {
   return (
     <>
       <Controls client={client} volume={v?.volume ?? null} refresh={refresh} />
-      <Running client={client} rows={v?.programs ?? null} error={error} refresh={refresh} />
+      <Running client={client} rows={v?.programs ?? null} windows={v?.windows === true} error={error} refresh={refresh} />
     </>
   );
 }
@@ -66,7 +66,7 @@ function Controls({ client, volume, refresh }: { client: WsClient; volume: Progr
   );
 }
 
-function Running({ client, rows, error, refresh }: { client: WsClient; rows: ProgramRow[] | null; error: string | null; refresh: () => void }) {
+function Running({ client, rows, windows, error, refresh }: { client: WsClient; rows: ProgramRow[] | null; windows: boolean; error: string | null; refresh: () => void }) {
   const [which, setWhich] = useState<Which>("app");
   const [find, setFind] = useState("");
   /** How many are shown. */
@@ -76,7 +76,7 @@ function Running({ client, rows, error, refresh }: { client: WsClient; rows: Pro
   const found = rows && shownPrograms(rows, which, find);
   const shown = found?.slice(0, most);
   return (
-    <Section title="Running now" about="Apps and background services on this computer. What belongs to macOS itself is left out.">
+    <Section title="Running now" about={`Apps and background services on this computer. What belongs to ${windows ? "Windows" : "macOS"} itself is left out.`}>
       <div className="flex flex-wrap items-center gap-2 py-3">
         <Select aria-label="What to show" className="text-sm" value={which} onPick={(w) => (setWhich(w), setMost(FEW))} options={choices(WHICH)} />
         <TextField type="search" aria-label="Search what runs" placeholder="Name or port" value={find} onChange={(e) => setFind(e.target.value)} className="min-w-0 flex-[1_1_160px]" />

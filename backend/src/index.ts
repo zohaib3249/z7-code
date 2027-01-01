@@ -25,8 +25,8 @@ import { startFrameServer } from "./artifacts/frame.ts";
 import { repoFile } from "./artifacts/repoFile.ts";
 import { ARTIFACTS_SERVER, artifactTools } from "./artifacts/tool.ts";
 import { Computer } from "./computer/computer.ts";
-import { caffeinate, pretend } from "./computer/awake.ts";
-import { pretendLid, realLid } from "./computer/lid.ts";
+import { caffeinate, pretend, stayAwakeWindows } from "./computer/awake.ts";
+import { pretendLid, realLid, windowsLid } from "./computer/lid.ts";
 import { noNewCopy, takesRoom } from "./computer/room.ts";
 import { realSenses, sensesFrom } from "./computer/senses.ts";
 import { readConfig } from "./config.ts";
@@ -81,6 +81,7 @@ import type { ToolPayload } from "./chats/types.ts";
 import { createTeam } from "./team.ts";
 import { ASK, USER_SERVER } from "./tools/askUser.ts";
 import { onlyLooks, Programs, realMac } from "./computer/programs.ts";
+import { realWindows, WindowsPrograms } from "./computer/programsWindows.ts";
 import { Use } from "./computer/use.ts";
 import { programsNow } from "./programs/programs.ts";
 import { agentsNow } from "./providers/claude/spawn.ts";
@@ -166,8 +167,8 @@ try {
     settings: team.settings,
     changes: team.changes,
     senses: config.computerFile === undefined ? realSenses : sensesFrom(config.computerFile),
-    startHolder: config.computerFile !== undefined ? pretend : process.platform === "darwin" ? caffeinate : null,
-    lid: config.computerFile !== undefined ? pretendLid() : process.platform === "darwin" ? realLid : null,
+    startHolder: config.computerFile !== undefined ? pretend : process.platform === "darwin" ? caffeinate : process.platform === "win32" ? stayAwakeWindows : null,
+    lid: config.computerFile !== undefined ? pretendLid() : process.platform === "darwin" ? realLid : process.platform === "win32" ? windowsLid(config.dataDir) : null,
     env: process.env,
     folders: () => [config.dataDir, team.settings.get().copiesFolder],
     stops: () => stops,
@@ -309,7 +310,7 @@ try {
     titleOf: (threadId) => store.getThread(threadId)?.title ?? null,
     ours: () => ({ agents: agentsNow(), programs: programsNow(), terminals: work.terminals.pids() }),
   });
-  const server = await startServer({ db, backups, version, extensions, workflows, servers, bus, store, stream, runs, contexts, otherLimits: new OtherLimits((id, account) => others.usage(id, account), team.changes), team, work, automations, auto, switches, checklist, helpers, stops, computer, use, ...(process.platform === "darwin" ? { programs: new Programs(config.computerFile === undefined ? realMac : onlyLooks) } : {}), laters, running, databases, devices, doing, frame }, { port: config.port, dataDir: config.dataDir, pageDir: config.pageDir });
+  const server = await startServer({ db, backups, version, extensions, workflows, servers, bus, store, stream, runs, contexts, otherLimits: new OtherLimits((id, account) => others.usage(id, account), team.changes), team, work, automations, auto, switches, checklist, helpers, stops, computer, use, ...(process.platform === "darwin" ? { programs: new Programs(config.computerFile === undefined ? realMac : onlyLooks) } : process.platform === "win32" && config.computerFile === undefined ? { programs: new WindowsPrograms(realWindows()) } : {}), laters, running, databases, devices, doing, frame }, { port: config.port, dataDir: config.dataDir, pageDir: config.pageDir });
   // Only now: when the port was free, no other Z7 Code is working on these chats.
   team.recover();
   work.snapshots.sweep();

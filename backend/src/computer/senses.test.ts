@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
-import { placesOf, readAddresses, readBattery, readLowPower, realSenses } from "./senses.ts";
+import { placesOf, readAddresses, readBattery, readLowPower, readWindowsPower, realSenses } from "./senses.ts";
 
 const said = (from: string, line: string) => `Now drawing from '${from}'\n${line}`;
 
@@ -10,6 +10,16 @@ test("the battery as macOS tells it, and nothing where it says something else", 
   assert.deepEqual(readBattery(said("Battery Power", " -InternalBattery-0 (id=1)\t7%; discharging; (no estimate) present: true\n")), { percent: 7, onPower: false, lowPower: null });
   for (const odd of ["", "Now drawing from 'AC Power'\n", said("AC Power", " -InternalBattery-0 (id=1)\t300%; charged present: true"), said("UPS Power", " -InternalBattery-0 (id=1)\t50%; present: true"), said("AC Power", " -InternalBattery-0 (id=1)\t0%; present: false"), said("AC Power", " -Magic Mouse\t40%; discharging present: true"), "\u0000\u0001garbage 12%;"]) assert.equal(readBattery(odd), null, odd);
   assert.deepEqual([readLowPower(" lowpowermode         1\n"), readLowPower(" lowpowermode 0\n"), readLowPower("sleep 1")], [true, false, null]);
+});
+
+test("the battery as Windows tells it: on power, charging or not, and saving power only on battery", () => {
+  const w = (batteries: unknown, saver: string | null = null) => JSON.stringify({ batteries, saver });
+  assert.deepEqual(readWindowsPower(w([{ EstimatedChargeRemaining: 80, BatteryStatus: 2 }], "On")), { percent: 80, onPower: true, lowPower: null });
+  assert.deepEqual(readWindowsPower(w([{ EstimatedChargeRemaining: 12, BatteryStatus: 1 }], "On")), { percent: 12, onPower: false, lowPower: true });
+  assert.deepEqual(readWindowsPower(w([{ EstimatedChargeRemaining: 40, BatteryStatus: 1 }], "Disabled")), { percent: 40, onPower: false, lowPower: false });
+  assert.deepEqual(readWindowsPower(w({ EstimatedChargeRemaining: 55, BatteryStatus: 6 })), { percent: 55, onPower: true, lowPower: null });
+  assert.deepEqual(readWindowsPower(w([{ EstimatedChargeRemaining: 50, BatteryStatus: 1 }, { EstimatedChargeRemaining: 70, BatteryStatus: 1 }])), { percent: 60, onPower: false, lowPower: null });
+  for (const odd of [null, "", "nonsense", w([]), w(null), w([{ EstimatedChargeRemaining: 300, BatteryStatus: 2 }])]) assert.equal(readWindowsPower(odd), null, String(odd));
 });
 
 test("only addresses a network gave count", () => {

@@ -31,6 +31,8 @@ export interface ComputerView {
   fewer: { most: number; why: string } | null;
   /** What the app says on every page. Null = nothing to say. */
   line: { text: string; /** "Go on anyway" on this line. */ past: "memory" | null; /** All agents are stopped by it, so chats and Limits say it too. */ holds: boolean } | null;
+  /** It runs on Windows, so what the page says is worded for that. Left out on a Mac. */
+  windows?: true;
 }
 
 /** An app or a background service that runs now. */
@@ -56,6 +58,8 @@ export interface ProgramsView {
   programs: ProgramRow[];
   /** Null = what the Mac plays through has its own control. */
   volume: { level: number; muted: boolean } | null;
+  /** It runs on Windows. Left out on a Mac. */
+  windows?: true;
 }
 export interface AppRow {
   path: string;

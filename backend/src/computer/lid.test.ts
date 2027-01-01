@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exec } from "../lib/exec.ts";
 import { until } from "../test/fakeClaude.ts";
-import { ruleFor, startHold } from "./lid.ts";
+import { lidBackScript, lidCalls, readLidAction, readScheme, ruleFor, startHold } from "./lid.ts";
 
 const MAC = { skip: process.platform !== "darwin" };
 
@@ -52,4 +52,20 @@ test("the app is killed: sleep is on again", MAC, async (t) => {
   app.kill("SIGKILL");
   await until(() => said().length === 2, "it is put back");
   assert.deepEqual(said(), ["1", "0"]);
+});
+
+test("Windows: the power plan and what closing the lid does are read in any language, and put back as they were", () => {
+  const plan = "381b4222-f694-41f0-9685-ff5bb260df2e";
+  assert.equal(readScheme(`Power Scheme GUID: ${plan.toUpperCase()}  (Balanced)\r\n`), plan);
+  assert.equal(readScheme("GUID du mode de gestion de l’alimentation : nothing"), null);
+  const q = `Power Setting GUID: 5ca83367-6e45-459f-a27b-476b1d01c936  (Lid close action)\r\n  Possible Setting Index: 000\r\n  Possible Setting Friendly Name: Do nothing\r\n  Possible Setting Index: 001\r\n  Current AC Power Setting Index: 0x00000000\r\n  Current DC Power Setting Index: 0x00000001\r\n`;
+  assert.deepEqual(readLidAction(plan, q), { scheme: plan, ac: 0, dc: 1 });
+  assert.deepEqual(readLidAction(plan, q.replace("Current AC Power Setting Index", "Aktueller Index für Wechselstromeinstellung")), { scheme: plan, ac: 0, dc: 1 });
+  assert.equal(readLidAction(plan, "Access is denied."), null);
+  assert.equal(readLidAction(plan, "0x00000001 0x0000ffff"), null);
+  assert.deepEqual(lidCalls({ scheme: plan, ac: 1, dc: 2 }), [["/setacvalueindex", plan, "SUB_BUTTONS", "LIDACTION", "1"], ["/setdcvalueindex", plan, "SUB_BUTTONS", "LIDACTION", "2"], ["/setactive", "SCHEME_CURRENT"]]);
+  const script = lidBackScript({ scheme: plan, ac: 1, dc: 1 }, "C:\\Users\\o'neil\\z7\\lid-windows.json", "C:\\Windows\\System32\\powercfg.exe");
+  assert.equal(script.split("\n")[0], "[void][Console]::In.ReadToEnd()");
+  assert.match(script, /& 'C:\\Windows\\System32\\powercfg\.exe' \/setdcvalueindex 381b4222-f694-41f0-9685-ff5bb260df2e SUB_BUTTONS LIDACTION 1/);
+  assert.match(script, /Remove-Item -LiteralPath 'C:\\Users\\o''neil\\z7\\lid-windows\.json'/);
 });

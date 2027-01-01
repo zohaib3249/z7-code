@@ -96,7 +96,7 @@ const MACOS = /^\/(System|usr\/(libexec|sbin)|sbin|Library\/Apple)\/|\/(ssh-agen
 const TOOL = /^\/(usr\/bin|bin)\/|^-?(zsh|bash|sh|login)$|\/(zsh|bash|sh)$/;
 /** Less than this and without a port or service, nobody looks for it. */
 const TINY = 3 * 1024 * 1024;
-const RUNS_OTHERS = /^(node|python[\d.]*|ruby|java|bun|deno|perl|php|npm|npx|pnpm|yarn|uv)$/i;
+export const RUNS_OTHERS = /^(node|python[\d.]*|ruby|java|bun|deno|perl|php|npm|npx|pnpm|yarn|uv)$/i;
 
 /** "server.js (node)". Only the name of the script is taken: what else stands on a command line can be secret. */
 export function nameOf(path: string, args: string): string {
@@ -115,6 +115,9 @@ function mainsOf({ app, procs }: Pick<Program, "app" | "procs">): Proc[] {
   const own = roots.filter((p) => p.path.startsWith(`${app}/Contents/MacOS/`));
   return own.length > 0 ? own : roots;
 }
+
+/** What the page of programs asks for, on a Mac and on Windows (programsWindows.ts). */
+export type Controls = Pick<Programs, "view" | "apps" | "end" | "open" | "setVolume" | "rest">;
 
 /** What runs on this Mac besides macOS itself, and ending it. Only for the user: no agent gets here without their yes. */
 export class Programs {

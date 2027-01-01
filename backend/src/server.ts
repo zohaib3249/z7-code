@@ -21,7 +21,7 @@ import type { ChatStore } from "./chats/store.ts";
 import type { StreamBuffer } from "./chats/streamBuffer.ts";
 import type { Computer } from "./computer/computer.ts";
 import { registerComputerMethods } from "./computer/methods.ts";
-import type { Programs } from "./computer/programs.ts";
+import type { Controls } from "./computer/programs.ts";
 import type { Use } from "./computer/use.ts";
 import type { Laters } from "./later/laters.ts";
 import type { Running } from "./later/running.ts";
@@ -87,7 +87,7 @@ export interface ServerDeps {
   computer?: Computer;
   use?: Use;
   /** Left out = not a Mac. */
-  programs?: Programs;
+  programs?: Controls;
   running?: Running;
   databases?: Databases;
   /** What Claude asks the app to do for the user. */

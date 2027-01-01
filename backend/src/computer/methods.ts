@@ -2,11 +2,11 @@ import { AppError } from "../lib/errors.ts";
 import { fields, textOf } from "../skills/methods.ts";
 import type { MethodRegistry } from "../ws/methods.ts";
 import type { Computer } from "./computer.ts";
-import type { Programs } from "./programs.ts";
+import type { Controls } from "./programs.ts";
 import type { Use } from "./use.ts";
 
 /** Anybody may look. Only the user decides what agents wait for, and what happens to the programs of this computer. */
-export function registerComputerMethods(registry: MethodRegistry, computer: Computer, programs?: Programs, use?: Use): void {
+export function registerComputerMethods(registry: MethodRegistry, computer: Computer, programs?: Controls, use?: Use): void {
   registry.register("computer.get", () => computer.view());
   registry.register(
     "computer.startAnyway",

@@ -14,6 +14,9 @@ import { placesOf, type Power, type Senses } from "./senses.ts";
 const TICK_MS = 5000;
 /** Longer between two looks, and the computer was asleep. */
 const SLEPT_MS = 60_000;
+/** What the user calls it. */
+const THIS = process.platform === "darwin" ? "This Mac" : "This computer";
+const THIS_LOWER = process.platform === "darwin" ? "this Mac" : "this computer";
 /** How often the battery is read: while something works or it runs on battery, and otherwise. While it stops the agents at every look: the user plugs it in and wants to go on. */
 const POWER_MS = 60_000;
 const POWER_IDLE_MS = 5 * 60_000;
@@ -99,7 +102,7 @@ export class Computer {
     this.network = new Network({ senses: deps.senses, claude, other, now: this.now, changed: () => this.networkChanged() });
     this.awake = new Awake(deps.startHolder, this.now, () => this.tell());
     this.lid = deps.lid ?? null;
-    this.lidAwake = new Awake(this.lid?.hold ?? null, this.now, () => this.tell(), "This doesn’t work right now, so closing the lid puts the Mac to sleep. Switch it off and on again to give the permission anew.");
+    this.lidAwake = new Awake(this.lid?.hold ?? null, this.now, () => this.tell(), process.platform === "win32" ? "Windows did not let the app change what closing the lid does, so closing it puts this computer to sleep. The setting may be managed for you. Set it yourself: Control Panel, Power Options, “Choose what closing the lid does”." : "This doesn’t work right now, so closing the lid puts the Mac to sleep. Switch it off and on again to give the permission anew.");
     // Stopped before a restart: it goes on only when the battery is clearly above the mark.
     this.batteryLow = deps.db.prepare("SELECT 1 FROM limit_stops WHERE why = 'battery'").get() !== undefined;
   }
@@ -134,7 +137,7 @@ export class Computer {
   /** Why all agents wait, for `Stops`. */
   outside(): OutsideStop[] {
     const out: OutsideStop[] = [];
-    if (this.batteryLow) out.push({ why: "battery", text: `This Mac runs on battery and is below your mark of ${this.deps.settings.get().stopAtBattery ?? LOWEST}%.`, ends: "it has power again", until: null });
+    if (this.batteryLow) out.push({ why: "battery", text: `${THIS} runs on battery and is below your mark of ${this.deps.settings.get().stopAtBattery ?? LOWEST}%.`, ends: "it has power again", until: null });
     if (this.network.stops) {
       const { state, until } = this.network.view();
       out.push({ why: "offline", ...(state === "offline" ? { text: "The internet can’t be reached from this computer.", ends: "the connection is back" } : { text: "Claude can’t be reached right now.", ends: "Claude can be reached again" }), until: until === null ? null : new Date(until).toISOString() });
@@ -173,7 +176,7 @@ export class Computer {
   /** Work on with the lid closed. Switching it on asks for the permission if it is not there, switching it off gives it back. */
   async setLid(on: boolean): Promise<void> {
     const { lid } = this;
-    if (lid === null) throw new AppError("conflict", "The app can do this only on a Mac.");
+    if (lid === null) throw new AppError("conflict", "The app can do this only on a Mac or on Windows.");
     if (on && !lid.allowed()) await lid.ask();
     this.deps.settings.update({ lidToo: on });
     this.decide();
@@ -256,9 +259,9 @@ export class Computer {
     const few = this.told;
     const wasLow = this.batteryLow;
     this.batteryLow = power !== null && !power.onPower && mark !== null && power.percent < (wasLow ? mark + CLEAR : mark);
-    if (this.batteryLow && !wasLow) this.notify("battery", "All agents stopped", `The battery is at ${power!.percent}%, below your mark of ${mark}%. Plug this Mac in, and they go on by themselves.`);
+    if (this.batteryLow && !wasLow) this.notify("battery", "All agents stopped", `The battery is at ${power!.percent}%, below your mark of ${mark}%. Plug ${THIS_LOWER} in, and they go on by themselves.`);
     const near = power !== null && !power.onPower && mark !== null && power.percent < mark + WARN_AT;
-    if (near && !this.batteryLow && !this.batteryWarned && !wasLow) this.notify("battery-near", `The battery is at ${power.percent}%`, `All agents stop below ${mark}%, as you set it. Plug this Mac in to let them work on.`);
+    if (near && !this.batteryLow && !this.batteryWarned && !wasLow) this.notify("battery-near", `The battery is at ${power.percent}%`, `All agents stop below ${mark}%, as you set it. Plug ${THIS_LOWER} in to let them work on.`);
     this.batteryWarned = near;
 
     if (!this.started) return;
@@ -294,7 +297,7 @@ export class Computer {
     const { settings } = this.deps;
     const { agentsAtOnce, stopAtBattery: mark } = settings.get();
     if (this.power === null || this.power.onPower || agentsAtOnce <= FEW) return null;
-    if (this.power.lowPower === true) return { most: FEW, why: "This Mac saves power" };
+    if (this.power.lowPower === true) return { most: FEW, why: `${THIS} saves power` };
     return mark !== null && this.power.percent < mark + FEW_AT ? { most: FEW, why: "The battery is getting low" } : null;
   }
 
@@ -334,6 +337,7 @@ export class Computer {
       memory: this.pressure === null ? null : this.short ? "short" : this.pressure === 1 ? "ok" : "tight",
       fewer: this.deps.stops().all().some((s) => s.why === "battery") ? null : this.fewer(),
       line: this.line(),
+      ...(process.platform === "win32" ? { windows: true as const } : {}),
     };
   }
   private line(): ComputerView["line"] {
@@ -341,7 +345,7 @@ export class Computer {
     const { stops, db } = this.deps;
     const held = stops().all().find((s) => s.why === "battery" || s.why === "offline");
     if (held) return { text: `${held.text} Agents wait and go on by themselves ${held.until === null ? `once ${held.ends}` : `at ${clock(held.until)}`}.`, past: null, holds: true };
-    if (this.short && !this.startAnyway && db.prepare("SELECT 1 FROM runs WHERE status = 'queued' AND queue_held = 0 LIMIT 1").get()) return { text: "This Mac is short of memory, so no further agents start until it is better. Closing other programs helps.", past: "memory", holds: false };
+    if (this.short && !this.startAnyway && db.prepare("SELECT 1 FROM runs WHERE status = 'queued' AND queue_held = 0 LIMIT 1").get()) return { text: `${THIS} is short of memory, so no further agents start until it is better. Closing other programs helps.`, past: "memory", holds: false };
     if (this.disk === "full" && this.free !== null) return { text: `Only ${gigabytes(this.free)} are free on this disk. Agents make no new copies of repos and install nothing until there is more.`, past: null, holds: false };
     return null;
   }

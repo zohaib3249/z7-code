@@ -5,22 +5,26 @@ import type { CopyRow } from "../../../shared/protocol.ts";
 export const AWAKE: Record<StayAwake, string> = { work: "While agents work", always: "Always while the app runs", never: "Never" };
 
 /** What it does right now. */
-export function awakeText({ awake, battery }: ComputerView, setting: StayAwake): string {
+export function awakeText({ awake, battery, windows }: ComputerView, setting: StayAwake): string {
   if (awake.problem) return awake.problem;
   const why = awake.why ? `: ${awake.why.charAt(0).toLowerCase()}${awake.why.slice(1)}` : "";
   if (awake.on) return `Awake now${why || (setting === "work" ? ": the last work has just ended" : "")}`;
-  if (setting === "never") return "Sleeps as set in System Settings, also in the middle of work";
+  if (setting === "never") return `Sleeps as set in ${windows ? "the power settings of Windows" : "System Settings"}, also in the middle of work`;
   if (battery && !battery.onPower && (setting === "always" || awake.why)) return "The battery is too low, so it may sleep";
   return "May sleep now: nothing is at work";
 }
 
 /** What keeping it awake can't do. Said where it is set. */
-export const asleep = (lidToo: boolean): string => `${lidToo ? "" : "Closing the lid still puts it to sleep, unless it is on power with a display connected. "}Nothing runs while it sleeps. Afterwards a planned message is still sent if it is less than a day late, and a missed automation runs once. The Mac also stays awake from ${SOON_MINUTES} minutes before something planned.`;
+export const asleep = (lidToo: boolean, windows = false): string => `${lidToo ? "" : windows ? "Closing the lid may still put it to sleep, as set in the power settings of Windows. " : "Closing the lid still puts it to sleep, unless it is on power with a display connected. "}Nothing runs while it sleeps. Afterwards a planned message is still sent if it is less than a day late, and a missed automation runs once. The ${windows ? "computer" : "Mac"} also stays awake from ${SOON_MINUTES} minutes before something planned.`;
 
 /** What working with the lid closed does now. */
-export const lidText = ({ on, problem }: NonNullable<ComputerView["awake"]["lid"]>): string =>
-  problem ?? (on ? "On: it works on as long as it is kept awake, then it sleeps. Switching this off gives the permission back" : "Off: closing the lid stops everything. Switching this on asks for your Mac password once");
+export const lidText = ({ on, problem }: NonNullable<ComputerView["awake"]["lid"]>, windows = false): string =>
+  problem ??
+  (windows
+    ? on ? "On: while it is kept awake, closing the lid does nothing. Afterwards the lid works as before" : "Off: closing the lid may stop everything. Switching this on makes the lid do nothing while the computer is kept awake"
+    : on ? "On: it works on as long as it is kept awake, then it sleeps. Switching this off gives the permission back" : "Off: closing the lid stops everything. Switching this on asks for your Mac password once");
 export const LID_CLOSED = "A Mac at work gets warm. Don’t put it in a bag until the work is done. While it works, Sleep in the Apple menu does nothing.";
+export const LID_CLOSED_WINDOWS = "A laptop at work gets warm. Don’t put it in a bag until the work is done. To put it to sleep then, use Sleep in the Start menu.";
 
 export function batteryText({ battery, fewer }: Pick<ComputerView, "battery" | "fewer">): string {
   if (!battery) return "";

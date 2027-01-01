@@ -38,18 +38,28 @@ test("in the user's folder: the open branch and dev go forward, changes in other
   assert.deepEqual(await s.branches.freshen(c.id), [], "nothing left to do");
 });
 
-test("never over what is in no commit, and never when both sides have commits", async (t) => {
+test("the put-back runs into the new commits: the changes stay put away and the user is told", async (t) => {
   const s = await setup(t);
   s.pushTo(s.bare, "main", { "a.txt": "theirs\n" });
   writeFileSync(join(s.path, "a.txt"), "mine\n");
-  const before = s.at("main");
   const c = await s.chat({ here: true });
-  assert.match((await s.branches.freshen(c.id)).join(), /main has 1 newer commit on GitHub.*not committed yet/);
-  assert.deepEqual([s.at("main"), s.read("a.txt")], [before, "mine\n"]);
+  const out = (await s.branches.freshen(c.id)).join();
+  assert.match(out, /main \(1 newer commit\)/);
+  assert.match(out, /stayed put away as "z7-code auto-stash before pulling main"/);
+  assert.match(out, /git stash pop/);
+  // main still moved to origin/main; the user's change stays in the stash, not the working tree.
+  assert.equal(s.at("main"), s.at("main", s.bare));
+  assert.match(runGit(s.path, "stash", "list"), /z7-code auto-stash before pulling main/);
+});
 
+test("commits only on this computer on the current branch: say so, name the command", async (t) => {
+  const s = await setup(t);
+  s.pushTo(s.bare, "main", { "a.txt": "theirs\n" });
+  writeFileSync(join(s.path, "a.txt"), "mine\n");
   runGit(s.path, "commit", "-qam", "mine");
   const mine = s.at("main");
-  assert.match((await s.branches.freshen(c.id)).join(), /only on this computer, and 1 newer commit on GitHub/);
+  const c = await s.chat({ here: true });
+  assert.match((await s.branches.freshen(c.id)).join(), /main has a commit only on this computer, and 1 newer commit on GitHub.*git pull --rebase/);
   assert.deepEqual([s.at("main"), s.read("a.txt")], [mine, "mine\n"]);
 });
 

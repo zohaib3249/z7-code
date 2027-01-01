@@ -4,6 +4,10 @@ What is new in each version of Z7 Code, the newest first.
 
 ## Not released yet
 
+### Better
+
+- **Opening a chat puts your changes away for a moment to pull the new commits.** When main, dev or the branch you are on has new commits on GitHub that touch files you changed but have not committed yet, the app now puts those changes away (`git stash`), brings the new commits in, then puts the changes back. If the put-back runs into the new commits, your changes stay put away under a named stash entry and the chat says so, so you can bring them back by hand. Branches with commits of your own still wait for you to say "bring them together".
+
 ### New
 
 - **See and stop what runs beside the chat.** When the agent starts a command in the background (tests, a dev server, a long script), a strip above the send box shows each one with what it does and a Stop button. Before, those ran out of sight and there was no way to end one.

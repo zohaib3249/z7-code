@@ -1,8 +1,10 @@
 import { statfs } from "node:fs/promises";
 import { cpus, freemem, totalmem } from "node:os";
-import { relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import type { ComputerUse, UsePart } from "../../../shared/computer.ts";
 import { execAway } from "../lib/away.ts";
+import { bytesIn } from "../lib/diskUse.ts";
+import { powershellArgs } from "../lib/onWindows.ts";
 import { AppError } from "../lib/errors.ts";
 import { appOf } from "./programs.ts";
 
@@ -34,6 +36,25 @@ interface Proc {
 }
 const PS = ["-axo", "pid=,ppid=,pcpu=,rss=,comm="];
 const readProcs = (said: string): Proc[] => [...said.matchAll(/^\s*(\d+)\s+(\d+)\s+([\d.]+)\s+(\d+)\s+(.+?)\s*$/gm)].map((m) => ({ pid: Number(m[1]), parent: Number(m[2]), cpu: Number(m[3]), memory: Number(m[4]) * 1024, path: m[5]! }));
+
+// Windows has no `ps`: CPU (in % of one core, as `ps` says it) and private memory per process, and who started which.
+// `_Total` and `Idle` are no processes, and both have the id 0.
+const WIN_PROCS = `$perf = @{}
+Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.Name -ne '_Total' -and $_.Name -ne 'Idle' } | ForEach-Object { $perf[[int]$_.IDProcess] = $_ }
+Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne 0 } | ForEach-Object { $p = $perf[[int]$_.ProcessId]; [pscustomobject]@{ pid = [int]$_.ProcessId; parent = [int]$_.ParentProcessId; cpu = $(if ($p) { [double]$p.PercentProcessorTime } else { 0 }); memory = $(if ($p) { [double]$p.WorkingSetPrivate } else { 0 }); path = $(if ($_.ExecutablePath) { $_.ExecutablePath } else { $_.Name }) } } | ConvertTo-Json -Compress`;
+
+/** What WIN_PROCS wrote. One process alone is no list there. */
+export function readWindowsProcs(said: string): Proc[] {
+  let data: unknown;
+  try {
+    data = JSON.parse(said.trim() || "[]");
+  } catch {
+    return [];
+  }
+  return ((Array.isArray(data) ? data : [data]) as Partial<Record<keyof Proc, unknown>>[])
+    .filter((p) => typeof p?.pid === "number")
+    .map((p) => ({ pid: p.pid as number, parent: Number(p.parent) || 0, cpu: Number(p.cpu) || 0, memory: Number(p.memory) || 0, path: String(p.path ?? "") }));
+}
 
 /** Bytes in use, as the Activity Monitor counts: what the system can take back at once is not. Null = not understood. */
 export function readMemory(said: string): number | null {
@@ -73,8 +94,9 @@ export class Use {
 
   private async look(): Promise<ComputerUse> {
     const mac = process.platform === "darwin";
-    const [ps, vm, disk] = await Promise.all([this.read(mac ? "/bin/ps" : "ps", PS), mac ? this.read("/usr/bin/vm_stat", []) : null, statfs(this.deps.dataDir).catch(() => null)]);
-    const all = readProcs(ps ?? "");
+    const win = process.platform === "win32";
+    const [ps, vm, disk] = await Promise.all([win ? this.read("powershell.exe", powershellArgs(WIN_PROCS)) : this.read(mac ? "/bin/ps" : "ps", PS), mac ? this.read("/usr/bin/vm_stat", []) : null, statfs(this.deps.dataDir).catch(() => null)]);
+    const all = win ? readWindowsProcs(ps ?? "") : readProcs(ps ?? "");
     if (all.length === 0) throw new AppError("conflict", "What is in use could not be read. It is tried again in a few seconds.");
     const cores = Math.max(1, cpus().length);
     const share = (cpu: number) => Math.min(100, Math.round((cpu / cores) * 10) / 10);
@@ -144,7 +166,13 @@ export class Use {
   private async measure(): Promise<void> {
     const { dataDir, copiesFolder, copies } = this.deps;
     // The copies are counted by themselves.
-    const inside = relative(dataDir, copiesFolder()).split("/")[0]!;
+    const inside = relative(dataDir, copiesFolder()).split(sep)[0]!;
+    if (process.platform === "win32") {
+      // No `du` on Windows.
+      const [data, { bytes, measuring }] = await Promise.all([bytesIn(dataDir, { skipPaths: inside === "" || inside === ".." ? [] : [join(dataDir, inside)] }), copies()]);
+      this.room = { at: Date.now(), of: { copies: bytes, data, measuring } };
+      return;
+    }
     const without = inside === "" || inside === ".." ? [] : process.platform === "darwin" ? ["-I", inside] : [`--exclude=${inside}`];
     const [said, { bytes, measuring }] = await Promise.all([this.read(process.platform === "darwin" ? "/usr/bin/du" : "du", ["-sk", ...without, dataDir]), copies()]);
     this.room = { at: Date.now(), of: { copies: bytes, data: (Number(/^\d+/.exec(said ?? "")?.[0]) || 0) * 1024, measuring } };

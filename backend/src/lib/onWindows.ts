@@ -141,3 +141,9 @@ export function spawnProgram(command: string, args: readonly string[], options: 
 export function windowsShell(env: NodeJS.ProcessEnv = process.env, exists?: (path: string) => boolean): string {
   return findProgram("pwsh.exe", env, "win32", exists) ?? findProgram("powershell.exe", env, "win32", exists) ?? envOf(env, "ComSpec") ?? "cmd.exe";
 }
+
+/** The arguments for `powershell.exe` that run this script. Given encoded, so no sign in it means anything to the command line. */
+export const powershellArgs = (script: string): string[] => ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(`$ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; ${script}`, "utf16le").toString("base64")];
+
+/** A text as PowerShell reads it: in single quotes, where only a quote means something (the curly ones too). */
+export const psText = (text: string): string => `'${text.replace(/['\u2018\u2019\u201A\u201B]/g, "$&$&")}'`;

@@ -61,3 +61,13 @@ test("memory in use, without what can be taken back at once", () => {
   assert.equal(readMemory("Mach Virtual Memory Statistics: (page size of 10 bytes)\nPages free:   9.\nPages wired down:   3.\nPages purgeable:   1.\nAnonymous pages:   20.\nPages occupied by compressor:   4.\n"), 260);
   assert.equal(readMemory("something else"), null);
 });
+
+test("what PowerShell lists on Windows is read like ps", async () => {
+  const { readWindowsProcs } = await import("./use.ts");
+  assert.deepEqual(readWindowsProcs('[{"pid":4,"parent":0,"cpu":0,"memory":0,"path":"System"},{"pid":20,"parent":10,"cpu":12.5,"memory":3072000,"path":"C:\\\\Z7\\\\node.exe"}]'), [
+    { pid: 4, parent: 0, cpu: 0, memory: 0, path: "System" },
+    { pid: 20, parent: 10, cpu: 12.5, memory: 3072000, path: "C:\\Z7\\node.exe" },
+  ]);
+  assert.deepEqual(readWindowsProcs('{"pid":7,"parent":1,"cpu":1,"memory":2,"path":"a.exe"}'), [{ pid: 7, parent: 1, cpu: 1, memory: 2, path: "a.exe" }]);
+  assert.deepEqual(readWindowsProcs(""), []);
+});

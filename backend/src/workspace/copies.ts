@@ -7,6 +7,7 @@ import type { ChatStore } from "../chats/store.ts";
 import type { Project, Thread } from "../chats/types.ts";
 import type { Branches } from "../git/branches.ts";
 import { PACKAGES } from "../git/inside.ts";
+import { bytesIn } from "../lib/diskUse.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import { cloneAt, worktreesOf } from "../lib/clone.ts";
@@ -252,8 +253,11 @@ export class Copies {
         if (this.over.signal.aborted) return;
         // Those of the user's folder take no room here, so all packages are left out and the copy's own are added.
         const without = PACKAGES.flatMap((p) => (process.platform === "darwin" ? ["-I", p] : [`--exclude=${p}`]));
-        const rest = await sizeOf([...without, row.path], this.over.signal);
-        const own = await Promise.all(packages.map((p) => sizeOf([join(row.path, p)], this.over.signal)));
+        // No `du` on Windows: the files are added up here.
+        const { signal } = this.over;
+        const win = process.platform === "win32";
+        const rest = win ? await bytesIn(row.path, { skipNames: PACKAGES, signal }) : await sizeOf([...without, row.path], signal);
+        const own = await Promise.all(packages.map((p) => (win ? bytesIn(join(row.path, p), { signal }) : sizeOf([join(row.path, p)], signal))));
         this.sizes.set(row.path, { bytes: [rest, ...own].reduce((a, b) => a + b, 0), at: Date.now() });
       }
     })()

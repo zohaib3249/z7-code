@@ -1,6 +1,6 @@
 import { looksOnly, MODE_NAMES } from "../../../shared/modes.ts";
 import type { ChatMode } from "../../../shared/work.ts";
-import { REPORT } from "../auto/words.ts";
+import { REPORT, STEPS } from "../auto/words.ts";
 import { APP_DO } from "../doing/names.ts";
 import { PROGRAM } from "../later/programTools.ts";
 import { START_PROGRAM } from "../later/running.ts";
@@ -19,7 +19,7 @@ export const WAY = `mcp__${USER_SERVER}__way`;
 export const SWITCH = `mcp__${USER_SERVER}__suggest_switch`;
 export const SWITCH_LINE = `- ${SWITCH}: suggest that another agent takes over this chat, or that it goes on in another mode, when what comes next is their whole job. The user has a few seconds to say yes; without it go on as you are. For a part whose result you need, start a helper; small things do yourself.`;
 /** For the chat itself; its helpers don't get them. */
-export const CHAT_TOOLS: readonly string[] = [AGREE, LEAVE_OUT, PLAN, WAY, SWITCH, DIRECT, REPORT, LATER, START_PROGRAM, PROGRAM, APP_DO, OFFER_REPO, `mcp__${USER_SERVER}__agents`];
+export const CHAT_TOOLS: readonly string[] = [AGREE, LEAVE_OUT, PLAN, WAY, SWITCH, DIRECT, REPORT, STEPS, LATER, START_PROGRAM, PROGRAM, APP_DO, OFFER_REPO, `mcp__${USER_SERVER}__agents`];
 
 /** `alone` = nobody waits for it: an automation started it, or it does a part for another chat. */
 export function chatTools(mode: ChatMode | null, alone = false, /** Told once a way is picked; what it returns is added to the answer. */ took?: (way: string, send?: string) => Promise<string>, /** Nothing can be changed here: there is no repo. */ looks = false): readonly OwnTool[] {
@@ -114,7 +114,7 @@ export function modeStart(mode: ChatMode | null, was: ChatMode | null = null, al
 
 /** The chat remembers what it was told and did before, tools included. */
 function switched(was: ChatMode, mode: ChatMode, alone: boolean, looks: boolean): string {
-  const namesOf = (m: ChatMode) => [...chatTools(m, alone, undefined, looks).map((t) => `mcp__${USER_SERVER}__${t.name}`), ...(m === "auto" ? [REPORT] : [])];
+  const namesOf = (m: ChatMode) => [...chatTools(m, alone, undefined, looks).map((t) => `mcp__${USER_SERVER}__${t.name}`), ...(m === "auto" ? [REPORT, STEPS, DIRECT] : [])];
   const now = namesOf(mode);
   const gone = namesOf(was).filter((t) => !now.includes(t));
   return `The user switched this chat from ${MODE_NAMES[was]} to ${MODE_NAMES[mode]}. What you were told about ${MODE_NAMES[was]} is over with this message, and work it had going is not carried on unless the user asks. What was found out and decided stays.${gone.length === 0 ? "" : ` These tools are gone: ${gone.join(", ")}.`}${looksOnly(mode) && !looksOnly(was) ? " From now on nothing may be changed." : ""}${mode === "auto" ? ` For this message call ${WAY} first.` : ""}`;

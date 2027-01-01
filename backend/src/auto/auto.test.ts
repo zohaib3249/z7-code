@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AutoStop } from "../../../shared/auto.ts";
+import { stepName, type AutoStop } from "../../../shared/auto.ts";
 import { DIRECT, directTool, NO, YES } from "../tools/direct.ts";
 import { saysKeep } from "./kept.ts";
 import { autoHome } from "../test/autoHome.ts";
@@ -250,6 +250,35 @@ test("“I take over” holds for what comes after it, until the user hands it b
   assert.equal(h.round().state, "running");
   await h.rounds().takeOver(h.threadId);
   assert.deepEqual([h.round().state, h.view().taken], ["stopped", true]);
+});
+
+test("the agent makes the list for this work, changes it on the way, and what has to be seen stays on it", async (t) => {
+  const h = await home(t);
+  const a = await h.agent();
+  await h.rounds().took(h.threadId, "code");
+  const set = async (...steps: [string, string][]) => h.rounds().stepsTool(h.threadId).run({ steps: steps.map(([kind, name]) => ({ kind, name })) } as never);
+  const list = () => h.round().steps.map((s) => `${stepName(s)}: ${s.state}`);
+  const part = (name: string) => h.report("part", "done", { name });
+  await assert.rejects(set(["test", "Test"], ["code", "Code"]), /in this order/);
+  await assert.rejects(set(["pull", "Send"], ["part", "Deploy"]), /last step/);
+  await assert.rejects(set(["part", "Look"], ["part", "look"]), /same name/);
+  assert.match(String(await set(["part", "Find the cause"], ["code", "Fix the total"], ["part", "Look at the page"])), /Go on with “Find the cause”/);
+  assert.deepEqual(list(), ["Find the cause: now", "Fix the total: next", "Look at the page: next", "Test and fix: next", "Pull request: next", "Watch checks: next"]);
+  await assert.rejects(h.report("code", "done"), /Find the cause/);
+  assert.match(String(await part("Find the cause")), /the change itself/);
+  h.run(a, "Edit", { file_path: join(a.opts.cwd, "export.ts") });
+  h.commit(a, "export.ts", "1\n", "Fix");
+  assert.match(String(await h.report("code", "done")), /“Look at the page”/);
+  await set(["code", "Fix the total"], ["part", "Look at the page"], ["part", "Write the docs"]);
+  assert.deepEqual(list().slice(0, 4), ["Find the cause: done", "Fix the total: done", "Look at the page: now", "Write the docs: next"]);
+  assert.match(String(await part("")), /“Write the docs”/);
+  assert.match(String(await part("write the docs")), /Now the tests/);
+  h.run(a, "Bash", { command: TESTS });
+  assert.match(String(await h.report("test", "passed", { command: TESTS })), /report step "pull"/);
+  assert.match(String(await h.open(a)), /is open and the app watches/);
+  assert.equal(h.pulls().length, 1);
+  await assert.rejects(set(["code", "More"]), /list stays/);
+  assert.deepEqual(list().slice(-3), ["Test and fix: done", "Pull request: done", "Watch checks: now"]);
 });
 
 test("doing it right away: one yes, also with questions off, nothing holds it back, and the steps are back after it", async (t) => {

@@ -1,6 +1,6 @@
 import { atText } from "../../../shared/limits.ts";
 import type { AutoRound, AutoStep, AutoStop } from "../../../shared/auto.ts";
-import { STAGE_NAMES } from "../../../shared/auto.ts";
+import { stepName } from "../../../shared/auto.ts";
 
 export const STOP_CHOICES: readonly { value: AutoStop; label: string }[] = [
   { value: "needed", label: "Only when needed" },
@@ -34,7 +34,7 @@ export function roundTitle({ state, why, waitsUntil }: AutoRound): { title: stri
 export function nowText(round: AutoRound): string {
   const at = round.steps.findIndex((s) => s.state === "now" || s.state === "asks");
   if (at < 0) return roundTitle(round).title;
-  const place = `${STAGE_NAMES[round.steps[at]!.stage]}, step ${at + 1} of ${round.steps.length}`;
+  const place = `${stepName(round.steps[at]!)}, step ${at + 1} of ${round.steps.length}`;
   return round.state === "running" ? place : `${roundTitle(round).title}: ${place}`;
 }
 

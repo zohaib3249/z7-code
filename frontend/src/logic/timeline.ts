@@ -75,7 +75,7 @@ export type TimelineRow =
   | { kind: "used"; key: string; run: Run; said: string[] };
 
 /** Shown as what they ask, or in Decisions. */
-const QUESTIONS = new Set(["AskUserQuestion", "mcp__user__ask", "mcp__user__agree", "mcp__user__leave_out", "mcp__user__do_directly", "mcp__user__report"]);
+const QUESTIONS = new Set(["AskUserQuestion", "mcp__user__ask", "mcp__user__agree", "mcp__user__leave_out", "mcp__user__do_directly", "mcp__user__report", "mcp__user__set_steps"]);
 
 const LOOK = "mcp__user__look";
 const USE_PAGE = "mcp__user__use_page";

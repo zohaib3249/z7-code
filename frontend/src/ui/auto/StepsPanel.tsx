@@ -1,4 +1,4 @@
-import { STAGE_NAMES, type AutoRound, type AutoStep, type AutoView } from "../../../../shared/auto.ts";
+import { stepId, stepName, type AutoRound, type AutoStep, type AutoView } from "../../../../shared/auto.ts";
 import { filesText, isLive, roundTitle, stepTime, STOP_CHOICES } from "../../logic/auto.ts";
 import { oneEach, taskText } from "../../logic/helpers.ts";
 import { useWho } from "../../logic/who.ts";
@@ -45,7 +45,7 @@ export function StepsPanel({ client, threadId, view, connected, openPlan, openCh
           </header>
           <ol aria-label="Steps">
             {round.steps.map((s, i) => (
-              <Step key={s.stage} step={s} round={round} last={i === round.steps.length - 1} open={openAgent} />
+              <Step key={stepId(s)} step={s} round={round} last={i === round.steps.length - 1} open={openAgent} />
             ))}
           </ol>
           <ChecklistLine view={list} open={openChecklist} />
@@ -81,8 +81,8 @@ export function StepsPanel({ client, threadId, view, connected, openPlan, openCh
 }
 
 function Step({ step, round, last, open }: { step: AutoStep; round: AutoRound; last: boolean; open: (id: string) => void }) {
-  const { stage, state, words, command } = step;
-  const helpers = oneEach(round.helpers.filter((h) => h.stage === stage));
+  const { state, words, command } = step;
+  const helpers = oneEach(round.helpers.filter((h) => h.stage === stepId(step)));
   const time = stepTime(step, round);
   const reached = state !== "next" && state !== "skipped";
   return (
@@ -93,13 +93,13 @@ function Step({ step, round, last, open }: { step: AutoStep; round: AutoRound; l
       </span>
       <div className={`flex min-w-0 flex-1 flex-col gap-1 ${last ? "" : "pb-5"}`}>
         <div className="flex items-baseline justify-between gap-3">
-          <h3 className={reached ? "font-medium" : "text-quiet"}>{STAGE_NAMES[stage]}</h3>
+          <h3 className={reached ? "font-medium" : "text-quiet"}>{stepName(step)}</h3>
           {time && <span className={`shrink-0 text-sm ${state === "asks" ? "text-ask" : "text-quiet"}`}>{time}</span>}
         </div>
         {words && <p className="text-quiet [overflow-wrap:anywhere]">{words}</p>}
         {command && <p className="font-mono text-xs text-quiet [overflow-wrap:anywhere]">{command}</p>}
         {helpers.length > 0 && (
-          <ul aria-label={`Agents in ${STAGE_NAMES[stage]}`} className="-mx-2 mt-0.5">
+          <ul aria-label={`Agents in ${stepName(step)}`} className="-mx-2 mt-0.5">
             {helpers.map((h) => (
               <li key={h.id}>
                 <button type="button" onClick={() => open(h.id)} className="flex min-h-7 w-full items-baseline gap-2.5 rounded-md px-2 py-1 text-left text-sm hover:bg-hover">

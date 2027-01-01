@@ -7,12 +7,21 @@ export const STAGES = ["plan", "code", "test", "review", "pull", "checks"] as co
 export type AutoStage = (typeof STAGES)[number];
 export const STAGE_NAMES: Record<AutoStage, string> = { plan: "Plan", code: "Code", test: "Test and fix", review: "Review", pull: "Pull request", checks: "Watch checks" };
 
+/** What the agent adds to its list for this work, with a name of its own. */
+export type AutoKind = AutoStage | "part";
+export const stepName = ({ stage, name }: Pick<AutoStep, "stage" | "name">): string => name ?? (stage === "part" ? "Step" : STAGE_NAMES[stage]);
+export const stepId = ({ stage, id }: Pick<AutoStep, "stage" | "id">): string => id ?? stage;
+
 /** When it waits for the user although nothing is open: only when needed, for the plan, or before the pull request. */
 export const STOPS = ["needed", "plan", "pull"] as const;
 export type AutoStop = (typeof STOPS)[number];
 
 export interface AutoStep {
-  stage: AutoStage;
+  stage: AutoKind;
+  /** Only for a part: there can be several. */
+  id?: string;
+  /** What the agent calls it in this work. */
+  name?: string;
   state: "next" | "now" | "asks" | "done" | "failed" | "skipped";
   /** A few words on what came out. */
   words: string | null;
@@ -24,7 +33,8 @@ export interface AutoStep {
 }
 /** An agent the team lead started in this round. */
 export interface AutoHelper extends HelperLine {
-  stage: AutoStage;
+  /** The `stepId` of its step. */
+  stage: string;
 }
 export interface AutoRound {
   id: string;
@@ -80,7 +90,7 @@ export interface AutoMethods {
 /** Under `auto` in the payload of a `notice` item of the chat: a line about what happened. `end` = the last one of a round. */
 export interface AutoLine {
   who: "Planner" | "Coder" | "Tester" | "Reviewer" | "Watcher" | "Team";
-  stage: AutoStage;
+  stage: AutoKind;
   bad: boolean;
   end?: { pull: number | null; changed: boolean };
 }

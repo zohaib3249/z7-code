@@ -3,7 +3,7 @@ import { DIRECT } from "../tools/direct.ts";
 import type { ChatMode } from "../../../shared/work.ts";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { type AutoHelper, type AutoLine, type AutoRound, type AutoStage, type AutoStep, type AutoStop, type AutoView, STAGE_NAMES, STAGES, STOPS } from "../../../shared/auto.ts";
+import { type AutoHelper, type AutoKind, type AutoLine, type AutoRound, type AutoStage, type AutoStep, type AutoStop, type AutoView, STAGES, stepId, stepName, STOPS } from "../../../shared/auto.ts";
 import type { RepoName } from "../../../shared/work.ts";
 import type { ChatBus } from "../chats/bus.ts";
 import type { Checklist } from "../checklist/checklist.ts";
@@ -26,7 +26,7 @@ import type { RunManager } from "../runs/RunManager.ts";
 import { OwnToolError, type OwnTool } from "../tools/ownServer.ts";
 import { ADD_FOLDER } from "../workspace/folders.ts";
 import { Kept } from "./kept.ts";
-import { besideNote, END, END_HERE, foundChanges, goOnText, NEXT, type Report, reportTool, ROUND_TEXT, TAKEN, TAKEN_NOTE, WHO } from "./words.ts";
+import { besideNote, END, END_HERE, foundChanges, goOnText, NEXT, type Report, reportTool, ROUND_TEXT, stepsTool, type Wanted, TAKEN, TAKEN_NOTE, WHO } from "./words.ts";
 
 const LOOK_MS = 20_000;
 const TRIES = 3;
@@ -60,8 +60,10 @@ interface Work {
 
 interface Data {
   steps: AutoStep[];
+  /** The agent made the list for this work. */
+  picked?: boolean;
   why: string | null;
-  helpers: Record<string, AutoStage>;
+  helpers: Record<string, string>;
   /** How often the tests failed since the user was last asked. */
   tries: number;
   gaveUp: boolean;
@@ -141,6 +143,8 @@ const onBranches = (all: readonly { rel: string; view: PullView }[]) =>
 const capital = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 const numbers = (all: readonly { number: number }[]) => `pull request${all.length === 1 ? "" : "s"} ${all.map((p) => p.number).join(" and ")}`;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+const fresh = (stage: AutoKind, id?: string): AutoStep => ({ stage, ...(id ? { id } : {}), state: "next", words: null, command: null, ms: 0, since: null });
 
 /**
  * One request that goes on by itself to a pull request. The lead of the chat decides what is needed and says at the end of
@@ -301,6 +305,10 @@ export class Auto {
     return reportTool((report) => this.lock.run(threadId, () => this.take(threadId, report)));
   }
 
+  stepsTool(threadId: string): OwnTool {
+    return stepsTool((steps) => this.lock.run(threadId, () => this.set(threadId, steps)));
+  }
+
   /** It said how it goes on with a message. What it gets told on top; empty = nothing. `send` "no" = the user wants nothing sent. */
   took(threadId: string, way: string, send = ""): Promise<string> {
     return this.lock.run(threadId, () => {
@@ -336,7 +344,7 @@ export class Auto {
       threadId,
       state: "running",
       createdAt: now(),
-      data: { steps: STAGES.map((s) => ({ stage: s, state: "next", words: null, command: null, ms: 0, since: null })), why: null, helpers: {}, tries: 0, gaveUp: false, nudges: 0, goes: 0, lines: 0, pausedAt: null, planned: false, tests: null, reviewed: false, title: "", text: "", ask: null, mayOpen: false, at: null, pull: null, watch: null },
+      data: { steps: STAGES.map((s) => fresh(s)), why: null, helpers: {}, tries: 0, gaveUp: false, nudges: 0, goes: 0, lines: 0, pausedAt: null, planned: false, tests: null, reviewed: false, title: "", text: "", ask: null, mayOpen: false, at: null, pull: null, watch: null },
     };
     this.enter(round, stage);
     this.deps.db.prepare("INSERT INTO auto_rounds (id, thread_id, state, data_json, created_at) VALUES (?, ?, ?, ?, ?)").run(round.id, threadId, round.state, JSON.stringify(round.data), round.createdAt);
@@ -366,25 +374,92 @@ export class Auto {
     this.deps.changes.tell("auto");
   }
 
-  private at(round: Round): AutoStage {
+  private at(round: Round): AutoKind {
     return round.data.steps.find((s) => s.state === "now")?.stage ?? "plan";
   }
+  /** What the step it is at is called. */
+  private nameAt(round: Round): string {
+    return stepName(round.data.steps.find((s) => s.state === "now") ?? { stage: "plan" });
+  }
   private step(round: Round, stage: AutoStage): AutoStep {
-    return round.data.steps[STAGES.indexOf(stage)]!;
+    const { steps } = round.data;
+    const there = steps.find((s) => s.stage === stage);
+    if (there) return there;
+    const made = fresh(stage);
+    const after = steps.findIndex((s) => s.stage !== "part" && STAGES.indexOf(s.stage) > STAGES.indexOf(stage));
+    steps.splice(after < 0 ? steps.length : after, 0, made);
+    return made;
+  }
+  private has(round: Round, stage: AutoStage): boolean {
+    return round.data.steps.some((s) => s.stage === stage);
+  }
+  /** Steps of the agent's own that come before this one and are not over. */
+  private partsBefore(round: Round, stage: AutoStage): AutoStep[] {
+    const { steps } = round.data;
+    return steps.slice(0, steps.indexOf(this.step(round, stage))).filter((s) => s.stage === "part" && (s.state === "next" || s.state === "now"));
+  }
+  /** On to this step, or to one of the agent's own in front of it: then that is what it is told. */
+  private go(round: Round, stage: AutoStage): string | null {
+    const part = this.partsBefore(round, stage)[0];
+    if (part) {
+      this.enterStep(round, part);
+      return NEXT.part(stepName(part));
+    }
+    this.enter(round, stage);
+    return null;
+  }
+
+  /** The agent's list for this work. What is over stays on it, and what the app has to see is always there. */
+  private set(threadId: string, wanted: readonly Wanted[]): string {
+    if (!this.can(threadId)) throw new OwnToolError("This chat has no steps. Just do the work.");
+    if (this.isTaken(threadId)) throw new OwnToolError(TAKEN);
+    const round = this.live.get(threadId) ?? this.begin(threadId, "code");
+    const { data } = round;
+    if (round.state === "paused" && !this.resumes(round)) throw new OwnToolError("The user paused this work. End your answer now.");
+    if (data.watch) throw new OwnToolError("The pull request is open and the app watches its checks, so the list stays. Commit what you changed and end your answer.");
+    const old = data.steps;
+    const over = (s: AutoStep) => s.state === "done" || s.state === "failed";
+    const same = ({ kind, name }: Wanted) => old.find((s) => s.stage === kind && (kind !== "part" || stepName(s).toLowerCase() === name.toLowerCase()));
+    const list = wanted.map((w): AutoStep => {
+      const s = same(w) ?? fresh(w.kind, w.kind === "part" ? randomUUID() : undefined);
+      return Object.assign(s, { name: w.name }, s.state === "skipped" ? { state: "next" as const, words: null } : {});
+    });
+    data.steps = [...old.filter((s) => over(s) && !list.includes(s)), ...list];
+    data.picked = true;
+    const must: AutoStage[] = ["code", "test", "pull", "checks"];
+    if (this.stopOf(threadId) === "plan" && !data.planned) must.unshift("plan");
+    for (const stage of must) this.step(round, stage);
+    const first = data.steps.find((s) => s.state === "now" || s.state === "next")!;
+    if (first.state !== "now") this.enterStep(round, first);
+    this.save(round);
+    return `Kept. The user sees: ${this.listOf(round).map((s) => `${stepName(s)}${over(s) ? " (done)" : s.state === "now" ? " (now)" : ""}`).join("; ")}. Go on with “${stepName(first)}” and report it as step "${first.stage}".`;
+  }
+  /** Without what this work never gets to. */
+  private listOf({ threadId, data }: Round): AutoStep[] {
+    if (!data.picked) return data.steps;
+    const here = this.own(threadId);
+    const never = (s: AutoStep) => s.state === "skipped" || (s.state === "next" && ((here && (s.stage === "pull" || s.stage === "checks")) || (s.stage === "checks" && this.kept.of(threadId) === "no")));
+    return data.steps.filter((s) => !never(s));
   }
 
   /** It is at this step now. What comes after it is open again. */
   private enter(round: Round, stage: AutoStage): void {
     const { data } = round;
+    const step = this.step(round, stage);
     const at = STAGES.indexOf(stage);
     if (at < STAGES.indexOf("test")) Object.assign(data, { tests: null, reviewed: false, tries: 0, gaveUp: false });
     if (at < STAGES.indexOf("pull")) data.mayOpen = false;
     if (stage !== "checks") data.watch = null;
+    this.enterStep(round, step);
+  }
+  private enterStep(round: Round, step: AutoStep): void {
+    const { data } = round;
+    const at = data.steps.indexOf(step);
     data.steps.forEach((s, i) => {
       this.rest(s);
       if (i === at) return void Object.assign(s, { state: "now", since: round.state === "running" ? now() : null, ...(s.state === "skipped" ? { words: null } : {}) });
       if (i < at) return void (s.state === "next" ? Object.assign(s, { state: "skipped", words: "Not needed here" }) : s.state === "now" ? (s.state = "done") : null);
-      if (s.stage === "review" && data.reviewed) return;
+      if ((s.stage === "review" && data.reviewed) || (s.stage === "part" && s.state === "done")) return;
       Object.assign(s, { state: "next", words: null, command: null });
     });
   }
@@ -394,11 +469,18 @@ export class Auto {
     s.since = null;
   }
 
-  private line(round: Round, stage: AutoStage, text: string, bad = false, more: Partial<AutoLine> = {}): void {
+  private line(round: Round, stage: AutoKind, text: string, bad = false, more: Partial<AutoLine> = {}): void {
     const run = this.latest(round.threadId);
     if (!run) return;
     const auto: AutoLine = { who: WHO[stage], stage, bad, ...more };
     this.deps.store.upsertItem({ id: `auto:${round.id}:${(round.data.lines += 1)}`, threadId: round.threadId, runId: run.id, type: "notice", status: "completed", text, payload: { auto } });
+  }
+
+  private partOf(round: Round, name: string): AutoStep {
+    const parts = round.data.steps.filter((s) => s.stage === "part");
+    const found = parts.find((s) => stepName(s).toLowerCase() === name.toLowerCase()) ?? (name === "" ? (parts.find((s) => s.state === "now") ?? null) : null);
+    if (!found) throw new OwnToolError(parts.length === 0 ? "Your list has no step of this kind. Add it with set_steps, or report the step you are at." : `No part on your list is called that. There ${parts.length === 1 ? "is" : "are"}: ${parts.map(stepName).join("; ")}.`);
+    return found;
   }
 
   /** At the end of a step. Returns what the lead does next. */
@@ -428,11 +510,34 @@ export class Auto {
     const { data, threadId } = round;
     const say = (bad = false) => {
       this.line(round, r.step, r.line, bad);
-      const step = this.step(round, r.step);
+      const step = part ?? this.step(round, r.step as AutoStage);
       step.words = r.short || r.line.slice(0, 60);
       step.command = r.command || null;
     };
+    const part = r.step === "part" ? this.partOf(round, r.name) : null;
+    if (r.step !== "part") {
+      const open = this.partsBefore(round, r.step);
+      if (open.length > 0) throw new OwnToolError(`Before this on your list ${open.length === 1 ? "is" : "are"} still: ${open.map(stepName).join("; ")}. Do and report ${open.length === 1 ? "it" : "them"} first, or change the list with set_steps.`);
+    }
     switch (r.step) {
+      case "part": {
+        if (this.stopOf(threadId) === "plan" && !data.planned && this.changedFiles(round)) throw new OwnToolError("The user wants to read the plan before anything changes. Show it with the plan tool first.");
+        const was = part!.state === "now";
+        say();
+        this.rest(part!);
+        part!.state = "done";
+        if (!was) return `Kept. You are still at “${this.nameAt(round)}”.`;
+        const next = data.steps.find((s) => s.state === "next");
+        if (next?.stage === "part") {
+          this.enterStep(round, next);
+          return NEXT.part(stepName(next));
+        }
+        // After the tests come only the review and the pull request.
+        if (!next || next.stage === "pull" || next.stage === "checks") return this.toPull(round, r.step);
+        // Entering the code again would forget what is known about it; it is open here anyway.
+        this.enter(round, next.stage);
+        return next.stage === "review" && data.tests?.tree == null ? NEXT.reviewUntested : NEXT[next.stage];
+      }
       case "plan": {
         const plan = this.openPlan(threadId);
         if (this.stopOf(threadId) === "plan" && !data.planned && plan === null) throw new OwnToolError("The user wants to read the plan before anything changes. Show it with the plan tool first, then report this step.");
@@ -440,8 +545,7 @@ export class Auto {
         this.enter(round, "plan");
         say();
         if (plan !== null) return "Kept. The user reads the plan and starts it. End your answer now.";
-        this.enter(round, "code");
-        return NEXT.code;
+        return this.go(round, "code") ?? NEXT.code;
       }
       case "code": {
         if (this.stopOf(threadId) === "plan" && !data.planned) throw new OwnToolError("The user has not started the plan yet, so nothing can be changed. Show it with the plan tool and end your answer.");
@@ -451,8 +555,7 @@ export class Auto {
           this.over(round, "done", "Nothing had to change, so there is no pull request.");
           return "Kept. Tell the user in one or two sentences why nothing has to change, and end.";
         }
-        this.enter(round, "test");
-        return NEXT.test;
+        return this.go(round, "test") ?? NEXT.test;
       }
       case "test": {
         if (r.outcome === "passed") await this.see(round, r.command);
@@ -469,13 +572,9 @@ export class Auto {
         }
         data.tries = 0;
         data.tests = { tree: r.outcome === "passed" ? await this.tree(threadId) : null };
-        if (data.reviewed) {
-          return this.toPull(round, r.step);
-        }
-        this.enter(round, "review");
-        if (r.outcome === "passed") return NEXT.review;
-        this.step(round, "test").state = "skipped";
-        return NEXT.reviewUntested;
+        const next = data.reviewed || !this.has(round, "review") ? this.toPull(round, r.step) : (this.go(round, "review") ?? (r.outcome === "passed" ? NEXT.review : NEXT.reviewUntested));
+        if (r.outcome !== "passed" && !data.reviewed) this.step(round, "test").state = data.picked ? "done" : "skipped";
+        return next;
       }
       case "review": {
         if (!data.tests) throw new OwnToolError(`Say first what came out of the tests: report step "test". If this repo has none, the outcome is "none".`);
@@ -553,14 +652,15 @@ export class Auto {
   private own(threadId: string): boolean {
     return this.deps.store.getThread(threadId)?.workspaceKind !== "new";
   }
-  private toPull(round: Round, from: AutoStage): string {
+  private toPull(round: Round, from: AutoKind): string {
     const left = this.pointsLeft(round, from);
     if (left !== null) return left;
-    this.enter(round, "pull");
+    const part = this.go(round, "pull");
+    if (part !== null) return part;
     return this.own(round.threadId) ? this.overHere(round) : this.kept.of(round.threadId) === "no" ? NEXT.keep : NEXT.pull;
   }
   /** What the user put on the checklist is done first. Twice Claude is sent back to it, then the user is asked. */
-  private pointsLeft(round: Round, step: AutoStage): string | null {
+  private pointsLeft(round: Round, step: AutoKind): string | null {
     const left = this.deps.checklist?.left(round.threadId);
     if (!left) return null;
     const { data } = round;
@@ -742,7 +842,7 @@ export class Auto {
   private hold(round: Round, why: string): string {
     this.sleep(round, why);
     this.line(round, this.at(round), why, true, { who: "Team" });
-    this.ask(round, { what: "held", text: why, yes: "Go on", no: "I take over", pull: null }, `The work stopped at the step “${STAGE_NAMES[this.at(round)]}”`);
+    this.ask(round, { what: "held", text: why, yes: "Go on", no: "I take over", pull: null }, `The work stopped at the step “${this.nameAt(round)}”`);
     return "It can't go on like this, and the user is told why. End your answer now with one sentence.";
   }
   /** The user wrote after the pause, and the lead takes that as a wish to go on. */
@@ -780,7 +880,7 @@ export class Auto {
     this.save(round);
     if (data.watch) return this.lookSoon(threadId);
     if (this.openPlan(threadId) !== null) return;
-    if (this.at(round) !== "pull" || data.title === "") return this.push(round, goOnText(this.at(round)), `go:${data.goes}`);
+    if (this.at(round) !== "pull" || data.title === "") return this.push(round, goOnText(this.nameAt(round)), `go:${data.goes}`);
     // Their yes to the pull request counts more than what is open.
     const says = (data.mayOpen ? null : this.pointsLeft(round, "pull")) ?? (await this.send(round));
     if (this.live.get(threadId) !== round) return;
@@ -835,12 +935,12 @@ export class Auto {
     const at = this.at(round);
     if (item.parentItemId === null && round.state === "running" && !data.watch) {
       const coded = Object.values(data.helpers).includes("code");
-      if (name === "planner" && at === "code" && !coded && !data.planned) this.enter(round, "plan");
-      else if ((name === "coder" || name === "ui-designer" || name === "module-writer") && at === "plan" && this.openPlan(item.threadId) === null && (this.stopOf(item.threadId) !== "plan" || data.planned)) this.enter(round, "code");
-      else if (name === "tester" && at === "code") this.enter(round, "test");
+      if (name === "planner" && at === "code" && !coded && !data.planned && !data.picked) this.enter(round, "plan");
+      else if ((name === "coder" || name === "ui-designer" || name === "module-writer") && at === "plan" && this.openPlan(item.threadId) === null && (this.stopOf(item.threadId) !== "plan" || data.planned) && this.partsBefore(round, "code").length === 0) this.enter(round, "code");
+      else if (name === "tester" && at === "code" && this.partsBefore(round, "test").length === 0) this.enter(round, "test");
     }
     // A check that a helper wants for itself is not the review of the whole.
-    data.helpers[item.id] = name === "reviewer" && item.parentItemId === null && !data.watch ? "review" : this.at(round);
+    data.helpers[item.id] = name === "reviewer" && item.parentItemId === null && !data.watch && (!data.picked || this.has(round, "review")) ? "review" : stepId(data.steps.find((s) => s.state === "now") ?? { stage: "plan" });
     this.save(round);
   }
 
@@ -885,7 +985,7 @@ export class Auto {
     }
     this.stepsBack(run);
     if (!round && this.byUser(run) && this.isTaken(threadId)) return TAKEN_NOTE;
-    return round && this.byUser(run) ? besideNote(this.at(round), round.state === "paused") : null;
+    return round && this.byUser(run) ? besideNote(this.nameAt(round), round.state === "paused") : null;
   }
 
   /** What does the work need now? Called after each answer, and every few seconds. */
@@ -939,12 +1039,12 @@ export class Auto {
       // It is woken by itself. Once that can't come any more, this looks again within seconds.
       if (this.deps.later?.waits(threadId)) return;
       // Asked once is enough: what the user wrote after that is done now, and the step is theirs.
-      if (data.askedOnce) return this.over(round, "stopped", `The steps end here, at “${STAGE_NAMES[this.at(round)]}”. You were asked about it once, so you are not asked again.`);
+      if (data.askedOnce) return this.over(round, "stopped", `The steps end here, at “${this.nameAt(round)}”. You were asked about it once, so you are not asked again.`);
       if (!this.byUser(last)) data.nudges += 1;
       if (data.nudges >= NUDGES) data.askedOnce = true;
-      if (data.nudges >= NUDGES) return void this.hold(round, `Claude stopped at the step “${STAGE_NAMES[this.at(round)]}” without finishing it. Read its last answer, then write what should happen, or let it go on.`);
+      if (data.nudges >= NUDGES) return void this.hold(round, `Claude stopped at the step “${this.nameAt(round)}” without finishing it. Read its last answer, then write what should happen, or let it go on.`);
       this.save(round);
-      await this.push(round, [this.deps.later?.lost(threadId, last.completedAt ?? last.requestedAt), goOnText(this.at(round))].filter(Boolean).join(" "), `after:${last.id}`);
+      await this.push(round, [this.deps.later?.lost(threadId, last.completedAt ?? last.requestedAt), goOnText(this.nameAt(round))].filter(Boolean).join(" "), `after:${last.id}`);
     });
   }
 
@@ -1079,7 +1179,7 @@ export class Auto {
       else if (last?.errorClass === "usage_limit" && !this.isBusy(threadId)) [waitsUntil, why] = [last.usageLimitResetAt, last.errorText ?? why];
       else if (!this.isBusy(threadId)) why = this.deps.later?.waits(threadId) ?? why;
     }
-    return { id: round.id, state, why, waitsUntil, steps: data.steps.map((s) => (s.state === "now" && state === "asking" ? { ...s, state: "asks" } : s)), helpers: this.helpersOf(round), pull: data.pull, ask, planReady };
+    return { id: round.id, state, why, waitsUntil, steps: this.listOf(round).map((s) => (s.state === "now" && state === "asking" ? { ...s, state: "asks" } : s)), helpers: this.helpersOf(round), pull: data.pull, ask, planReady };
   }
   private helpersOf({ threadId, data }: Round): AutoHelper[] {
     return this.deps.helpers.list(threadId).flatMap((h) => (data.helpers[h.id] === undefined ? [] : [{ ...h, stage: data.helpers[h.id]! }]));

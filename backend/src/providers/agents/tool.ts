@@ -93,7 +93,7 @@ export function startAgentsTool({ claude, helpers, models, start }: { claude: bo
             type: "object",
             properties: {
               agent: field("Which agent, by its name in the list. Leave it out with agentId"),
-              model: field("Its model, as in the list. Leave it out for the usual one"),
+              model: field(claude ? "Its model, as in the list. Needed: without it nobody is started" : "Its model, as in the list. Leave it out for the usual one"),
               description: field("A name of one to three words for its part, a colon, and what it does: “Refund check: reviews the refund code”"),
               prompt: field("What it should do, with all it needs to know"),
               agentId: field("Only to go on with one that this tool started before: it still knows all it read and did"),

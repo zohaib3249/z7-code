@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { ContextSaid } from "../../../../shared/context.ts";
-import { type ModelOption, providerOf } from "../../../../shared/providers.ts";
+import { type ModelOption, providerOf, whoAnswers } from "../../../../shared/providers.ts";
 import { AppError } from "../../lib/errors.ts";
 import { type OwnTool, OwnToolError } from "../../tools/ownServer.ts";
 import { ProviderStartError } from "../errors.ts";
@@ -264,6 +264,10 @@ class MainSession extends EventEmitter<{ event: [ProviderEvent]; exit: [] }> imp
     const helper = this.main.helpers.find((h) => h.name === name) ?? this.main.helpers.find((h) => h.title.toLowerCase() === name.toLowerCase());
     if (!helper) throw new OwnToolError(`There is no agent “${name}” in this chat. There are: ${this.main.helpers.map((h) => h.name).join(", ")}.`);
     const usable = models.usable();
+    // Claude has the Agent tool for its own models: without a model named here it would quietly get one of Claude's, and take it for another program.
+    if (earlier === null && asked.model === null && providerOf(this.opts.model.model) === "claude" && (helper.model === null || providerOf(helper.model) === "claude")) {
+      throw new OwnToolError(`Nobody was started: name a model for each agent, from this list. For one of Claude's own models use the Agent tool.\nModels that can be used now:\n${modelsText(usable.filter((m) => m.provider !== "claude"))}`);
+    }
     // It can't take its conversation into another program.
     const model = earlier?.model ?? (asked.model === null ? (helper.model ?? this.opts.model.model) : (modelMeant(asked.model, usable) ?? asked.model));
     const effort = model === this.opts.model.model ? this.opts.model.effort : null;
@@ -311,7 +315,7 @@ class MainSession extends EventEmitter<{ event: [ProviderEvent]; exit: [] }> imp
     }
     const back = end.isError ? null : this.deps.back?.(this.threadId, as.call);
     this.tell(child, { type: "tool.done", toolUseId: as.call, ...end });
-    return [`# ${as.title}: ${one.asked.description} (agentId ${as.id})`, end.output, back ?? ""].filter(Boolean).join("\n");
+    return [`# ${as.title}: ${one.asked.description} (agentId ${as.id}, worked with ${whoAnswers(one.model)} ${one.model})`, end.output, back ?? ""].filter(Boolean).join("\n");
   }
 
   private async answerOf(child: Child, { asked, earlier, model, effort, skills }: Awaited<ReturnType<MainSession["prepared"]>>): Promise<{ output: string; isError: boolean; stopped?: true }> {

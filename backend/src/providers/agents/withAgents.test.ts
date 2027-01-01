@@ -91,7 +91,7 @@ for (const [from, to] of [["opencode", "codex"], ["codex", "opencode"], ["codex"
     assert.ok(r.done(step.toolUseId));
     assert.match(r.done(agent!.toolUseId)!.output, /big/);
     assert.equal(r.done(agent!.toolUseId)!.isError, false);
-    assert.match(r.text, /# Coder: Refund check: reads it \(agentId own-[0-9a-f]{12}\)/);
+    assert.match(r.text, /# Coder: Refund check: reads it \(agentId own-[0-9a-f]{12}, worked with [^)]+\)/);
     assert.match(r.text, /You are the coder/, "it was told who it is");
     const named = r.events.flatMap((e) => (e.type === "helper.named" && e.session ? [e] : []));
     assert.equal(named.length, 1);
@@ -211,7 +211,8 @@ test("what they cost stands at each, and is part of what the chat costs", async 
   chat.send({ turnId: "one", text: "x" });
   const tool = agents.tool("t", SKILLS, true)!;
   await tool.run({ agents: [{ agentId: "own-1", description: "x", prompt: "y" }] } as never, "c", undefined);
-  await tool.run({ agents: [{ agent: "coder", description: "x", prompt: "y" }] } as never, "d", undefined);
+  // Claude names a model of another program; without one it is told to pick (the test below).
+  await tool.run({ agents: [{ agent: "coder", model: "codex:small", description: "x", prompt: "y" }] } as never, "d", undefined);
   assert.deepEqual(events.flatMap((e) => (e.type === "helper.cost" ? [[e.toolUseId, e.dollars, e.tokens![0]!.input]] : [])), [["c-1", 3, 3], ["d-1", 13, 13]]);
   sessions[0]!.emit("event", { type: "turn.done", turnId: "one", status: "completed", totalCostUsd: 1, totalUsage: tokens(1) });
   const end = events.at(-1) as Done;
@@ -264,4 +265,13 @@ test("Claude leads and starts a helper with a Codex model: the tool is always in
   const answer = await tool.run({ agents: [one([["say", "Codex says fine"]], { model: "codex:big" })] } as never, "call-1", undefined);
   assert.match(typeof answer === "string" ? answer : answer.text, /Codex says fine/);
   assert.equal(s.opened.at(-1)!.model.model, "codex:big");
+});
+
+test("Claude leads: without a model it is told to name one, instead of quietly getting a helper of Claude", async () => {
+  const provider = { id: "claude" as const, sessionKey: () => "k", openSession: async (o: SessionOptions) => Object.assign(new EventEmitter(), { threadId: o.threadId, key: "k", add: () => false, answer: () => false, interrupt: async () => {}, close: async () => {}, send: () => {} }) as unknown as ProviderSession };
+  const agents = new WithAgents(provider, { check: () => ({ decision: "allow" }), skillsOf: () => ({ main: MAIN, helper: MAIN.helpers[0]!, skills: SKILLS }), models: { usable: () => MODELS, check: async () => {} }, earlier: () => null });
+  const chat = await agents.openSession({ threadId: "t", cwd: "/", model: { model: "sonnet", effort: null }, skills: SKILLS } as unknown as SessionOptions);
+  chat.send({ turnId: "one", text: "x" });
+  const tool = agents.tool("t", SKILLS, true)!;
+  await assert.rejects(() => tool.run({ agents: [{ agent: "coder", description: "x", prompt: "y" }] } as never, "c", undefined) as Promise<unknown>, /name a model for each agent[^]*codex:big/);
 });

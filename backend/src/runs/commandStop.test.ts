@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { openDb } from "../db.ts";
 import { createChatBus } from "../chats/bus.ts";
 import { ChatStore } from "../chats/store.ts";
+import { stopCommand } from "./commandStop.ts";
 
 const PROJ = "p1";
 const THREAD = "t1";
@@ -46,4 +47,18 @@ test("runningBackgroundCommands: deleted or archived chats are left out", () => 
   assert.equal(store.runningBackgroundCommands().length, 0);
   db.prepare("UPDATE threads SET archived_at = NULL, deleted_at = ? WHERE id = ?").run(new Date().toISOString(), THREAD);
   assert.equal(store.runningBackgroundCommands().length, 0);
+});
+
+test("Stop finds the command by the id Claude Code knows, and ends one whose process is gone", async () => {
+  const { store } = setup();
+  const item = store.upsertItem({ ...command("r1:toolu_9", { command: "pnpm dev", run_in_background: true }), nativeId: "toolu_9" });
+  const asked: string[] = [];
+  const alive = { stopBackground: async (id: string) => (asked.push(id), true) };
+  assert.equal(await stopCommand(store, alive, THREAD, item.id), true);
+  assert.deepEqual(asked, ["toolu_9"], "not the chat's own id");
+  // The app was closed meanwhile: no process knows it any more.
+  assert.equal(await stopCommand(store, undefined, THREAD, item.id), true);
+  assert.equal(store.getItem(item.id)!.status, "cancelled");
+  assert.equal(store.runningBackgroundCommands().length, 0, "it leaves the strip");
+  assert.equal(await stopCommand(store, alive, "another", item.id), false, "only in its own chat");
 });

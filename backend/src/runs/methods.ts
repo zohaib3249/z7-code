@@ -49,7 +49,6 @@ export function registerRunMethods(registry: MethodRegistry, runs: RunManager, {
   registry.register("command.stop", async (params) => {
     const { threadId, itemId } = (params ?? {}) as Record<string, unknown>;
     if (typeof threadId !== "string" || typeof itemId !== "string") throw new AppError("bad_request", BAD_REQUEST_MESSAGE);
-    // The item's id in the chat is the tool_use_id Claude Code knows the command by.
     const ok = await runs.stopBackground(threadId, itemId);
     return { stopped: ok };
   });

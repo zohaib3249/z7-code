@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { stopCommand } from "./commandStop.ts";
 import { providerOf, whoAnswers } from "../../../shared/providers.ts";
 import type { ContextSaid } from "../../../shared/context.ts";
 import { openQuestion } from "../../../shared/openQuestion.ts";
@@ -617,10 +618,8 @@ export class RunManager {
   }
 
   /** End one background command of a chat by the call id of its item. False = the chat is not open, the program doesn't know it, or it is already over. */
-  async stopBackground(threadId: string, toolUseId: string): Promise<boolean> {
-    const session = this.sessions.peek(threadId);
-    if (!session?.stopBackground) return false;
-    return session.stopBackground(toolUseId);
+  async stopBackground(threadId: string, itemId: string): Promise<boolean> {
+    return stopCommand(this.deps.store, this.sessions.peek(threadId), threadId, itemId);
   }
 
   /** Background commands that are still running, across every chat. For the panel that shows them. */

@@ -1,22 +1,25 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import type { FlowJob, FlowRun, FlowRunRow, FlowStart, FlowState, RelatedFlows, Workflow, WorkflowMethods } from "../../../shared/workflows.ts";
+import { type FlowJob, type FlowPlace, type FlowRun, type FlowRunRow, type FlowStart, type FlowState, type RelatedFlows, relatedKey, splitKey, type Workflow, type WorkflowMethods } from "../../../shared/workflows.ts";
 import type { ChatStore } from "../chats/store.ts";
+import { pickedFor, repoRoot } from "../codemap/links.ts";
+import { submodulesOf } from "../git/inner.ts";
 import type { Changes } from "../lib/changes.ts";
 import { cloneAt } from "../lib/clone.ts";
 import { AppError } from "../lib/errors.ts";
 import { lockProblem } from "../lib/lock.ts";
 import { realPath } from "../lib/realPath.ts";
-import { type Code, deepen, folderOf, getCode, headsOf, placesOf, readIn } from "./code.ts";
+import { checkoutIn, type Code, deepen, folderOf, getCode, headsOf, placesOf, readIn, unsavedIn } from "./code.ts";
 import type { Value } from "./expr.ts";
 import { runGraph, stateOf } from "./graph.ts";
 import { wordsOf } from "./job.ts";
 import { JobLog, readLog } from "./log.ts";
 import { type Containers, noServices, sweep } from "./services.ts";
 import { aboutFile, eventsOf, inputsOf, parse, WorkflowError } from "./read.ts";
+import { gitBash, NO_GIT_BASH } from "./versions.ts";
 
 const FOLDER = ".github/workflows";
 /** In the app's folder: what is kept of each run. */
@@ -39,12 +42,13 @@ const STAND_INS: Record<string, string> = {
   nproc: "exec getconf _NPROCESSORS_ONLN",
   sha256sum: 'exec shasum -a 256 "$@"',
 };
+const NATIVE_ON_WINDOWS = new Set(["nproc", "sha256sum"]);
 
 interface Row {
-  id: string; number: number; project_id: string; file: string; name: string; event: string; inputs_json: string; branch: string; sha: string; title: string; unsaved: number;
+  id: string; number: number; project_id: string; repo: string; file: string; name: string; event: string; inputs_json: string; branch: string; sha: string; title: string; unsaved: number;
   by_whom: FlowRunRow["by"]; state: FlowState; note: string | null; jobs_json: string; summary: string; created_at: string; started_at: string | null; ended_at: string | null;
 }
-const rowOf = (r: Row): FlowRunRow => ({ id: r.id, number: r.number, projectId: r.project_id, file: r.file, name: r.name, event: r.event, branch: r.branch, sha: r.sha, title: r.title, unsaved: r.unsaved, by: r.by_whom, state: r.state, note: r.note, createdAt: r.created_at, startedAt: r.started_at, endedAt: r.ended_at });
+const rowOf = (r: Row): FlowRunRow => ({ id: r.id, number: r.number, projectId: relatedKey(r.project_id, r.repo), file: r.file, name: r.name, event: r.event, branch: r.branch, sha: r.sha, title: r.title, unsaved: r.unsaved, by: r.by_whom, state: r.state, note: r.note, createdAt: r.created_at, startedAt: r.started_at, endedAt: r.ended_at });
 const now = () => new Date().toISOString();
 const workOf = (id: string) => join(realPath(tmpdir()), `z7-wf-${createHash("sha256").update(id).digest("hex").slice(0, 10)}`);
 
@@ -95,10 +99,34 @@ export class Workflows {
     await Promise.all([...this.going.values()].map((g) => g.done));
   }
 
-  private top(projectId: string): string | null {
+  /**
+   * Which repo a key stands for: a project's own, a submodule in it, or the repo linked to it. `top` = the folder of that repo as
+   * the user has it; null = it is no repo (any more).
+   */
+  private spot(key: string): { projectId: string; repo: string; top: string | null; projectTop: string | null; sub: string | null; rootPath: string } {
+    const { projectId, repo } = splitKey(key);
     const project = this.deps.store.listProjects().find((p) => p.id === projectId);
     if (!project) throw new AppError("not_found", "This repo is not open any more. Pick another one.");
-    return cloneAt(project.rootPath)?.top ?? null;
+    const projectTop = cloneAt(project.rootPath)?.top ?? null;
+    if (repo === "") return { projectId, repo, top: projectTop, projectTop, sub: null, rootPath: project.rootPath };
+    if (repo.startsWith("sub:")) {
+      const sub = repo.slice(4);
+      if (sub === "" || isAbsolute(sub) || sub.split(/[\\/]/).includes("..")) throw new AppError("not_found", "This submodule is not in the repo any more. Open the workflows again.");
+      return { projectId, repo, top: projectTop === null ? null : ownTop(join(projectTop, sub)), projectTop, sub, rootPath: project.rootPath };
+    }
+    if (repo.startsWith("link:")) {
+      const picked = projectTop === null ? null : this.linkOf(project.rootPath, projectTop);
+      if (picked === null || repoRoot(picked) !== repo.slice(5)) throw new AppError("not_found", "This repo is not linked any more. Link it again under Settings › Code links, then open the workflows again.");
+      return { projectId, repo, top: cloneAt(picked)?.top ?? null, projectTop, sub: null, rootPath: project.rootPath };
+    }
+    throw new AppError("not_found", "This repo is not open any more. Pick another one.");
+  }
+  private top = (key: string): string | null => this.spot(key).top;
+  /** The folder linked to this repo under Settings › Code links. */
+  private linkOf(rootPath: string, projectTop: string): string | null {
+    const links = this.deps.codeLinks?.() ?? [];
+    const picked = pickedFor(links, rootPath) ?? pickedFor(links, projectTop);
+    return picked !== null && existsSync(picked) ? picked : null;
   }
   private filesOf(top: string): string[] {
     try {
@@ -110,59 +138,52 @@ export class Workflows {
 
   /** `branch` = as it is there, with the files of the folder it is worked on in. */
   async get(projectId: string, branch?: string): Promise<WorkflowMethods["workflows.get"]["result"]> {
-    const top = this.top(projectId);
+    const spot = this.spot(projectId);
+    const { top } = spot;
     if (top === null) return { workflows: [], places: [] };
-    const auto = this.autoOf(projectId);
-    const folder = branch === undefined ? top : await folderOf(top, branch);
-    const last = new Map((this.deps.db.prepare("SELECT file, id, state, max(created_at) FROM workflow_runs WHERE project_id = ? AND (? IS NULL OR branch = ?) GROUP BY file").all(projectId, branch ?? null, branch ?? null) as { file: string; id: string; state: FlowState }[]).map((r) => [r.file, { id: r.id, state: r.state }]));
+    const auto = this.autoOf(spot);
+    let [folder, on, places] = [top, branch, null as FlowPlace[] | null];
+    if (spot.repo === "") folder = branch === undefined ? top : await folderOf(top, branch);
+    else {
+      // `branch` is the chat's branch of the project: it says which copy. The submodule in there is on a branch of its own.
+      const there = spot.sub !== null && spot.projectTop !== null && branch !== undefined ? ownTop(join(await folderOf(spot.projectTop, branch), spot.sub)) : top;
+      const name = there === null ? null : await checkoutIn(there);
+      [folder, on, places] = there === null || name === null ? [top, undefined, []] : [there, name, [{ branch: name, folder: there === top ? "own" : "copy", unsaved: (await unsavedIn(there)).length }]];
+    }
+    const last = new Map((this.deps.db.prepare("SELECT file, id, state, max(created_at) FROM workflow_runs WHERE project_id = ? AND repo = ? AND (? IS NULL OR branch = ?) GROUP BY file").all(spot.projectId, spot.repo, on ?? null, on ?? null) as { file: string; id: string; state: FlowState }[]).map((r) => [r.file, { id: r.id, state: r.state }]));
     const workflows = this.filesOf(folder).map((file): Workflow => ({ ...aboutFile(file, readIn(folder, join(FOLDER, file)) ?? ""), auto: auto.has(file), last: last.get(file) ?? null }));
     for (const j of workflows.flatMap((w) => w.jobs)) {
       if (j.notHere !== null) continue;
       const no = await noServices(j.wants.map((image) => ({ image })), this.deps.docker);
       if (no) [j.notHere, j.docker] = [no.why, no.docker];
     }
-    return { workflows, places: await placesOf(top, branch) };
+    return { workflows, places: places ?? (await placesOf(top, branch)) };
   }
 
-  /** Workflows of other repos that stand beside the chat's own: git submodules and code-linked repos from Settings. */
+  /** The repos beside a project that have workflows: its submodules, and the repo linked to it under Settings › Code links. */
   async related(projectId: string): Promise<WorkflowMethods["workflows.related"]["result"]> {
-    const top = this.top(projectId);
-    if (top === null) return { related: [] };
+    const { projectTop: top, repo, rootPath } = this.spot(projectId);
+    if (top === null || repo !== "") return { related: [] };
     const out: RelatedFlows[] = [];
-    const seen = new Set<string>([top]);
-    const project = this.deps.store.listProjects().find((p) => p.id === projectId);
-    const thisName = project ? project.rootPath.split("/").filter(Boolean).pop() ?? "" : "";
-    const add = async (folder: string, label: string, relation: "submodule" | "link"): Promise<void> => {
-      if (seen.has(folder) || !existsSync(join(folder, FOLDER))) return;
-      seen.add(folder);
-      const workflows = this.filesOf(folder).map((file): Workflow => ({ ...aboutFile(file, readIn(folder, join(FOLDER, file)) ?? ""), auto: false, last: null }));
-      if (workflows.length === 0) return;
-      // Recent runs for this folder: nothing is in the DB for unregistered repos; show only the files.
-      out.push({ label, relation, branch: null, workflows, runs: [] });
-    };
-    // Submodules: read .gitmodules, each `path = ...` is a folder under top.
-    try {
-      const text = readFileSync(join(top, ".gitmodules"), "utf8");
-      for (const m of text.matchAll(/^\s*path\s*=\s*(.+?)\s*$/gm)) {
-        const sub = join(top, m[1]!);
-        await add(sub, m[1]!, "submodule");
-      }
-    } catch {
-      // No .gitmodules: fine.
+    for (const path of await submodulesOf(top)) {
+      const sub = ownTop(join(top, path));
+      if (sub !== null && this.filesOf(sub).length > 0) out.push({ key: relatedKey(projectId, `sub:${path}`), label: path, relation: "submodule" });
     }
-    // Code links from Settings: pair this repo with another folder.
-    for (const link of this.deps.codeLinks?.() ?? []) {
-      if (link.repo !== thisName && link.with !== thisName) continue;
-      await add(link.folder, link.folder.split("/").filter(Boolean).pop() ?? link.folder, "link");
+    const picked = this.linkOf(rootPath, top);
+    const linked = picked === null ? null : (cloneAt(picked)?.top ?? null);
+    if (picked !== null && linked !== null && repoRoot(linked) !== repoRoot(top) && this.filesOf(linked).length > 0) {
+      const root = repoRoot(picked);
+      out.push({ key: relatedKey(projectId, `link:${root}`), label: this.deps.store.listProjects().find((p) => p.rootPath === root)?.title ?? basename(root), relation: "link" });
     }
     return { related: out };
   }
 
   runs(projectId: string, { file, branch }: { file?: string | undefined; branch?: string | undefined } = {}): WorkflowMethods["workflows.runs"]["result"] {
-    const of = "FROM workflow_runs WHERE project_id = ? AND (? IS NULL OR file = ?) AND (? IS NULL OR branch = ?)";
-    const which = [projectId, file ?? null, file ?? null, branch ?? null, branch ?? null];
+    const { projectId: project, repo } = splitKey(projectId);
+    const of = "FROM workflow_runs WHERE project_id = ? AND repo = ? AND (? IS NULL OR file = ?) AND (? IS NULL OR branch = ?)";
+    const which = [project, repo, file ?? null, file ?? null, branch ?? null, branch ?? null];
     // Without the jobs, which are most of a row.
-    const rows = this.deps.db.prepare(`SELECT id, number, project_id, file, name, event, branch, sha, title, unsaved, by_whom, state, note, created_at, started_at, ended_at ${of} ORDER BY created_at DESC, number DESC LIMIT ${SHOWN}`).all(...which) as unknown as Row[];
+    const rows = this.deps.db.prepare(`SELECT id, number, project_id, repo, file, name, event, branch, sha, title, unsaved, by_whom, state, note, created_at, started_at, ended_at ${of} ORDER BY created_at DESC, number DESC LIMIT ${SHOWN}`).all(...which) as unknown as Row[];
     const { n } = this.deps.db.prepare(`SELECT count(*) AS n ${of}`).get(...which) as { n: number };
     return { runs: rows.map(rowOf), more: n - rows.length };
   }
@@ -206,7 +227,8 @@ export class Workflows {
     }
   }
   numbered(projectId: string, number: number): FlowRunRow | null {
-    const row = this.deps.db.prepare("SELECT * FROM workflow_runs WHERE project_id = ? AND number = ?").get(projectId, number) as unknown as Row | undefined;
+    const { projectId: project, repo } = splitKey(projectId);
+    const row = this.deps.db.prepare("SELECT * FROM workflow_runs WHERE project_id = ? AND repo = ? AND number = ?").get(project, repo, number) as unknown as Row | undefined;
     return row ? rowOf(row) : null;
   }
   /** Quick: asked at the start of every chat. */
@@ -219,12 +241,12 @@ export class Workflows {
     }
   }
 
-  private autoOf = (projectId: string) => new Set((this.deps.db.prepare("SELECT file FROM workflow_auto WHERE project_id = ?").all(projectId) as { file: string }[]).map((r) => r.file));
-  setAuto(projectId: string, file: string, on: boolean): void {
-    const top = this.top(projectId);
+  private autoOf = ({ projectId, repo }: { projectId: string; repo: string }) => new Set((this.deps.db.prepare("SELECT file FROM workflow_auto WHERE project_id = ? AND repo = ?").all(projectId, repo) as { file: string }[]).map((r) => r.file));
+  setAuto(key: string, file: string, on: boolean): void {
+    const { projectId, repo, top } = this.spot(key);
     if (on && (top === null || !this.filesOf(top).includes(file))) throw new AppError("not_found", `The workflow “${file}” is not there any more.`);
-    this.deps.db.prepare(on ? "INSERT OR IGNORE INTO workflow_auto (project_id, file) VALUES (?, ?)" : "DELETE FROM workflow_auto WHERE project_id = ? AND file = ?").run(projectId, file);
-    this.known.delete(projectId);
+    this.deps.db.prepare(on ? "INSERT OR IGNORE INTO workflow_auto (project_id, repo, file) VALUES (?, ?, ?)" : "DELETE FROM workflow_auto WHERE project_id = ? AND repo = ? AND file = ?").run(projectId, repo, file);
+    this.known.delete(key);
     if (on) void this.look();
     this.tell();
   }
@@ -234,10 +256,16 @@ export class Workflows {
     if (this.looking) return;
     this.looking = true;
     try {
-      const projects = this.deps.db.prepare("SELECT DISTINCT project_id AS id FROM workflow_auto").all() as { id: string }[];
+      const repos = this.deps.db.prepare("SELECT DISTINCT project_id AS id, repo FROM workflow_auto").all() as { id: string; repo: string }[];
       const open = new Set(this.deps.store.listProjects().map((p) => p.id));
-      for (const { id: projectId } of projects) {
-        const top = open.has(projectId) ? this.top(projectId) : null;
+      for (const { id, repo } of repos) {
+        const projectId = relatedKey(id, repo);
+        let top: string | null = null;
+        try {
+          top = open.has(id) ? this.top(projectId) : null;
+        } catch {
+          // A submodule or link that is gone: nothing to look at.
+        }
         if (top === null) continue;
         const heads = await headsOf(top);
         const before = this.known.get(projectId);
@@ -246,9 +274,9 @@ export class Workflows {
         for (const [branch, { sha, at }] of heads) {
           if (before.has(sha) || Date.now() - at > FRESH_MS) continue;
           before.add(sha);
-          const wanted = this.autoOf(projectId);
+          const wanted = this.autoOf({ projectId: id, repo });
           const here = this.filesOf(top).filter((f) => wanted.has(f));
-          for (const r of this.deps.db.prepare(`SELECT id, file FROM workflow_runs WHERE project_id = ? AND branch = ? AND by_whom = 'auto' AND state IN ${OPEN}`).all(projectId, branch) as { id: string; file: string }[]) if (here.includes(r.file)) this.stopRun(r.id, "Stopped, as there is a newer commit.");
+          for (const r of this.deps.db.prepare(`SELECT id, file FROM workflow_runs WHERE project_id = ? AND repo = ? AND branch = ? AND by_whom = 'auto' AND state IN ${OPEN}`).all(id, repo, branch) as { id: string; file: string }[]) if (here.includes(r.file)) this.stopRun(r.id, "Stopped, as there is a newer commit.");
           // Each for itself: one that can't start holds up no other.
           for (const file of here) {
             try {
@@ -278,7 +306,7 @@ export class Workflows {
     const { db } = this.deps;
     const problem = lockProblem("The workflow", true);
     if (problem) throw new AppError("conflict", problem);
-    const top = this.top(projectId);
+    const { projectId: project, repo, top } = this.spot(projectId);
     if (top === null) throw new AppError("conflict", "This folder is not a Git repo, so there are no workflows in it.");
     if (files.length === 0) throw new AppError("bad_request", "Pick a workflow to run.");
     const from = await folderOf(top, branch);
@@ -294,20 +322,20 @@ export class Workflows {
     });
     for (const p of plans) {
       if (db.prepare("SELECT 1 FROM workflow_runs WHERE id = ?").get(p.id)) continue;
-      const { n } = db.prepare("SELECT coalesce(max(number), 0) + 1 AS n FROM workflow_runs WHERE project_id = ?").get(projectId) as { n: number };
-      db.prepare("INSERT INTO workflow_runs (id, number, project_id, file, name, event, inputs_json, branch, by_whom, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?)").run(p.id, n, projectId, p.file, p.name, p.event, JSON.stringify(inputs), branch, by, now());
+      const { n } = db.prepare("SELECT coalesce(max(number), 0) + 1 AS n FROM workflow_runs WHERE project_id = ? AND repo = ?").get(project, repo) as { n: number };
+      db.prepare("INSERT INTO workflow_runs (id, number, project_id, repo, file, name, event, inputs_json, branch, by_whom, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?)").run(p.id, n, project, repo, p.file, p.name, p.event, JSON.stringify(inputs), branch, by, now());
       const live = { stop: new AbortController(), rows: [] as FlowJob[], summary: "", done: Promise.resolve() };
       this.going.set(p.id, live);
       live.done = this.go(top, this.row(p.id), live).finally(() => (this.going.delete(p.id), this.tell()));
     }
-    this.tidy(projectId);
+    this.tidy(project, repo);
     this.tell();
     return plans.map((p) => p.id);
   }
 
   async again(id: string, commandId: string): Promise<string> {
     const r = this.row(id);
-    return (await this.begin({ projectId: r.project_id, files: [r.file], branch: r.branch, event: r.event, inputs: JSON.parse(r.inputs_json) as Record<string, string> }, "you", commandId))[0]!;
+    return (await this.begin({ projectId: relatedKey(r.project_id, r.repo), files: [r.file], branch: r.branch, event: r.event, inputs: JSON.parse(r.inputs_json) as Record<string, string> }, "you", commandId))[0]!;
   }
 
   /** Until all of these are over, or `ms` are gone. */
@@ -333,6 +361,7 @@ export class Workflows {
       for (const f of [folder, join(folder, "logs"), work]) mkdirSync(f, { recursive: true });
       db.prepare("UPDATE workflow_runs SET state = 'running', started_at = ? WHERE id = ?").run(now(), row.id);
       this.tell();
+      if (process.platform === "win32" && gitBash() === null) throw new WorkflowError(NO_GIT_BASH);
       const code = await getCode(top, join(work, "code"), { branch: row.branch, asCommitted: row.by_whom === "auto", signal });
       db.prepare("UPDATE workflow_runs SET sha = ?, title = ?, unsaved = ? WHERE id = ?").run(code.sha, code.title, code.unsaved, row.id);
       const text = readIn(code.folder, join(FOLDER, row.file));
@@ -346,7 +375,8 @@ export class Workflows {
       }
       const standIns = join(work, "stand-ins");
       mkdirSync(standIns);
-      for (const [name, script] of Object.entries(STAND_INS)) writeFileSync(join(standIns, name), `${START_TEXT}${script}\n`, { mode: 0o755 });
+      // Git for Windows has its own of these.
+      for (const [name, script] of Object.entries(STAND_INS)) if (process.platform !== "win32" || !NATIVE_ON_WINDOWS.has(name)) writeFileSync(join(standIns, name), `${START_TEXT}${script}\n`, { mode: 0o755 });
       await runGraph({
         flow,
         github: githubOf(row, code, eventsOf(flow).includes(row.event) ? row.event : "push", inputs),
@@ -404,8 +434,8 @@ export class Workflows {
   private logAt = (id: string, job: string) => join(this.folder(id), "logs", `${encodeURIComponent(job).slice(0, 200)}.jsonl`);
   private tell = () => this.deps.changes.tell("workflows");
 
-  private tidy(projectId: string): void {
-    const old = this.deps.db.prepare(`SELECT id FROM workflow_runs WHERE project_id = ? AND state NOT IN ${OPEN} ORDER BY created_at DESC LIMIT -1 OFFSET ?`).all(projectId, KEEP) as { id: string }[];
+  private tidy(projectId: string, repo: string): void {
+    const old = this.deps.db.prepare(`SELECT id FROM workflow_runs WHERE project_id = ? AND repo = ? AND state NOT IN ${OPEN} ORDER BY created_at DESC LIMIT -1 OFFSET ?`).all(projectId, repo, KEEP) as { id: string }[];
     for (const { id } of old) {
       rmSync(this.folder(id), { recursive: true, force: true });
       this.deps.db.prepare("DELETE FROM workflow_runs WHERE id = ?").run(id);
@@ -414,6 +444,11 @@ export class Workflows {
 }
 
 const isOpen = (s: FlowState) => s === "waiting" || s === "running";
+/** The folder when it is a repo of its own, not only a folder in another one. */
+function ownTop(folder: string): string | null {
+  const top = cloneAt(folder)?.top ?? null;
+  return top !== null && top === realPath(folder) ? top : null;
+}
 
 function sizeOf(path: string): number {
   const about = statSync(path, { throwIfNoEntry: false });

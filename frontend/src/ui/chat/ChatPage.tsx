@@ -180,6 +180,8 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   const page = useAnswer(client, "preview.has", head !== null && !plain ? { threadId } : null, ["preview", "files"]).data?.page;
   const flowsOf = here && hasGit(here) ? (here.part?.projectId ?? projectId) : undefined;
   const flows = useAnswer(client, "workflows.get", flowsOf === undefined ? null : { projectId: flowsOf, ...(here?.branch ? { branch: here.branch } : {}) }, ["workflows", "files"]).data;
+  // A repo whose workflows are all in its submodules, or in the repo linked to it, has the tab too.
+  const beside = useAnswer(client, "workflows.related", flowsOf === undefined ? null : { projectId: flowsOf }, ["workflows", "files"]).data;
   const has = useAnswer(client, "thread.has", { threadId }, ["plans", "checklist", "artifacts", "tickets", "decisions", "memory"]);
   // What it was given and what was settled comes with the messages.
   const said = useMemo(() => data && `${data.runs.length} ${settledStamp(data)}`, [data]);
@@ -336,7 +338,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
   const allKnown = [has, agents, autoAnswer, ...(hasCode ? [changes] : [])].every((a) => a.data !== null || a.error !== null);
   // Until all is here, the one from last time stays where it was.
   const filled = allKnown || wasTab.current === null ? known : { ...known, [wasTab.current]: true };
-  const { tabs, more } = sideTabs({ plain, parts: parts.length > 0, noGit: changes.data?.state === "plain", page: page === true, flows: (flows?.workflows.length ?? 0) > 0 || places.filter(hasGit).length > 1, filled, opened, asked: place.tab });
+  const { tabs, more } = sideTabs({ plain, parts: parts.length > 0, noGit: changes.data?.state === "plain", page: page === true, flows: (flows?.workflows.length ?? 0) > 0 || (beside?.related.length ?? 0) > 0 || places.filter(hasGit).length > 1, filled, opened, asked: place.tab });
   const tab = openTab({ tabs, filled, asked: place.tab, was: wasTab.current, first: plain && thread.mode !== "plan" ? "agents" : firstTab(thread.mode, round !== null) });
   if (place.tab === null && allKnown) wasTab.current = tab !== null && filled[tab] ? tab : null;
   /** Also one that is empty and was opened by hand, or is named in the address. */

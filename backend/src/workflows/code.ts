@@ -1,6 +1,6 @@
-import { lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { cp } from "node:fs/promises";
-import { dirname, join, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import type { FlowPlace } from "../../../shared/workflows.ts";
 import { git } from "../git/git.ts";
 import { parseRemote } from "../git/remote.ts";
@@ -41,8 +41,19 @@ export function readIn(folder: string, path: string): string | null {
   }
 }
 
-/** Where a branch is worked on, else the opened folder. */
-export const folderOf = async (root: string, branch: string): Promise<string> => (await foldersOf(root)).get(branch) ?? root;
+/** Where a branch is worked on, else the opened folder. A folder on no branch is found by `checkoutIn`'s name for it. */
+export const folderOf = async (root: string, branch: string): Promise<string> => (await foldersOf(root, true)).get(branch) ?? root;
+
+/** So long is the name of a commit that a folder is on without a branch. */
+const SHORT = 12;
+/** The branch open in a folder, else the start of its commit; null = no repo or no commit. */
+export async function checkoutIn(folder: string): Promise<string | null> {
+  const branch = await branchIn(folder);
+  if (branch !== null) return branch;
+  const sha = (await git(folder, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])).stdout.trim();
+  return sha === "" ? null : sha.slice(0, SHORT);
+}
+const isSha = (name: string) => new RegExp(`^[0-9a-f]{${SHORT}}$`).test(name);
 
 /** The branches here, the one of the opened folder first, then as they were last worked on. `only` = nothing but this one. */
 export async function placesOf(root: string, only?: string): Promise<FlowPlace[]> {
@@ -59,19 +70,26 @@ export async function placesOf(root: string, only?: string): Promise<FlowPlace[]
 /** Null = on none, or no repo. */
 export const branchIn = async (folder: string): Promise<string | null> => (await git(folder, ["branch", "--show-current"])).stdout.trim() || null;
 
-/** Branch → the folder it is worked on in. */
-async function foldersOf(root: string): Promise<Map<string, string>> {
+/** Branch → the folder it is worked on in. `detached`: those on no branch too, by the start of their commit; the first one wins. */
+async function foldersOf(root: string, detached = false): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   for (const part of (await git(root, ["worktree", "list", "--porcelain"])).stdout.split("\n\n")) {
     const folder = /^worktree (.+)$/m.exec(part)?.[1];
-    const branch = /^branch refs\/heads\/(.+)$/m.exec(part)?.[1];
-    if (folder && branch && !/^prunable/m.test(part)) out.set(branch, realPath(folder));
+    const branch = /^branch refs\/heads\/(.+)$/m.exec(part)?.[1] ?? (detached && /^detached$/m.test(part) ? /^HEAD ([0-9a-f]+)$/m.exec(part)?.[1]?.slice(0, SHORT) : undefined);
+    if (folder && branch && !/^prunable/m.test(part) && !out.has(branch)) out.set(branch, realPath(await worktreeOf(folder)));
   }
   return out;
 }
 
+/** A submodule's own checkout is listed by its git folder, which names where its files are. */
+async function worktreeOf(folder: string): Promise<string> {
+  if (existsSync(join(folder, ".git")) || !existsSync(join(folder, "config"))) return folder;
+  const to = (await git(folder, ["config", "--file", join(folder, "config"), "core.worktree"])).stdout.trim();
+  return to === "" ? folder : resolve(folder, to);
+}
+
 /** Files that are not as in the last commit. New ones that look like they hold a secret stay out. */
-async function unsavedIn(folder: string): Promise<string[]> {
+export async function unsavedIn(folder: string): Promise<string[]> {
   const [changed, fresh] = await Promise.all([git(folder, ["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules", "HEAD"]), git(folder, ["ls-files", "-z", "--others", "--exclude-standard"])]);
   const list = (out: string) => out.split("\0").filter((p) => p !== "" && !p.endsWith("/"));
   return [...new Set([...list(changed.stdout), ...list(fresh.stdout).filter((p) => !isSecretPath(p))])];
@@ -96,7 +114,7 @@ export async function getCode(root: string, to: string, { branch, asCommitted, s
     }
     return r.stdout.trim();
   };
-  const sha = (await git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`])).stdout.trim();
+  const sha = (await git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`])).stdout.trim() || (isSha(branch) ? (await git(root, ["rev-parse", "--verify", "--quiet", `${branch}^{commit}`])).stdout.trim() : "");
   if (sha === "") throw new AppError("not_found", `There is no branch “${branch}” with a commit on this computer. Pick another branch.`);
   mkdirSync(to, { recursive: true });
   await run(to, ["init", "-q", "-b", branch]);
@@ -110,7 +128,7 @@ export async function getCode(root: string, to: string, { branch, asCommitted, s
   await run(to, ["update-ref", `refs/remotes/origin/${branch}`, sha]);
 
   let unsaved = 0;
-  const folder = asCommitted ? undefined : (await foldersOf(root)).get(branch);
+  const folder = asCommitted ? undefined : (await foldersOf(root, true)).get(branch);
   for (const path of folder === undefined ? [] : await unsavedIn(folder)) {
     if (signal.aborted) break;
     const [from, dest] = [join(folder!, path), join(to, path)];
@@ -125,7 +143,7 @@ export async function getCode(root: string, to: string, { branch, asCommitted, s
     }
     unsaved += 1;
   }
-  return { folder: to, branch, sha, before: about[0]?.split(" ")[0] || "0".repeat(sha.length), author: about[1] ?? "", title: about.slice(2).join(" "), unsaved, repo: name ? `${name.owner}/${name.name}` : `local/${root.split("/").pop()}`, main: main || "main" };
+  return { folder: to, branch, sha, before: about[0]?.split(" ")[0] || "0".repeat(sha.length), author: about[1] ?? "", title: about.slice(2).join(" "), unsaved, repo: name ? `${name.owner}/${name.name}` : `local/${basename(root)}`, main: main || "main" };
 }
 
 /** All earlier commits and the tags too, for a workflow that asks for them. */
@@ -137,6 +155,18 @@ export async function deepen(root: string, { folder, sha }: Code, signal: AbortS
 /** The whole folder once more. On a Mac that takes no room until something is changed. */
 export async function cloneFolder(from: string, to: string, signal: AbortSignal): Promise<boolean> {
   mkdirSync(to, { recursive: true });
+  if (process.platform === "win32") return copied(from, to);
   const r = await exec("cp", [process.platform === "darwin" ? "-cR" : "-R", `${from}/.`, to], { timeoutMs: null, signal });
   return r.code === 0;
+}
+
+/** A plain copy of all in a folder, for Windows, where there is no `cp`. Links stay links. */
+export function copied(from: string, to: string): boolean {
+  try {
+    cpSync(from, to, { recursive: true, verbatimSymlinks: true, force: true });
+    return true;
+  } catch (err) {
+    console.error("workflow: a folder could not be copied", err);
+    return false;
+  }
 }

@@ -21,7 +21,7 @@ const MAX_OPEN_LINE = 200_000;
 const INSIDE = `import { spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 process.on("message", ({ id, command, args, cwd, env }) => {
-  const child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   let over = false;
   const done = (code) => over || ((over = true), process.send({ id, code }));
   if (child.pid) process.send({ id, pid: child.pid });
@@ -77,7 +77,7 @@ export class Processes {
     const file = join(this.root, "_steps.mjs");
     writeFileSync(file, INSIDE);
     const env = { PATH: "/usr/bin:/bin", TMPDIR: this.root };
-    const child = spawn(...locked(process.execPath, [file], { env, cwd: this.root, fence: this.fence }), { cwd: this.root, env, stdio: ["ignore", "ignore", "pipe", "ipc"], detached: true, serialization: "json" });
+    const child = spawn(...locked(process.execPath, [file], { env, cwd: this.root, fence: this.fence }), { cwd: this.root, env, stdio: ["ignore", "ignore", "pipe", "ipc"], detached: true, serialization: "json", windowsHide: true });
     let problem = "";
     child.stderr!.on("data", (chunk: Buffer) => (problem = (problem + chunk.toString()).slice(-2000)));
     child.on("message", (said) => this.heard(said as Said));

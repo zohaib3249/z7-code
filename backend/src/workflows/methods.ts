@@ -9,6 +9,8 @@ import type { Workflows } from "./workflows.ts";
 
 export function registerWorkflowMethods(registry: MethodRegistry, flows: Workflows): void {
   const id = (v: unknown) => textOf(v, 200);
+  /** A project, or a repo beside it, whose key holds a path. */
+  const repo = (v: unknown) => textOf(v, 2_000);
   /** It names a folder too. */
   const command = (v: unknown) => {
     const text = textOf(v, 64);
@@ -19,10 +21,10 @@ export function registerWorkflowMethods(registry: MethodRegistry, flows: Workflo
   // Asked by every chat of a repo when a file changes; each time git is started for it.
   const looks = new Together<Awaited<ReturnType<Workflows["get"]>>>();
   registry.register("workflows.get", (p) => {
-    const [projectId, branch] = [id(fields(p).projectId), maybe(fields(p).branch)];
+    const [projectId, branch] = [repo(fields(p).projectId), maybe(fields(p).branch)];
     return looks.run(JSON.stringify([projectId, branch ?? null]), () => flows.get(projectId, branch));
   });
-  registry.register("workflows.runs", (p) => flows.runs(id(fields(p).projectId), { file: maybe(fields(p).file), branch: maybe(fields(p).branch) }));
+  registry.register("workflows.runs", (p) => flows.runs(repo(fields(p).projectId), { file: maybe(fields(p).file), branch: maybe(fields(p).branch) }));
   registry.register("workflows.related", (p) => flows.related(id(fields(p).projectId)));
   registry.register("workflows.run", (p) => flows.run(id(fields(p).id), true));
   registry.register("workflows.log", (p) => {
@@ -38,11 +40,11 @@ export function registerWorkflowMethods(registry: MethodRegistry, flows: Workflo
       if (v.length > 20_000) throw new AppError("bad_request", `What you typed for “${k}” is too long.`);
       return [k, v];
     }));
-    return { ids: await flows.begin({ projectId: id(projectId), files: files.map((f) => textOf(f, 250)), branch: textOf(branch, 250), event: maybe(event) ?? null, inputs: given }, "you", command(commandId)) };
+    return { ids: await flows.begin({ projectId: repo(projectId), files: files.map((f) => textOf(f, 250)), branch: textOf(branch, 250), event: maybe(event) ?? null, inputs: given }, "you", command(commandId)) };
   }, { pageOnly: true });
   registry.register("workflows.again", async (p) => ({ id: await flows.again(id(fields(p).id), command(fields(p).commandId)) }), { pageOnly: true });
   registry.register("workflows.stop", (p) => (flows.stopRun(id(fields(p).id)), {}), { pageOnly: true });
-  registry.register("workflows.auto", (p) => (flows.setAuto(id(fields(p).projectId), textOf(fields(p).file, 250), fields(p).on === true), {}), { pageOnly: true });
+  registry.register("workflows.auto", (p) => (flows.setAuto(repo(fields(p).projectId), textOf(fields(p).file, 250), fields(p).on === true), {}), { pageOnly: true });
 }
 
 /** What a run kept, as one zip. Links in it stay links, so nothing from outside comes along. */
@@ -56,7 +58,8 @@ export function registerWorkflowRoutes(app: Hono, flows: Workflows): void {
       // the run is not kept any more
     }
     if (folder === null) return c.text("These files are not kept any more.", 404);
-    const zip = spawn("/usr/bin/zip", ["-qry", "-", "."], { cwd: folder, stdio: ["ignore", "pipe", "ignore"] });
+    // Windows has no zip, but its tar writes one.
+    const zip = process.platform === "win32" ? spawn("tar.exe", ["--format", "zip", "-cf", "-", "."], { cwd: folder, stdio: ["ignore", "pipe", "ignore"], windowsHide: true }) : spawn("/usr/bin/zip", ["-qry", "-", "."], { cwd: folder, stdio: ["ignore", "pipe", "ignore"] });
     zip.on("error", (err) => zip.stdout.destroy(err));
     c.req.raw.signal.addEventListener("abort", () => zip.kill());
     return c.body(Readable.toWeb(zip.stdout) as ReadableStream, 200, { "content-type": "application/zip", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}.zip`, "x-content-type-options": "nosniff", "cache-control": "private, no-store" });

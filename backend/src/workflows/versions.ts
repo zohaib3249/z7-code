@@ -22,6 +22,27 @@ const isProgram = (path: string) => {
 };
 export const find = (name: string): string | null => searchPath().map((d) => join(d, name)).find(isProgram) ?? null;
 
+/** What a run says on Windows when Git Bash is not there. */
+export const NO_GIT_BASH = "Workflows need Git for Windows. Install it from git-scm.com, then run again.";
+/**
+ * On Windows: the Bash that comes with Git for Windows, which runs the steps. Null = not there. The `bash.exe` of Windows
+ * itself starts Linux (WSL) and is left out.
+ */
+export function gitBash(): string | null {
+  if (process.platform !== "win32") return null;
+  const roots = [process.env.ProgramFiles, process.env.ProgramW6432, process.env["ProgramFiles(x86)"], "C:\\Program Files", process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, "Programs")].filter((r): r is string => typeof r === "string" && r !== "");
+  const known = roots.map((r) => join(r, "Git", "bin", "bash.exe"));
+  const onPath = searchPath().map((d) => join(d, "bash.exe")).filter((f) => !/[\\/]system32[\\/]/i.test(f) && !/[\\/]WindowsApps[\\/]/i.test(f));
+  return [...known, ...onPath].find(isProgram) ?? null;
+}
+/** On Windows: the folders of Git for Windows with its Bash, `cp`, `tar` and the rest, for the path of a step. */
+export function gitBashPath(): string[] {
+  const bash = gitBash();
+  if (bash === null) return [];
+  const git = dirname(dirname(bash));
+  return [dirname(bash), join(git, "usr", "bin"), join(git, "mingw64", "bin")];
+}
+
 const inEach = (folder: string, rest: string, only = /./) => {
   try {
     return readdirSync(folder).filter((n) => only.test(n)).map((n) => join(folder, n, rest));

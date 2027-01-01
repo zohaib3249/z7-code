@@ -21,7 +21,7 @@ after(async () => {
   for (const c of cleanups.reverse()) await c();
 });
 
-function setup(files: Record<string, string>, atOnce = 4, docker?: Containers) {
+function setup(files: Record<string, string>, atOnce = 4, docker?: Containers, codeLinks: { repo: string; with: string; folder: string }[] = []) {
   const { dir, cleanup } = tempHome();
   const root = join(dir, "shop");
   const put = (path: string, text: string) => {
@@ -40,7 +40,7 @@ function setup(files: Record<string, string>, atOnce = 4, docker?: Containers) {
   const dataDir = join(dir, "data");
   mkdirSync(dataDir);
   lockAround(dataDir, 1);
-  const flows = new Workflows({ db, store, changes: new Changes(), dataDir, atOnce, ...(docker && { docker }) });
+  const flows = new Workflows({ db, store, changes: new Changes(), dataDir, atOnce, ...(docker && { docker }), codeLinks: () => codeLinks });
   cleanups.push(cleanup, () => flows.stop());
   const go = async (file: string, more: { event?: string; inputs?: Record<string, string>; branch?: string } = {}): Promise<FlowRun> => {
     const ids = await flows.begin({ projectId: project.id, files: [file], branch: more.branch ?? "main", event: more.event ?? null, inputs: more.inputs ?? {} }, "you");
@@ -48,7 +48,7 @@ function setup(files: Record<string, string>, atOnce = 4, docker?: Containers) {
     return flows.run(ids[0]!);
   };
   const text = (run: FlowRun, job: string) => flows.log(run.id, job, 0).lines.map((l) => l.text).join("\n");
-  return { root, put, git, flows, project, go, text, db };
+  return { root, dir, put, git, flows, project, go, text, db };
 }
 const states = (run: FlowRun) => Object.fromEntries(run.jobs.map((j) => [j.name, j.state]));
 
@@ -293,6 +293,97 @@ test("a branch in a folder of its own has the workflows that are there, also a n
   assert.match(s.text(run, "b"), /from the copy/);
   assert.equal((await s.flows.get(s.project.id, "main")).workflows[0]!.last, null);
   await assert.rejects(s.go("new.yml"), /not there any more/);
+});
+
+/** A repo of its own at `at`, with these files in one commit. */
+function repoAt(at: string, files: Record<string, string>): (...args: string[]) => string {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(at, path)), { recursive: true });
+    writeFileSync(join(at, path), text);
+  }
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Kim", "-c", "user.email=kim@example.invalid", "-c", "protocol.file.allow=always", ...args], { cwd: at, encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  git("add", "-A");
+  git("commit", "-qm", "First api");
+  return git;
+}
+const CHECK = "on: push\njobs:\n  a: { runs-on: x, steps: [{ uses: actions/checkout@v4 }, { run: cat api.txt }] }\n";
+
+test("a submodule's workflows are listed, run on its own branch, also in a chat's copy, and keep their own runs", onMac, async () => {
+  const s = setup({ "README.md": "shop\n" });
+  const hub = join(s.dir, "api-hub");
+  repoAt(hub, { ".github/workflows/ci.yml": CHECK, "api.txt": "api as committed\n" });
+  s.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", hub, "api");
+  s.git("commit", "-qm", "Add api");
+  const { related } = await s.flows.related(s.project.id);
+  assert.deepEqual(related.map((r) => [r.label, r.relation]), [["api", "submodule"]]);
+  const key = related[0]!.key;
+
+  // As the user has it: its own branch, with what is not committed.
+  writeFileSync(join(s.root, "api/api.txt"), "api not committed\n");
+  const mine = await s.flows.get(key);
+  assert.deepEqual([mine.workflows.map((w) => w.file), mine.places], [["ci.yml"], [{ branch: "main", folder: "own", unsaved: 1 }]]);
+  const [id] = await s.flows.begin({ projectId: key, files: ["ci.yml"], branch: "main", event: null, inputs: {} }, "you") as [string];
+  await s.flows.wait([id], 30_000);
+  const run = s.flows.run(id);
+  assert.equal(run.state, "passed", s.text(run, "a"));
+  assert.match(s.text(run, "a"), /api not committed/);
+  assert.deepEqual([run.projectId, run.number, run.unsaved], [key, 1, 1]);
+  assert.deepEqual(s.flows.runs(key).runs.map((r) => r.id), [id]);
+  assert.equal(s.flows.runs(s.project.id).runs.length, 0);
+  assert.equal((await s.flows.get(key)).workflows[0]!.last?.id, id);
+
+  // A chat's copy: a worktree of the repo, and in it a worktree of the submodule on a branch of its own.
+  const copy = join(s.dir, "copy");
+  s.git("worktree", "add", "-q", "-b", "chat", copy);
+  execFileSync("git", ["worktree", "add", "-q", "-b", "chat-api", join(copy, "api")], { cwd: join(s.root, "api") });
+  writeFileSync(join(copy, "api/api.txt"), "api in the chat\n");
+  const theirs = await s.flows.get(key, "chat");
+  assert.deepEqual(theirs.places, [{ branch: "chat-api", folder: "copy", unsaved: 1 }]);
+  const [other] = await s.flows.begin({ projectId: key, files: ["ci.yml"], branch: "chat-api", event: null, inputs: {} }, "you") as [string];
+  await s.flows.wait([other], 30_000);
+  assert.match(s.text(s.flows.run(other), "a"), /api in the chat/);
+  assert.deepEqual(s.flows.runs(key, { branch: "chat-api" }).runs.map((r) => r.id), [other]);
+
+  // Run again, and after each commit.
+  const again = await s.flows.again(id, "again-once-1");
+  await s.flows.wait([again], 30_000);
+  assert.equal(s.flows.run(again).state, "passed");
+  s.flows.setAuto(key, "ci.yml", true);
+  assert.equal((await s.flows.get(key)).workflows[0]!.auto, true);
+  assert.equal((await s.flows.get(s.project.id)).workflows.length, 0);
+
+  // On no branch, as `git submodule update` leaves it: named by its commit.
+  execFileSync("git", ["checkout", "-q", "--detach"], { cwd: join(s.root, "api") });
+  const loose = await s.flows.get(key);
+  assert.match(loose.places[0]!.branch, /^[0-9a-f]{12}$/);
+  const [bare] = await s.flows.begin({ projectId: key, files: ["ci.yml"], branch: loose.places[0]!.branch, event: null, inputs: {} }, "you") as [string];
+  await s.flows.wait([bare], 30_000);
+  assert.equal(s.flows.run(bare).state, "passed", s.text(s.flows.run(bare), "a"));
+});
+
+test("the repo linked under Code links has its workflows too", onMac, async () => {
+  const links: { repo: string; with: string; folder: string }[] = [];
+  const s = setup({ "ci.yml": "on: push\njobs:\n  a: { runs-on: x, steps: [{ run: echo shop }] }\n" }, 4, undefined, links);
+  const api = join(s.dir, "api");
+  repoAt(api, { ".github/workflows/check.yml": CHECK, "api.txt": "linked api\n" });
+  assert.deepEqual((await s.flows.related(s.project.id)).related, []);
+  links.push({ repo: s.root, with: api, folder: api });
+  const { related } = await s.flows.related(s.project.id);
+  assert.deepEqual(related.map((r) => [r.label, r.relation]), [["api", "link"]]);
+  const key = related[0]!.key;
+  const got = await s.flows.get(key, "main");
+  assert.deepEqual([got.workflows.map((w) => w.file), got.places.map((p) => p.branch)], [["check.yml"], ["main"]]);
+  const [id] = await s.flows.begin({ projectId: key, files: ["check.yml"], branch: "main", event: null, inputs: {} }, "you") as [string];
+  await s.flows.wait([id], 30_000);
+  assert.equal(s.flows.run(id).state, "passed", s.text(s.flows.run(id), "a"));
+  assert.match(s.text(s.flows.run(id), "a"), /linked api/);
+  assert.deepEqual(s.flows.runs(key).runs.map((r) => r.file), ["check.yml"]);
+  assert.equal(s.flows.runs(s.project.id).runs.length, 0);
+
+  links.length = 0;
+  assert.throws(() => s.flows.setAuto(key, "check.yml", true), /not linked any more/);
+  assert.equal(s.flows.runs(key).runs.length, 1);
 });
 
 test("a run that was open when the app closed is shown as stopped", onMac, async () => {

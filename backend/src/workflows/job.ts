@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, fstatSync, globSync, mkdirSync, openSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative, sep } from "node:path";
+import { delimiter, dirname, join, relative, sep } from "node:path";
 import type { FlowJob, FlowStep } from "../../../shared/workflows.ts";
 import { AppError } from "../lib/errors.ts";
 import type { Fence } from "../lib/lock.ts";
@@ -13,7 +13,7 @@ import type { JobLog } from "./log.ts";
 import { Processes } from "./process.ts";
 import { listOf, type Map as Fields, mapOf, WorkflowError } from "./read.ts";
 import type { Services } from "./services.ts";
-import { find, searchPath } from "./versions.ts";
+import { find, gitBash, gitBashPath, searchPath } from "./versions.ts";
 import { readYaml } from "../lib/yaml.ts";
 
 const USUAL_MINUTES = 360;
@@ -296,12 +296,12 @@ export class Job {
     const github = mapOf(contexts.github);
     const names = ["event_name", "sha", "ref", "ref_name", "ref_type", "repository", "repository_owner", "actor", "triggering_actor", "workflow", "workflow_ref", "run_id", "run_number", "run_attempt", "job", "server_url", "api_url", "graphql_url", "head_ref", "base_ref"];
     const own = this.given.services.inEnv({ ...env, ...this.env });
-    const path = [...this.paths, this.bin, standIns, ...(own.PATH ? own.PATH.split(":") : []), ...searchPath()];
+    const path = [...this.paths, this.bin, standIns, ...(own.PATH ? own.PATH.split(delimiter) : []), ...(WINDOWS ? gitBashPath() : []), ...searchPath()];
     return {
       LANG: "en_US.UTF-8",
       USER: process.env.USER ?? "runner",
       LOGNAME: process.env.USER ?? "runner",
-      SHELL: "/bin/bash",
+      SHELL: WINDOWS ? (gitBash() ?? "bash") : "/bin/bash",
       CI: "true",
       GITHUB_ACTIONS: "true",
       ...Object.fromEntries(names.map((n) => [`GITHUB_${n.toUpperCase()}`, asText(github[n])])),
@@ -321,11 +321,13 @@ export class Job {
       ...own,
       HOME: this.home,
       TMPDIR: this.temp,
-      PATH: [...new Set(path)].join(":"),
+      PATH: [...new Set(path)].join(delimiter),
     };
   }
 
   exec(command: string, args: readonly string[], { cwd = this.workspace, env = {}, hidden = false }: { cwd?: string; env?: Record<string, string>; hidden?: boolean } = {}): Promise<number | null> {
+    // On Windows, Bash and sh are those of Git for Windows, which are not on the path by themselves.
+    if (WINDOWS && (command === "bash" || command === "sh")) command = gitBash() ?? command;
     return this.processes.run({ command, args, cwd, env: this.vars(env), signal: this.current, onLine: (l) => (hidden ? undefined : this.heard(l)) });
   }
 
@@ -455,7 +457,8 @@ export class Job {
   }
 }
 
-const OS = process.platform === "darwin" ? "macOS" : "Linux";
+const WINDOWS = process.platform === "win32";
+const OS = process.platform === "darwin" ? "macOS" : WINDOWS ? "Windows" : "Linux";
 const ARCH = process.arch === "arm64" ? "ARM64" : "X64";
 const SHELLS: Record<string, string> = { "": "bash -e {0}", bash: "bash --noprofile --norc -eo pipefail {0}", sh: "sh -e {0}", python: "python3 {0}", pwsh: "pwsh -command . '{0}'" };
 

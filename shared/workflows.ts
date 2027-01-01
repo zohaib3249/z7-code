@@ -107,19 +107,29 @@ export interface FlowStart {
   inputs: Record<string, string>;
 }
 
-/** Another repo next to this chat's own: a submodule of it, or a repo linked in Settings. */
+/**
+ * Another repo next to this chat's own, with full workflows of its own: a submodule of it, or the repo linked to it under
+ * Settings › Code links. `key` stands in for the projectId in every other workflows method.
+ */
 export interface RelatedFlows {
+  key: string;
+  /** The submodule's path in the repo, or the linked repo's folder name. */
   label: string;
   relation: "submodule" | "link";
-  branch: string | null;
-  workflows: Workflow[];
-  runs: FlowRunRow[];
+}
+
+/** The projectId of a repo beside a project: "<projectId>#sub:<path>" or "<projectId>#link:<folder>". */
+export const relatedKey = (projectId: string, repo: string): string => (repo === "" ? projectId : `${projectId}#${repo}`);
+/** The project, and which repo of it; "" = the project's own. */
+export function splitKey(key: string): { projectId: string; repo: string } {
+  const at = key.indexOf("#");
+  return at < 0 ? { projectId: key, repo: "" } : { projectId: key.slice(0, at), repo: key.slice(at + 1) };
 }
 
 export interface WorkflowMethods {
-  /** `branch` = only that one, with the files of the folder it is worked on in. */
+  /** `branch` = only that one, with the files of the folder it is worked on in. For a repo beside the project, the chat's branch of the project: its place is the branch that repo is on in that copy. */
   "workflows.get": { params: { projectId: string; branch?: string }; result: { workflows: Workflow[]; places: FlowPlace[] } };
-  /** Workflows of the repos next to the chat's own: its submodules, and repos linked to it in Settings. */
+  /** The repos next to the chat's own that have workflows: its submodules, and the repo linked to it in Settings. */
   "workflows.related": { params: { projectId: string }; result: { related: RelatedFlows[] } };
   "workflows.runs": { params: { projectId: string; file?: string; branch?: string }; result: { runs: FlowRunRow[]; more: number } };
   "workflows.run": { params: { id: string }; result: FlowRun };

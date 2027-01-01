@@ -37,7 +37,7 @@ export function ChatFlows({ client, projectId, branch, own, places, at, pick, ru
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <OneRepoFlows client={client} projectId={projectId} branch={branch} own={own} run={run} hrefOf={hrefOf} connected={connected} draft={draft} toChat={toChat} />
-        {run === null && <RelatedSection client={client} projectId={projectId} />}
+        {run === null && <RelatedSection client={client} projectId={projectId} branch={branch} own={own} hrefOf={hrefOf} connected={connected} draft={draft} toChat={toChat} />}
       </div>
     );
   }
@@ -58,6 +58,7 @@ export function ChatFlows({ client, projectId, branch, own, places, at, pick, ru
     );
   }
   // The stack: every repo one under the other, each one its own header. Picking a run opens the single view.
+  const main = places.find((p) => p.part === null) ?? null;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {places.map((p) => (
@@ -69,34 +70,29 @@ export function ChatFlows({ client, projectId, branch, own, places, at, pick, ru
           <OneRepoFlows client={client} projectId={p.part?.projectId ?? projectId} branch={p.branch} own={p.part === null && own} run={null} hrefOf={(flow) => (pick(p.threadId), hrefOf(flow))} connected={connected} draft={draft} toChat={toChat} onRunPick={() => pick(p.threadId)} />
         </section>
       ))}
-      <RelatedSection client={client} projectId={projectId} />
+      {main && <RelatedSection client={client} projectId={projectId} branch={main.branch} own={own} hrefOf={hrefOf} connected={connected} draft={draft} toChat={toChat} onRunPick={() => pick(main.threadId)} />}
     </div>
   );
 }
 
-/** Workflows of other repos next to this chat's own: submodules in the main repo and code-linked repos from Settings. Read-only here. */
-function RelatedSection({ client, projectId }: { client: WsClient; projectId: string }) {
+/**
+ * The repos next to this chat's own, each with all its workflows, runs and switches: submodules of the main repo and the repo
+ * linked to it under Settings › Code links. A submodule is taken from the chat's copy, on the branch it is on there.
+ */
+function RelatedSection({ client, projectId, branch, own, hrefOf, connected, draft, toChat, onRunPick }: { client: WsClient; projectId: string; branch: string | null; own: boolean; hrefOf: (run: string | null) => string; connected: boolean; draft: ChatDraft; toChat: () => void; onRunPick?: () => void }) {
   const answer = useAnswer(client, "workflows.related", { projectId }, ["workflows", "files"]);
   const related = answer.data?.related ?? [];
   if (related.length === 0) return null;
   return (
     <div className="flex flex-col border-t border-line">
-      {related.map((r, i) => (
-        <section key={`${r.relation}:${r.label}:${i}`} aria-label={`Workflows in ${r.label}`} className="flex flex-col border-b border-line last:border-b-0">
-          <div className="flex min-h-9 items-center gap-2 bg-quiet/20 px-5 py-1.5 text-sm font-medium text-ink">
+      {related.map((r) => (
+        <section key={r.key} aria-label={`Workflows in ${r.label}`} className="flex flex-col border-b border-line last:border-b-0">
+          <div className="flex min-h-9 items-center gap-2 bg-quiet/30 px-5 py-1.5 text-sm font-medium text-ink">
             <Icon name={r.relation === "submodule" ? "folder" : "open"} size={13} />
             <span className="min-w-0 truncate">{r.label}</span>
             <span className="shrink-0 text-xs font-normal text-quiet">{r.relation === "submodule" ? "submodule" : "linked"}</span>
           </div>
-          <ul className="rows px-5 py-3">
-            {r.workflows.map((w) => (
-              <li key={w.file} className="flex items-center gap-3 py-1.5">
-                <Icon name="play" size={11} />
-                <span className="min-w-0 flex-1 truncate">{w.name}</span>
-                <span className="shrink-0 text-xs text-quiet">{w.file}</span>
-              </li>
-            ))}
-          </ul>
+          <OneRepoFlows client={client} projectId={r.key} branch={branch} own={own} run={null} hrefOf={hrefOf} connected={connected} draft={draft} toChat={toChat} {...(onRunPick ? { onRunPick } : {})} />
         </section>
       ))}
     </div>

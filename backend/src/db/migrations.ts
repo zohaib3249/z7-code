@@ -1053,6 +1053,18 @@ export const migrations: readonly Step[] = [
   // The agents, plans or changed files of a long chat, and the calls of one tool, without reading all of it.
   `CREATE INDEX items_type ON items(thread_id, type, position);
    CREATE INDEX items_tool ON items(thread_id, json_extract(payload_json, '$.tool')) WHERE type = 'tool_call';`,
+  // Workflows of the repos beside a project: its submodules ("sub:<path>") and the repo linked to it ("link:<folder>"). "" = its own.
+  `ALTER TABLE workflow_runs ADD COLUMN repo TEXT NOT NULL DEFAULT '';
+   CREATE INDEX workflow_runs_repo ON workflow_runs(project_id, repo, created_at);
+   CREATE TABLE workflow_auto_new (
+     project_id TEXT NOT NULL REFERENCES projects(id),
+     repo TEXT NOT NULL DEFAULT '',
+     file TEXT NOT NULL,
+     PRIMARY KEY (project_id, repo, file)
+   );
+   INSERT INTO workflow_auto_new (project_id, file) SELECT project_id, file FROM workflow_auto;
+   DROP TABLE workflow_auto;
+   ALTER TABLE workflow_auto_new RENAME TO workflow_auto;`,
 ];
 
 /** Those of a time when agents had no names, or first names that said nothing. */

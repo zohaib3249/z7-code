@@ -99,6 +99,8 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
   /** Where the last calls were made: Claude says that when it checks them, not when it asks. */
   private readonly calls = new Map<string, Pick<ToolCall, "cwd" | "helper" | "above">>();
   private readonly lineage = new Lineage();
+  /** For a background bash command: the call id it has in the chat → the task id Claude Code knows it by, so we can stop it later. */
+  private readonly bgTasks = new Map<string, string>();
   private readonly wakes: Wakes;
   private readonly cwd: string;
   private readonly instructions: string;
@@ -307,6 +309,19 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
     return this.approvals.answer(requestId, allow, text, input);
   }
 
+  /** End a command that was started with `run_in_background`. Safe to call for one that is already over. */
+  async stopBackground(toolUseId: string): Promise<boolean> {
+    const id = this.bgTasks.get(toolUseId);
+    if (id === undefined || this.ended) return false;
+    this.bgTasks.delete(toolUseId);
+    try {
+      await this.query.stopTask(id);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async interrupt(): Promise<void> {
     if (this.ended || this.closing) return;
     // Helpers in the background are left alone by it, so they end with the process: that way they can be woken later.
@@ -351,7 +366,10 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
         for (const event of events) this.tell(event);
         if (msg.type === "system" && msg.subtype === "task_started" && msg.tool_use_id !== undefined) {
           clearTimeout(this.settling); // it goes on
-          if (msg.task_type === "local_bash" && msg.is_backgrounded === true) setTimeout(() => this.ended || void this.query.stopTask(msg.task_id).catch(() => {}), BESIDE_MS).unref();
+          if (msg.task_type === "local_bash" && msg.is_backgrounded === true) {
+            this.bgTasks.set(msg.tool_use_id, msg.task_id);
+            setTimeout(() => this.ended || void this.query.stopTask(msg.task_id).catch(() => {}), BESIDE_MS).unref();
+          }
           this.lineage.started(msg.task_id, msg.tool_use_id);
           if (msg.subagent_type !== undefined && this.mapper.activeTurn !== null) this.tell({ type: "helper.named", toolUseId: msg.tool_use_id, agentId: msg.task_id });
         }

@@ -129,6 +129,10 @@ export interface Methods extends AccountMethods, ApiModelMethods, AutoMethods, B
   "thread.send": { params: { commandId: string; threadId: string; text: string; /** Ids. */ attachments?: string[]; /** Ids of comments on lines, sent along. */ comments?: string[]; /** What is picked in the card of Claude's question; the text then is the answer in own words. */ picked?: Record<string, string[]> }; result: DispatchResult | { /** Claude had asked something, and this was the answer. */ kind: "answered" } };
   /** Stop the answer. Messages that wait behind it stay, until the user sends or removes them. */
   "thread.stop": { params: { threadId: string }; result: Record<string, never> };
+  /** End one command that an agent started in the background. `itemId` is the id of the command item in the chat. `stopped` = it was running and is being ended; false = it was already over, or the chat's program is not open. */
+  "command.stop": { params: { threadId: string; itemId: string }; result: { stopped: boolean } };
+  /** Every background command that is still running, across all chats the user has open. For the panel that shows and stops them. */
+  "commands.beside": { params: Record<string, never>; result: { commands: { threadId: string; threadTitle: string; itemId: string; command: string; description: string; canStop: boolean; startedAt: string; runId: string | null }[] } };
   /** A message that waits (a `queued` run). Fails when Claude has it already. */
   "waiting.change": { params: { threadId: string; runId: string; text: string }; result: Record<string, never> };
   "waiting.remove": { params: { threadId: string; runId: string }; result: Record<string, never> };

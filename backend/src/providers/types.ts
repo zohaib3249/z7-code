@@ -245,6 +245,8 @@ export interface ProviderSession {
   canShorten?(): boolean;
   /** Ask Claude to stop this turn; it still ends with `turn.done`. The process stays. */
   interrupt(): Promise<void>;
+  /** End one command that was started with `run_in_background`, by the call id of the chat item. `false` = it was not known or already over. */
+  stopBackground?(toolUseId: string): Promise<boolean>;
   /** Stop the process and wait until it is gone. Safe to call twice. */
   close(): Promise<void>;
   on(event: "event", listener: (event: ProviderEvent) => void): unknown;

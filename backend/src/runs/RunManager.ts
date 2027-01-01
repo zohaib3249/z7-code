@@ -616,6 +616,24 @@ export class RunManager {
     return (await this.sessions.peek(threadId)?.context?.()) ?? null;
   }
 
+  /** End one background command of a chat by the call id of its item. False = the chat is not open, the program doesn't know it, or it is already over. */
+  async stopBackground(threadId: string, toolUseId: string): Promise<boolean> {
+    const session = this.sessions.peek(threadId);
+    if (!session?.stopBackground) return false;
+    return session.stopBackground(toolUseId);
+  }
+
+  /** Background commands that are still running, across every chat. For the panel that shows them. */
+  backgroundCommands(): { threadId: string; threadTitle: string; itemId: string; command: string; description: string; canStop: boolean; startedAt: string; runId: string | null }[] {
+    const running = this.deps.store.runningBackgroundCommands();
+    return running.map(({ item, threadId, threadTitle }) => {
+      const input = ((item.payload as { input?: Record<string, unknown> } | null)?.input ?? {}) as Record<string, unknown>;
+      const command = typeof input.command === "string" ? input.command : "";
+      const description = typeof input.description === "string" ? input.description : "";
+      return { threadId, threadTitle, itemId: item.id, command, description, canStop: this.sessions.peek(threadId)?.stopBackground !== undefined, startedAt: item.createdAt, runId: item.runId };
+    });
+  }
+
   private isBusy(threadId: string): boolean {
     return this.active.has(threadId) || this.runs.hasActiveRun(threadId);
   }

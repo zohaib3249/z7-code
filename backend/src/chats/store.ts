@@ -972,6 +972,18 @@ export class ChatStore {
     return (this.db.prepare("SELECT * FROM items WHERE thread_id = ? AND type = ? ORDER BY position").all(threadId, type) as Row[]).map(itemFromRow);
   }
 
+  /** Background bash commands that say they are still running, across every chat that is not archived or deleted. For the panel that shows them and lets the user stop them. */
+  runningBackgroundCommands(): { item: Item; threadId: string; threadTitle: string }[] {
+    const rows = this.db.prepare("SELECT i.*, t.id AS t_id, t.title AS t_title FROM items i JOIN threads t ON t.id = i.thread_id WHERE i.type = 'command' AND i.status = 'running' AND t.deleted_at IS NULL AND t.archived_at IS NULL ORDER BY i.created_at").all() as (Row & { t_id: string; t_title: string })[];
+    const out: { item: Item; threadId: string; threadTitle: string }[] = [];
+    for (const row of rows) {
+      const item = itemFromRow(row);
+      if ((item.payload as { input?: { run_in_background?: unknown } } | null)?.input?.run_in_background !== true) continue;
+      out.push({ item, threadId: row.t_id, threadTitle: row.t_title });
+    }
+    return out;
+  }
+
   getItem(itemId: string): Item | null {
     const row = this.db.prepare("SELECT * FROM items WHERE id = ?").get(itemId) as Row | undefined;
     return row ? itemFromRow(row) : null;

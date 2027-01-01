@@ -22,7 +22,7 @@ export const NOT_HERE: Record<string, readonly MethodName[]> = {
     "checklist.counts", "checklist.get", "clone.get", "code.log", "code.open", "code.plays", "code.reviewFile", "code.search", "code.state", "code.textAt", "code.versions", "problems.list", "comments.list", "computer.get", "contexts.get", "contexts.list",
     "debug.echo", "waiting.why", "decision.get", "docs.view", "files.archive", "files.find", "files.list", "files.read", "files.search", "folders.list", "given.get", "given.preview", "google.check", "google.get", "google.transcripts",
     "guardrails.list", "guardrails.stopped", "helpers.get", "helpers.items", "helpers.list", "inbox.about", "jira.board", "jira.check", "jira.get", "kube.contexts", "kube.namespaces", "kube.targets", "kube.variables",
-    "limits.chat", "limits.program", "tools.calls", "codemap.places", "codemap.api", "codemap.unread", "codemap.group", "codemap.get", "codemap.file", "codemap.part", "codemap.find", "memory.all", "memory.list", "memory.ofChat", "memory.places", "models.list", "notes.list", "notices.list", "plans.check", "plans.get", "preview.get", "preview.has", "preview.seen", "programs.list", "project.settings",
+    "limits.chat", "limits.program", "tools.calls", "codemap.places", "codemap.api", "codemap.unread", "codemap.group", "codemap.get", "codemap.file", "codemap.part", "codemap.find", "commands.beside", "memory.all", "memory.list", "memory.ofChat", "memory.places", "models.list", "notes.list", "notices.list", "plans.check", "plans.get", "preview.get", "preview.has", "preview.seen", "programs.list", "project.settings",
     "pull.more", "pull.branches", "pull.changes", "pull.commits", "pull.file", "pull.revisions", "repos.map", "repos.refresh", "pull.again", "project.setupFolders", "repos.state", "reviews.changes", "reviews.file", "reviews.fixed", "reviews.notes", "reviews.remarks",
     "rules.count", "rules.get", "rules.list", "rules.newest", "sessions.bringing", "sessions.list", "sessions.look", "setup.get", "skills.list", "skillsRepo.look", "slack.channels", "slack.check", "slack.get",
     "version.get", "version.look", "team.counts", "thread.added", "thread.context", "thread.has", "thread.history", "thread.money", "thread.raw", "thread.rawFind", "thread.rawHelper", "thread.rawMore", "thread.step", "thread.rawText", "thread.usage", "ticket.chats", "later.list",
@@ -32,7 +32,7 @@ export const NOT_HERE: Record<string, readonly MethodName[]> = {
     "codemap.again", "codemap.link", "memory.save", "memory.remove", "memory.back", "checklist.change", "agreed.change", "notes.save", "notes.remove", "code.message", "pull.write", "plans.save", "automations.write", "chat.connect", "chat.disconnect",
   ],
   "it is the user's word to an agent, or about what one wrote": [
-    "helpers.tell", "helpers.stop", "checklist.goOn", "waiting.change", "waiting.now", "waiting.remove", "comments.save", "comments.remove", "artifacts.comment", "thread.takeBack", "thread.tryAgain", "changes.undo",
+    "helpers.tell", "helpers.stop", "command.stop", "checklist.goOn", "waiting.change", "waiting.now", "waiting.remove", "comments.save", "comments.remove", "artifacts.comment", "thread.takeBack", "thread.tryAgain", "changes.undo",
     "pull.answer", "pull.change", "pull.fix", "pull.leave", "reviews.fix", "reviews.write", "reviews.remove", "reviews.reword", "computer.startAnyway",
   ],
   "agents have the tool servers for it, with its own guardrails; the rest there is the user's own": [

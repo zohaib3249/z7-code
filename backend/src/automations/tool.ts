@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import type { RepoName } from "../../../shared/work.ts";
 import { AppError } from "../lib/errors.ts";
-import { ownServer, OwnToolError } from "../tools/ownServer.ts";
+import { type OwnTool, ownServer, OwnToolError } from "../tools/ownServer.ts";
 import type { RepoNotes } from "./notes.ts";
 
 /** With a capital: a tool server of the user can never have this name. */
@@ -26,8 +26,13 @@ export interface NoteTaker {
   placeOf(threadId: string): Promise<{ repo: RepoName; branch: string } | null>;
 }
 
-export function notesServer({ notes, placeOf }: NoteTaker, threadId: string): McpSdkServerConfigWithInstance {
-  return ownServer(NOTES_SERVER, [
+export function notesServer(taker: NoteTaker, threadId: string): McpSdkServerConfigWithInstance {
+  return ownServer(NOTES_SERVER, noteTools(taker, threadId));
+}
+
+/** The same, as tools of the app for any program. */
+export function noteTools({ notes, placeOf }: NoteTaker, threadId: string): OwnTool[] {
+  return [
     {
       name: "add",
       about: HOW,
@@ -43,5 +48,5 @@ export function notesServer({ notes, placeOf }: NoteTaker, threadId: string): Mc
         return "Kept.";
       },
     },
-  ]);
+  ];
 }

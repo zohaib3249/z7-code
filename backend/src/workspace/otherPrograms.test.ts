@@ -2,7 +2,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import type { ProviderView } from "../../../shared/providers.ts";
@@ -81,10 +81,10 @@ test("the list: looked at once, off until the user turns it on, and what is off 
   assert.deepEqual((await listed(s)).map((p) => [p.id, p.on]), [["claude", true], ["opencode", false], ["codex", false]]);
   while ((await listed(s)).some((p) => p.state === "looking")) await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual((await listed(s)).map((p) => p.state), ["ready", "ready", "ready"]);
-  assert.deepEqual((await listed(s))[1]!.modes, ["auto", "brainstorm", "investigate", "debug"]);
+  assert.deepEqual((await listed(s))[1]!.modes, ["auto", "brainstorm", "plan", "investigate", "debug"], "every way of working, Detail too");
   assert.match(String(await s.chat([["say", "Hi"]])), /^OpenCode is switched off\. Turn it on in Settings/);
   assert.deepEqual(await s.ask("providers.turn", { id: "opencode", on: true }), {});
-  assert.match(String(await s.chat([["say", "Hi"]], { mode: "plan" })), /^OpenCode can't work in Detail/);
+  assert.equal(typeof (await s.chat([["say", "Hi"]], { mode: "plan" })).threadId, "string", "it starts in Detail too");
   assert.match(String(await s.chat([["say", "Hi"]], { model: "opencode:none", effort: null })), /^OpenCode has no model “none” here/);
   s.make("signed-out");
   await s.ask("providers.list", { again: true });
@@ -190,32 +190,95 @@ test("it is told who it is, and nothing tells it that it is Claude", async (t) =
   }
 });
 
-test("one of the two programs goes on where the other was: a summary, a note, and never an old conversation", async (t) => {
+test("A to B: the program that was not there gets the whole chat so far, what was done too, and a note says so", async (t) => {
   const s = setup(t);
   await s.ask("providers.turn", { id: "opencode", on: true });
   const { threadId } = await s.chat("x" as never, { model: undefined, effort: undefined, text: "The colour is green", mode: "investigate" });
   const first = await s.claude.answering("The colour is green");
+  first.emit("event", { type: "tool.started", toolUseId: "c1", name: "Bash", input: { command: "grep -r colour src" } });
+  first.emit("event", { type: "tool.done", toolUseId: "c1", output: "src/a.ts: green", isError: false });
   first.complete("I know: green");
   await s.done(threadId);
 
   assert.deepEqual(await s.ask("thread.model", { threadId, model: "opencode:big", effort: null }), {});
   await s.say(threadId, [["said"]]);
   await s.done(threadId);
-  assert.match(s.texts(threadId).at(-1)!, /I know: green/);
+  const told = (JSON.parse(s.texts(threadId).at(-1)!) as string[]).at(-1)!;
+  assert.match(told, /<earlier_conversation>[^]*User: The colour is green[^]*ran `grep -r colour src`[^]*Claude: I know: green[^]*<\/earlier_conversation>/);
   assert.match(s.texts(threadId, "notice").join(), /OpenCode goes on from here/);
+});
 
-  assert.deepEqual(await s.ask("thread.model", { threadId, model: "sonnet", effort: null }), {});
+test("A to B and back to A: each goes on in its own conversation, with what the other said and did in between", async (t) => {
+  const s = setup(t);
+  await s.ask("providers.turn", { id: "opencode", on: true });
+  const { threadId } = await s.chat("x" as never, { model: undefined, effort: undefined, text: "The colour is green", mode: "auto" });
+  const first = await s.claude.answering("The colour is green");
+  first.complete("I know: green");
+  await s.done(threadId);
+
+  // B, for the first time: the summary of all of it.
+  await s.ask("thread.model", { threadId, model: "opencode:big", effort: null });
+  await s.say(threadId, [["write", "b.txt"], ["say", "Wrote b.txt in blue"]]);
+  await s.done(threadId);
+  const opencode = s.store.getThread(threadId)!.claudeSessionId!;
+
+  // Back to A: its own conversation, and only what it missed in front.
+  await s.ask("thread.model", { threadId, model: "sonnet", effort: null });
   await s.say(threadId, "And now?");
   const back = await s.claude.answering("And now?");
-  assert.deepEqual([back.opts.resume, back.opts.nativeSessionId === first.opts.nativeSessionId, back.opts.copyOf], [false, false, undefined]);
-  assert.match(back.current!.text, /I know: green/);
-  back.complete("Still green");
+  assert.deepEqual([back.opts.resume, back.opts.nativeSessionId], [true, first.opts.nativeSessionId]);
+  const missed = back.current!.text;
+  assert.match(missed, /<while_you_were_away>[^]*changed [^]*b\.txt[^]*OpenCode: Wrote b\.txt in blue[^]*<\/while_you_were_away>\n\nAnd now\?$/);
+  assert.doesNotMatch(missed, /The colour is green|earlier_conversation/, "what it has in its own conversation is not told again");
+  back.complete("Still green, and b.txt is blue");
   await s.done(threadId);
-  assert.match(s.texts(threadId, "notice").at(-1)!, /^Claude goes on from here/);
+  assert.match(s.texts(threadId, "notice").at(-1)!, /^Claude goes on in its own earlier conversation/);
 
+  // Back to B: its own conversation too, with what Claude said since.
+  await s.ask("thread.model", { threadId, model: "opencode:big", effort: null });
+  await s.say(threadId, [["said"]]);
+  await s.done(threadId);
+  assert.equal(s.store.getThread(threadId)!.claudeSessionId, opencode);
+  const said = JSON.parse(s.texts(threadId).at(-1)!) as string[];
+  assert.ok(said.length >= 2, "the same conversation as before");
+  assert.match(said.at(-1)!, /<while_you_were_away>[^]*User: And now\?[^]*Claude: Still green, and b\.txt is blue[^]*<\/while_you_were_away>/);
+  assert.doesNotMatch(said.at(-1)!, /Wrote b\.txt in blue/);
+
+  // The same program again: nothing in front.
+  await s.ask("thread.model", { threadId, model: "sonnet", effort: null });
+  await s.say(threadId, "Once more");
+  const again = await s.claude.answering("Once more");
+  assert.match(again.current!.text, /while_you_were_away/);
+  again.complete("Yes");
+  await s.done(threadId);
   await s.ask("thread.model", { threadId, model: "haiku", effort: null });
   await s.say(threadId, "Same program");
-  assert.equal((await s.claude.answering("Same program")).opts.resume, true);
+  const same = await s.claude.answering("Same program");
+  assert.deepEqual([same.opts.resume, /while_you_were_away|earlier_conversation/.test(same.current!.text)], [true, false]);
+});
+
+test("back to a conversation the program lost: it starts anew with the whole chat", async (t) => {
+  const s = setup(t);
+  await s.ask("providers.turn", { id: "opencode", on: true });
+  const { threadId } = await s.chat([["say", "First from OpenCode"]]);
+  await s.done(threadId);
+  await s.ask("thread.model", { threadId, model: "sonnet", effort: null });
+  await s.say(threadId, "Over to Claude");
+  (await s.claude.answering("Over to Claude")).complete("Claude here");
+  await s.done(threadId);
+  const lost = s.store.getThread(threadId)!;
+  // Its record of the first conversation is gone.
+  const before = s.store.sessionOfProgram(threadId, "opencode", 99);
+  assert.notEqual(before, null);
+  rmSync(join(s.home, ".fake"), { recursive: true, force: true });
+  mkdirSync(join(s.home, ".fake"));
+  await s.ask("thread.model", { threadId, model: "opencode:big", effort: null });
+  await s.say(threadId, [["said"]]);
+  await s.done(threadId);
+  const said = JSON.parse(s.texts(threadId).at(-1)!) as string[];
+  assert.equal(said.length, 1, "a new conversation");
+  assert.match(said[0]!, /<earlier_conversation>[^]*You: First from OpenCode[^]*Claude: Claude here/);
+  assert.notEqual(s.store.getThread(threadId)!.claudeSessionId, lost.claudeSessionId);
 });
 
 test("Claude's own limit stops only Claude; the button stops all", async (t) => {
@@ -245,25 +308,22 @@ test("switched off or without the program: the answer says what to do; Stop ends
   assert.match(s.store.getSnapshot(threadId)!.runs.at(-1)!.errorText!, /^OpenCode is switched off/);
 });
 
-test("where only Claude can work, another program can't be picked", async (t) => {
+test("another program works in every way of working, in a chat with other folders and in a part of one", async (t) => {
   const s = setup(t);
   await s.ask("providers.turn", { id: "opencode", on: true });
   const { threadId } = await s.chat("x" as never, { model: undefined, effort: undefined, text: "Plan it", mode: "plan" });
-  const pick = () => s.ask("thread.model", { threadId, model: "opencode:big", effort: null });
-  assert.match(String(await pick()), /can't work in Detail/);
-  await s.ask("thread.set", { threadId, mode: "auto", agent: "lead" });
-  // During steps the switch is not refused: the steps end, and the program answers the next message.
-  const left: string[] = [];
-  s.work.chats.goesOn = () => true;
-  s.work.chats.leaveSteps = async (id, why) => void left.push(`${id} ${why}`);
-  assert.deepEqual(await pick(), {});
-  assert.equal(left.length, 1);
-  assert.match(left[0]!, /switched to OpenCode, so the steps stopped/);
+  const pick = (model: string, id = threadId) => s.ask("thread.model", { threadId: id, model, effort: null });
+  assert.deepEqual(await pick("opencode:big"), {}, "Detail shows its plan with the app's tool, so it works");
+  assert.match(String(await pick("antigravity:gemini")), /can't use the app's tools, so it can't show a plan in Detail/);
   assert.equal(s.store.getThread(threadId)!.model, "opencode:big");
-  s.work.chats.goesOn = () => false;
-  assert.match(String(await s.ask("thread.set", { threadId, mode: "plan", agent: "lead" })), /can't work in Detail/);
+  await s.ask("thread.set", { threadId, mode: "auto", agent: "lead" });
   // The user adds a repo by hand, and the same program works there.
   const added = (await s.ask("chat.connect", { threadId, projectId: s.web, from: { new: "other" } })) as { threadId: string };
   const part = s.store.getThread(added.threadId)!;
   assert.deepEqual([part.partOf, part.model, part.branch], [threadId, "opencode:big", "other"]);
+  // With a folder on the list, and in the part itself, the program can still be switched both ways.
+  assert.deepEqual([await pick("sonnet"), await pick("opencode:big"), await pick("sonnet", part.id), await pick("opencode:big", part.id)], [{}, {}, {}, {}]);
+  const skills = s.team.skillsFor(s.store.getThread(threadId)!);
+  assert.deepEqual([skills.workFolders, skills.worksIn], [[part.worktreePath], true], "its process may work in the other folder too");
+  assert.match(skills.instructions, /# Folders of this chat[^]*other/);
 });

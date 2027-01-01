@@ -89,6 +89,7 @@ import { closedFor, INSTALLS_PYTHON, PACKAGES_LINE, PACKAGES_TEXT, setupFolders 
 import { settingsClosed } from "./workspace/settingFiles.ts";
 import { scriptsOf, scriptsText } from "./workspace/scripts.ts";
 import { foldersText } from "./workspace/folders.ts";
+import { LOOKS } from "./workspace/elsewhere.ts";
 import { registerTerminalMethods } from "./terminal/methods.ts";
 import { TerminalSetup } from "./terminal/setup.ts";
 import type { MethodRegistry } from "./ws/methods.ts";
@@ -464,10 +465,13 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
         // It has no tool that lists skills, and does not load `.claude` for us: it reads the copies.
         const copies = byItself ? pluginFor(projectId, false) : plugin;
         const pages = copyPages(snapshot, join(dataDir, "agent-copies"));
-        const solo = soloAgent(snapshot, soloMode(thread.mode), [OWN_LIST_TEXT, told.text, scripts === null ? "" : scriptsText(scripts), noRepo ? soloNoRepoText(opens) : "", known ? soloReposText(team.root) : "", soloSkills(copies, usable), folder === null ? "" : innerText(folder), theirs.length > 0 ? PACKAGES_LINE : "", !noRepo && thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "", mapText, memory.startText(thread), tickets.textFor(thread.id)], pages);
+        const solo = soloAgent(snapshot, soloMode(thread.mode), [OWN_LIST_TEXT, gives ? foldersText(list) : "", told.text, scripts === null ? "" : scriptsText(scripts), noRepo ? soloNoRepoText(opens) : "", known ? soloReposText(team.root) : "", soloSkills(copies, usable), folder === null ? "" : innerText(folder), theirs.length > 0 ? PACKAGES_LINE : "", !noRepo && thread.workspaceKind === "existing" && thread.interactionMode !== "plan" ? OWN_FOLDER_TEXT : "", mapText, memory.startText(thread), tickets.textFor(thread.id)], pages);
         const held = guard.closed(thread, solo.agent, [], OTHER_PROGRAMS.find((p) => p.id === program)?.asks === true);
-        const folders = [...(copies === null ? [] : [copies]), ...(pages === null ? [] : [pages]), ...pluginFolders, ...told.readFolders, ...(team ? [team.root, ...team.code] : []), ...theirs.flatMap((c) => (c.how === "run" ? [] : [c.path])), ...added];
-        return { ...solo, plugin: null, ...(scripts === null ? {} : { scripts }), readFolders: [...new Set(folders.flatMap((f) => (existsSync(f) ? [f, realpathSync(f)] : [f])))], ownSettings: false, tools: [], jira: false, ...(known || neighbours.length > 0 ? { map: true } : {}), openSkill: copies === null ? {} : Object.fromEntries(usable.map((s) => [s.name, `read ${join(copies, "skills", s.name, "SKILL.md")}`])), closed: { ...held, rules: [...held.rules, ...theirs, ...kept] }, ...freeOf(guard.free), ...(noRepo ? { noRepo } : {}), ...(opens ? { opens } : {}) };
+        // Its process reaches only what it is given at the start: like Claude it may read the user's other repos, and where a repo it gets lands.
+        const repos = fetches ? [...store.listProjects().flatMap((p) => (p.id === WITHOUT_REPO ? [] : [p.rootPath])), ...comes, join(dataDir, LOOKS, thread.id)] : [];
+        const folders = [...(copies === null ? [] : [copies]), ...(pages === null ? [] : [pages]), ...pluginFolders, ...told.readFolders, ...(team ? [team.root, ...team.code] : []), ...theirs.flatMap((c) => (c.how === "run" ? [] : [c.path])), ...added, ...repos];
+        const works = store.partsOf(thread.id).flatMap((id) => store.getThread(id)?.worktreePath ?? []);
+        return { ...solo, plugin: null, ...(scripts === null ? {} : { scripts }), readFolders: [...new Set(folders.flatMap((f) => (existsSync(f) ? [f, realpathSync(f)] : [f])))], ...(works.length === 0 ? {} : { workFolders: works }), ownSettings: false, tools: [], jira: jira.connected() && [snapshot, ...snapshot.helpers].some((a) => a.uses.includes("jira")), notes: takesNotes, worksIn: gives, map: true, fetches, openSkill: copies === null ? {} : Object.fromEntries(usable.map((s) => [s.name, `read ${join(copies, "skills", s.name, "SKILL.md")}`])), closed: { ...held, rules: [...held.rules, ...theirs, ...kept] }, ...freeOf(guard.free), ...(noRepo ? { noRepo } : {}), ...(opens ? { opens } : {}) };
       }
       const agent = agentForSession(snapshot, {
         copies: join(dataDir, "agent-copies"),

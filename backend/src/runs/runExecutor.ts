@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { cardId, ProviderItems, runEnd, type ItemOp, type RunEnd } from "../chats/itemsFromProvider.ts";
-import { historySummary, withHistory } from "../chats/historySummary.ts";
+import { historySummary, missedSummary, withHistory, withMissed } from "../chats/historySummary.ts";
 import { POSITION_STRIDE, type ChatStore } from "../chats/store.ts";
 import type { StreamBuffer } from "../chats/streamBuffer.ts";
 import { commentsForClaude } from "../chats/comments.ts";
@@ -18,7 +18,7 @@ import { AppError } from "../lib/errors.ts";
 import { isPlainFolder } from "../lib/folders.ts";
 import { dropItems, droppedIn, dropTurn } from "../chats/flagged.ts";
 import { ProviderStartError } from "../providers/errors.ts";
-import type { Addition, ProviderEvent, ProviderSession, SessionSkills, ToolPicture, TurnFailure, TurnInput } from "../providers/types.ts";
+import type { Addition, ProviderEvent, ProviderSession, SessionOptions, SessionSkills, ToolPicture, TurnFailure, TurnInput } from "../providers/types.ts";
 import { answeredInput, questionsOf } from "../tools/questions.ts";
 import { mayUseRepoSettings } from "../tools/repoSettings.ts";
 import type { RulesGiven } from "../rules/notes.ts";
@@ -41,6 +41,7 @@ const unexpected = (name: string) => `Something went wrong while ${name} was ans
 
 const historyGone = (name: string) => `${name} no longer remembers the messages above. It gets a short summary of them with your next message.`;
 const goesOnHere = (name: string) => `${name} goes on from here. It was not there before, so it got a short summary of the messages above.`;
+const comesBack = (name: string) => `${name} goes on in its own earlier conversation, with a short summary of what was said and done here since.`;
 /** What the program of a model is called. */
 
 const PART_FLAGGED = "Claude’s safety check stopped a part of this answer. Claude went on without it.";
@@ -330,15 +331,13 @@ async function answer(begun: Run, handle: RunHandle, timeline: Timeline, { store
   store.setRunStatus(run.id, "running", { claudeSessionId: sessionId, mode: run.mode, model: run.model });
   store.db.prepare("UPDATE runs SET agent = ? WHERE id = ?").run(skills?.agent?.title ?? null, run.id);
   if (!started) plans?.began(run);
-  // What belongs to tools of the app that only Claude has.
-  const withTools = providerOf(run.model) === "claude";
-  const notes = [cutOffNote(run, store), snapshots?.undoneNote(run), await snapshots?.changedNote(run, folder), ...(withTools ? [await plans?.note(run, started, folder)] : []), autoNote?.(run, started !== undefined), asks?.quiet() && !shorten ? NO_QUESTIONS : null, ...(withTools ? [shorten ? null : skillsNamed?.(run.threadId, text, skills?.openSkill), shorten ? null : decided?.(run.threadId, text)] : []), shorten ? null : remembered?.(run.threadId, text)].flatMap((n) => (n ? [`${n}\n\n`] : [])).join("");
+  const notes = [cutOffNote(run, store), snapshots?.undoneNote(run), await snapshots?.changedNote(run, folder), await plans?.note(run, started, folder), autoNote?.(run, started !== undefined), asks?.quiet() && !shorten ? NO_QUESTIONS : null, shorten ? null : skillsNamed?.(run.threadId, text, skills?.openSkill), shorten ? null : decided?.(run.threadId, text), shorten ? null : remembered?.(run.threadId, text)].flatMap((n) => (n ? [`${n}\n\n`] : [])).join("");
   if (signal.aborted) return null;
   if (handle.stopped.aborted) return STOPPED;
   if (handle.paused) return "again";
   // Last, because it is told only once: from here on nothing keeps the message from Claude.
   const listed = shorten ? null : checklist?.note(run, started !== undefined);
-  const prompt = shorten ? SHORTEN : pickedNote(run, skills?.agent?.title ?? null, resume ? sessionId : null, store, skills) + files.text + notes + (listed ? `${listed}\n\n` : "") + commentsForClaude(comments) + jobText(text, skills?.openSkill) + pickedText(text, skills?.openSkill) + (resume ? text : withEarlierMessages(text, run, store));
+  const prompt = shorten ? SHORTEN : pickedNote(run, skills?.agent?.title ?? null, resume ? sessionId : null, store, skills) + files.text + notes + (listed ? `${listed}\n\n` : "") + commentsForClaude(comments) + jobText(text, skills?.openSkill) + pickedText(text, skills?.openSkill) + (resume ? withMissedTurns(text, run, sessionId, store) : withEarlierMessages(text, run, store));
   return new Promise((resolve, reject) => {
     /** Requests waiting for the user. */
     const asking = new Map<string, AskEvent>();
@@ -528,9 +527,19 @@ function inMode(skills: SessionSkills | undefined, thread: Thread, alone: boolea
   return skills && { ...skills, mode: thread.mode, alone };
 }
 
-async function openSession(run: Run, thread: Thread, cwd: string, sessions: SessionPool, store: ChatStore, signal: AbortSignal, skills: SessionSkills | undefined, flagged: FlaggedDeps | undefined): Promise<{ session: ProviderSession; sessionId: string; resume: boolean }> {
+async function openSession(run: Run, at: Thread, cwd: string, sessions: SessionPool, store: ChatStore, signal: AbortSignal, skills: SessionSkills | undefined, flagged: FlaggedDeps | undefined): Promise<{ session: ProviderSession; sessionId: string; resume: boolean }> {
+  let thread = at;
+  const program = providerOf(run.model);
   // Another program does not have this conversation, and one that comes back has missed a part of it.
-  const switched = providerOf(run.model) !== (thread.claudeSessionId === null ? "claude" : store.programOf(thread.claudeSessionId));
+  let switched = program !== (thread.claudeSessionId === null ? "claude" : store.programOf(thread.claudeSessionId));
+  // One that had a conversation of its own here goes back to it; what it missed comes in front of the message. Not when the
+  // chat has none now: it was made shorter, or lost, and starts anew.
+  const back = switched && thread.claudeSessionId !== null ? store.sessionOfProgram(thread.id, program, run.ordinal) : null;
+  if (back !== null) {
+    store.setCopyOf(thread.id, null);
+    thread = store.setClaudeSession(thread.id, back, true);
+    switched = false;
+  }
   const ready = thread.claudeSessionReady && thread.claudeSessionId !== null && !switched;
   // What was flagged and taken out of the chat goes out of Claude's history too: it goes on from before that, or anew.
   const source = ready ? thread.claudeSessionId : switched ? null : store.copyOf(thread.id);
@@ -548,24 +557,32 @@ async function openSession(run: Run, thread: Thread, cwd: string, sessions: Sess
   }
   const copyOf = resume ? null : store.copyOf(thread.id);
   const project = store.getProject(thread.projectId);
-  const session = await sessions.get(
-    {
-      threadId: thread.id,
-      nativeSessionId: sessionId,
-      resume,
-      ...(copyOf === null ? {} : { copyOf }),
-      ...(cut === null || cut === "start" ? {} : { resumeAt: cut.at }),
-      cwd,
-      title: thread.title,
-      model: { model: run.model, effort: thread.effort },
-      mode: thread.runtimeMode,
-      interactionMode: skills?.opens ? "default" : thread.interactionMode,
-      repoSettings: project !== null && mayUseRepoSettings(project, cwd),
-      ...(skills === undefined ? {} : { skills }),
-    },
-    signal,
-  );
-  return { session, sessionId, resume: resume || copyOf !== null };
+  const opts = {
+    threadId: thread.id,
+    nativeSessionId: sessionId,
+    resume,
+    ...(copyOf === null ? {} : { copyOf }),
+    ...(cut === null || cut === "start" ? {} : { resumeAt: cut.at }),
+    cwd,
+    title: thread.title,
+    model: { model: run.model, effort: thread.effort },
+    mode: thread.runtimeMode,
+    interactionMode: skills?.opens ? "default" : thread.interactionMode,
+    repoSettings: project !== null && mayUseRepoSettings(project, cwd),
+    ...(skills === undefined ? {} : { skills }),
+  } satisfies SessionOptions;
+  try {
+    const session = await sessions.get(opts, signal);
+    if (back !== null && resume && missedTurns(run, sessionId, store) !== null) store.upsertItem({ id: `${run.id}:program`, threadId: thread.id, runId: run.id, type: "notice", status: "completed", text: comesBack(whoAnswers(run.model)), payload: {} });
+    return { session, sessionId, resume: resume || copyOf !== null };
+  } catch (err) {
+    // Its old conversation is gone: it starts anew, with the summary of the whole chat.
+    if (back === null || !(err instanceof ProviderStartError) || err.failure.kind !== "conversation_not_found" || signal.aborted) throw err;
+    const fresh = randomUUID();
+    store.setClaudeSession(thread.id, fresh, false);
+    if (earlier(run, store) !== null) store.upsertItem({ id: `${run.id}:program`, threadId: thread.id, runId: run.id, type: "notice", status: "completed", text: goesOnHere(whoAnswers(run.model)), payload: {} });
+    return { session: await sessions.get({ ...opts, nativeSessionId: fresh, resume: false }, signal), sessionId: fresh, resume: false };
+  }
 }
 
 /** The same program gave the last answer: it only lost its memory, and that was said. */
@@ -576,7 +593,7 @@ function wasHere(run: Run, store: ChatStore): boolean {
 
 function earlier(run: Run, store: ChatStore): string | null {
   const items = store.getSnapshot(run.threadId, { window: false })?.items ?? [];
-  return historySummary(items.filter((i) => i.position < run.ordinal * POSITION_STRIDE));
+  return historySummary(items.filter((i) => i.position < run.ordinal * POSITION_STRIDE && i.parentItemId === null), { steps: true, who: whoOf(store, run) });
 }
 
 /** Claude starts from nothing here; if the chat doesn't, tell it what was said. */
@@ -584,6 +601,30 @@ function withEarlierMessages(text: string, run: Run, store: ChatStore): string {
   const summary = earlier(run, store);
   return summary === null ? text : withHistory(summary, text);
 }
+
+/**
+ * What was said and done in this chat since the last answer in this conversation of its own, by another program: it went
+ * back to its conversation and missed that part. Null = nothing.
+ */
+function missedTurns(run: Run, sessionId: string, store: ChatStore): string | null {
+  const last = store.lastAnswerIn(sessionId, run);
+  if (last === null) return null;
+  const program = providerOf(run.model);
+  const missed = new Set((store.db.prepare("SELECT id, model FROM runs WHERE thread_id = ? AND ordinal > ? AND ordinal < ? AND started_at IS NOT NULL").all(run.threadId, last.ordinal, run.ordinal) as { id: string; model: string | null }[]).filter((r) => providerOf(r.model ?? "") !== program).map((r) => r.id));
+  if (missed.size === 0) return null;
+  const items = (store.getSnapshot(run.threadId, { window: false })?.items ?? []).filter((i) => i.runId !== null && missed.has(i.runId) && i.parentItemId === null);
+  return missedSummary(items, { who: whoOf(store, run) });
+}
+function withMissedTurns(text: string, run: Run, sessionId: string, store: ChatStore): string {
+  const summary = missedTurns(run, sessionId, store);
+  return summary === null ? text : withMissed(summary, text);
+}
+
+/** Answers are named by the program that gave them, when it was another one. */
+const whoOf = (store: ChatStore, run: Run) => (item: Item): string => {
+  const model = item.runId === null ? null : (store.getRun(item.runId)?.model ?? null);
+  return model === null ? "Answer" : providerOf(model) === providerOf(run.model) ? "You" : whoAnswers(model);
+};
 
 /** One run's writes. A write that fails is kept and tried again at the end; later events still get through. */
 class Timeline {

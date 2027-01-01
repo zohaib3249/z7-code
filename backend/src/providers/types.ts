@@ -75,6 +75,8 @@ export interface SessionSkills {
   plugin: string | null;
   /** Folders outside the repo it may read without asking. */
   readFolders: string[];
+  /** Another program than Claude: the other folders on the chat's list, where it works too. Its process reaches only those it started with. */
+  workFolders?: string[];
   /** Where scripts of this repo lie that stay. It writes there without asking. */
   scripts?: string;
   /** How each skill is opened, by the name the user knows: for a `/name` in a message. */

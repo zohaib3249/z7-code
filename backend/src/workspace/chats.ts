@@ -15,7 +15,8 @@ import { KeyedLock } from "../lib/keyedLock.ts";
 import { CLAUDE_MODELS } from "../providers/claude/models.ts";
 import { MODE_NAMES } from "../../../shared/modes.ts";
 import { claudes, providerOf, PROVIDERS, whoAnswers } from "../../../shared/providers.ts";
-import { SOLO_MODES } from "../skills/solo.ts";
+import { soloModes } from "../skills/solo.ts";
+import { takesTools } from "../providers/others/programs.ts";
 import type { AgentPrograms } from "../providers/programs.ts";
 import type { RunManager } from "../runs/RunManager.ts";
 import { tilde } from "../skills/places.ts";
@@ -46,20 +47,17 @@ export const isBusy = ({ runState }: Pick<Thread, "runState">) => runState === "
 /** Nobody picked another model for it. */
 const isUsual = ({ model, effort }: Pick<Thread, "model" | "effort">) => model === CLAUDE_MODELS[0]!.id && effort === null;
 
-/** What only Claude can do. `mode` null = a chat from before every chat had one. */
+/** Detail shows its plan with a tool of the app. `mode` null = a chat from before every chat had one. */
+const canWork = (model: string, mode: ChatMode | null): boolean => mode === null || soloModes(takesTools(providerOf(model))).includes(mode);
 function mayWork(model: string, mode: ChatMode | null): void {
   const provider = providerOf(model);
-  if (provider !== "claude" && mode !== null && !SOLO_MODES.includes(mode)) throw new AppError("conflict", `${PROVIDERS[provider]} can't work in ${MODE_NAMES[mode]}: only Claude writes such a plan here. Pick another way of working, or a Claude model.`);
+  if (!canWork(model, mode)) throw new AppError("conflict", `${PROVIDERS[provider]} can't use the app's tools, so it can't show a plan in ${MODE_NAMES[mode!]}. Pick another way of working, or another program.`);
 }
 
 /** Starts chats: the user's from the New chat page, and those the app starts itself. */
 export class Chats {
   private readonly lock = new KeyedLock();
   /** Keeps when work that goes on by itself stops for the user. */
-  /** Work that goes on by itself in this chat: steps, checks, a pull request. */
-  goesOn: (threadId: string) => boolean = () => false;
-  /** Ends the steps; what is being answered goes on. `why` says so in Steps. */
-  leaveSteps: (threadId: string, why: string) => Promise<void> = async () => {};
   onStop: ((threadId: string, stop: AutoStop) => void) | undefined;
   private readonly deps: { store: ChatStore; branches: Branches; clones: Clones; attachments: Attachments; team: Team; dataDir: string; /** What a chat can be given to work with. */ offered: Pick<AgentPrograms, "check">; runs: () => RunManager };
 
@@ -74,11 +72,11 @@ export class Chats {
     return { name: there, agent: agents.snapshot(projectId, there) };
   }
 
-  /** The agent's own model, where it can work: one of another program than Claude does not plan, start by itself or stay when it was switched off. */
-  private async ownModel(agent: { model?: string | null } | null, mode: ChatMode, byItself: boolean): Promise<string | null> {
+  /** The agent's own model, where it can work: one of another program than Claude does not stay when it was switched off. */
+  private async ownModel(agent: { model?: string | null } | null, mode: ChatMode): Promise<string | null> {
     const own = agent?.model ?? null;
     if (own === null || providerOf(own) === "claude") return own;
-    if (byItself || !SOLO_MODES.includes(mode)) return null;
+    if (!canWork(own, mode)) return null;
     return this.deps.offered.check(own, null).then(
       () => own,
       () => null,
@@ -106,16 +104,9 @@ export class Chats {
     const thread = store.getThread(threadId);
     if (!thread) throw threadNotFound();
     if (thread.model === model && thread.effort === effort) return;
-    const to = providerOf(model);
-    if (to !== "claude") {
-      const name = PROVIDERS[to];
-      mayWork(model, thread.mode);
-      if (thread.partOf !== null) throw new AppError("conflict", `This chat does a part for another chat, and only Claude can do that. Start a new chat to work with ${name}.`);
-      if (store.partsOf(threadId).length > 0) throw new AppError("conflict", `This chat has other repos or folders, and only Claude works in more than one. Take them off first, or start a new chat with ${name}.`);
-    }
+    mayWork(model, thread.mode);
     await offered.check(model, effort);
-    // Steps run only with Claude: they end, and the answer being written now is finished first.
-    if (to !== "claude" && this.goesOn(threadId)) await this.leaveSteps(threadId, `You switched to ${PROVIDERS[to]}, so the steps stopped. ${PROVIDERS[to]} answers your next message; the answer being written now is finished first. Tests, review and the pull request don't run by themselves.`);
+    // Steps go on with the program picked, from the next message on.
     store.setModel(threadId, model, effort);
   }
 
@@ -338,7 +329,7 @@ export class Chats {
       const coming = clones.coming(c.projectId);
       const agentName = c.agent ?? AGENT_OF[c.mode];
       const agent = team.agents.snapshot(plain ? null : coming ? notHere(coming) : c.projectId, agentName);
-      const own = c.model === undefined ? await this.ownModel(agent, c.mode, c.source !== undefined) : null;
+      const own = c.model === undefined ? await this.ownModel(agent, c.mode) : null;
       const place = plain ? { kind: "existing" as const, branch: null, path: null, base: null } : await branches.reserve(c.projectId, c.from);
       const thread = store.createThread({
         projectId: c.projectId,

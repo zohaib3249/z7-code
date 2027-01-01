@@ -232,7 +232,7 @@ export class Auto {
     return from !== null && this.stopOf(from) === "pull" ? "pull" : "needed";
   }
   stopFor(threadId: string, stop: AutoStop): void {
-    if (!STOPS.includes(stop)) throw new AppError("bad_request", "Reload the page and pick again when Claude should stop for you.");
+    if (!STOPS.includes(stop)) throw new AppError("bad_request", "Reload the page and pick again when the agent should stop for you.");
     if (!this.deps.store.getThread(threadId)) throw threadNotFound();
     this.deps.db.prepare("INSERT INTO auto_chats (thread_id, stop) VALUES (?, ?) ON CONFLICT (thread_id) DO UPDATE SET stop = excluded.stop").run(threadId, stop);
     this.tell();
@@ -296,7 +296,7 @@ export class Auto {
   }
   private overTaken(round: Round, why?: string): void {
     round.data.taken = true;
-    this.over(round, "stopped", why ?? "You took it over. From here on Claude does only what you write: no tests, review or pull request by themselves. To hand it back, open Steps and press “Let Claude lead again”.");
+    this.over(round, "stopped", why ?? "You took it over. From here on the agent does only what you write: no tests, review or pull request by themselves. To hand it back, open Steps and let the agent lead again.");
   }
 
   // ---------- the lead ----------
@@ -667,13 +667,13 @@ export class Auto {
     data.sentBack = (data.sentBack ?? 0) + 1;
     if (data.sentBack > SENT_BACK) {
       data.sentBack = 0;
-      return this.hold(round, `Points of yours on the checklist are still open: ${left.names.join("; ")}. Go on = Claude tries again. To go on without them, leave them out there first.`);
+      return this.hold(round, `Points of yours on the checklist are still open: ${left.names.join("; ")}. Go on = the agent tries again. To go on without them, leave them out there first.`);
     }
     return `Kept, but it is not finished. ${left.text}\n\nDo them now, or say at the point why you leave one out, and mark each on your list. If files changed, test${this.own(round.threadId) ? "" : " and commit"} again. Then report step "${step}" again.`;
   }
   private overHere(round: Round): string {
     const onBranch = this.deps.store.getThread(round.threadId)!.branch !== null;
-    this.over(round, "done", `The work is done in your own folder. Nothing was sent to GitHub, because other work of yours may be in there. Look at the changes. ${onBranch ? "If they are good, commit them and create the pull request." : "If they are good and you want a pull request, tell Claude to put them on a new branch."}`);
+    this.over(round, "done", `The work is done in your own folder. Nothing was sent to GitHub, because other work of yours may be in there. Look at the changes. ${onBranch ? "If they are good, commit them and create the pull request." : "If they are good and you want a pull request, tell the agent to put them on a new branch."}`);
     return END;
   }
 
@@ -1012,7 +1012,7 @@ export class Auto {
       if (last.status === "failed") {
         // It goes on by itself.
         if (last.errorClass === "usage_limit") return;
-        return void this.hold(round, last.errorText ?? "Something went wrong while Claude was answering.");
+        return void this.hold(round, last.errorText ?? "Something went wrong while the agent was answering.");
       }
       if (last.status === "interrupted") {
         if (last.stopRequestedAt !== null) {
@@ -1035,14 +1035,14 @@ export class Auto {
         this.sleep(round, "You said no to the plan. Write what you want instead.");
         return this.save(round);
       }
-      if (data.gaveUp) return void this.hold(round, `The tests failed ${TRIES} times. Read what Claude says about it, and write how it should go on.`);
+      if (data.gaveUp) return void this.hold(round, `The tests failed ${TRIES} times. Read what the agent says about it, and write how it should go on.`);
       // It is woken by itself. Once that can't come any more, this looks again within seconds.
       if (this.deps.later?.waits(threadId)) return;
       // Asked once is enough: what the user wrote after that is done now, and the step is theirs.
       if (data.askedOnce) return this.over(round, "stopped", `The steps end here, at “${this.nameAt(round)}”. You were asked about it once, so you are not asked again.`);
       if (!this.byUser(last)) data.nudges += 1;
       if (data.nudges >= NUDGES) data.askedOnce = true;
-      if (data.nudges >= NUDGES) return void this.hold(round, `Claude stopped at the step “${this.nameAt(round)}” without finishing it. Read its last answer, then write what should happen, or let it go on.`);
+      if (data.nudges >= NUDGES) return void this.hold(round, `The agent stopped at the step “${this.nameAt(round)}” without finishing it. Read its last answer, then write what should happen, or let it go on.`);
       this.save(round);
       await this.push(round, [this.deps.later?.lost(threadId, last.completedAt ?? last.requestedAt), goOnText(this.nameAt(round))].filter(Boolean).join(" "), `after:${last.id}`);
     });
@@ -1092,7 +1092,7 @@ export class Auto {
     const { repo, id, path, p } = (w.fix !== null ? open.find((o) => o.repo === (w.repo ?? "")) : (bad.find((o) => o.p.headSha !== w.about) ?? bad[0])) ?? open[0]!;
     if (kept === "ask" && (w.fix !== null || bad.length > 0)) {
       data.wished = true;
-      return void this.hold(round, `${w.fix === null ? `Pull request ${p.number} needs a fix` : `There may be a fix for pull request ${p.number}`}, and you wrote something about not sending. Go on = Claude fixes it and the app sends the fix.`);
+      return void this.hold(round, `${w.fix === null ? `Pull request ${p.number} needs a fix` : `There may be a fix for pull request ${p.number}`}, and you wrote something about not sending. Go on = the agent fixes it and the app sends the fix.`);
     }
     try {
       if (w.fix !== null) {
@@ -1106,7 +1106,7 @@ export class Auto {
         const fixed = open.filter(({ here }) => (here?.toPush.length ?? 0) > 0);
         if (fixed.length === 0) {
           Object.assign(w, { fix: null, about: null });
-          return void this.hold(round, "Claude changed nothing about what failed on GitHub. Its last answer says why.");
+          return void this.hold(round, "The agent changed nothing about what failed on GitHub. Its last answer says why.");
         }
         for (const f of fixed) await pull.push(f.id, f.path);
         Object.assign(w, { fix: null, commit: false, since: now() });
@@ -1174,7 +1174,7 @@ export class Auto {
     let waitsUntil: string | null = null;
     const planReady = round.state === "running" && !data.planned && this.plan(threadId) === "open" && !this.isBusy(threadId);
     if (round.state === "running") {
-      const asks = ask ? ask.title : last?.status === "waiting" || this.deps.runs().asking(threadId) ? "Claude asked you something in the chat." : planReady ? "The plan is ready. Read it and start it, or write in the chat what should be different." : null;
+      const asks = ask ? ask.title : last?.status === "waiting" || this.deps.runs().asking(threadId) ? "The agent asked you something in the chat." : planReady ? "The plan is ready. Read it and start it, or write in the chat what should be different." : null;
       if (asks) [state, why] = ["asking", asks];
       else if (last?.errorClass === "usage_limit" && !this.isBusy(threadId)) [waitsUntil, why] = [last.usageLimitResetAt, last.errorText ?? why];
       else if (!this.isBusy(threadId)) why = this.deps.later?.waits(threadId) ?? why;

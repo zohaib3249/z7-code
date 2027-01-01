@@ -41,10 +41,11 @@ export function modelChoices(providers: readonly ProviderView[], now: string | n
 /** The program a model belongs to. `modes` undefined = not known yet. */
 export const programOf = (providers: readonly ProviderView[], model: string): { id: ProviderId; modes: readonly ChatMode[] | undefined } => ({ id: providerOf(model), modes: providers.find((p) => p.id === providerOf(model))?.modes });
 
-/** The models of the others can't be picked, and why. `instead` = they can, and the chat then goes on in this way of working. */
-export interface OnlyClaude {
+/** The models of a program can't be picked for this way of working, and why. `instead` = they can, and the chat then goes on in this way of working. */
+export interface Held {
   why: string;
   instead?: ChatMode;
 }
-export const onlyClaude = (why: string | null, mode: ChatMode | null): OnlyClaude | null =>
-  why !== null ? { why } : mode === "plan" ? { why: `Only Claude works in ${MODE_NAMES.plan}. Pick a model here and this chat goes on in ${MODE_NAMES.investigate}, which changes no files either.`, instead: "investigate" } : null;
+/** Every program that takes the app's tools works in every way; Detail shows its plan with one of them. */
+export const heldFor = (program: Pick<ProviderView, "id" | "modes">, mode: ChatMode | null): Held | null =>
+  mode === null || program.modes === undefined || program.modes.includes(mode) ? null : { why: `${PROVIDERS[program.id]} can't use the app's tools, so it can't show a plan in ${MODE_NAMES[mode]}. Pick a model here and this chat goes on in ${MODE_NAMES.investigate}, which changes no files either.`, instead: "investigate" };

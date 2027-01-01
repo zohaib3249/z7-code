@@ -2,7 +2,7 @@ import { useCallback, useState, useSyncExternalStore, type ReactNode } from "rea
 import type { ChatStart } from "../../../shared/protocol.ts";
 import { AGENT_OF, looksOnly } from "../../../shared/modes.ts";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
-import { onlyClaude, programOf, usualModel } from "../logic/models.ts";
+import { programOf, usualModel } from "../logic/models.ts";
 import { ModelPicker, useProviders } from "./ModelPicker.tsx";
 import { lastAccount, rememberAccount } from "../logic/lastAccount.ts";
 import { MODES, type ChatDraft } from "../logic/newChat.ts";
@@ -80,7 +80,7 @@ export function StartCard({ client, draft, projectId, placeholder, blocked, star
           findFiles={plain ? undefined : findFiles}
           saved={settings?.savedMessages}
           skills={skills}
-          model={<ModelPicker client={client} account={account} onAccount={(to) => (rememberAccount(its, to), pickedAgain((n) => n + 1))} providers={providers} model={s.model ?? usual} effort={s.model === null ? null : s.effort} only={onlyClaude(null, mode)} disabled={s.sending || !connected} onPick={(model, effort, mode) => draft.change({ ...(mode ? { mode } : {}), ...(model === usual && effort === null ? { model: null, effort: null } : { model, effort })})} />}
+          model={<ModelPicker client={client} account={account} onAccount={(to) => (rememberAccount(its, to), pickedAgain((n) => n + 1))} providers={providers} model={s.model ?? usual} effort={s.model === null ? null : s.effort} mode={mode} disabled={s.sending || !connected} onPick={(model, effort, mode) => draft.change({ ...(mode ? { mode } : {}), ...(model === usual && effort === null ? { model: null, effort: null } : { model, effort })})} />}
         />
       <ErrorText>{s.error ?? agents.error}</ErrorText>
       {!connected && <NotYet draft={draft} />}

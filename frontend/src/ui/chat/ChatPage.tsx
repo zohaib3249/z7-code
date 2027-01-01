@@ -523,7 +523,7 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
           {view === "chat" && round && <AutoBar round={round} open={() => show({ tab: "steps", view: wide ? "both" : "side" })} />}
           <SwitchCard client={client} threadId={threadId} connected={connected} />
           <RunningBeside client={client} threadId={threadId} items={data.items} connected={connected} />
-          <Write client={client} data={data} repoId={repoId ?? thread.projectId} draft={draft} connected={connected} byItself={isLive(round)} needsClaude={thread.partOf !== null ? "This chat does a part for another chat. Only Claude can do that." : parts.length > 0 ? "This chat works in more than one folder. Only Claude can do that." : null} halt={haltInHead ? null : halt} />
+          <Write client={client} data={data} repoId={repoId ?? thread.projectId} draft={draft} connected={connected} byItself={isLive(round)} halt={haltInHead ? null : halt} />
         </section>
         {view !== "chat" && (
           <Beside both={view === "both"} full={isFull} leaveFull={leaveFull}>

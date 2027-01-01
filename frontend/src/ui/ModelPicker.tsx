@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { effortText, PROVIDERS, providerOf, type ModelOption, type ProviderId, type ProviderView } from "../../../shared/providers.ts";
 import type { ChatMode } from "../../../shared/protocol.ts";
-import { bestEffort, modelName, modelWords, offered, type OnlyClaude } from "../logic/models.ts";
+import { bestEffort, heldFor, modelName, modelWords, offered } from "../logic/models.ts";
 import { short } from "../logic/tokens.ts";
 import { settingsHref } from "../logic/settingsPages.ts";
 import { Link } from "./bits.tsx";
@@ -28,7 +28,7 @@ export const ModelMark = ({ providers, model, className = "" }: { providers: rea
   );
 
 /** Which model answers, and how hard it thinks. The programs stand at the left once there is more than one. */
-export function ModelPicker({ client, account, onAccount, providers, model, effort, onPick, only = null, side = "down", disabled = false }: { client: WsClient; /** Null = the usual one of the program. */ account: string | null; /** Left out = it can't be changed here. */ onAccount?: ((account: string | null) => void) | undefined; providers: readonly ProviderView[]; model: string; effort: string | null; onPick: (model: string, effort: string | null, /** The way of working has to change with it. */ mode?: ChatMode) => void; only?: OnlyClaude | null; side?: "up" | "down"; disabled?: boolean }) {
+export function ModelPicker({ client, account, onAccount, providers, model, effort, onPick, mode = null, side = "down", disabled = false }: { client: WsClient; /** Null = the usual one of the program. */ account: string | null; /** Left out = it can't be changed here. */ onAccount?: ((account: string | null) => void) | undefined; providers: readonly ProviderView[]; model: string; effort: string | null; onPick: (model: string, effort: string | null, /** The way of working has to change with it. */ mode?: ChatMode) => void; /** The chat's way of working: a program that can't work in it is held back. */ mode?: ChatMode | null; side?: "up" | "down"; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState<ProviderId>(providerOf(model));
   const [query, setQuery] = useState("");
@@ -61,7 +61,7 @@ export function ModelPicker({ client, account, onAccount, providers, model, effo
     button.current?.focus();
   };
   /** Why these are not for this chat as it is. */
-  const held = shown && shown.id !== "claude" ? only : null;
+  const held = shown ? heldFor(shown, mode) : null;
   const pick = (m: ModelOption) => {
     if (held && !held.instead) return;
     onPick(m.id, bestEffort(m, effort), held?.instead);

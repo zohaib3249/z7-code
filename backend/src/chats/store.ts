@@ -898,6 +898,17 @@ export class ChatStore {
     });
   }
 
+  /**
+   * The latest conversation this program had of its own in the chat, before this answer: it goes back to it after another
+   * program answered. Only one where all answers are of that program (a copy of the chat shares one id), that got going, and
+   * that the program did not lose.
+   */
+  sessionOfProgram(threadId: string, program: ProviderId, ordinal: number): string | null {
+    const rows = this.db.prepare("SELECT claude_session_id AS id, model, status, error_class AS error, started_at AS started FROM runs WHERE thread_id = ? AND ordinal < ? AND claude_session_id IS NOT NULL ORDER BY ordinal DESC").all(threadId, ordinal) as { id: string; model: string | null; status: RunStatus; error: RunErrorClass | null; started: string | null }[];
+    const broken = new Set(rows.filter((r) => r.error === "conversation_not_found" || providerOf(r.model ?? "") !== program).map((r) => r.id));
+    return rows.find((r) => !broken.has(r.id) && r.started !== null && (r.status === "completed" || r.status === "interrupted"))?.id ?? null;
+  }
+
   /** Which program a session belongs to: that of the last answer in it. */
   programOf(sessionId: string): ProviderId {
     const row = this.db.prepare("SELECT model FROM runs WHERE claude_session_id = ? ORDER BY ordinal DESC LIMIT 1").get(sessionId) as { model: string | null } | undefined;

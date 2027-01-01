@@ -79,7 +79,7 @@ export function PartView({ client, data, older, part, connected, draft, focus, s
           </OfChat>
         </OpenPath>
       </Scroller>
-      <Write client={client} data={data} repoId={thread.projectId} draft={draft} connected={connected} byItself={false} needsClaude="This chat does a part for another chat. Only Claude can do that." halt={running ? (
+      <Write client={client} data={data} repoId={thread.projectId} draft={draft} connected={connected} byItself={false} halt={running ? (
         <>
           <HaltError>{stop.error}</HaltError>
           <HaltButton icon="stop" label={stopping ? "Stopping…" : "Stop this agent"} title={stopping ? "Stopping…" : `Stop the work in ${part.repo}. The main agent goes on`} tone="bad" disabled={stopping || !connected} onClick={() => void stop.run(() => client.request("thread.stop", { threadId: thread.id }))} />

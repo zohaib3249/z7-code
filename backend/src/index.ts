@@ -68,7 +68,7 @@ import { asCommand, Running, START_PROGRAM } from "./later/running.ts";
 import { laterTool } from "./later/tool.ts";
 import { scriptServer } from "./plugins/scripts.ts";
 import { createToolbox } from "./providers/claude/toolbox.ts";
-import type { SessionOptions, ToolCall, ToolVerdict } from "./providers/types.ts";
+import type { SessionOptions, SessionSkills, ToolCall, ToolVerdict } from "./providers/types.ts";
 import { lookTool } from "./preview/look.ts";
 import { usePageTool } from "./preview/usePage.ts";
 import { connectionsTool, getRepoTool, offerRepoTool } from "./rules/mapTool.ts";
@@ -80,6 +80,10 @@ import { findRules } from "./settings/findRules.ts";
 import type { ToolPayload } from "./chats/types.ts";
 import { createTeam } from "./team.ts";
 import { ASK, USER_SERVER } from "./tools/askUser.ts";
+import { chatTools } from "./tools/chatTools.ts";
+import type { OwnTool } from "./tools/ownServer.ts";
+import { JIRA_SERVER, jiraToolList } from "./jira/tools.ts";
+import { NOTES_SERVER, noteTools } from "./automations/tool.ts";
 import { onlyLooks, Programs, realMac } from "./computer/programs.ts";
 import { realWindows, WindowsPrograms } from "./computer/programsWindows.ts";
 import { Use } from "./computer/use.ts";
@@ -247,19 +251,37 @@ try {
     });
     return folders().length === 0 ? [] : [problemsTool({ languages: work.languages, folders })];
   };
-  /** Other programs than Claude: tools that look, make something kept in the app, or ask the user. No helpers, nothing of the user's buttons. */
+  /**
+   * The app's own tools of a chat, the same for every program. `claude` = Claude Code runs it: only there `agents` looks at the
+   * helpers of its own Agent tool, and start_agents is only for those that start elsewhere. Another program starts all of its
+   * helpers with start_agents.
+   */
+  const ownToolsOf = (threadId: string, skills: SessionSkills | undefined, claude: boolean): readonly OwnTool[] => {
+    const plan = store.getThread(threadId)?.interactionMode === "plan";
+    const commands = skills?.agent?.uses.includes("commands") ?? true;
+    return forStarted(skills, [
+      ...work.agreed.tools(threadId), work.chatNotes.tool(threadId), remembers(threadId), ...mapOf(threadId), ...problemsOf(threadId),
+      ...(claude && skills?.agent?.helpers.length ? [helpers.tool(threadId)] : []),
+      ...((claude ? team.startsElsewhere(skills) : !skills?.started) ? [agents.tool(threadId, skills, claude)].filter((t) => t !== null) : []),
+      ...appTools(doing, threadId, skills?.alone === true),
+      ...(skills?.alone ? [] : [laterTool(laters, threadId), ...(!skills?.noRepo && commands && !plan ? programTools(running, threadId, skills?.closed?.rules ?? []) : [])]),
+      ...(skills?.mode === "auto" && auto.mayLead(threadId) ? [auto.tool(threadId), auto.stepsTool(threadId), ...(skills.alone ? [] : [directTool((sends) => auto.direct(threadId, sends))])] : []),
+      ...(skills?.mode && !skills.alone ? [switches.tool(threadId)] : []),
+      ...(!skills?.noRepo && (skills?.mode === "debug" || skills?.mode === "auto") ? [lookTool(work.previews, threadId), ...(plan ? [] : [usePageTool(work.previews, threadId)])] : []),
+      ...workflowsFor(threadId, skills?.noRepo === true || !commands),
+      ...(skills?.agent?.servers === true || commands ? [serversTool(serverAgents, threadId)] : []),
+      ...(skills?.worksIn ? [work.folders.tool(threadId)] : []),
+      ...(skills?.map ? [connectionsTool(team.repoMap, team.folderOf, { elsewhere: work.elsewhere, threadId, named: (repos) => otherCode.named(threadId, repos) }, !claude && !skills.worksIn)] : []),
+      ...(skills?.noRepo ? [offerRepoTool((repo) => work.elsewhere.find(repo))] : []),
+      ...(skills?.fetches ? [getRepoTool((repo) => work.elsewhere.find(repo), (github) => otherCode.bring(threadId, github), (repo, files) => otherCode.files(threadId, repo, () => work.elsewhere.someFiles(repo, threadId, files)), (repo) => work.elsewhere.stateOf(repo.root!, repo.github))] : []),
+    ]);
+  };
+  /** Other programs than Claude: the same tools, behind one server of the app (`providers/others/ownTools.ts`). */
   const toolsForOthers = ({ threadId, skills }: SessionOptions): Given[] => [
-    ...givenFrom(USER_SERVER, [
-      ASK,
-      work.chatNotes.tool(threadId),
-      remembers(threadId),
-      ...mapOf(threadId), ...problemsOf(threadId),
-      ...(skills?.alone || skills?.started ? [] : [laterTool(laters, threadId)]),
-      ...[skills?.started ? null : agents.tool(threadId, skills, false)].filter((t) => t !== null),
-      ...(skills?.map ? [connectionsTool(team.repoMap, team.folderOf, undefined, true)] : []),
-      ...(!skills?.noRepo && (skills?.mode === "debug" || skills?.mode === "auto") ? [lookTool(work.previews, threadId)] : []),
-    ]),
+    ...givenFrom(USER_SERVER, [ASK, ...(skills?.started ? [] : chatTools(skills?.mode ?? null, skills?.alone, (way, send) => auto.took(threadId, way, send), skills?.noRepo === true && !skills.opens)), ...ownToolsOf(threadId, skills, false)]),
     ...givenFrom(ARTIFACTS_SERVER, artifactTools({ artifacts: team.artifacts, readFile: (id, path) => repoFile(work.files, id, path) }, threadId)),
+    ...(skills?.jira ? givenFrom(JIRA_SERVER, jiraToolList(team.jira, (key) => team.tickets.look(threadId, key))) : []),
+    ...(skills?.notes ? givenFrom(NOTES_SERVER, noteTools(team, threadId)) : []),
   ];
   const contexts: ChatContexts = new ChatContexts(store, (threadId) => runs.contextOf(threadId), () => team.settings.get().shortenAt);
   const prompts = new SentPrompts(db);
@@ -270,18 +292,16 @@ try {
     const where = await work.chats.folderFor(thread, text, signal);
     for (const t of [store.getThread(thread.id), ...store.partsOf(thread.id).map((id) => store.getThread(id))]) if (t && t.projectId !== WITHOUT_REPO) team.codeMap.soon(t.worktreePath ?? store.getProject(t.projectId)?.rootPath ?? "");
     return where;
-  }, filesFor: (files) => work.attachments.forClaude(files), keepPicture: (threadId, name, bytes) => work.attachments.addSeen(name, bytes, threadId), asks: work.asks, snapshots: work.snapshots, plans: work.plans, checklist, autoNote: (run, plan) => (providerOf(run.model) === "claude" ? [auto.note(run, plan), laters.note(run), doing.note(run), helpers.earlier(run.threadId)] : (auto.stepsBack(run), [laters.note(run), helpers.earlier(run.threadId, false)])).filter(Boolean).join("\n\n") || null, catchUp: (threadId) => work.sessions.beforeMessage(threadId), flagged: { drops: () => team.settings.get().dropFlagged, cut: (sessionId, turnIds) => cutBefore(sessionId, turnIds), dropFiles: (ids, threadId) => work.attachments.drop(ids, threadId) }, isOpenElsewhere: async (threadId) => (await work.sessions.openIn(threadId)) !== null, provider: agents = new WithAgents(new ProviderRouter(new ClaudeProvider({ sent: (opts, prompt) => prompts.sent(opts, prompt), dataDir: config.dataDir, foldersOf: (threadId) => store.allFoldersOf(threadId), usage: (info, account) => (accounts.keepSoon("claude", account), stops.heard(info, account)), accounts: { of: (threadId) => accounts.of(threadId), vars: (id) => accounts.vars("claude", id), ready: (id) => accounts.ready("claude", id), began: (threadId, id) => accounts.began(threadId, "claude", id) }, reached, env: { ...process.env, CLAUDE_ENV_FILE: work.pythons.envFile() }, ...(config.claudePath === undefined ? {} : { executable: config.claudePath }), check, open: () => [team.settings.get().copiesFolder], helpersAtOnce: () => team.settings.get().helpersAtOnce, helperBack: (threadId, callId) => helpers.back(threadId, callId), helperOf: (threadId, agentId) => helpers.of(threadId, agentId), pluginHook: (opts, plugin, at, event) => team.plugins.hook(plugin, at, event, { folder: opts.cwd, closed: opts.skills?.closed }, opts.threadId), ending: (threadId, text, working) => (working ? helpers.ending(threadId, true) : [otherCode.ending(threadId, text) ?? helpers.ending(threadId) ?? checklist.ending(threadId), team.settings.get().noQuestions ? asksAtEnd(text, store.getThread(threadId)?.mode ?? null) : null, team.skillsUnread(threadId)].filter(Boolean).join("\n\n") || null), reminder: (threadId, why, helper) => {
+  }, filesFor: (files) => work.attachments.forClaude(files), keepPicture: (threadId, name, bytes) => work.attachments.addSeen(name, bytes, threadId), asks: work.asks, snapshots: work.snapshots, plans: work.plans, checklist, autoNote: (run, plan) => [auto.note(run, plan), laters.note(run), doing.note(run), helpers.earlier(run.threadId, providerOf(run.model) === "claude")].filter(Boolean).join("\n\n") || null, catchUp: (threadId) => work.sessions.beforeMessage(threadId), flagged: { drops: () => team.settings.get().dropFlagged, cut: (sessionId, turnIds) => cutBefore(sessionId, turnIds), dropFiles: (ids, threadId) => work.attachments.drop(ids, threadId) }, isOpenElsewhere: async (threadId) => (await work.sessions.openIn(threadId)) !== null, provider: agents = new WithAgents(new ProviderRouter(new ClaudeProvider({ sent: (opts, prompt) => prompts.sent(opts, prompt), dataDir: config.dataDir, foldersOf: (threadId) => store.allFoldersOf(threadId), usage: (info, account) => (accounts.keepSoon("claude", account), stops.heard(info, account)), accounts: { of: (threadId) => accounts.of(threadId), vars: (id) => accounts.vars("claude", id), ready: (id) => accounts.ready("claude", id), began: (threadId, id) => accounts.began(threadId, "claude", id) }, reached, env: { ...process.env, CLAUDE_ENV_FILE: work.pythons.envFile() }, ...(config.claudePath === undefined ? {} : { executable: config.claudePath }), check, open: () => [team.settings.get().copiesFolder], helpersAtOnce: () => team.settings.get().helpersAtOnce, helperBack: (threadId, callId) => helpers.back(threadId, callId), helperOf: (threadId, agentId) => helpers.of(threadId, agentId), pluginHook: (opts, plugin, at, event) => team.plugins.hook(plugin, at, event, { folder: opts.cwd, closed: opts.skills?.closed }, opts.threadId), ending: (threadId, text, working) => (working ? helpers.ending(threadId, true) : [otherCode.ending(threadId, text) ?? helpers.ending(threadId) ?? checklist.ending(threadId), team.settings.get().noQuestions ? asksAtEnd(text, store.getThread(threadId)?.mode ?? null) : null, team.skillsUnread(threadId)].filter(Boolean).join("\n\n") || null), reminder: (threadId, why, helper) => {
     if (why === "shortened") team.shortened(threadId);
     return [why === "helper" ? otherCode.told(threadId, helper) : null, work.chatNotes.reminder(threadId, why), why === "helper" ? team.memory.forHelper(threadId) : [team.memory.shortened(threadId), REVISIT].filter(Boolean).join("\n\n"), why === "shortened" ? checklist.shortened(threadId) : null, why === "shortened" ? helpers.shortened(threadId) : null].filter(Boolean).join("\n\n") || null;
-  }, tools: createToolbox(team.tools, team, team, { artifacts: team.artifacts, readFile: (threadId, path) => repoFile(work.files, threadId, path) }, (threadId, skills) => forStarted(skills, [...work.agreed.tools(threadId), work.chatNotes.tool(threadId), remembers(threadId), ...mapOf(threadId), ...problemsOf(threadId), ...(skills?.agent?.helpers.length ? [helpers.tool(threadId)] : []), ...(team.startsElsewhere(skills) ? [agents.tool(threadId, skills, true)].filter((t) => t !== null) : []), ...appTools(doing, threadId, skills?.alone === true), ...(skills?.alone ? [] : [laterTool(laters, threadId), ...(!skills?.noRepo && (skills?.agent?.uses.includes("commands") ?? true) && store.getThread(threadId)?.interactionMode !== "plan" ? programTools(running, threadId, skills?.closed?.rules ?? []) : [])]), ...(skills?.mode === "auto" && auto.mayLead(threadId) ? [auto.tool(threadId), auto.stepsTool(threadId), ...(skills.alone ? [] : [directTool((sends) => auto.direct(threadId, sends))])] : []), ...(skills?.mode && !skills.alone ? [switches.tool(threadId)] : []), ...(!skills?.noRepo && (skills?.mode === "debug" || skills?.mode === "auto") ? [lookTool(work.previews, threadId), ...(store.getThread(threadId)?.interactionMode === "plan" ? [] : [usePageTool(work.previews, threadId)])] : []), ...workflowsFor(threadId, skills?.noRepo === true || !(skills?.agent?.uses.includes("commands") ?? true)), ...(skills?.agent?.servers === true || (skills?.agent?.uses.includes("commands") ?? true) ? [serversTool(serverAgents, threadId)] : []), ...(skills?.worksIn ? [work.folders.tool(threadId)] : []), ...(skills?.map ? [connectionsTool(team.repoMap, team.folderOf, { elsewhere: work.elsewhere, threadId, named: (repos) => otherCode.named(threadId, repos) })] : []), ...(skills?.noRepo ? [offerRepoTool((repo) => work.elsewhere.find(repo))] : []), ...(skills?.fetches ? [getRepoTool((repo) => work.elsewhere.find(repo), (github) => otherCode.bring(threadId, github), (repo, files) => otherCode.files(threadId, repo, () => work.elsewhere.someFiles(repo, threadId, files)), (repo) => work.elsewhere.stateOf(repo.root!, repo.github))] : [])]), (threadId, way, send) => auto.took(threadId, way, send), (threadId) => (callId, question, waits) => helpers.ask(threadId, callId, question, waits), { of: (opts, plugin) => scriptServer(team.plugins, plugin, { folder: opts.cwd, closed: opts.skills?.closed }, opts.threadId), stop: (threadId) => team.plugins.stop(threadId) }) }), others), { check, skillsOf: (threadId, name, model) => team.skillsOfHelper(store.getThread(threadId)!, name, model), models: work.agentPrograms, earlier: (threadId, agentId) => helpers.conversation(threadId, agentId), back: (threadId, callId) => helpers.back(threadId, callId) }) });
+  }, tools: createToolbox(team.tools, team, team, { artifacts: team.artifacts, readFile: (threadId, path) => repoFile(work.files, threadId, path) }, (threadId, skills) => ownToolsOf(threadId, skills, true), (threadId, way, send) => auto.took(threadId, way, send), (threadId) => (callId, question, waits) => helpers.ask(threadId, callId, question, waits), { of: (opts, plugin) => scriptServer(team.plugins, plugin, { folder: opts.cwd, closed: opts.skills?.closed }, opts.threadId), stop: (threadId) => team.plugins.stop(threadId) }) }), others), { check, skillsOf: (threadId, name, model) => team.skillsOfHelper(store.getThread(threadId)!, name, model), models: work.agentPrograms, earlier: (threadId, agentId) => helpers.conversation(threadId, agentId), back: (threadId, callId) => helpers.back(threadId, callId) }) });
   work.connect(runs);
   bus.on("event", (e) => {
     if (e.type !== "item.upserted" || (e.payload.status !== "completed" && e.payload.status !== "failed")) return;
     const command = (e.payload.payload as Partial<ToolPayload> | null)?.input?.command;
     if (typeof command === "string" && /\bworktree\s+(add|remove|move|prune)\b/.test(command)) void work.folders.followWorktrees(e.threadId, e.payload.createdAt).catch((err: unknown) => console.error("a worktree an agent made could not be put on the list", err));
   });
-  work.chats.goesOn = (threadId) => auto.isOn(threadId);
-  work.chats.leaveSteps = (threadId, why) => auto.takeOver(threadId, why);
   work.copies.goesOn = (threadId) => auto.isOn(threadId) || automations.store.isAtWork(threadId) || running.isBusy(threadId) || laters.list(threadId).length > 0;
   team.guard.asksFirst = (threadId, call) => work.folders.asksFirst(threadId, call) ?? serverAgents.asksFirst(threadId, call) ?? helpers.asksFirst(threadId, call);
   const automations = createAutomations({ db, chats: store, bus, team, work, runs, stopped: () => stops.hold() !== null, offline: { is: offline, failed: () => computer.network.failed(false) }, held: (repo, branch) => auto.holds(repo, branch) });

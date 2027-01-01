@@ -13,7 +13,7 @@ import type { Door, Way } from "../../tools/door.ts";
 import { OwnToolError, type Said } from "../../tools/ownServer.ts";
 import type { AgentProcess } from "../claude/spawn.ts";
 import type { ProviderEvent, ProviderSession, SessionOptions, ToolCheck, ToolPicture, TurnFailure, TurnInput } from "../types.ts";
-import { type Given, OWN_SERVER, shortName, toolsFor, toolsText } from "./ownTools.ts";
+import { type Given, inItsWords, OWN_SERVER, shortName, toolsFor, toolsText } from "./ownTools.ts";
 import { type Step, Unclear } from "./steps.ts";
 
 /** How often it is told why something was refused and goes on, in one answer. */
@@ -146,6 +146,10 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
   private get instructions(): string {
     return [this.deps.instructions, this.toolsSaid].filter(Boolean).join("\n\n");
   }
+  /** What the app writes names its tools as Claude sees them; here they have the program's own names. */
+  private inWords(text: string): string {
+    return this.toolsSaid === "" ? text : inItsWords(text, this.deps.tools!.shows);
+  }
 
   /**
    * It calls a tool of the app. What the program asked before doesn't count: whoever has the address could call, also a
@@ -223,7 +227,7 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
       if (text === null || turn.stopping) return this.finish(turn, { status: turn.stopping ? "interrupted" : "completed" });
       await this.sayTools();
       if (turn.stopping) return this.finish(turn, { status: "interrupted" });
-      let how = await this.prompt(text(), images);
+      let how = await this.prompt(this.inWords(text()), images);
       // Some end their answer at the first no. They get the reason, and go on.
       while (how === "cancelled" && !turn.stopping && turn.reasons.length > 0 && turn.again < MOST_AGAIN && this.turn === turn) {
         turn.again += 1;
@@ -351,7 +355,7 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
   private outside({ tool, input, cwd }: Step): string | null {
     if (this.opts.skills?.free === "all" && this.opts.interactionMode !== "plan") return null;
     const { reach } = this.deps;
-    const where = "In this chat you only work in the chat's own folder and in $TMPDIR.";
+    const where = `In this chat you only work in the chat's own folder${(this.opts.skills?.workFolders?.length ?? 0) > 0 ? ", the other folders on its list" : ""} and in $TMPDIR.`;
     if (!fenceReads(reach, cwd)) return `Blocked: ${cwd} is outside of this chat's folder. ${where}`;
     if (tool === "Bash" ? typeof input.command !== "string" : false) return "Blocked: there is no command in it.";
     const line = typeof input.command === "string" ? readCommandLine(input.command) : null;

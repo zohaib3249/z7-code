@@ -160,3 +160,17 @@ test("every text names the tools as the program does, but what is in an artifact
   assert.doesNotMatch(toolsText(given, shows), /mcp__|Claude/);
   assert.equal(inItsWords("Use mcp__user__chat_notes.", shows), "Use z7_chat_notes.");
 });
+
+test("the tools every chat has are told too: the way, the plan, the steps, the app's buttons, Jira and notes, each once", () => {
+  const shows = (tool: string) => `z7_${tool}`;
+  const named = (name: string): OwnTool => ({ name, about: name, takes: {}, run: async () => "" });
+  const given = [...givenFrom("user", ["way", "plan", "agree", "leave_out", "set_steps", "report", "do_directly", "suggest_switch", "app_look", "app_do", "start_program", "program", "use_page", "workflows", "servers", "add_folder", "get_repo"].map(named)), ...givenFrom("jira", [named("ticket"), named("my_tickets")]), ...givenFrom("Notes", [named("add")])];
+  const text = toolsText(given, shows);
+  for (const name of ["way", "plan", "agree", "set_steps", "do_directly", "suggest_switch", "start_program", "use_page", "workflows", "servers", "add_folder", "get_repo", "jira_ticket", "note_add"]) assert.match(text, new RegExp(`^- z7_${name}[: ]`, "m"), name);
+  assert.equal(text.match(/z7_app_look/g)?.length, 1, "said once, with app_do");
+  assert.match(text, /^- z7_app_look and z7_app_do:/m);
+  assert.doesNotMatch(text, /mcp__|Claude|ToolSearch/);
+  assert.deepEqual(toolsFor(given, shows, async () => "").filter((t) => /jira|note/.test(t.name)).map((t) => t.name), ["jira_ticket", "jira_my_tickets", "note_add"]);
+  // What the app writes in front of a message, like the steps, names them as the program does.
+  assert.equal(inItsWords("When the step is over, report it with mcp__user__report.", shows), "When the step is over, report it with z7_report.");
+});

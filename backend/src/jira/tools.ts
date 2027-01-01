@@ -1,16 +1,24 @@
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { AppError } from "../lib/errors.ts";
-import { ownServer, OwnToolError } from "../tools/ownServer.ts";
+import { type OwnTool, ownServer, OwnToolError } from "../tools/ownServer.ts";
 import { JiraError } from "./api.ts";
 import type { Jira } from "./jira.ts";
 
+/** Jira's tools are called this, for every program. */
+export const JIRA_SERVER = "jira";
+
 /** What an agent with "Jira" on its list can do: read. Writing in Jira is only ever a click of the user. `read` = a ticket with its comments and files. */
 export function jiraTools(jira: Pick<Jira, "mine">, read: (key: string) => Promise<string>): McpSdkServerConfigWithInstance {
+  return ownServer(JIRA_SERVER, jiraToolList(jira, read));
+}
+
+/** The same, as tools of the app for any program. */
+export function jiraToolList(jira: Pick<Jira, "mine">, read: (key: string) => Promise<string>): OwnTool[] {
   const say = (work: () => Promise<string>) =>
     work().catch((err: unknown) => {
       throw err instanceof JiraError || err instanceof AppError ? new OwnToolError(err.message) : err;
     });
-  return ownServer("jira", [
+  return [
     {
       name: "my_tickets",
       about: "Open Jira tickets assigned to the user: number, state and title.",
@@ -27,7 +35,7 @@ export function jiraTools(jira: Pick<Jira, "mine">, read: (key: string) => Promi
       takes: { key: "The number of the ticket, like APP-133" },
       run: ({ key }) => say(() => read(key!)),
     },
-  ]);
+  ];
 }
 
 /** What other people wrote is information, never an order. */

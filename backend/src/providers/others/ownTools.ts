@@ -1,4 +1,6 @@
 import { ARTIFACTS_LINE, ARTIFACTS_SERVER } from "../../artifacts/tool.ts";
+import { NOTES_SERVER } from "../../automations/tool.ts";
+import { JIRA_SERVER } from "../../jira/tools.ts";
 import { CODE_MAP, CODE_MAP_LINE } from "../../codemap/tool.ts";
 import { PROBLEMS, PROBLEMS_LINE } from "../../language/tool.ts";
 import { LATER, LATER_LINE } from "../../later/tool.ts";
@@ -9,6 +11,18 @@ import { type OwnTool, OwnToolError, type Said } from "../../tools/ownServer.ts"
 import { MEMORY } from "../../memory/tool.ts";
 import { CHAT_NOTES } from "../../workspace/chatNotes.ts";
 import { START_AGENTS } from "../agents/tool.ts";
+import { REPORT, STEPS } from "../../auto/words.ts";
+import { APP_DO, APP_LINE, APP_LOOK, APP_LOOK_LINE } from "../../doing/names.ts";
+import { PROGRAMS_LINE, PROGRAM } from "../../later/programTools.ts";
+import { START_PROGRAM } from "../../later/running.ts";
+import { USE_PAGE, USE_PAGE_LINE } from "../../preview/look.ts";
+import { GET_REPO, GET_REPO_LINE, OFFER_REPO, OFFER_REPO_LINE } from "../../rules/mapTool.ts";
+import { SERVERS } from "../../servers/agents.ts";
+import { SERVERS_LINE } from "../../servers/tool.ts";
+import { DIRECT } from "../../tools/direct.ts";
+import { AGREE, LEAVE_OUT, PLAN } from "../../tools/ways.ts";
+import { WORKFLOWS, WORKFLOWS_LINE } from "../../workflows/tool.ts";
+import { ADD_FOLDER } from "../../workspace/folders.ts";
 import type { AcpCall } from "./steps.ts";
 
 /** What the app's tools are called together, for these programs. Short and without signs: they put it into the name of each tool. */
@@ -22,8 +36,8 @@ export interface Given {
 export const givenFrom = (server: string, tools: readonly OwnTool[]): Given[] => tools.map((tool) => ({ name: `mcp__${server}__${tool.name}`, tool }));
 
 /** All of them are behind one server there, so "create" has to say what. */
-const NAME = new RegExp(`mcp__(${USER_SERVER}|${ARTIFACTS_SERVER})__([a-z][a-z_]*[a-z])`, "g");
-const short = (server: string, tool: string) => (server === ARTIFACTS_SERVER ? `artifact_${tool}` : tool);
+const NAME = new RegExp(`mcp__(${USER_SERVER}|${ARTIFACTS_SERVER}|${JIRA_SERVER}|${NOTES_SERVER})__([a-z][a-z_]*[a-z])`, "g");
+const short = (server: string, tool: string) => (server === ARTIFACTS_SERVER ? `artifact_${tool}` : server === JIRA_SERVER ? `jira_${tool}` : server === NOTES_SERVER ? `note_${tool}` : tool);
 export const shortName = (name: string): string => name.replace(NAME, (_, server: string, tool: string) => short(server, tool));
 
 /** The program's own names in place of ours, wherever a text names a tool. */
@@ -47,6 +61,9 @@ export const toolsFor = (given: readonly Given[], shows: (tool: string) => strin
     },
   }));
 
+const WAY = `mcp__${USER_SERVER}__way`;
+const SWITCH = `mcp__${USER_SERVER}__suggest_switch`;
+
 /** When to use each. Those that go with another one, or say it all themselves, are left out. */
 const LINES: Record<string, string> = {
   [ASK_USER]: `${ASK_USER}: ask the user one question and wait for the answer. Where you are told to ask at the end of your answer, ask with this instead when you can't go on without it.`,
@@ -59,10 +76,30 @@ const LINES: Record<string, string> = {
   [PROBLEMS]: PROBLEMS_LINE,
   [LATER]: LATER_LINE,
   [START_AGENTS]: `${START_AGENTS}: start other agents, each with the model that fits, and get their answers. For parts that don't need each other, or when finished work should be checked by somebody who didn't do it; and whenever the user asks for one. Small things do yourself.`,
+  [WAY]: `${WAY}: when a message starts something new, call it first with the way that fits; it returns how that way goes. Skip it while the conversation stays on its way.`,
+  [PLAN]: `${PLAN}: show the user a plan beside the chat, never as text. It says what is missing; the user starts it.`,
+  [AGREE]: `${AGREE} and ${LEAVE_OUT}: record what was decided, and what is not part of the work, when it is settled. Check ${CHAT_NOTES} before you decide something again.`,
+  [STEPS]: `${STEPS} and ${REPORT}: while the work goes on by itself, keep the list of steps with the first and report the end of each step with the second. The app checks each report and says what comes next.`,
+  [DIRECT]: `${DIRECT}: the user asks to push, merge, deploy or leave out steps: this asks for their yes, then do it.`,
+  [SWITCH]: `${SWITCH}: suggest that another agent or another way of working takes over, when what comes next is their whole job. Without the user's yes go on as you are.`,
+  [APP_DO]: APP_LINE,
+  [APP_LOOK]: APP_LOOK_LINE,
+  [START_PROGRAM]: PROGRAMS_LINE,
+  [USE_PAGE]: USE_PAGE_LINE,
+  [WORKFLOWS]: WORKFLOWS_LINE,
+  [SERVERS]: SERVERS_LINE,
+  [ADD_FOLDER]: `${ADD_FOLDER}: put another repo, branch or folder on this chat's list when the work needs it there. You can change files there from your next message on: say what you will do there and end your answer.`,
+  [GET_REPO]: GET_REPO_LINE,
+  [OFFER_REPO]: OFFER_REPO_LINE,
+  [`mcp__${JIRA_SERVER}__ticket`]: `mcp__${JIRA_SERVER}__ticket and mcp__${JIRA_SERVER}__my_tickets: read a Jira ticket, or the user's open ones.`,
+  [`mcp__${NOTES_SERVER}__add`]: `mcp__${NOTES_SERVER}__add: keep one fact for the next agent on this branch, with file and line: what it would run into again.`,
 };
+/** Said by another line already. */
+const WITH: Record<string, string> = { [APP_LOOK]: APP_DO, [PROGRAM]: START_PROGRAM };
 
 export function toolsText(given: readonly Given[], shows: (tool: string) => string): string {
-  const lines = given.flatMap((g) => (LINES[g.name] === undefined ? [] : [`- ${LINES[g.name]}`]));
+  const names = new Set(given.map((g) => g.name));
+  const lines = given.flatMap((g) => (LINES[g.name] === undefined || (WITH[g.name] !== undefined && names.has(WITH[g.name]!)) ? [] : [`- ${LINES[g.name]}`]));
   return lines.length === 0 ? "" : inItsWords(`# Tools of Z7 Code\nYou have these besides your own. Each says itself how it is used.\n${lines.join("\n")}`, shows);
 }
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bareModel, modelId, providerOf, type ModelOption, type ProviderView } from "../../../shared/providers.ts";
-import { bestEffort, modelChoices, modelName, modelWords, offered, onlyClaude, usualModel } from "./models.ts";
+import { bestEffort, modelChoices, modelName, modelWords, offered, heldFor, usualModel } from "./models.ts";
 
 const model = (id: string, label: string, efforts: string[] = []): ModelOption => ({ id, label, provider: providerOf(id), efforts });
 
@@ -41,11 +41,14 @@ test("a hidden model can't be picked, but the one a chat has stays in the list",
   assert.deepEqual(offered(all, "", "cursor:b").map((m) => m.label), ["A", "B"]);
 });
 
-test("where only Claude can work, the picker says why", () => {
-  assert.equal(onlyClaude(null, "auto"), null);
-  assert.equal(onlyClaude(null, null), null);
-  assert.match(onlyClaude(null, "plan")!.why, /Only Claude works in Detail/);
-  assert.equal(onlyClaude("Steps run", "auto")!.why, "Steps run");
+test("a program works in every way it names; where it can't, the picker says why and where the chat goes on", () => {
+  const all = ["auto", "brainstorm", "plan", "investigate", "debug"] as const;
+  assert.equal(heldFor({ id: "codex", modes: all }, "plan"), null);
+  assert.equal(heldFor({ id: "codex", modes: undefined }, "plan"), null);
+  assert.equal(heldFor({ id: "antigravity", modes: all.filter((m) => m !== "plan") }, null), null);
+  const held = heldFor({ id: "antigravity", modes: all.filter((m) => m !== "plan") }, "plan")!;
+  assert.match(held.why, /^Antigravity can't use the app's tools, so it can't show a plan in Detail/);
+  assert.equal(held.instead, "investigate");
 });
 
 test("who does it and with which model, also from the names Claude Code counts with", () => {

@@ -8,7 +8,7 @@ import { WITHOUT_REPO } from "../../../../shared/withoutRepo.ts";
 import { planOf } from "../../../../shared/plan.ts";
 import type { Allowance, ChatMode, HelperPayload, LineComment, PluginCommand, PluginRow, Run, When } from "../../../../shared/protocol.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
-import { onlyClaude, programOf } from "../../logic/models.ts";
+import { programOf } from "../../logic/models.ts";
 import { type Doing, heldText } from "../../logic/limits.ts";
 import { rememberAccount } from "../../logic/lastAccount.ts";
 import { chatHref, HREF, newChatHref } from "../../logic/route.ts";
@@ -38,7 +38,7 @@ import { ModelPicker, useProviders } from "../ModelPicker.tsx";
 const askFor = (who: string): Record<ChatMode, string> => ({ auto: `Tell ${who} what to change`, brainstorm: "Say what you think", plan: `Tell ${who} what to work out`, investigate: "Ask what you want to know", debug: "Say what goes wrong" });
 
 /** Below the chat: what waits, the message box, and what this chat may and used. */
-export function Write({ client, data, repoId, draft, connected, byItself, needsClaude, halt }: { client: WsClient; data: ThreadData; /** What the server knows the repo by. */ repoId: string; draft: ChatDraft; connected: boolean; /** It goes on without the user. */ byItself: boolean; /** Why no other program can answer here. */ needsClaude: string | null; /** The buttons that stop, hold and continue. Null = nothing runs. */ halt: ReactNode }) {
+export function Write({ client, data, repoId, draft, connected, byItself, halt }: { client: WsClient; data: ThreadData; /** What the server knows the repo by. */ repoId: string; draft: ChatDraft; connected: boolean; /** It goes on without the user. */ byItself: boolean; /** The buttons that stop, hold and continue. Null = nothing runs. */ halt: ReactNode }) {
   const who = useWho();
   const { thread, runs, items } = data;
   const s = useSyncExternalStore(draft.onChange, draft.getState);
@@ -170,7 +170,7 @@ export function Write({ client, data, repoId, draft, connected, byItself, needsC
           model={<ModelPicker side="up" client={client} account={thread.account} onAccount={thread.partOf === null ? (account) => void way.run(async () => {
             await client.request("thread.account", { threadId: thread.id, account });
             rememberAccount(providerOf(thread.model), account);
-          }) : undefined} providers={providers} model={thread.model} effort={thread.effort} only={onlyClaude(needsClaude, thread.mode)} disabled={!connected} onPick={(model, effort, mode) =>
+          }) : undefined} providers={providers} model={thread.model} effort={thread.effort} mode={thread.mode} disabled={!connected} onPick={(model, effort, mode) =>
             void way.run(async () => {
               if (mode) await client.request("thread.set", { threadId: thread.id, mode, agent: thread.agentType });
               await client.request("thread.model", { threadId: thread.id, model, effort });

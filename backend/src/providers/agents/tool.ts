@@ -73,6 +73,8 @@ export function startAgentsTool({ claude, helpers, models, start }: { claude: bo
   const own = (h: Pick<SessionHelper, "model">) => (h.model === null || (claude && providerOf(h.model) === "claude") ? "" : ` (works with ${h.model})`);
   return {
     name: "start_agents",
+    // Claude Code keeps tools out of view until they are looked up; this one must be seen, or it is never used when the user asks for a helper of another program.
+    always: true,
     about: [
       claude ? "Start agents that work with a model of another program than Claude, all at the same time, and get their answers. You wait until all are done. For Claude's own models use the Agent tool: then you are free meanwhile." : "Start other agents that work for you, all at the same time, and get their answers. You wait until all are done. Each can have another model, also one of another program.",
       "They know only what you write: the goal, what was found, what the user decided, what must stay as it is, and what you want back. Give each its own part and its own files. One that changes files and one that tests or reviews them don't go into the same call.",

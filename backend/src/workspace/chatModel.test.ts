@@ -53,7 +53,7 @@ test("a new chat gets what was picked, else the agent's own, else the repo's, el
   assert.deepEqual(s.now((await s.start({ projectId: s.web, model: "haiku", effort: "low" })).threadId), ["haiku", "low"], "the pick counts more");
 });
 
-test("an agent with a model of another program: only where that works, and never in a conversation Claude has", async (t) => {
+test("an agent with a model of another program: in every way of working, also when a chat starts by itself, but never in a conversation Claude has", async (t) => {
   const s = setup(t);
   const { threadId } = await s.start({ projectId: s.web });
   const { offered } = (s.work.chats as unknown as { deps: { offered: { check(model: string, effort: string | null): Promise<void> } } }).deps;
@@ -62,8 +62,8 @@ test("an agent with a model of another program: only where that works, and never
   t.mock.method(offered, "check", async (model: string, effort: string | null) => (on && model === "codex:big" ? undefined : real(model, effort)));
   t.mock.method(s.team.agents, "snapshot", (() => ({ name: "reviewer", title: "Reviewer", model: "codex:big", helpers: [], uses: [], context: [] })) as never);
   assert.equal(s.now((await s.start({ projectId: s.web })).threadId)[0], "codex:big");
-  assert.equal(s.now((await s.start({ projectId: s.web, mode: "plan" })).threadId)[0], "opus");
-  assert.equal(s.now((await s.work.chats.start({ commandId: randomUUID(), projectId: s.web, mode: "auto", agent: null, from: { new: null }, text: "One", attachments: [], source: "schedule" })).threadId)[0], "opus");
+  assert.equal(s.now((await s.start({ projectId: s.web, mode: "plan" })).threadId)[0], "codex:big");
+  assert.equal(s.now((await s.work.chats.start({ commandId: randomUUID(), projectId: s.web, mode: "auto", agent: null, from: { new: null }, text: "One", attachments: [], source: "schedule" })).threadId)[0], "codex:big");
   on = false;
   assert.equal(s.now((await s.start({ projectId: s.web })).threadId)[0], "opus", "it was switched off");
   s.work.chats.set(threadId, "auto", "reviewer");

@@ -7,7 +7,8 @@ import type { SetupView } from "../../../shared/work.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import type { SettingsStore } from "../settings/store.ts";
-import { SOLO_MODES } from "../skills/solo.ts";
+import { soloModes } from "../skills/solo.ts";
+import { takesTools } from "./others/programs.ts";
 import type { Accounts } from "../accounts/accounts.ts";
 import { CLAUDE_MODELS } from "./claude/models.ts";
 import type { Terminals } from "../workspace/terminals.ts";
@@ -88,7 +89,7 @@ export class AgentPrograms {
       models: [...found.models, ...(found.state === "ready" ? own(id, ownModels, found.models) : [])].map(sized).map((m) => (hiddenModels.includes(m.id) ? { ...m, hidden: true } : m)),
       setUp: this.steps(id, found),
     });
-    return [view("claude", claude, { on: true }), ...ids.map((id) => view(id, this.look(id).found ?? LOOKING, { on: on.includes(id), modes: SOLO_MODES }))];
+    return [view("claude", claude, { on: true }), ...ids.map((id) => view(id, this.look(id).found ?? LOOKING, { on: on.includes(id), modes: soloModes(takesTools(id)) }))];
   }
 
   /** What chats and agents can use right now, as far as it is known. Those that are on are looked at, for the next time. */

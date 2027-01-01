@@ -3,7 +3,8 @@ import { type TestContext, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import type { ModelOption } from "../../../../shared/providers.ts";
+import { type ModelOption, providerOf } from "../../../../shared/providers.ts";
+import { FakeProvider } from "../../test/fakeProvider.ts";
 import { AppError } from "../../lib/errors.ts";
 import { until } from "../../test/fakeClaude.ts";
 import { fakePrograms } from "../../test/fakePrograms.ts";
@@ -22,7 +23,7 @@ type Done = Extract<ProviderEvent, { type: "turn.done" }>;
 type Card = Extract<ProviderEvent, { type: "approval.requested" }>;
 type Started = Extract<ProviderEvent, { type: "tool.started" }>;
 
-function setup(t: TestContext, verdict: (call: ToolCall) => ToolVerdict = () => ({ decision: "allow" })) {
+function setup(t: TestContext, verdict: (call: ToolCall) => ToolVerdict = () => ({ decision: "allow" }), claude = new FakeProvider()) {
   const seen: ToolCall[] = [];
   const opened: SessionOptions[] = [];
   const before = new Map<string, Earlier>();
@@ -33,7 +34,9 @@ function setup(t: TestContext, verdict: (call: ToolCall) => ToolVerdict = () => 
   };
   let agents: WithAgents;
   const s = fakePrograms(t, { check, tools: ({ threadId, skills }) => givenFrom("user", [skills?.started ? null : agents.tool(threadId, skills, false)].filter((x) => x !== null)) });
-  const inner = { id: "claude" as const, sessionKey: (o: SessionOptions) => s.others.sessionKey(o), openSession: (o: SessionOptions, signal?: AbortSignal) => (opened.push(o), s.others.openSession(o, signal)) };
+  // Claude's models go to a stand-in for Claude Code, the others to their programs.
+  const of = (o: SessionOptions) => (providerOf(o.model.model) === "claude" ? claude : s.others);
+  const inner = { id: "claude" as const, sessionKey: (o: SessionOptions) => of(o).sessionKey(o), openSession: (o: SessionOptions, signal?: AbortSignal) => (opened.push(o), of(o).openSession(o, signal)) };
   agents = new WithAgents(inner, {
     check,
     skillsOf: (_, name) => ({ main: MAIN, helper: MAIN.helpers.find((h) => h.name === name)!, skills: { ...SKILLS, agent: { ...MAIN, name, helpers: [] }, instructions: `You are the ${name}.` } }),
@@ -70,7 +73,7 @@ function setup(t: TestContext, verdict: (call: ToolCall) => ToolVerdict = () => 
       done: (id: string) => mine.find((e) => e.type === "tool.done" && e.toolUseId === id) as Extract<ProviderEvent, { type: "tool.done" }> | undefined,
     };
   };
-  return { ...s, seen, opened, before, open, say };
+  return { ...s, seen, opened, before, open, say, agents: () => agents, claude };
 }
 const one = (script: unknown[], more: Record<string, unknown> = {}) => ({ agent: "coder", description: "Refund check: reads it", prompt: JSON.stringify(script), ...more });
 const start = (...agents: unknown[]) => ["tool", ["start_agents", { agents }]];
@@ -230,4 +233,35 @@ test("a model is found by its id or by a name only one has", () => {
   assert.equal(modelMeant("big", MODELS), null, "two have it");
   const many = Array.from({ length: 20 }, (_, i) => model(`codex:m${i}`, "codex", `M${i}`));
   assert.match(modelsText(many), /and 8 more of Codex/);
+});
+
+test("another program leads and starts a helper with a Claude model: Claude Code works for it, and its answer comes back", async (t) => {
+  const s = setup(t);
+  const chat = await s.open("codex");
+  const listed = s.agents().tool(chat.session.threadId, SKILLS, false)!;
+  assert.match(listed.about, /- sonnet: Claude, Sonnet/, "Claude's models are offered to another program");
+  const said = s.say(chat, [start(one([], { model: "sonnet", prompt: "Check the refund" }))]);
+  const helper = await s.claude.answering("Check the refund");
+  assert.equal(helper.opts.model.model, "sonnet");
+  assert.match(helper.opts.skills!.instructions, /You are the coder/);
+  helper.complete("Refund is fine");
+  const r = await said;
+  assert.deepEqual([r.end.status, r.agents.map((a) => a.input.model)], ["completed", ["sonnet"]]);
+  assert.match(r.text, /Refund is fine/);
+});
+
+test("Claude leads and starts a helper with a Codex model: the tool is always in view, offers the others, and the answer comes back", async (t) => {
+  const s = setup(t);
+  const threadId = randomUUID();
+  const main = await s.agents().openSession({ threadId, nativeSessionId: randomUUID(), resume: false, cwd: s.work, title: "A chat", model: { model: "sonnet", effort: null }, mode: "auto-accept-edits", interactionMode: "default", repoSettings: false, skills: SKILLS });
+  t.after(() => main.close());
+  const tool = s.agents().tool(threadId, SKILLS, true)!;
+  assert.equal(tool.always, true, "Claude sees it without looking it up first");
+  assert.match(tool.about, /- codex:big: Codex, Big/);
+  assert.doesNotMatch(tool.about, /- sonnet:/, "its own models go through the Agent tool");
+  main.send({ turnId: randomUUID(), text: "Let Codex check it" });
+  await s.claude.answering("Let Codex check it");
+  const answer = await tool.run({ agents: [one([["say", "Codex says fine"]], { model: "codex:big" })] } as never, "call-1", undefined);
+  assert.match(typeof answer === "string" ? answer : answer.text, /Codex says fine/);
+  assert.equal(s.opened.at(-1)!.model.model, "codex:big");
 });

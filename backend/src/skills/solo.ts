@@ -59,8 +59,10 @@ const WAYS: Partial<Record<ChatMode, string>> = {
   brainstorm: "Work out with the user what should be built and why, without planning or building it. Every answer is a short chat message of at most 150 words, without headings, tables or lists of files, with your opinion if they asked for it and at most one question.",
   investigate: "Find something out and change nothing. The answer comes first, then the evidence with file and line, then how sure you are and what you could not check, in at most 150 words. Propose no fix unless the user asks.",
   debug: "Find the first place where it goes wrong and prove it before you change anything in the repo. Then make the smallest fix, with a test that fails without it. The answer names the cause first, in at most 150 words.",
+  plan: "Work out one change in full, so that the user can correct it before anything changes and somebody who was not here could build it without asking. Get the facts from the code, with file and line. Ask only what only the user knows and would change the plan. Then show it with the plan tool of Z7 Code, never as text, and say in one or two sentences what it changes. Change nothing; the user starts it.",
 };
-/** Detail shows its plan with a tool of the app, and Auto carries it out with helpers. */
-export const SOLO_MODES = Object.keys(WAYS) as ChatMode[];
+/** Every way of working. Detail shows its plan with a tool of the app: a program that takes none can't work there. */
+export const SOLO_MODES = Object.keys(MODE_NAMES) as ChatMode[];
+export const soloModes = (takesTools: boolean): ChatMode[] => SOLO_MODES.filter((m) => takesTools || m !== "plan");
 
 export const soloMode = (mode: ChatMode | null): string => (mode === null || WAYS[mode] === undefined ? "" : `# Mode: ${MODE_NAMES[mode]}\n${WAYS[mode]}`);

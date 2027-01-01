@@ -237,3 +237,6 @@ export const OTHER_PROGRAMS: readonly OtherProgram[] = [
     givesUp: apiGivesUp,
   },
 ];
+
+/** It takes the app's own tools. Claude always does; of the others those that say how they name them. */
+export const takesTools = (id: ProviderId): boolean => id === "claude" || OTHER_PROGRAMS.some((p) => p.id === id && p.shows !== undefined);

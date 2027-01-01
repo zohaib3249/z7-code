@@ -101,7 +101,7 @@ export class OtherPrograms implements Provider {
       signal?.throwIfAborted();
       const agent = opts.skills?.agent ?? null;
       const mayChange = opts.interactionMode !== "plan" && (agent === null || agent.uses.includes("change"));
-      const reach = reachOf(opts.cwd, { mayChange, tmp, reads: opts.skills?.readFolders ?? [], scripts: opts.skills?.scripts });
+      const reach = reachOf(opts.cwd, { mayChange, tmp, reads: opts.skills?.readFolders ?? [], scripts: opts.skills?.scripts, also: opts.skills?.workFolders });
       if (program.id === "api" && this.deps.api) place.api = await this.deps.api.access(bareModel(opts.model.model));
       proc = this.start(program, place, tmp, opts.cwd, reach, opts);
       const deps: GateDeps = {
@@ -109,7 +109,7 @@ export class OtherPrograms implements Provider {
         check: this.deps.check ?? builtInCheck,
         reach,
         asks: program.asks,
-        instructions: [program.id === "api" ? whoItIs(PROVIDERS.opencode, name) : whoItIs(name, bareModel(opts.model.model)), howItIs(opts.interactionMode === "plan", mayChange, opts.skills?.free, opts.as !== undefined ? "started" : (agent?.helpers.length ?? 0) > 0 && program.shows && this.deps.tools ? "starts" : "alone"), opts.skills?.instructions ?? ""].filter(Boolean).join("\n\n"),
+        instructions: [program.id === "api" ? whoItIs(PROVIDERS.opencode, name) : whoItIs(name, bareModel(opts.model.model)), howItIs(opts.interactionMode === "plan", mayChange, opts.skills?.free, opts.as !== undefined ? "started" : (agent?.helpers.length ?? 0) > 0 && program.shows && this.deps.tools ? "starts" : "alone", (opts.skills?.workFolders?.length ?? 0) > 0), opts.skills?.instructions ?? ""].filter(Boolean).join("\n\n"),
         ...(program.shows && this.deps.tools ? { tools: { door: this.door, given: this.deps.tools(opts), shows: program.shows, listsLate: program.listsLate === true, ...(this.deps.listsWithinMs === undefined ? {} : { listsWithinMs: this.deps.listsWithinMs }) } } : {}),
         ...(this.deps.asksWithinMs === undefined ? {} : { asksWithinMs: this.deps.asksWithinMs }),
       };
@@ -312,10 +312,11 @@ export class OtherPrograms implements Provider {
 }
 
 /** Where a chat may read and write. In a repo that is its folder and git's data for it, but not what git runs. */
-export function reachOf(cwd: string, { mayChange, tmp, reads, scripts }: { mayChange: boolean; tmp: string; reads: readonly string[]; scripts?: string | undefined }): Fence {
-  const git = existsSync(join(cwd, ".git")) ? gitDataOf(cwd) : null;
-  const writes = [realPath(tmp), ...(scripts === undefined ? [] : [scripts]), ...(mayChange ? [cwd, ...(git === null ? [] : [git])] : [])];
-  return { writes, but: git === null ? [] : ["hooks", "config", "config.worktree"].map((f) => join(git, f)), reads: [cwd, ...(git === null ? [] : [git]), ...reads] };
+export function reachOf(cwd: string, { mayChange, tmp, reads, scripts, also = [] }: { mayChange: boolean; tmp: string; reads: readonly string[]; scripts?: string | undefined; /** Other folders of the chat's list: like its own. */ also?: readonly string[] | undefined }): Fence {
+  const folders = [cwd, ...also.filter((f) => existsSync(f))];
+  const gits = folders.flatMap((f) => (existsSync(join(f, ".git")) ? [gitDataOf(f)] : []));
+  const writes = [realPath(tmp), ...(scripts === undefined ? [] : [scripts]), ...(mayChange ? [...folders, ...gits] : [])];
+  return { writes, but: gits.flatMap((git) => ["hooks", "config", "config.worktree"].map((f) => join(git, f))), reads: [...folders, ...gits, ...reads] };
 }
 
 async function withEfforts(talk: AcpTalk, id: OtherId): Promise<ModelOption[]> {
@@ -343,12 +344,12 @@ async function withEfforts(talk: AcpTalk, id: OtherId): Promise<ModelOption[]> {
 const whoItIs = (name: string, model: string) => `# Who you are\nYou are the model "${model}", and the program ${name} runs you. You are not Claude: when somebody asks who you are, say this. Earlier answers in this chat may be from another model.`;
 
 /** What it can't know: it is held by the app, and by what. */
-const howItIs = (looks: boolean, mayChange: boolean, free: "secrets" | "all" | undefined, who: "alone" | "starts" | "started") =>
+const howItIs = (looks: boolean, mayChange: boolean, free: "secrets" | "all" | undefined, who: "alone" | "starts" | "started", others = false) =>
   [
     "# Where you are",
     "You run inside Z7 Code, an app where the user reads along. " + (free === "all" ? "The user lets agents do everything: nothing is asked about or refused, and you reach the whole computer. Think before what can't be undone, and do only what the task needs. Only the data and the ports of Z7 Code itself stay closed." : "Every tool call is checked first, and some wait for the user's OK."),
     looks ? "In this chat you only look: no file, no commit and nothing else is changed. Commands that could change something are refused, scripts too." : "",
-    free === "all" ? "" : `You only reach the chat's folder${mayChange ? "" : " (to read)"} and $TMPDIR; put notes and scratch files there. "Operation not permitted" means that something is closed on purpose. Don't look for a way around it: say what the user should do.`,
+    free === "all" ? "" : `You only reach the chat's folder${others ? " and the other folders on its list" : ""}${mayChange ? "" : " (to read)"} and $TMPDIR; put notes and scratch files there. "Operation not permitted" means that something is closed on purpose. Don't look for a way around it: say what the user should do.`,
     free === "all" ? "" : "Pushing, fetching, pull requests, ssh and docker are not possible from here; the user does that in the app.",
     "Never put passwords or keys in your answer.",
     who === "started" ? "" : `${who === "alone" ? "You work alone: there are no helpers. " : ""}When something is only for the user to decide, ask in your answer and end it.`,

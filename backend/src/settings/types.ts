@@ -59,6 +59,8 @@ export interface Settings {
   usualAccounts: Partial<Record<ProviderId, string>>;
   minutesPerChat: number;
   agentsAtOnce: number;
+  /** Helpers one main agent may run in a chat at the same time. The rest wait. */
+  helpersAtOnce: number;
   /** Everything stops once when so many percent of Claude's 5-hour or weekly limit are used; then it is null again. Null = not set. */
   stopAtFiveHours: number | null;
   stopAtWeek: number | null;

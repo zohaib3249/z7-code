@@ -8,6 +8,7 @@ What is new in each version of Z7 Code, the newest first.
 
 - **Mac app installs from a disk image.** The release used to be a `tar.xz` that the terminal script unpacked. Now the Mac part of the release is `z7-code-mac.dmg`: open it, drag Z7 Code onto Applications, done. The terminal installer still works and uses the DMG too. On first run after an update, if the app's folder was accidentally split (Electron may make an empty `~/.z7-code/` for its window cache before the backend decides which folder to use, which could make the app look empty on startup), the backend now sticks with the older folder as long as the chats are there.
 - **Workflows beside the chat show every repo, not only the main one.** When a chat works in more than one repo, each repo has its own section in the Workflows tab with its workflows and recent runs. Picking a run opens it on its own page.
+- **Pick how many helpers one chat may run side by side.** Settings › Limits has a new row: Helpers at the same time in one chat. Twenty to start; change it to the number that fits your work. A bigger number is faster when a chat has many helpers, and it costs more tokens.
 
 ## 0.7.0 — 2027-01-01
 

@@ -151,6 +151,7 @@ const CHECKS: { [K in Key]: Check<Settings[K]> } = {
   notices: oneOf("ask", "on", "off"),
   minutesPerChat: number("Minutes per chat", 1, 1440, true),
   agentsAtOnce: number("Agents at the same time", 1, 20, true),
+  helpersAtOnce: number("Helpers at the same time", 1, 100, true),
   stopAtFiveHours: orOff(number("The 5-hour limit", 1, 100, true)),
   stopAtWeek: orOff(number("The weekly limit", 1, 100, true)),
   shortenAt: (value) => {
@@ -201,6 +202,7 @@ export class SettingsStore {
       notices: "ask",
       minutesPerChat: 30,
       agentsAtOnce: 4,
+      helpersAtOnce: 20,
       stopAtFiveHours: null,
       stopAtWeek: null,
       shortenAt: null,

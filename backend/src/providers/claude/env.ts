@@ -24,7 +24,7 @@ const PARENT_SESSION_VARIABLES = [
  * Environment for one chat's Claude process: the server's own env as is (an API key there is used,
  * HOME is never changed or the Keychain login disappears), minus the parent-session variables.
  */
-export function claudeEnv(source: NodeJS.ProcessEnv, threadId: string): NodeJS.ProcessEnv {
+export function claudeEnv(source: NodeJS.ProcessEnv, threadId: string, helpersAtOnce?: number): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...source };
   for (const name of PARENT_SESSION_VARIABLES) delete env[name];
   env.CLAUDE_CODE_ENTRYPOINT = "z7-code";
@@ -45,6 +45,8 @@ export function claudeEnv(source: NodeJS.ProcessEnv, threadId: string): NodeJS.P
   env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1";
   // Claude → helper → its helper. Our own check at every start holds without it (`agentRefusal`).
   env.CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH = "2";
+  // How many helpers are allowed to work at the same time. From Settings → Limits → Helpers at the same time; the user's own shell value wins.
+  if (env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS === undefined) env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS = String(helpersAtOnce ?? 20);
   // The hooks and tools that Settings put into Claude Code in the terminal: a chat of the app has its own way for them.
   env.Z7_AGENT_CHAT = "1";
   // It would tell Claude to read and change files with shell commands instead of its tools, against what we say.

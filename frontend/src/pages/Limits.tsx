@@ -262,11 +262,12 @@ function Itself({ client, settings }: { client: WsClient; settings: Settings }) 
 }
 
 function Chats({ client, settings }: { client: WsClient; settings: Settings }) {
-  const [minutes, atOnce] = [useSave(client), useSave(client)];
+  const [minutes, atOnce, helpers] = [useSave(client), useSave(client), useSave(client)];
   return (
     <Section title="Chats">
       <NumberRow title="Minutes of work per chat" about="Then the agent stops and asks you. Waiting for you does not count" value={settings.minutesPerChat} saver={minutes} onSave={(minutesPerChat) => minutes.save({ minutesPerChat })} />
       <NumberRow title="Chats at the same time" about="More chats wait. One that waits for you doesn’t count" value={settings.agentsAtOnce} saver={atOnce} onSave={(agentsAtOnce) => atOnce.save({ agentsAtOnce })} />
+      <NumberRow title="Helpers at the same time in one chat" about="How many helpers the main agent can run side by side. More is faster but costs more tokens" value={settings.helpersAtOnce} saver={helpers} onSave={(helpersAtOnce) => helpers.save({ helpersAtOnce })} />
     </Section>
   );
 }

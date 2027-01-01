@@ -36,6 +36,8 @@ export interface ClaudeProviderOptions {
   /** The user's own tool servers. Left out = none. */
   tools?: Toolbox;
   toolsTimeoutMs?: number;
+  /** Helpers one main agent may start at the same time. The callback is read for each new chat, so Settings changes reach new chats at once. Left out = the built-in default. */
+  helpersAtOnce?: () => number;
 }
 
 export class ClaudeProvider implements Provider {
@@ -72,7 +74,7 @@ export class ClaudeProvider implements Provider {
     const openAt = (toolbox: Toolbox | undefined, resumeAt: string | undefined) =>
       ClaudeSession.open(opts, {
         key,
-        env: { ...claudeAs(claudeEnv(env, opts.threadId), this.options.accounts?.vars(account)), ...hides },
+        env: { ...claudeAs(claudeEnv(env, opts.threadId, this.options.helpersAtOnce?.()), this.options.accounts?.vars(account)), ...hides },
         ...(foldersOf === undefined ? {} : { foldersOf }),
         managedMcp: existsSync(MANAGED_MCP_FILE),
         ...(check === undefined ? {} : { check }),

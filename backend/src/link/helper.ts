@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { NETWORK_FOLDER } from "../lib/lock.ts";
 
-/** Built from `remote/`; the Mac app has it at the same place. */
-export const HELPER = join(import.meta.dirname, "../../../remote/bin/z7-remote");
+/** Built from `remote/`; the Mac app and the Windows app have it at the same place. */
+export const HELPER = join(import.meta.dirname, "../../../remote/bin", process.platform === "win32" ? "z7-remote.exe" : "z7-remote");
 const NAME = "z7-code";
 const AGAIN_MS = [2_000, 5_000, 15_000, 60_000];
 
@@ -39,6 +39,13 @@ export function readSaid(line: string): Said | null {
     default:
       return null;
   }
+}
+
+/** Nothing of ours or the user's settings for Tailscale comes along: its home is its own folder. Windows needs its own folder for the network to work at all. */
+export function helperEnv(dir: string, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  if (platform !== "win32") return { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: dir, TMPDIR: env.TMPDIR, TS_NO_LOGS_NO_SUPPORT: "true" };
+  const root = env.SystemRoot ?? env.SYSTEMROOT ?? "C:\\Windows";
+  return { SystemRoot: root, windir: root, PATH: `${root}\\System32;${root}`, USERPROFILE: dir, APPDATA: dir, LOCALAPPDATA: dir, TEMP: env.TEMP, TMP: env.TMP, TS_NO_LOGS_NO_SUPPORT: "true" };
 }
 
 /**
@@ -96,8 +103,7 @@ export class Helper {
     if (!this.order) return;
     if (!existsSync(this.program)) return this.heard({ is: "problem", text: "missing" });
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    // Nothing of ours or the user's settings for Tailscale comes along.
-    const child = spawn(this.program, [], { cwd: this.dir, env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: this.dir, TMPDIR: process.env.TMPDIR, TS_NO_LOGS_NO_SUPPORT: "true" }, stdio: ["pipe", "pipe", "ignore"] });
+    const child = spawn(this.program, [], { cwd: this.dir, env: helperEnv(this.dir), stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
     this.child = child;
     child.stdin!.on("error", () => {});
     child.stdin!.write(`${JSON.stringify({ dir: this.dir, name: NAME, ...this.order })}\n`);

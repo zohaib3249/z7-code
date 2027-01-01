@@ -34,6 +34,11 @@ jobs:
           node-version: 26.0.0
           cache: pnpm
       - run: sudo apt-get update -q && sudo apt-get install -yq nsis
+      # The way in from the user's phone, made for Windows from here.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: remote/go.mod
+          cache-dependency-path: remote/go.sum
       # pnpm installs the programs inside packages (Claude Code, rolldown, ...) only for the computer it runs on.
       # The app is for Windows, so it gets the ones for Windows too; the lockfile lists them all already.
       - name: Install the packages for Windows too, not only for this Linux
@@ -44,6 +49,7 @@ jobs:
           GOOGLE_CLIENT: ${{ secrets.GOOGLE_CLIENT }}
         run: if [ -n "$GOOGLE_CLIENT" ]; then printf '%s' "$GOOGLE_CLIENT" > backend/src/google/client.json; fi
       - run: pnpm --filter @z7/desktop test
+      - run: pnpm remote:build --windows
       - run: pnpm app:build:windows
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

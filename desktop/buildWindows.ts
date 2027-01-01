@@ -6,10 +6,12 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { packager } from "@electron/packager";
-import { about, bundleMain, closeDoors, getNode, HERE, makeBackend, makePage, NAME, OUT, packing, say, stop, type Target, workFolder } from "./parts.ts";
+import { about, bundleMain, closeDoors, getNode, HERE, makeBackend, makePage, NAME, OUT, packing, ROOT, say, stop, type Target, workFolder } from "./parts.ts";
 
 const SETUP = join(OUT, "z7-code-windows.exe");
 const WINDOWS: Target = { os: "win32", cpu: "x64" };
+/** The way in from the user's phone: `pnpm remote:build --windows`. Without it the app works, only not from the phone. */
+const PROGRAMS = ["remote/bin/z7-remote.exe"];
 
 // The Windows Node and the win32 shell come ready from the web, so any processor can build this.
 const work = workFolder();
@@ -19,7 +21,9 @@ try {
   await bundleMain(main);
   const inside = join(main, "z7");
   makePage(inside);
-  makeBackend(inside, [], WINDOWS);
+  const programs = PROGRAMS.filter((p) => existsSync(join(ROOT, p)));
+  for (const p of PROGRAMS) if (!programs.includes(p)) say(`Without ${p}: it is not built yet.`);
+  makeBackend(inside, programs, WINDOWS);
   // Without these the app has no terminals, no Claude chats and no artifacts. pnpm installs them only with the
   // `supportedArchitectures` windows.yml sets; on a computer that is not Windows they are missing otherwise.
   const store = readdirSync(join(inside, "node_modules/.pnpm"));

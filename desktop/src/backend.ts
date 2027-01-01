@@ -37,6 +37,8 @@ function nativeBackend(env: NodeJS.ProcessEnv, log: string): Running {
     // Reading files of many repos at once must not hold up everything else.
     env: { UV_THREADPOOL_SIZE: "16", ...env, Z7_DESKTOP: "1", Z7_VERSION: app.getVersion(), Z7_PAGE: join(INSIDE, "frontend/dist") },
     stdio: ["ignore", file, file, "ipc"],
+    // On Windows node.exe would open a console window of its own.
+    windowsHide: true,
   });
   closeSync(file);
   return { child, hear: (what) => void child.on("message", what), say: (what) => void (child.connected && child.send(what, () => {})), end: () => void child.kill("SIGTERM") };

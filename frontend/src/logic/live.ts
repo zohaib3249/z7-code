@@ -3,7 +3,7 @@ import type { HelperPayload, Item, Run, ToolPayload } from "../../../shared/prot
 import { visible } from "./tools.ts";
 import { sourceOf, stepIcon, stepTitle } from "./used.ts";
 
-/** What an agent does right now, for the card under a chat that is at work. */
+/** What an agent does right now, for the line under a chat that is at work. */
 export interface Live {
   /** "Changing orders.py" */
   words: string;

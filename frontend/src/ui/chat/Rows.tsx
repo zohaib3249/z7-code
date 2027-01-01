@@ -14,7 +14,7 @@ import { countText } from "../../logic/later.ts";
 import { isStill } from "../../logic/look.ts";
 import { markdownOptions } from "../../logic/markdown.ts";
 import { isActive, wentBy, workSummary, type Step, type TimelineRow } from "../../logic/timeline.ts";
-import { FRESH_MS, nextShown, WRITE_MS } from "../../logic/written.ts";
+import { FRESH_MS, nextShown, WRITE_MS, writtenUpTo } from "../../logic/written.ts";
 import { tokensText } from "../../logic/tokens.ts";
 import { visible } from "../../logic/tools.ts";
 import { outcomeOf, sourceOf, sourcesOf, stepIcon, stepTitle } from "../../logic/used.ts";
@@ -322,7 +322,23 @@ function Written({ item }: { item: Item }) {
     const timer = setInterval(() => setShown((n) => (document.hidden || isStill() ? text.length : nextShown(n, text))), WRITE_MS);
     return () => clearInterval(timer);
   }, [more, text]);
-  return <Reply text={more ? text.slice(0, shown) : text} />;
+  const now = more ? text.slice(0, shown) : text;
+  return more || item.status === "running" ? <Growing text={now} /> : <Reply text={now} />;
+}
+
+const Piece = memo(function Piece({ text }: { text: string }) {
+  return <Markdown {...markdownOptions}>{text}</Markdown>;
+});
+/** It changes many times in a second, so what is done stays as it is and only the last part is formatted again. */
+function Growing({ text }: { text: string }) {
+  const shown = useDeferredValue(text);
+  const done = writtenUpTo(shown);
+  return (
+    <div className="prose-chat text-base">
+      <Piece text={shown.slice(0, done)} />
+      <Piece text={shown.slice(done)} />
+    </div>
+  );
 }
 
 export const Reply = memo(function Reply({ text }: { text: string }) {

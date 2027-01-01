@@ -105,25 +105,21 @@
   --color-shade: light-dark(rgb(9 9 11 / 0.1), rgb(0 0 0 / 0.55));
 }
 
-/* Goes round while an agent works. */
-@property --turn {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
+/* Both only turn and fade: the graphics card does that alone. What paints anew with every frame slows the whole app. */
 @keyframes turn {
-  to {
-    --turn: 360deg;
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    transform: rotate(180deg) scale(0.72);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
   }
 }
-
-/* Light that goes over words. */
-@keyframes over {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: 0 0;
+@keyframes light {
+  50% {
+    opacity: 0;
   }
 }
 
@@ -411,7 +407,7 @@
       display: none;
     }
   }
-  /* The box a message is written in: lit while one writes, and a light goes round it while an agent works. */
+  /* The box a message is written in: lit while one writes, with a coloured edge while an agent works. */
   .writing {
     transition:
       border-color 0.2s ease-out,
@@ -429,43 +425,36 @@
       content: "";
       position: absolute;
       inset: -1px;
-      padding: 1.5px;
+      padding: 1px;
       border-radius: inherit;
       pointer-events: none;
-      background: conic-gradient(from var(--turn), transparent 0 52%, var(--color-main) 72%, var(--color-second) 88%, transparent);
+      background: linear-gradient(100deg, var(--color-main), var(--color-second) 45%, transparent 80%);
+      opacity: 0.55;
       mask:
         linear-gradient(black, black) content-box exclude,
         linear-gradient(black, black);
-      animation: turn 3.2s linear infinite;
     }
   }
-  /* What an agent does right now: light goes round its sign and over its words. */
-  .live {
-    background-image: linear-gradient(100deg, color-mix(in oklab, var(--color-main) 9%, transparent), color-mix(in oklab, var(--color-second) 7%, transparent) 45%, transparent 75%);
-    border-color: color-mix(in oklab, var(--color-main) 30%, var(--color-line));
+  /* What an agent does right now: a star that turns, and light that comes and goes over its words. */
+  .live-star {
+    animation: turn 2.8s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+    will-change: transform;
   }
-  .live-mark::after {
-    content: "";
+  .live-words::after {
+    content: attr(data-words) / "";
     position: absolute;
-    inset: -2px;
-    padding: 2px;
-    border-radius: inherit;
-    background: conic-gradient(from var(--turn), transparent 0 35%, var(--color-main) 70%, var(--color-second) 95%, transparent);
-    mask:
-      linear-gradient(black, black) content-box exclude,
-      linear-gradient(black, black);
-    animation: turn 1.6s linear infinite;
-  }
-  .live-words {
+    inset: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: transparent;
-    background: linear-gradient(90deg, var(--color-ink) 0 40%, var(--color-accent) 50%, var(--color-ink) 60% 100%) 0 0 / 250% 100%;
-    background-clip: text;
-    animation: over 2.6s linear infinite;
+    background: linear-gradient(90deg, var(--color-main), var(--color-second)) text;
+    animation: light 2.4s ease-in-out infinite;
+    will-change: opacity;
   }
   @media (prefers-reduced-motion: reduce) {
-    .live-words {
-      color: inherit;
-      background: none;
+    .live-star,
+    .live-words::after {
+      animation: none;
     }
   }
   /* Shown from before, and nobody knows if it still goes on: nothing moves. */

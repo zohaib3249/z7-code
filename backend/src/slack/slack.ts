@@ -4,7 +4,7 @@ import { SLACK_RIGHTS } from "../../../shared/slackRights.ts";
 import type { SlackText } from "../context/contexts.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
-import type { Secrets } from "../lib/keychain.ts";
+import { KEPT_IN, type Secrets } from "../lib/keychain.ts";
 import { linkParts, SLACK, SlackError, slackRequest, type Raw, type SlackMethod } from "./api.ts";
 import type { SlackChannel, SlackFound, SlackView, SlackWhat } from "./types.ts";
 import { isNews, messageText, namedIn, plainText, rawText, timeOf, whoOf, type Names } from "./words.ts";
@@ -284,7 +284,7 @@ export class Slack {
     const token = await this.secrets.get(SECRET);
     if (token === null) {
       this.became(row, "signed-out");
-      throw new AppError("conflict", "The token for Slack is not in the Keychain any more. Connect Slack again in Settings.");
+      throw new AppError("conflict", `The token for Slack is not in ${KEPT_IN} any more. Connect Slack again in Settings.`);
     }
     try {
       const { body, scopes } = await slackRequest({ base: this.base, token }, method, query);

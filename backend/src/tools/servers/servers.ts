@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import type { Changes } from "../../lib/changes.ts";
 import { AppError } from "../../lib/errors.ts";
-import type { Secrets } from "../../lib/keychain.ts";
+import { KEPT_IN, type Secrets } from "../../lib/keychain.ts";
 import type { SettingsStore } from "../../settings/store.ts";
 import { readText, secretLine } from "../../skills/files.ts";
 import { listTools, ToolServerError, type Connection } from "./client.ts";
@@ -187,7 +187,7 @@ export class ToolServers {
     const values: Record<string, string> = {};
     for (const v of s.values) {
       const value = v.secret ? await this.secrets.get(secretName(id, v.name)) : v.value;
-      if (value === null) throw new ToolServerError(`${v.name} is not in the Keychain any more. Open Settings, MCP servers, change this one and fill it in again.`);
+      if (value === null) throw new ToolServerError(`${v.name} is not in ${KEPT_IN} any more. Open Settings, MCP servers, change this one and fill it in again.`);
       values[v.name] = v.secret ? value : filled(value);
     }
     // Written as `${NAME}` it was no secret yet when it was saved.
@@ -303,7 +303,7 @@ export function checkFields(given: unknown): ToolServerFields {
     const value = v.value;
     if (value !== null && /[\r\n\0]/.test(value)) throw bad(`The value of ${label} has a line break in it. Paste it again without.`);
     if (v.secret ? value === "" : !value) throw bad(`Fill in ${label}.`);
-    if (!v.secret && secretLine(`${label}: ${value}`) !== null) throw bad(`${label} looks like a password or key. Mark it as secret, so it is kept in the Keychain.`);
+    if (!v.secret && secretLine(`${label}: ${value}`) !== null) throw bad(`${label} looks like a password or key. Mark it as secret, so it is kept in ${KEPT_IN}.`);
     return { name: label, secret: v.secret, value };
   });
   if (values.length > 50 || new Set(values.map((v) => v.name.toLowerCase())).size !== values.length) throw bad("Two values have the same name. Keep one of them.");

@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
-import type { Secrets } from "../lib/keychain.ts";
+import { KEPT_IN, type Secrets } from "../lib/keychain.ts";
 import { mentionsIn, toAdf, toMarkdown } from "./adf.ts";
 import { JiraError, jiraFile, jiraRequest, siteFrom, type JiraSignIn } from "./api.ts";
 import type { JiraBoard, JiraComment, JiraStep, JiraTicket, JiraTicketFull, JiraView } from "./types.ts";
@@ -262,7 +262,7 @@ export class Jira {
     const token = await this.secrets.get(SECRET);
     if (token === null) {
       this.became(row, "signed-out");
-      throw new JiraError("signed-out", "The token for Jira is not in the Keychain any more. Connect Jira again in Settings.");
+      throw new JiraError("signed-out", `The token for Jira is not in ${KEPT_IN} any more. Connect Jira again in Settings.`);
     }
     const at: JiraSignIn = { site: row.site, email: row.email, token };
     try {

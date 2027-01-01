@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
 import { rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { killTrees } from "../lib/processTree.ts";
 import { USER_SERVER } from "../tools/askUser.ts";
 import { OwnToolError, type OwnTool } from "../tools/ownServer.ts";
@@ -18,7 +18,16 @@ export const WIDTHS = { phone: [390, 844], wide: [1280, 900] } as const;
 
 const ON_A_MAC = ["Google Chrome.app/Contents/MacOS/Google Chrome", "Chromium.app/Contents/MacOS/Chromium", "Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "Brave Browser.app/Contents/MacOS/Brave Browser"];
 const ELSEWHERE = ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge"];
-export const browserPath = (): string | null => [...["/Applications", join(homedir(), "Applications")].flatMap((at) => ON_A_MAC.map((b) => join(at, b))), ...ELSEWHERE].find((p) => existsSync(p)) ?? null;
+/** Chrome where its installer puts it, for all or for this user, else Edge, which every Windows has. */
+export const onWindows = (env: NodeJS.ProcessEnv): string[] => {
+  const chrome = "Google\\Chrome\\Application\\chrome.exe";
+  return [
+    ...[env.ProgramFiles, env["ProgramFiles(x86)"], env.LOCALAPPDATA].filter((at): at is string => !!at).map((at) => win32.join(at, chrome)),
+    ...[env["ProgramFiles(x86)"], env.ProgramFiles].filter((at): at is string => !!at).map((at) => win32.join(at, "Microsoft\\Edge\\Application\\msedge.exe")),
+  ];
+};
+export const browserPath = (): string | null =>
+  (process.platform === "win32" ? onWindows(process.env) : [...["/Applications", join(homedir(), "Applications")].flatMap((at) => ON_A_MAC.map((b) => join(at, b))), ...ELSEWHERE]).find((p) => existsSync(p)) ?? null;
 
 const LOOK_MS = 60_000;
 const live = new Set<number>();
@@ -47,7 +56,7 @@ export interface OpenPage {
 /** Opens a page in a browser nobody sees, with nothing of the user's in it, does what is asked there, and takes a picture. */
 export async function lookAt(browser: string, url: string, [width, height]: readonly [number, number], signal?: AbortSignal, act?: (page: OpenPage) => Promise<void>): Promise<Seen> {
   const home = mkdtempSync(join(tmpdir(), "z7-look-"));
-  const child = spawn(browser, ["--headless=new", "--remote-debugging-pipe", `--user-data-dir=${home}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--disable-background-networking", "--disable-component-update", "--mute-audio", "--hide-scrollbars", "about:blank"], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], detached: true });
+  const child = spawn(browser, ["--headless=new", "--remote-debugging-pipe", `--user-data-dir=${home}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--disable-background-networking", "--disable-component-update", "--mute-audio", "--hide-scrollbars", "about:blank"], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], detached: true, windowsHide: true });
   if (child.pid !== undefined) live.add(child.pid);
   const end = async () => {
     if (child.pid !== undefined) {

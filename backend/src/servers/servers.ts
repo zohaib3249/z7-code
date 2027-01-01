@@ -8,7 +8,7 @@ import type { Kube } from "../database/kube/kube.ts";
 import { checkContext, checkNamespace } from "../database/kube/names.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
-import type { Secrets } from "../lib/keychain.ts";
+import { KEPT_IN, type Secrets } from "../lib/keychain.ts";
 import type { Terminals } from "../workspace/terminals.ts";
 import { Access } from "./access.ts";
 import { Clusters, readName } from "./clusters.ts";
@@ -248,7 +248,7 @@ export class Servers {
     mine.connecting = (async () => {
       try {
         const secret = hasSecret ? await this.deps.secrets.get(keychainName(id)) : null;
-        if (hasSecret && secret === null) throw new SshError("other", "The saved password is not in the Keychain any more. Type it again in the settings of this server.");
+        if (hasSecret && secret === null) throw new SshError("other", `The saved password is not in ${KEPT_IN} any more. Type it again in the settings of this server.`);
         const master = await this.reach(id, mine, fields, secret, hostKey);
         Object.assign(mine, { state: "on", master, at: new Date().toISOString() });
         void master.gone.then(() => {

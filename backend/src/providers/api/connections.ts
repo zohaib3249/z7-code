@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { API_KINDS, type ApiConnection, type ApiFields, type ApiKind, type ApiModel, serviceOf, SERVICES } from "../../../../shared/apiModels.ts";
 import { modelId, type ModelOption } from "../../../../shared/providers.ts";
 import { AppError } from "../../lib/errors.ts";
-import type { Secrets } from "../../lib/keychain.ts";
+import { KEPT_IN, type Secrets } from "../../lib/keychain.ts";
 import { reload } from "../../skills/methods.ts";
 import { askModels, checkKey, checkUrl, isModelName } from "./service.ts";
 
@@ -152,7 +152,7 @@ export class ApiConnections {
     if (row === null || row.has_key !== 1) return null;
     if (row.url !== url) throw bad("The address is another one now. Type the API key again, so it is only sent where you want it.");
     const key = await this.secrets.get(secretName(row.id));
-    if (key === null) throw new AppError("conflict", `The API key of ${row.name} is not in the Keychain any more. Open Settings, Providers, and type it again.`);
+    if (key === null) throw new AppError("conflict", `The API key of ${row.name} is not in ${KEPT_IN} any more. Open Settings, Providers, and type it again.`);
     return key;
   }
 

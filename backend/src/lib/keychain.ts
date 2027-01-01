@@ -24,6 +24,9 @@ const MAX_VALUE = 2_800;
 const NOT_FOUND = 44;
 const KEY_BYTES = 32;
 
+/** Where a saved token is, in the user's words: off the Mac it is a sealed file of the app. */
+export const KEPT_IN = process.platform === "darwin" ? "the Keychain" : "the app’s saved sign-ins";
+
 const LOCKED = "The Keychain of this Mac did not answer. Unlock it (open the app Keychain Access), then try again.";
 
 /**

@@ -56,8 +56,6 @@ export function Write({ client, data, repoId, draft, connected, byItself, halt }
   /** Then the main agent is free, and what the user writes goes into this answer. */
   const atWork = running ? items.filter((i) => i.type === "subagent" && i.status === "running" && i.parentItemId === null) : [];
   const agentsWork = atWork.length > 0;
-  // Whoever starts one with a model of another program waits for it, and reads nothing meanwhile.
-  const waits = atWork.some((i) => (i.payload as HelperPayload).agentId?.startsWith("own-"));
   const { openIn, refresh } = useOpenIn(client, thread, running);
   const set = (patch: { mode?: typeof thread.mode; agent?: string | null }) => way.run(() => client.request("thread.set", { threadId: thread.id, mode: patch.mode ?? thread.mode ?? "auto", agent: patch.agent === undefined ? thread.agentType : patch.agent }));
   const findFiles = useCallback(async (query: string) => (await client.request("files.find", { of: { threadId: thread.id }, query })).found, [client, thread.id]);
@@ -150,7 +148,7 @@ export function Write({ client, data, repoId, draft, connected, byItself, halt }
           atWork={running}
           text={s.text}
           onText={(text) => draft.change({ text })}
-          placeholder={question ? "Or answer in your own words" : byItself ? "Step in at any time" : running && waits ? `Write the next message. ${who} gets it when its agents are done` : running && agentsWork ? `Write any time. ${who} gets it now, its agents go on` : running ? `Write the next message. ${who} gets it after this answer` : limited && !hold && last.stopRequestedAt === null && program.id === "claude" ? "Write the next message. It is sent when the limit resets" : thread.mode === "plan" && items.some((i) => i.type === "proposed_plan") ? "Ask for a change to the plan" : askFor(who)[thread.mode ?? "auto"]}
+          placeholder={question ? "Or answer in your own words" : byItself ? "Step in at any time" : running && agentsWork ? `Write any time. ${who} gets it now, its agents go on` : running ? `Write the next message. ${who} gets it after this answer` : limited && !hold && last.stopRequestedAt === null && program.id === "claude" ? "Write the next message. It is sent when the limit resets" : thread.mode === "plan" && items.some((i) => i.type === "proposed_plan") ? "Ask for a change to the plan" : askFor(who)[thread.mode ?? "auto"]}
           sending={s.sending}
           files={s.files}
           adding={s.adding}

@@ -133,8 +133,10 @@ async function answer(text) {
   try {
     todo = JSON.parse(text.trimEnd().split("\n").at(-1));
   } catch {
-    todo = [["say", `You said: ${text}`]];
+    todo = null;
   }
+  // Only a list of steps is a script; the answer of an agent it started is text, whatever its last line is.
+  if (!Array.isArray(todo) || text.startsWith("An agent you started is done")) todo = [["say", `You said: ${text}`]];
   let stopped = false;
   const stopping = new Promise((r) => (stop = () => r((stopped = true))));
   for (const [what, value] of todo) {

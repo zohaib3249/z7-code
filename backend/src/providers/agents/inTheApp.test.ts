@@ -46,8 +46,10 @@ test("Claude starts one with a model of Codex: it is an agent of the chat, and g
   const again = await app.answer(id);
   assert.ok(agentsIn(again.items)[0], JSON.stringify(again));
   assert.equal(agentsIn(again.items)[0]!.payload.agentId, one.payload.agentId);
-  assert.match(last(again.items), /Blue is the word/);
-  assert.match(last(again.items), /Another agent started you/);
+  // Its own answer shows what it knew from before; the main agent gets it after the tool said it started.
+  const its = again.items.find((i) => i.type === "assistant_message" && /Blue is the word/.test(i.text ?? "") && !/^An agent you started is done/.test(i.text ?? ""));
+  assert.ok(its && /Another agent started you/.test(its.text ?? ""), JSON.stringify(again.items.map((i) => [i.type, (i.text ?? "").slice(0, 60)])));
+  assert.match(last(again.items), /An agent you started is done/);
 });
 
 test("Codex starts one with a model of Claude", async () => {
@@ -57,7 +59,8 @@ test("Codex starts one with a model of Claude", async () => {
   const [one] = agentsIn(items);
   assert.ok(one, JSON.stringify(items));
   assert.deepEqual([one.status, one.payload.name, one.payload.model], ["completed", "coder", "sonnet"]);
-  assert.match(last(items), /# Coder: Change: makes it[^]*pid/);
+  // Codex gets the answer of the Claude agent as soon as it is done.
+  assert.ok(items.some((i) => i.type === "assistant_message" && /An agent you started is done[^]*# Coder: Change: makes it[^]*pid/.test(i.text ?? "")), JSON.stringify(items.map((i) => (i.text ?? "").slice(0, 60))));
 });
 
 test("a guardrail holds for one of another program too", async () => {

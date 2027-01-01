@@ -163,7 +163,9 @@ test("one from before goes on with its own conversation and model", async (t) =>
   s.before.set(named.agentId, { name: "coder", model: "codex:big", session: named.session!, dollars: 0, tokens: [] });
   const again = await s.say(chat, [start({ agentId: named.agentId, model: "opencode:big", description: "Goes on", prompt: JSON.stringify([["said"]]) })]);
   assert.deepEqual([again.agents[0]!.input.wakes, again.agents[0]!.input.model], [named.agentId, "codex:big"]);
-  assert.match(again.text, /Blue is the word/, "it still knows the first message");
+  // Its own answer shows it still has the first message; it comes back to the main agent after the tool has said it started.
+  assert.ok(again.events.some((e) => e.type === "message.done" && e.parent !== undefined && /Blue is the word/.test(e.text)), "it still knows the first message");
+  assert.match(again.text, /working in the background/);
   assert.match((await s.say(chat, [start({ agentId: "own-000000000000", description: "x", prompt: "y" })])).text, /is not there any more/);
 });
 
@@ -193,13 +195,13 @@ test("a started agent starts nobody itself", async (t) => {
 
 test("what they cost stands at each, and is part of what the chat costs", async () => {
   const tokens = (n: number) => [{ model: "m", input: n, output: n, cacheWritten: 0, cacheRead: 0, dollars: n }];
-  const sessions: (EventEmitter & { send(turn: TurnInput): void })[] = [];
+  const sessions: (EventEmitter & { send(turn: TurnInput): void; sent: TurnInput[] })[] = [];
   /** Its conversation counts from its start: 10 before, 13 now. */
   const provider = {
     id: "claude" as const,
     sessionKey: () => "k",
     openSession: async (o: SessionOptions) => {
-      const one = Object.assign(new EventEmitter(), { threadId: o.threadId, key: "k", add: () => false, answer: () => false, interrupt: async () => {}, close: async () => {}, send: ({ turnId }: TurnInput) => void (o.as && setImmediate(() => one.emit("event", { type: "turn.done", turnId, status: "completed", totalCostUsd: 13, totalUsage: tokens(13) }))) });
+      const one = Object.assign(new EventEmitter(), { threadId: o.threadId, key: "k", add: () => false, answer: () => false, interrupt: async () => {}, close: async () => {}, sent: [] as TurnInput[], send: (turn: TurnInput) => (one.sent.push(turn), void (o.as && setImmediate(() => one.emit("event", { type: "turn.done", turnId: turn.turnId, status: "completed", totalCostUsd: 13, totalUsage: tokens(13) })))) });
       sessions.push(one);
       return one as unknown as ProviderSession;
     },
@@ -213,9 +215,16 @@ test("what they cost stands at each, and is part of what the chat costs", async 
   await tool.run({ agents: [{ agentId: "own-1", description: "x", prompt: "y" }] } as never, "c", undefined);
   // Claude names a model of another program; without one it is told to pick (the test below).
   await tool.run({ agents: [{ agent: "coder", model: "codex:small", description: "x", prompt: "y" }] } as never, "d", undefined);
+  // They work in the background: what each cost is known once it is done.
+  await until(() => events.filter((e) => e.type === "helper.cost").length === 2, "both costs");
   assert.deepEqual(events.flatMap((e) => (e.type === "helper.cost" ? [[e.toolUseId, e.dollars, e.tokens![0]!.input]] : [])), [["c-1", 3, 3], ["d-1", 13, 13]]);
   sessions[0]!.emit("event", { type: "turn.done", turnId: "one", status: "completed", totalCostUsd: 1, totalUsage: tokens(1) });
+  // The main agent gets their answers in a turn of its own; the answer of the chat ends after it.
+  const next = sessions[0]!.sent.at(-1)!;
+  assert.match(next.text, /An agent you started is done/);
+  sessions[0]!.emit("event", { type: "turn.done", turnId: next.turnId, status: "completed" });
   const end = events.at(-1) as Done;
+  assert.equal(end.turnId, "one", "the app is told of one end, of its own answer");
   assert.deepEqual([end.totalCostUsd, end.totalUsage], [17, tokens(17)]);
 });
 
@@ -262,8 +271,12 @@ test("Claude leads and starts a helper with a Codex model: the tool is always in
   assert.doesNotMatch(tool.about, /- sonnet:/, "its own models go through the Agent tool");
   main.send({ turnId: randomUUID(), text: "Let Codex check it" });
   await s.claude.answering("Let Codex check it");
+  const talk = await s.claude.answering("Let Codex check it");
   const answer = await tool.run({ agents: [one([["say", "Codex says fine"]], { model: "codex:big" })] } as never, "call-1", undefined);
-  assert.match(typeof answer === "string" ? answer : answer.text, /Codex says fine/);
+  assert.match(typeof answer === "string" ? answer : answer.text, /working in the background[^]*codex:big/);
+  // Claude ends its turn and is free meanwhile; the answer comes to it as a turn of its own as soon as Codex is done.
+  talk.end({ status: "completed" });
+  await until(() => s.claude.sessions.some((x) => !x.closed && /An agent you started is done[^]*Codex says fine/.test(x.current?.text ?? "")), "the answer of Codex");
   assert.equal(s.opened.at(-1)!.model.model, "codex:big");
 });
 
@@ -274,4 +287,43 @@ test("Claude leads: without a model it is told to name one, instead of quietly g
   chat.send({ turnId: "one", text: "x" });
   const tool = agents.tool("t", SKILLS, true)!;
   await assert.rejects(() => tool.run({ agents: [{ agent: "coder", description: "x", prompt: "y" }] } as never, "c", undefined) as Promise<unknown>, /name a model for each agent[^]*codex:big/);
+});
+
+test("while one it started works, a message of the user goes to the main agent now, and the agent goes on", async () => {
+  const sessions: (EventEmitter & { sent: TurnInput[] })[] = [];
+  let finish: (() => void) | null = null;
+  const provider = {
+    id: "claude" as const,
+    sessionKey: () => "k",
+    openSession: async (o: SessionOptions) => {
+      const one = Object.assign(new EventEmitter(), { threadId: o.threadId, key: "k", add: () => false, answer: () => false, interrupt: async () => {}, close: async () => {}, sent: [] as TurnInput[], send: (turn: TurnInput) => {
+        one.sent.push(turn);
+        // The helper is done only when the test says so.
+        if (o.as) finish = () => one.emit("event", { type: "turn.done", turnId: turn.turnId, status: "completed" });
+      } });
+      sessions.push(one);
+      return one as unknown as ProviderSession;
+    },
+  };
+  const agents = new WithAgents(provider, { check: () => ({ decision: "allow" }), skillsOf: () => ({ main: MAIN, helper: MAIN.helpers[0]!, skills: SKILLS }), models: { usable: () => MODELS, check: async () => {} }, earlier: () => null });
+  const chat = await agents.openSession({ threadId: "t", cwd: "/", model: { model: "sonnet", effort: null }, skills: SKILLS } as unknown as SessionOptions);
+  const events: ProviderEvent[] = [];
+  chat.on("event", (e) => events.push(e));
+  chat.send({ turnId: "one", text: "Check the refunds" });
+  const said = await agents.tool("t", SKILLS, true)!.run({ agents: [{ agent: "coder", model: "codex:small", description: "Refunds", prompt: "look" }] } as never, "c", undefined);
+  assert.match(typeof said === "string" ? said : said.text, /working in the background/);
+  const main = sessions[0]!;
+  main.emit("event", { type: "turn.done", turnId: "one", status: "completed" });
+  assert.ok(!events.some((e) => e.type === "turn.done"), "the answer goes on while the agent works");
+  // The user writes: the main agent gets it at once, in a turn of its own.
+  assert.equal(chat.add({ from: "user", text: "How far is it?", id: "u1" }), true);
+  assert.equal(main.sent.at(-1)!.text, "How far is it?");
+  main.emit("event", { type: "turn.done", turnId: main.sent.at(-1)!.turnId, status: "completed" });
+  assert.ok(!events.some((e) => e.type === "tool.done" && e.stopped), "the agent was not stopped");
+  assert.ok(!events.some((e) => e.type === "turn.done"));
+  await until(() => finish !== null, "the agent works");
+  finish!();
+  await until(() => /An agent you started is done/.test(main.sent.at(-1)!.text), "its answer reaches the main agent");
+  main.emit("event", { type: "turn.done", turnId: main.sent.at(-1)!.turnId, status: "completed" });
+  assert.equal((events.at(-1) as Done).turnId, "one");
 });

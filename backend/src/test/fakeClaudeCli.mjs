@@ -527,6 +527,8 @@ async function answer(msg) {
     process.exit(1);
   }
   if (text === "info") await say([JSON.stringify({ pid: process.pid, turns, resumed: resumed ?? null, resumeAt: arg("resume-session-at") ?? null })]);
+  // The answer of an agent it started: read, not a script, whatever words are in it.
+  else if (text.startsWith("An agent you started is done")) await say([text.slice(0, 400)]);
   else if (text.includes("what were you given")) await given(whole);
   else if (text.startsWith("may I: ")) await mayI(JSON.parse(text.slice(7)));
   else if (/^own: /m.test(text)) {

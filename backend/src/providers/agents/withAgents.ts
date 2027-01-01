@@ -11,6 +11,10 @@ import { type Asked, modelMeant, modelsText, START_AGENTS, startAgentsTool } fro
 /** How many one answer starts with this tool. */
 export const MOST_IN_ANSWER = 12;
 const STOPPED = "This agent was stopped before it was done.";
+/** Before an answer of one it started. */
+const HELPER_DONE = "An agent you started is done. Its answer:";
+const startedText = (started: readonly { title: string; id: string; about: string; model: string }[]) =>
+  `Started, working in the background now:\n${started.map((a) => `- ${a.title}: ${a.about} (agentId ${a.id}, with ${whoAnswers(a.model)} ${a.model})`).join("\n")}\nEach answer comes to you by itself as soon as that agent is done. Don't wait or ask for them: go on with what else there is, or end your turn with one short sentence. The user may write meanwhile: answer them.`;
 
 /** One from before, as the chat has it. */
 export interface Earlier {
@@ -121,6 +125,12 @@ class MainSession extends EventEmitter<{ event: [ProviderEvent]; exit: [] }> imp
   private readonly asking = new Map<string, (yes: boolean, text?: string) => void>();
   /** What all of them used since this process began, on top of what it counts itself. */
   private used: { dollars: number; tokens: ModelTokens[] } = { dollars: 0, tokens: [] };
+  /** The main agent is in one of its own turns. False while it only waits for the agents it started. */
+  private innerBusy = false;
+  /** What goes to the main agent as soon as it is free: the user's messages and the answers of those it started. */
+  private pending: Addition[] = [];
+  /** What its turns of this answer used, summed up for the one end the app is told. */
+  private spent: { dollars: number; tokens: ModelTokens[] } = { dollars: 0, tokens: [] };
 
   constructor(inner: ProviderSession, opts: SessionOptions, provider: Provider, deps: AgentsDeps) {
     super();
@@ -142,15 +152,46 @@ class MainSession extends EventEmitter<{ event: [ProviderEvent]; exit: [] }> imp
 
   send(turn: TurnInput): void {
     this.turn = { id: turn.turnId, started: 0 };
+    this.pending = [];
+    this.spent = { dollars: 0, tokens: [] };
     try {
+      this.innerBusy = true;
       this.inner.send(turn);
     } catch (err) {
       this.turn = null;
+      this.innerBusy = false;
       throw err;
     }
   }
+  /** While agents it started work the answer goes on, so what the user writes is taken now, not after all of them. */
   add(what: Addition): boolean {
-    return this.inner.add(what);
+    if (this.turn === null) return false;
+    if (this.innerBusy && this.pending.length === 0 && this.inner.add(what)) return true;
+    if (!this.waitsForOwn()) return false;
+    this.pending.push(what);
+    this.flush();
+    return true;
+  }
+  /** Those it started in this answer still work. */
+  private waitsForOwn(): boolean {
+    return this.turn !== null && [...this.children.values()].some((c) => c.turn === this.turn!.id);
+  }
+  /** Into the turn that goes on when it can take it now, else as a turn of its own once the last one is over. */
+  private flush(): void {
+    if (this.turn === null || this.pending.length === 0) return;
+    if (this.innerBusy) {
+      while (this.pending.length > 0 && this.inner.add(this.pending[0]!)) this.pending.shift();
+      return;
+    }
+    const all = this.pending.splice(0);
+    const images = all.flatMap((a) => a.images ?? []);
+    this.innerBusy = true;
+    try {
+      this.inner.send({ turnId: all.length === 1 && all[0]!.from === "user" && all[0]!.id ? all[0]!.id : randomUUID(), text: all.map((a) => a.text).join("\n\n"), ...(images.length === 0 ? {} : { images }) });
+    } catch (err) {
+      this.innerBusy = false;
+      console.error(`chat ${this.threadId} could not be given what came meanwhile`, err);
+    }
   }
   context(): Promise<ContextSaid | null> {
     return this.inner.context?.() ?? Promise.resolve(null);
@@ -173,6 +214,8 @@ class MainSession extends EventEmitter<{ event: [ProviderEvent]; exit: [] }> imp
   async interrupt(): Promise<void> {
     const stopped = this.inner.interrupt();
     this.stopAll();
+    // It only waited for its agents: no turn of its own is there to end.
+    if (!this.innerBusy && this.turn !== null) this.end({ type: "turn.done", turnId: this.turn.id, status: "interrupted" });
     await stopped;
   }
   async close(): Promise<void> {
@@ -198,13 +241,30 @@ class MainSession extends EventEmitter<{ event: [ProviderEvent]; exit: [] }> imp
       if (call) this.emit("event", call);
     }
     if (e.type === "turn.done") {
-      this.stopAll();
-      this.turn = null;
-      this.calls.clear();
-      this.began.clear();
-      return void this.emit("event", this.withUsed(e));
+      this.innerBusy = false;
+      this.spent = { dollars: this.spent.dollars + (e.totalCostUsd ?? 0), tokens: summed([...this.spent.tokens, ...(e.totalUsage ?? [])]) };
+      // Agents it started still work: the answer goes on, and the main agent is free for the user meanwhile.
+      if (e.status === "completed" && this.turn !== null && (this.waitsForOwn() || this.pending.length > 0)) {
+        this.emit("event", { type: "main.rests" });
+        return this.flush();
+      }
+      return this.end(e);
     }
     this.emit("event", e);
+    // Between two of its steps it can take what waits.
+    if (e.type === "tool.done") this.flush();
+  }
+  /** The one end of the answer the app is told, with all its turns counted. */
+  private end(e: Extract<ProviderEvent, { type: "turn.done" }>): void {
+    const turnId = this.turn?.id ?? e.turnId;
+    const { dollars, tokens } = this.spent;
+    this.stopAll();
+    this.turn = null;
+    this.pending = [];
+    this.spent = { dollars: 0, tokens: [] };
+    this.calls.clear();
+    this.began.clear();
+    this.emit("event", this.withUsed({ ...e, turnId, ...(tokens.length === 0 && dollars === 0 ? {} : { totalCostUsd: dollars, totalUsage: tokens }) }));
   }
   private withUsed(e: Extract<ProviderEvent, { type: "turn.done" }>): ProviderEvent {
     const { dollars, tokens } = this.used;
@@ -219,7 +279,7 @@ class MainSession extends EventEmitter<{ event: [ProviderEvent]; exit: [] }> imp
     if (turn === null) throw new OwnToolError("The answer is over, so nobody was started.");
     if (turn.started + asked.length > MOST_IN_ANSWER) throw new OwnToolError(`This answer started ${turn.started} agents with this tool already, and ${MOST_IN_ANSWER} are the most. Do the rest yourself, or tell the user what is still open.`);
     // First all is clear, then somebody starts: half of them would be worse than none.
-    const ready = [];
+    const ready: Awaited<ReturnType<MainSession["prepared"]>>[] = [];
     for (const one of asked) ready.push(await this.prepared(one));
     if (this.turn !== turn || signal?.aborted) throw new OwnToolError("This was stopped, so nobody was started.");
     turn.started += asked.length;
@@ -244,11 +304,22 @@ class MainSession extends EventEmitter<{ event: [ProviderEvent]; exit: [] }> imp
         works.push(this.work(child, one, may.answer));
       }
       this.emit("event", { type: "main.rests" });
-      const said = await Promise.all(works);
-      return said.join("\n\n");
+      // They work beside the main agent, like Claude Code's own in the background: each answer comes to it when it is done.
+      for (const [i, work] of works.entries()) {
+        const child = mine[i]!;
+        void work.then((said) => {
+          this.children.delete(child.as.id);
+          if (this.turn?.id !== child.turn) return;
+          this.pending.push({ from: "app", text: `${HELPER_DONE}\n\n${said}` });
+          this.flush();
+        });
+      }
+      return startedText(mine.map((c, i) => ({ title: c.as.title, id: c.as.id, about: ready[i]!.asked.description, model: c.model })));
+    } catch (err) {
+      for (const c of mine) this.children.delete(c.as.id);
+      throw err;
     } finally {
       signal?.removeEventListener("abort", off);
-      for (const c of mine) this.children.delete(c.as.id);
     }
   }
   private get main() {

@@ -6,7 +6,7 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
-- **A message you send while helpers work no longer stops them.** It waits while the agent is in the middle of a step, then goes in. Before, it could end the answer with an error and stop every running helper.
+- **Talk to the agent while its helpers work.** Helpers it starts, on any program, now work in the background: the agent is free at once, answers your messages right away, and gets each helper's answer the moment that helper is done. A new message never stops them; only Stop does. Before, your message waited until all helpers were done, and could even end the answer and stop them.
 - **Helpers run on the program you meant.** When a Claude chat starts an agent of another program it has to name the model, and each helper's answer says which program and model did the work. Before, a helper could quietly run on Claude while the chat said Codex.
 
 - **Mac app installs from a disk image.** The release used to be a `tar.xz` that the terminal script unpacked. Now the Mac part of the release is `z7-code-mac.dmg`: open it, drag Z7 Code onto Applications, done. The terminal installer still works and uses the DMG too. On first run after an update, if the app's folder was accidentally split (Electron may make an empty `~/.z7-code/` for its window cache before the backend decides which folder to use, which could make the app look empty on startup), the backend now sticks with the older folder as long as the chats are there.

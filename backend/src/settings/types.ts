@@ -61,6 +61,8 @@ export interface Settings {
   agentsAtOnce: number;
   /** Helpers one main agent may run in a chat at the same time. The rest wait. */
   helpersAtOnce: number;
+  /** The model every helper works with when its agent names none, like one of Codex. Null = the model of the chat. */
+  helpersModel: string | null;
   /** Everything stops once when so many percent of Claude's 5-hour or weekly limit are used; then it is null again. Null = not set. */
   stopAtFiveHours: number | null;
   stopAtWeek: number | null;

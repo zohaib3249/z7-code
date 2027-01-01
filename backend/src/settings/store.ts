@@ -94,6 +94,11 @@ const models: Check<string[]> = (value) => {
   return [...new Set(value as string[])];
 };
 
+const model: Check<string> = (value) => {
+  if (typeof value !== "string" || value === "" || value.length > 220 || /\s/.test(value)) throw bad("Pick a model from the list.");
+  return value;
+};
+
 const savedMessages: Check<SavedMessage[]> = (value) => {
   if (!Array.isArray(value)) throw bad("The saved messages could not be read. Reload the page and try again.");
   if (value.length > 100) throw bad("You can save up to 100 messages. Remove one you don't use any more, then save this one.");
@@ -152,6 +157,7 @@ const CHECKS: { [K in Key]: Check<Settings[K]> } = {
   minutesPerChat: number("Minutes per chat", 1, 1440, true),
   agentsAtOnce: number("Agents at the same time", 1, 20, true),
   helpersAtOnce: number("Helpers at the same time", 1, 100, true),
+  helpersModel: orOff(model),
   stopAtFiveHours: orOff(number("The 5-hour limit", 1, 100, true)),
   stopAtWeek: orOff(number("The weekly limit", 1, 100, true)),
   shortenAt: (value) => {
@@ -203,6 +209,7 @@ export class SettingsStore {
       minutesPerChat: 30,
       agentsAtOnce: 4,
       helpersAtOnce: 20,
+      helpersModel: null,
       stopAtFiveHours: null,
       stopAtWeek: null,
       shortenAt: null,

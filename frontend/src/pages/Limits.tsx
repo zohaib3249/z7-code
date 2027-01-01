@@ -7,6 +7,7 @@ import { chatHref } from "../logic/route.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { Blank, Button, ErrorText, Link, TextField } from "../ui/bits.tsx";
 import { Confirm } from "../ui/Confirm.tsx";
+import { Select } from "../ui/Select.tsx";
 import { More } from "../ui/chat/LimitLine.tsx";
 import { useProviders } from "../ui/ModelPicker.tsx";
 import { Mark } from "../ui/Mark.tsx";
@@ -268,6 +269,19 @@ function Chats({ client, settings }: { client: WsClient; settings: Settings }) {
       <NumberRow title="Minutes of work per chat" about="Then the agent stops and asks you. Waiting for you does not count" value={settings.minutesPerChat} saver={minutes} onSave={(minutesPerChat) => minutes.save({ minutesPerChat })} />
       <NumberRow title="Chats at the same time" about="More chats wait. One that waits for you doesn’t count" value={settings.agentsAtOnce} saver={atOnce} onSave={(agentsAtOnce) => atOnce.save({ agentsAtOnce })} />
       <NumberRow title="Helpers at the same time in one chat" about="How many helpers the main agent can run side by side. More is faster but costs more tokens" value={settings.helpersAtOnce} saver={helpers} onSave={(helpersAtOnce) => helpers.save({ helpersAtOnce })} />
+      <HelpersModel client={client} settings={settings} />
     </Section>
+  );
+}
+
+/** Puts every helper on one model, like one of Codex. The app holds to it: Claude can't start them as its own then. */
+function HelpersModel({ client, settings }: { client: WsClient; settings: Settings }) {
+  const saver = useSave(client);
+  const models = useAnswer(client, "models.list", {}, ["providers"]).data ?? [];
+  const options = [{ value: "", label: "Same as the chat" }, ...models.filter((m) => !m.hidden || m.id === settings.helpersModel).map((m) => ({ value: m.id, label: `${PROVIDERS[m.provider]}: ${m.label}` }))];
+  return (
+    <Row title="Model for helpers" below={saver.says} about={settings.helpersModel === null ? "Helpers work with the model of their chat" : "Every helper starts with this model, in new answers. Pick one of Codex to have all helpers run on Codex"}>
+      <Select aria-label="Model for helpers" value={settings.helpersModel ?? ""} options={options} disabled={saver.busy} onPick={(id) => void saver.save({ helpersModel: id === "" ? null : id })} className="max-w-full" />
+    </Row>
   );
 }

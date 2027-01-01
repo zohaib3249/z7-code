@@ -429,7 +429,10 @@ export function createTeam({ db, store, dataDir, secrets = new MemorySecrets(), 
       const usable = plugin === null && !byItself ? [] : skillFiles.used(projectId);
       // Files of a plugin that its skills name.
       const pluginFolders = plugins.sources().map((p) => p.root);
-      const snapshot = noRepo ? withoutRepo(agentOf(null, thread.agentSnapshot), opens) : agentOf(projectId, thread.agentSnapshot);
+      const picked = noRepo ? withoutRepo(agentOf(null, thread.agentSnapshot), opens) : agentOf(projectId, thread.agentSnapshot);
+      // Settings can put every helper on another model, like Codex: then Claude's own Agent tool doesn't have them and they start through start_agents.
+      const helpersModel = settings.get().helpersModel;
+      const snapshot = helpersModel === null ? picked : { ...picked, helpers: picked.helpers.map((h) => (h.model === null ? { ...h, model: helpersModel } : h)) };
       const toolsOf = (agent: string) => tools.forChat(thread.projectId, agent);
       // The process holds the tools of the chat's agent and of its helpers; each only gets to use its own.
       const all = [...new Map([snapshot, ...snapshot.helpers].flatMap((a) => toolsOf(a.name)).map((s) => [s.id, s])).values()];

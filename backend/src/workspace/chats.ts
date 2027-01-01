@@ -58,6 +58,8 @@ export class Chats {
   /** Keeps when work that goes on by itself stops for the user. */
   /** Work that goes on by itself in this chat: steps, checks, a pull request. */
   goesOn: (threadId: string) => boolean = () => false;
+  /** Ends the steps; what is being answered goes on. `why` says so in Steps. */
+  leaveSteps: (threadId: string, why: string) => Promise<void> = async () => {};
   onStop: ((threadId: string, stop: AutoStop) => void) | undefined;
   private readonly deps: { store: ChatStore; branches: Branches; clones: Clones; attachments: Attachments; team: Team; dataDir: string; /** What a chat can be given to work with. */ offered: Pick<AgentPrograms, "check">; runs: () => RunManager };
 
@@ -110,9 +112,10 @@ export class Chats {
       mayWork(model, thread.mode);
       if (thread.partOf !== null) throw new AppError("conflict", `This chat does a part for another chat, and only Claude can do that. Start a new chat to work with ${name}.`);
       if (store.partsOf(threadId).length > 0) throw new AppError("conflict", `This chat has other repos or folders, and only Claude works in more than one. Take them off first, or start a new chat with ${name}.`);
-      if (this.goesOn(threadId)) throw new AppError("conflict", `Claude is working through steps in this chat. Let it finish or stop it first, then pick ${name}.`);
     }
     await offered.check(model, effort);
+    // Steps run only with Claude: they end, and the answer being written now is finished first.
+    if (to !== "claude" && this.goesOn(threadId)) await this.leaveSteps(threadId, `You switched to ${PROVIDERS[to]}, so the steps stopped. ${PROVIDERS[to]} answers your next message; the answer being written now is finished first. Tests, review and the pull request don't run by themselves.`);
     store.setModel(threadId, model, effort);
   }
 

@@ -252,10 +252,15 @@ test("where only Claude can work, another program can't be picked", async (t) =>
   const pick = () => s.ask("thread.model", { threadId, model: "opencode:big", effort: null });
   assert.match(String(await pick()), /can't work in Detail/);
   await s.ask("thread.set", { threadId, mode: "auto", agent: "lead" });
+  // During steps the switch is not refused: the steps end, and the program answers the next message.
+  const left: string[] = [];
   s.work.chats.goesOn = () => true;
-  assert.match(String(await pick()), /^Claude is working through steps/);
-  s.work.chats.goesOn = () => false;
+  s.work.chats.leaveSteps = async (id, why) => void left.push(`${id} ${why}`);
   assert.deepEqual(await pick(), {});
+  assert.equal(left.length, 1);
+  assert.match(left[0]!, /switched to OpenCode, so the steps stopped/);
+  assert.equal(s.store.getThread(threadId)!.model, "opencode:big");
+  s.work.chats.goesOn = () => false;
   assert.match(String(await s.ask("thread.set", { threadId, mode: "plan", agent: "lead" })), /can't work in Detail/);
   // The user adds a repo by hand, and the same program works there.
   const added = (await s.ask("chat.connect", { threadId, projectId: s.web, from: { new: "other" } })) as { threadId: string };

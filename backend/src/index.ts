@@ -280,6 +280,7 @@ try {
     if (typeof command === "string" && /\bworktree\s+(add|remove|move|prune)\b/.test(command)) void work.folders.followWorktrees(e.threadId, e.payload.createdAt).catch((err: unknown) => console.error("a worktree an agent made could not be put on the list", err));
   });
   work.chats.goesOn = (threadId) => auto.isOn(threadId);
+  work.chats.leaveSteps = (threadId, why) => auto.takeOver(threadId, why);
   work.copies.goesOn = (threadId) => auto.isOn(threadId) || automations.store.isAtWork(threadId) || running.isBusy(threadId) || laters.list(threadId).length > 0;
   team.guard.asksFirst = (threadId, call) => work.folders.asksFirst(threadId, call) ?? serverAgents.asksFirst(threadId, call) ?? helpers.asksFirst(threadId, call);
   const automations = createAutomations({ db, chats: store, bus, team, work, runs, stopped: () => stops.hold() !== null, offline: { is: offline, failed: () => computer.network.failed(false) }, held: (repo, branch) => auto.holds(repo, branch) });

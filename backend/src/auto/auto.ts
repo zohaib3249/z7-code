@@ -256,10 +256,10 @@ export class Auto {
     return from !== null && this.isTaken(from);
   }
   /** The user leads from here on. What is being answered goes on, it only starts nothing after it. */
-  takeOver(threadId: string): Promise<void> {
+  takeOver(threadId: string, why?: string): Promise<void> {
     return this.lock.run(threadId, () => {
       const round = this.live.get(threadId);
-      if (round) this.overTaken(round);
+      if (round) this.overTaken(round, why);
     });
   }
   /** The user said yes to doing something at once, without the steps. `sends` = it goes to GitHub or a server. */
@@ -294,9 +294,9 @@ export class Auto {
       this.save(round);
     });
   }
-  private overTaken(round: Round): void {
+  private overTaken(round: Round, why?: string): void {
     round.data.taken = true;
-    this.over(round, "stopped", "You took it over. From here on Claude does only what you write: no tests, review or pull request by themselves. To hand it back, open Steps and press “Let Claude lead again”.");
+    this.over(round, "stopped", why ?? "You took it over. From here on Claude does only what you write: no tests, review or pull request by themselves. To hand it back, open Steps and press “Let Claude lead again”.");
   }
 
   // ---------- the lead ----------

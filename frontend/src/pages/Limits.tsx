@@ -7,9 +7,9 @@ import { chatHref } from "../logic/route.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { Blank, Button, ErrorText, Link, TextField } from "../ui/bits.tsx";
 import { Confirm } from "../ui/Confirm.tsx";
-import { Select } from "../ui/Select.tsx";
 import { More } from "../ui/chat/LimitLine.tsx";
-import { useProviders } from "../ui/ModelPicker.tsx";
+import { ModelPicker, useProviders } from "../ui/ModelPicker.tsx";
+import { modelWords } from "../logic/models.ts";
 import { Mark } from "../ui/Mark.tsx";
 import { useAction, useAnswer, useNow, useShell } from "../ui/hooks.ts";
 import { CheckRow, NumberRow, Row, Section, useSave } from "../ui/settings/bits.tsx";
@@ -277,11 +277,18 @@ function Chats({ client, settings }: { client: WsClient; settings: Settings }) {
 /** Puts every helper on one model, like one of Codex. The app holds to it: Claude can't start them as its own then. */
 function HelpersModel({ client, settings }: { client: WsClient; settings: Settings }) {
   const saver = useSave(client);
-  const models = useAnswer(client, "models.list", {}, ["providers"]).data ?? [];
-  const options = [{ value: "", label: "Same as the chat" }, ...models.filter((m) => !m.hidden || m.id === settings.helpersModel).map((m) => ({ value: m.id, label: `${PROVIDERS[m.provider]}: ${m.label}` }))];
+  const providers = useProviders(client);
+  const [choosing, setChoosing] = useState(false);
+  const own = settings.helpersModel;
+  const first = providers.filter((p) => p.on && p.state === "ready").flatMap((p) => p.models)[0]?.id ?? "";
   return (
-    <Row title="Model for helpers" below={saver.says} about={settings.helpersModel === null ? "Helpers work with the model of their chat" : "Every helper starts with this model, in new answers. Pick one of Codex to have all helpers run on Codex"}>
-      <Select aria-label="Model for helpers" value={settings.helpersModel ?? ""} options={options} disabled={saver.busy} onPick={(id) => void saver.save({ helpersModel: id === "" ? null : id })} className="max-w-full" />
-    </Row>
+    <>
+      <CheckRow title="Helpers use the chat's model" about={own === null ? "Each helper works with the model of its chat" : `Every helper starts on ${modelWords(providers, own)}`} on={own === null && !choosing} saver={saver} onChange={(same) => (same ? (setChoosing(false), void saver.save({ helpersModel: null })) : setChoosing(true))} />
+      {(own !== null || choosing) && (
+        <Row title="Model for helpers" about="Pick one of Codex to have every helper run on Codex. It holds for new answers">
+          <ModelPicker client={client} account={null} providers={providers} model={own ?? first} effort={null} disabled={saver.busy} onPick={(model) => (setChoosing(false), void saver.save({ helpersModel: model }))} />
+        </Row>
+      )}
+    </>
   );
 }

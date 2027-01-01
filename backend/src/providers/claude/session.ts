@@ -275,7 +275,8 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
 
   /** Never as the user, unless it is theirs: what the app or a helper says is no OK. */
   add({ text, images, from, id }: Addition): boolean {
-    if (this.ended || this.closing || this.mapper.activeTurn === null || !this.busyBeside) return false;
+    // While it waits for a call of its own the message waits too, and goes in at the next step.
+    if (this.ended || this.closing || this.mapper.activeTurn === null || !this.busyBeside || this.mapper.inCall) return false;
     this.push({ text, ...(images === undefined ? {} : { images }) }, from === "user" ? { uuid: (id ?? randomUUID()) as UUID } : { isSynthetic: true, origin: { kind: "coordinator" } });
     return true;
   }

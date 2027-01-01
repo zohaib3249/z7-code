@@ -250,3 +250,21 @@ test("flagged: a helper is only named, once", () => {
   assert.equal(events.filter((e) => e.type === "notice").length, 1);
   assert.ok(!events.some((e) => e.type === "reply.flagged"));
 });
+
+test("while the main agent waits for a call of its own it is in a call; a helper's call or a command beside it doesn't count", () => {
+  const mapper = new MessageMapper();
+  mapper.startTurn("run-1");
+  const feed = (x: SDKMessage) => mapper.map(x);
+  const toolUse = (id: string, name: string, input: object, parent: string | null = null) => m({ type: "assistant", parent_tool_use_id: parent, message: { id: `msg-${id}`, model: "claude-haiku-5-5", content: [{ type: "tool_use", id, name, input }] } });
+  const done = (id: string, extra: object = {}) => m({ type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] }, ...extra });
+  assert.equal(mapper.inCall, false);
+  feed(m({ ...(toolUse("t1", "mcp__user__start_agents", {}) as object), user_message_uuid: "run-1", user_message_uuids: ["run-1"] }));
+  assert.equal(mapper.inCall, true, "it waits for the agents it started");
+  feed(done("t1"));
+  assert.equal(mapper.inCall, false);
+  feed(toolUse("h1", "Read", { file_path: "/x" }, "helper-call"));
+  assert.equal(mapper.inCall, false, "a helper's own step");
+  feed(toolUse("b1", "Bash", { command: "sleep 100", run_in_background: true }));
+  feed(done("b1", { tool_use_result: { backgroundTaskId: "x" } }));
+  assert.equal(mapper.inCall, false, "a command that goes on beside the answer");
+});

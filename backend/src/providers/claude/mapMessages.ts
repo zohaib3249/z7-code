@@ -61,6 +61,8 @@ export class MessageMapper {
   private own = new Map<string, Tokens & { model: string }>();
   /** Calls that started or woke a helper which works in the background: the call is over at once, the helper later. */
   private background = new Set<string>();
+  /** Calls of the main agent itself, not of its helpers. */
+  private mainCalls = new Set<string>();
   /** Commands that go on beside the answer. They are in `background` too. */
   private commands = new Set<string>();
   /** What each of those said last. */
@@ -93,6 +95,11 @@ export class MessageMapper {
     return [...this.commands].some((id) => this.tools.get(id) === false);
   }
 
+  /** The main agent waits for one of its own calls. A message now would end the answer with an error, and its helpers with it. */
+  get inCall(): boolean {
+    return [...this.mainCalls].some((id) => this.tools.get(id) === false && !this.background.has(id));
+  }
+
   get activeTurn(): string | null {
     return this.turnId;
   }
@@ -115,6 +122,7 @@ export class MessageMapper {
     this.helpers.clear();
     this.own.clear();
     this.background.clear();
+    this.mainCalls.clear();
     this.commands.clear();
     this.lastSaid.clear();
     this.soFar = null;
@@ -240,6 +248,7 @@ export class MessageMapper {
       if (block.type === "tool_use") {
         if (this.tools.has(block.id)) continue;
         this.tools.set(block.id, false);
+        if (parent === null) this.mainCalls.add(block.id);
         if (parent === null && block.name === "Bash" && (block.input as { run_in_background?: unknown } | null)?.run_in_background === true) this.asked.add(block.id);
         out.push({ type: "tool.started", toolUseId: block.id, name: block.name, input: (block.input ?? {}) as Record<string, unknown>, ...by });
       } else if (block.type === "text" && msg.error === undefined) {

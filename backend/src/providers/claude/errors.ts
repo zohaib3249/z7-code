@@ -24,6 +24,9 @@ export function isConversationNotFound(text: string): boolean {
   return text.includes(CONVERSATION_NOT_FOUND);
 }
 
+/** It doesn't have the message it was told to go on from. */
+export const isPointNotFound = (text: string): boolean => text.includes("No message found with message.uuid");
+
 /** The process failed before it was ready. `detail` = the error text plus what it wrote to stderr. */
 export function startFailure(detail: string, timedOut: boolean): TurnFailure {
   if (isConversationNotFound(detail)) return { kind: "conversation_not_found", message: HISTORY_GONE_MESSAGE };

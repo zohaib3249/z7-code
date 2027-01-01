@@ -5,6 +5,8 @@ import { MAIN_ACCOUNT } from "../../../../shared/accounts.ts";
 import { claudeEnv, MANAGED_MCP_FILE } from "./env.ts";
 import { keptIn, type PluginHookRun, sessionKey } from "./options.ts";
 import { hideScript } from "../../tools/hideScript.ts";
+import { ProviderStartError } from "../errors.ts";
+import { isPointNotFound } from "./errors.ts";
 import { findResumePoint, mayGoOn } from "./resume.ts";
 import { ClaudeSession, type ClaudeSessionDeps, ToolsStuck } from "./session.ts";
 import type { Toolbox } from "./toolbox.ts";
@@ -67,7 +69,7 @@ export class ClaudeProvider implements Provider {
     this.options.accounts?.began(opts.threadId, account);
     await this.options.accounts?.ready(account);
     const hides = opts.skills?.free === undefined && dataDir !== undefined ? { CLAUDE_CODE_SHELL_PREFIX: hideScript(dataDir), Z7_HIDE_IN: JSON.stringify(keptIn(opts, foldersOf)) } : {};
-    const open = (toolbox: Toolbox | undefined) =>
+    const openAt = (toolbox: Toolbox | undefined, resumeAt: string | undefined) =>
       ClaudeSession.open(opts, {
         key,
         env: { ...claudeAs(claudeEnv(env, opts.threadId), this.options.accounts?.vars(account)), ...hides },
@@ -89,6 +91,16 @@ export class ClaudeProvider implements Provider {
         ...(signal === undefined ? {} : { signal }),
         ...(executable === undefined ? {} : { executable }),
       });
+    const open = async (toolbox: Toolbox | undefined) => {
+      try {
+        return await openAt(toolbox, resumeAt);
+      } catch (err) {
+        // At its end is better than not at all. A place somebody asked for leaves something out on purpose, so that one stays.
+        if (resumeAt === undefined || opts.resumeAt !== undefined || !(err instanceof ProviderStartError) || !isPointNotFound(String(err.cause))) throw err;
+        console.error(`claude has no message ${resumeAt} in chat ${opts.threadId}; it goes on at the end`);
+        return openAt(toolbox, undefined);
+      }
+    };
     try {
       return await open(tools);
     } catch (err) {

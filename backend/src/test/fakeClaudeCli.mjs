@@ -59,6 +59,14 @@ if (boot === "not-found") {
   process.exit(1);
 }
 
+if (process.env.FAKE_CLAUDE_NO_POINT && arg("resume-session-at") === process.env.FAKE_CLAUDE_NO_POINT) {
+  const text = `No message found with message.uuid of: ${process.env.FAKE_CLAUDE_NO_POINT}`;
+  process.stderr.write(`${text}\n`);
+  out({ type: "result", subtype: "error_during_execution", is_error: true, num_turns: 0, errors: [text], usage: {}, modelUsage: {}, total_cost_usd: 0 });
+  await sleep(20);
+  process.exit(1);
+}
+
 let turns = 0;
 let servers = {};
 const permissionReplies = new Map();

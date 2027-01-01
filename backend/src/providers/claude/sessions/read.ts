@@ -1,6 +1,6 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import type { StoredMessage } from "../resume.ts";
+import { isHalfThought, type StoredMessage } from "../resume.ts";
 import { branchOf, linesBackwards, parseRow, shortHash, type SessionFile } from "./files.ts";
 import { blocksOf, isStop, picturesOf, promptOf, queuedPrompt, type Block, type Picture, type SessionRow } from "./rows.ts";
 
@@ -131,7 +131,7 @@ export async function lastMessages(file: Pick<SessionFile, "path" | "bytes">): P
     want = row.parentUuid ?? row.logicalParentUuid ?? null;
     const queued = queuedPrompt(row) !== null;
     if (queued || ((row.type === "user" || row.type === "assistant") && row.isMeta !== true)) out.push({ type: queued ? "user" : row.type!, uuid: row.uuid, message: queued ? { content: row.attachment?.prompt } : row.message, ...(queued ? { isQueuedCommand: true } : {}) });
-    if (want === null || row.type === "assistant") break;
+    if (want === null || (row.type === "assistant" && !isHalfThought({ type: row.type, message: row.message }))) break;
   }
   return out.reverse();
 }

@@ -37,11 +37,17 @@ export function resumePoint(messages: readonly StoredMessage[]): string | undefi
     }
   }
   if (end === messages.length) return undefined;
-  while (end > 0 && messages[end - 1]!.isQueuedCommand === true) end--;
+  while (end > 0 && (messages[end - 1]!.isQueuedCommand === true || isHalfThought(messages[end - 1]!))) end--;
   return messages[end - 1]?.uuid;
 }
 
-function blocksOf(m: StoredMessage): Block[] {
+/** Stopped while it was still thinking. Claude Code drops such a message when it opens the chat, so it can't go on there. */
+export function isHalfThought(m: Pick<StoredMessage, "type" | "message">): boolean {
+  const blocks = blocksOf(m);
+  return m.type === "assistant" && blocks.every((b) => b.type === "thinking" || b.type === "redacted_thinking" || (b.type === "text" && typeof b.text === "string" && b.text.trim() === ""));
+}
+
+function blocksOf(m: Pick<StoredMessage, "message">): Block[] {
   const content = (m.message as { content?: unknown } | null)?.content;
   if (typeof content === "string") return [{ type: "text", text: content }];
   return Array.isArray(content) ? (content as Block[]) : [];

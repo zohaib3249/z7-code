@@ -2,7 +2,7 @@
 
 What is new in each version of Z7 Code, the newest first.
 
-## Not released yet
+## 0.7.0 — 2027-01-01
 
 ### Better
 

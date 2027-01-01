@@ -8,10 +8,12 @@ export const OLD_DB = "nodiens.db";
 export const OLD_REFS = "refs/nodiens";
 export const OLD_RULES_FOLDER = "nodiens-skills";
 
-/** The app's folder, when nobody said another one: the old one while there is no new one beside it. */
+/** The app's folder, when nobody said another one: the old one as long as it holds the chats and the new one does not yet. Electron may make the new folder for the window's own files before the backend looks — an empty `.z7-code` beside `.nodiens-agent/nodiens.db` does not count as a new home. */
 export function usualDataDir(home = homedir()): string {
   const [now, old] = [join(home, ".z7-code"), join(home, `.${OLD_NAME}`)];
-  return !existsSync(now) && existsSync(join(old, OLD_DB)) ? old : now;
+  const hasNewDb = existsSync(join(now, "z7.db")) || existsSync(join(now, OLD_DB));
+  const hasOldDb = existsSync(join(old, OLD_DB));
+  return !hasNewDb && hasOldDb ? old : now;
 }
 
 /** The file with the chats. One from before keeps its name: another program of ours could still have it open. */

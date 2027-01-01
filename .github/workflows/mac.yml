@@ -51,7 +51,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: z7-code-mac
-          path: desktop/dist/z7-code-mac.tar.xz
+          path: desktop/dist/z7-code-mac.dmg
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
@@ -76,4 +76,4 @@ jobs:
           news="$(gh api -H 'Accept: application/vnd.github.raw' "repos/$GH_REPO/contents/CHANGELOG.md?ref=$GITHUB_REF_NAME" | awk -v head="## ${GITHUB_REF_NAME#v} " 'index($0, head) == 1 { on = 1; next } /^## / { on = 0 } on')"
           [ -n "$news" ] || { echo "::error::CHANGELOG.md says nothing about ${GITHUB_REF_NAME#v}. Write what is new, then make the tag again."; exit 1; }
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Z7 Code $GITHUB_REF_NAME" --notes "$news" || gh release view "$GITHUB_REF_NAME" >/dev/null
-          gh release upload "$GITHUB_REF_NAME" z7-code-mac.tar.xz --clobber
+          gh release upload "$GITHUB_REF_NAME" z7-code-mac.dmg --clobber

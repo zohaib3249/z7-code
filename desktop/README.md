@@ -4,7 +4,7 @@ What both are made of is in `parts.ts`. First the Mac; [Windows](#windows) is be
 
 ```
 pnpm app:build             makes desktop/dist/Z7 Code.app; quit the app first
-pnpm app:build --pack      also z7-code-mac.tar.xz, to take it to another Mac
+pnpm app:build --pack      also z7-code-mac.dmg, to take it to another Mac
 pnpm app:build --data /a/folder --port 4410   the app opens the chats in that folder, for this Mac only
 ```
 
@@ -14,7 +14,8 @@ takes 15 seconds. The app is as large as it is (880 MB) because Claude Code (310
 ## Opening it
 
 - **On the Mac it was built on** it opens like any other app. Drag it to Applications if you like.
-- **On another Mac, and for each update,** run this in Terminal. It puts the newest release into Applications and opens it:
+- **On another Mac:** download `z7-code-mac.dmg` from the [latest release](https://github.com/zohaib3249/z7-code/releases/latest), open it, and drag **Z7 Code** onto **Applications**. For each update it is the same: get the new DMG and drag again to replace.
+- **From the terminal (for each update too),** this puts the newest release into Applications and opens it:
   `gh api -H "Accept: application/vnd.github.raw" repos/zohaib3249/z7-code/contents/desktop/install-mac.sh | bash`
   That Mac needs macOS 13, Apple silicon, git and `gh`, signed in.
 - **Downloaded with a browser** macOS says “Apple could not verify…”: browsers mark what they get, and the app is signed by nobody. `gh` sets no

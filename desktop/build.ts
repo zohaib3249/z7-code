@@ -112,11 +112,18 @@ function onlyEnglish(app: string): void {
   }
 }
 
-/** As one piece: a disk image packs block by block and is over 90 MB larger. `install-mac.sh` puts it in its place. */
+/** A disk image the usual way: open, drag to Applications, done. `hdiutil`'s UDZO format compresses it. */
 function pack(): void {
-  const packed = join(OUT, "z7-code-mac.tar.xz");
+  const packed = join(OUT, "z7-code-mac.dmg");
   rmSync(packed, { force: true });
-  run("/usr/bin/tar", ["--no-xattrs", "--no-mac-metadata", "--options", "xz:compression-level=9", "-cJf", packed, "-C", OUT, `${NAME}.app`]);
+  // A staging folder with the app and a link to Applications, so the open DMG shows both.
+  const stage = join(OUT, ".dmg-stage");
+  rmSync(stage, { recursive: true, force: true });
+  run("/bin/mkdir", ["-p", stage]);
+  run("/bin/cp", ["-R", join(OUT, `${NAME}.app`), stage]);
+  run("/bin/ln", ["-s", "/Applications", join(stage, "Applications")]);
+  run("/usr/bin/hdiutil", ["create", "-volname", NAME, "-srcfolder", stage, "-ov", "-fs", "HFS+", "-format", "UDZO", "-imagekey", "zlib-level=9", packed]);
+  rmSync(stage, { recursive: true, force: true });
   say(`${packed}  (${Math.round(statSync(packed).size / 1e6)} MB)`);
 }
 

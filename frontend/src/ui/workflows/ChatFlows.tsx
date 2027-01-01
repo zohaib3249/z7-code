@@ -9,7 +9,6 @@ import { Bones, Button, ErrorText, Link, Switch } from "../bits.tsx";
 import { useAgain } from "../again.ts";
 import { goTo, useAction, useAnswer, useOnce } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
-import { Select } from "../Select.tsx";
 import { FlowPill, RunRow } from "./Parts.tsx";
 import { RunDialog } from "./RunDialog.tsx";
 import { RunView } from "./RunView.tsx";
@@ -20,7 +19,7 @@ interface Given {
   branch: string | null;
   /** It works in the folder the user opened, so its branch is the one that is there now. */
   own: boolean;
-  /** Null = the chat works in one repo only. */
+  /** Null = the chat works in one repo only. When there are more, each stands here with its own workflows. */
   places: readonly Place[] | null;
   at: string;
   pick: (id: string) => void;
@@ -31,8 +30,64 @@ interface Given {
   toChat: () => void;
 }
 
-/** The workflows of the repo beside a chat, run with the code of that chat as it is now. */
-export function ChatFlows({ client, projectId, branch: named, own, places, at, pick, run, hrefOf, connected, draft, toChat }: Given) {
+/** The workflows of the repo beside a chat, run with the code of that chat as it is now. With more than one repo each has its own section here. */
+export function ChatFlows({ client, projectId, branch, own, places, at, pick, run, hrefOf, connected, draft, toChat }: Given) {
+  // One repo: keep the flat view.
+  if (!places || places.length <= 1) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <OneRepoFlows client={client} projectId={projectId} branch={branch} own={own} run={run} hrefOf={hrefOf} connected={connected} draft={draft} toChat={toChat} />
+      </div>
+    );
+  }
+  // An open run belongs to the repo whose threadId is `at`. Render that one alone; a back link brings the stack back.
+  const forOpen = run !== null ? places.find((p) => p.threadId === at) ?? null : null;
+  if (forOpen) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div className="flex min-h-11 items-center justify-between gap-3 border-b border-line px-5 py-1.5">
+          <button type="button" onClick={() => pick(at)} className="flex min-h-8 items-center gap-2 text-sm text-quiet hover:text-ink">
+            <Icon name="back" size={14} />
+            All workflows
+          </button>
+          <span className="min-w-0 truncate text-sm text-quiet">{placeText(forOpen)}</span>
+        </div>
+        <OneRepoFlows client={client} projectId={forOpen.part?.projectId ?? projectId} branch={forOpen.branch} own={forOpen.part === null && own} run={run} hrefOf={hrefOf} connected={connected} draft={draft} toChat={toChat} />
+      </div>
+    );
+  }
+  // The stack: every repo one under the other, each one its own header. Picking a run opens the single view.
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      {places.map((p) => (
+        <section key={p.threadId} aria-label={`Workflows in ${placeText(p)}`} className="flex flex-col border-b border-line last:border-b-0">
+          <div className="flex min-h-9 items-center gap-2 bg-quiet/30 px-5 py-1.5 text-sm font-medium text-ink">
+            <Icon name="folder" size={13} />
+            <span className="min-w-0 truncate">{placeText(p)}</span>
+          </div>
+          <OneRepoFlows client={client} projectId={p.part?.projectId ?? projectId} branch={p.branch} own={p.part === null && own} run={null} hrefOf={(flow) => (pick(p.threadId), hrefOf(flow))} connected={connected} draft={draft} toChat={toChat} onRunPick={() => pick(p.threadId)} />
+        </section>
+      ))}
+    </div>
+  );
+}
+
+interface One {
+  client: WsClient;
+  projectId: string;
+  branch: string | null;
+  own: boolean;
+  run: string | null;
+  hrefOf: (run: string | null) => string;
+  connected: boolean;
+  draft: ChatDraft;
+  toChat: () => void;
+  /** When the same stack shows more than one repo, it tells which one was picked so the URL stays on it. */
+  onRunPick?: () => void;
+}
+
+/** The workflows of one repo, with its runs below. The `<section>` that wraps it decides where it sits in the panel. */
+function OneRepoFlows({ client, projectId, branch: named, own, run, hrefOf, connected, draft, toChat, onRunPick }: One) {
   const who = useWho();
   const all = useAnswer(client, "workflows.get", { projectId, ...(named === null || own ? {} : { branch: named }) }, ["workflows", "files"]);
   const place = own ? (all.data?.places.find((p) => p.folder === "own") ?? null) : (all.data?.places[0] ?? null);
@@ -41,7 +96,11 @@ export function ChatFlows({ client, projectId, branch: named, own, places, at, p
   const [asking, setAsking] = useState<string | null>(null);
   const start = useOnce();
   const workflows = all.data?.workflows ?? [];
-  const opened = (ids: readonly string[]) => ids.length === 1 && goTo(hrefOf(ids[0]!));
+  const opened = (ids: readonly string[]) => {
+    if (ids.length !== 1) return;
+    onRunPick?.();
+    goTo(hrefOf(ids[0]!));
+  };
   const begin = (files: string[]) => {
     const one = workflows.find((w) => files.length === 1 && w.file === files[0]);
     if (one && asksFirst(one)) return setAsking(one.file);
@@ -59,8 +118,7 @@ export function ChatFlows({ client, projectId, branch: named, own, places, at, p
   const checks = usual(workflows);
   const ready = connected && branch !== null && !start.busy;
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
-      {places && <Select aria-label="Which repo" value={at} onPick={pick} options={places.map((p) => ({ value: p.threadId, label: placeText(p) }))} className="max-w-full self-start" />}
+    <div className="flex flex-col gap-5 px-5 py-4">
       {run !== null ? (
         <RunView key={run} client={client} id={run} hrefOf={hrefOf} connected={connected} fix={{ words: `Let ${who} fix it`, go: fix }} />
       ) : !all.data ? (
@@ -84,7 +142,7 @@ export function ChatFlows({ client, projectId, branch: named, own, places, at, p
             <ErrorText>{start.error}</ErrorText>
             <ul className="rows">
               {workflows.map((w) => (
-                <FlowRow key={w.file} client={client} projectId={projectId} connected={connected} w={w} hrefOf={hrefOf} disabled={!ready} onRun={() => begin([w.file])} />
+                <FlowRow key={w.file} client={client} projectId={projectId} connected={connected} w={w} hrefOf={(id) => (onRunPick?.(), hrefOf(id))} disabled={!ready} onRun={() => begin([w.file])} />
               ))}
             </ul>
           </section>

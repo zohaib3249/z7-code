@@ -17,7 +17,9 @@ test("chats from before the app got its name are found, and new ones get the new
   assert.equal(usualDataDir(home), old);
   assert.equal(dbFile(old), join(old, OLD_DB));
   mkdirSync(now);
-  assert.equal(usualDataDir(home), now, "the new one wins");
+  assert.equal(usualDataDir(home), old, "an empty new folder (Electron's own cache) does not win from the old one with the chats");
+  writeFileSync(join(now, "z7.db"), "");
+  assert.equal(usualDataDir(home), now, "the new folder with its own chats wins");
   writeFileSync(join(old, "z7.db"), "");
   assert.equal(dbFile(old), join(old, "z7.db"));
 });

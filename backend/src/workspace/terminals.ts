@@ -3,13 +3,15 @@ import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import type { IPty } from "node-pty";
 import type { TerminalInfo } from "../../../shared/work.ts";
 import { type ChatStore, threadNotFound } from "../chats/store.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import { exec } from "../lib/exec.ts";
+import { isWindows, windowsShell } from "../lib/onWindows.ts";
+import { killTrees } from "../lib/processTree.ts";
 import { realPath } from "../lib/realPath.ts";
 import type { ChatFiles } from "./files.ts";
 import { inShell } from "./plays.ts";
@@ -99,11 +101,11 @@ export class Terminals {
     const mine = [...this.all.values()].filter((t) => t.threadId === threadId);
     const about = by && aboutOf(by);
     // Pressed again: the same one, when nothing runs in it.
-    const before = about === null ? undefined : mine.find((t) => t.about === about && t.code === undefined && /^(sh|bash|zsh|fish|dash|ksh)$/.test(this.programOf(t)));
+    const before = about === null ? undefined : mine.find((t) => t.about === about && t.code === undefined && SHELLS.test(this.programOf(t)));
     if (before && by) {
       if (before.first === null) {
         // Whatever stands in the line goes first.
-        before.pty.write(`\x05\x15${before.at === by.cwd ? "" : `cd ${inShell(by.cwd)} && `}${by.text}${by.run ? "\r" : ""}`);
+        before.pty.write(`${isWindows() ? "\x1b" : "\x05\x15"}${before.at === by.cwd ? "" : goTo(this.programOf(before), by.cwd)}${by.text}${by.run ? "\r" : ""}`);
         before.entered ||= by.run;
         before.at = by.cwd;
       }
@@ -122,7 +124,7 @@ export class Terminals {
   async run(name: string, line: string, folder: string, cols: number, rows: number): Promise<{ id: string; ended: Promise<number | null> }> {
     await this.closeOf(name);
     const env = cleanEnv();
-    const t = await this.begin(name, folder, shellOf(), ["-l", "-i", "-c", line], { ...env, PATH: withInstalled(env, homedir()) }, cols, rows, null);
+    const t = await this.begin(name, folder, shellOf(), runArgs(shellOf(), line), { ...env, PATH: withInstalled(env, homedir()) }, cols, rows, null);
     return { id: t.id, ended: t.ended.then(() => t.code ?? null) };
   }
 
@@ -148,7 +150,7 @@ export class Terminals {
     const numbers = new Set([...this.all.values()].filter((t) => t.threadId === threadId).map((t) => t.number));
     let number = 1;
     while (numbers.has(number)) number += 1;
-    const t: Terminal = { id: randomUUID(), threadId, folder, pty, number, program: command.split("/").at(-1)!, kept: first ? [first] : [], keptSize: first?.length ?? 0, screens: new Set(), pending: "", batch: undefined, quiet: undefined, held: undefined, entered: false, line: "", first: by && `${by.text}${by.run ? "\r" : ""}`, about: by && aboutOf(by), at: by?.cwd ?? folder, leaving: false, ended: new Promise((r) => (over = r)), code: undefined };
+    const t: Terminal = { id: randomUUID(), threadId, folder, pty, number, program: nameOf(command), kept: first ? [first] : [], keptSize: first?.length ?? 0, screens: new Set(), pending: "", batch: undefined, quiet: undefined, held: undefined, entered: false, line: "", first: by && `${by.text}${by.run ? "\r" : ""}`, about: by && aboutOf(by), at: by?.cwd ?? folder, leaving: false, ended: new Promise((r) => (over = r)), code: undefined };
     this.all.set(t.id, t);
     pty.onData((data) => this.data(t, data));
     pty.onExit(({ exitCode }) => {
@@ -278,13 +280,13 @@ export class Terminals {
   }
 
   private programOf(t: Terminal): string {
-    if (t.code === undefined) t.program = (t.pty.process || t.program).split("/").at(-1)!.replace(/^-/, "");
+    if (t.code === undefined) t.program = nameOf(t.pty.process || t.program).replace(/^-/, "");
     return t.program;
   }
 
   private isBusy(t: Terminal): boolean {
     const { command } = this.deps.shell ?? { command: shellOf() };
-    return t.code === undefined && this.programOf(t) !== command.split("/").at(-1);
+    return t.code === undefined && this.programOf(t) !== nameOf(command);
   }
 
   /** Asks first, as closing a window does; then everything that was started in it ends. */
@@ -294,7 +296,11 @@ export class Terminals {
       const started = await this.startedIn(t);
       try {
         if (t.held) t.pty.resume();
-        t.pty.kill("SIGHUP");
+        // Windows has no signals: what runs in it is ended first, and then its console closes.
+        if (isWindows()) {
+          killTrees([t.pty.pid]);
+          t.pty.kill();
+        } else t.pty.kill("SIGHUP");
       } catch {
         // just ended by itself
       }
@@ -307,6 +313,7 @@ export class Terminals {
   }
 
   private async startedIn(t: Terminal): Promise<number[]> {
+    if (isWindows()) return [t.pty.pid];
     const tty = (await exec("ps", ["-o", "tty=", "-p", String(t.pty.pid)])).stdout.trim();
     if (!/^tty|^pts/.test(tty)) return [t.pty.pid];
     const r = await exec("ps", ["-t", tty, "-o", "pid="]);
@@ -324,6 +331,7 @@ export class Terminals {
 }
 
 function killAll(pids: readonly number[]): void {
+  if (isWindows()) return killTrees(pids);
   for (const pid of pids) {
     try {
       process.kill(pid, "SIGKILL");
@@ -333,8 +341,17 @@ function killAll(pids: readonly number[]): void {
   }
 }
 
+/** What a shell is called, without its folder. */
+const nameOf = (path: string): string => (isWindows() ? path.split(/[\\/]/) : path.split("/")).at(-1)!;
+const SHELLS = /^(sh|bash|zsh|fish|dash|ksh|pwsh\.exe|powershell\.exe|cmd\.exe)$/;
+const isPowerShell = (shell: string) => /^(pwsh|powershell)(\.exe)?$/i.test(nameOf(shell));
+/** One line in the user's shell, and it ends after it. */
+const runArgs = (shell: string, line: string): string[] => (!isWindows() ? ["-l", "-i", "-c", line] : isPowerShell(shell) ? ["-NoLogo", "-Command", line] : ["/d", "/s", "/c", line]);
+/** Typed before a command so it runs in another folder. */
+const goTo = (shell: string, folder: string): string => (!isWindows() ? `cd ${inShell(folder)} && ` : isPowerShell(shell) ? `Set-Location -LiteralPath '${folder.replaceAll("'", "''")}'; ` : `cd /d "${folder}" & `);
 const clamp = (n: number) => Math.max(2, Math.min(1000, Math.floor(n) || 80));
 const shellOf = () => {
+  if (isWindows()) return windowsShell();
   const own = process.env.SHELL;
   return own && existsSync(own) ? own : ["/bin/zsh", "/bin/bash", "/bin/sh"].find((s) => existsSync(s))!;
 };
@@ -379,7 +396,9 @@ PROMPT_COMMAND="_z7_node\${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
  */
 function withFirst(env: Record<string, string>, shell: string, first: string | undefined, root: string): Record<string, string> {
   if (first === undefined) return env;
-  const now = { ...env, PATH: `${first}:${env.PATH ?? ""}:${join(root, "node_modules", ".bin")}`, ...(/\/(zsh|bash)$/.test(shell) ? { Z7_ROOT: root } : {}) };
+  // No shell files to go through: PowerShell and cmd.exe take the PATH as it is given.
+  if (isWindows()) return { ...env, PATH: [first, env.PATH ?? "", join(root, "node_modules", ".bin")].filter(Boolean).join(delimiter) };
+  const now = { ...env, PATH: `${first}${delimiter}${env.PATH ?? ""}${delimiter}${join(root, "node_modules", ".bin")}`, ...(/\/(zsh|bash)$/.test(shell) ? { Z7_ROOT: root } : {}) };
   if (!shell.endsWith("/zsh")) return now;
   const at = `${first}.zsh`;
   mkdirSync(at, { recursive: true });
@@ -391,6 +410,7 @@ function withFirst(env: Record<string, string>, shell: string, first: string | u
   return { ...now, Z7_ZDOTDIR: env.ZDOTDIR ?? env.HOME ?? "", ZDOTDIR: at };
 }
 const argsOf = (shell: string, first: string | undefined): string[] => {
+  if (isWindows()) return isPowerShell(shell) ? ["-NoLogo"] : [];
   if (first === undefined) return ["-l"];
   if (shell.endsWith("/fish")) return ["-l", "-C", `set -gx PATH '${first}' $PATH`];
   if (!shell.endsWith("/bash")) return ["-l"];
@@ -403,7 +423,8 @@ const argsOf = (shell: string, first: string | undefined): string[] => {
 /** Started from a terminal with a Python environment on, the app would hand the one of the user's folder on to a copy. */
 function withoutPython({ VIRTUAL_ENV, VIRTUAL_ENV_PROMPT: _, ...env }: Record<string, string>): Record<string, string> {
   if (VIRTUAL_ENV === undefined) return env;
-  return { ...env, PATH: (env.PATH ?? "").split(":").filter((p) => p !== join(VIRTUAL_ENV, "bin")).join(":") };
+  if (isWindows()) return { ...env, PATH: (env.PATH ?? "").split(delimiter).filter((p) => p !== join(VIRTUAL_ENV, "Scripts")).join(delimiter) };
+  return { ...env, PATH: (env.PATH ?? "").split(delimiter).filter((p) => p !== join(VIRTUAL_ENV, "bin")).join(delimiter) };
 }
 
 let loading: Promise<typeof import("node-pty")> | undefined;

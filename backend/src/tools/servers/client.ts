@@ -1,7 +1,8 @@
-import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { createInterface } from "node:readline";
 import { locked } from "../../lib/lock.ts";
+import { isWindows, spawnProgram } from "../../lib/onWindows.ts";
+import { signalGroup } from "../../lib/processTree.ts";
 
 /** How to reach a tool server, secrets filled in. */
 export type Connection = { type: "stdio"; command: string; args: string[]; env: Record<string, string> } | { type: "http"; url: string; headers: Record<string, string> };
@@ -49,7 +50,9 @@ function overProgram({ command, args, env }: Extract<Connection, { type: "stdio"
   // In a group of its own, so what it starts ends with it.
   // Closed off as in a chat, so what works here works there.
   const all = { ...process.env, ...env };
-  const child = spawn(...locked(command, args, { env: all, cwd: homedir() }), { cwd: homedir(), env: all, stdio: ["pipe", "pipe", "pipe"], detached: true });
+  const [program, words] = locked(command, args, { env: all, cwd: homedir() });
+  // `npx` and `uvx` are a .cmd or an .exe on Windows: found there, and a .cmd run through cmd.exe.
+  const child = spawnProgram(program, words, { cwd: homedir(), env: all, stdio: ["pipe", "pipe", "pipe"], detached: true, windowsHide: true });
   const waiting = new Map<number, { done: (r: Reply) => void; failed: (e: Error) => void }>();
   let said = "";
   let ended: Error | null = null;
@@ -100,19 +103,10 @@ function overProgram({ command, args, env }: Extract<Connection, { type: "stdio"
     close: () => {
       clearTimeout(timer);
       if (child.pid === undefined) return;
-      try {
-        process.kill(-child.pid, "SIGTERM");
-        const pid = child.pid;
-        setTimeout(() => {
-          try {
-            process.kill(-pid, "SIGKILL");
-          } catch {
-            // gone
-          }
-        }, 1_000).unref();
-      } catch {
-        // gone
-      }
+      const pid = child.pid;
+      signalGroup(pid, "SIGTERM");
+      // Windows ends it for good at once; a second time could meet another program with the same pid.
+      if (!isWindows()) setTimeout(() => signalGroup(pid, "SIGKILL"), 1_000).unref();
     },
   };
 }

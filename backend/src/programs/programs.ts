@@ -1,8 +1,9 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { stripVTControlCharacters } from "node:util";
-import { killProcesses, killTrees, listProcesses, type ProcessRow, stillRunning } from "../lib/processTree.ts";
+import { spawnProgram } from "../lib/onWindows.ts";
+import { killProcesses, killTrees, listProcesses, type ProcessRow, signalGroup, stillRunning } from "../lib/processTree.ts";
 
 // Programs the app starts and keeps an eye on: what they write is kept, and they end with everything they started: at a
 // stop, with the app, and after a crash of the app at its next start. What one is for (a page, a step, a script of a
@@ -145,18 +146,19 @@ export class Programs {
       over(state === "failed" && code === null && signal === null ? null : (code ?? 1));
     };
     this.all.set(p.id, p);
-    const child = spawn(command, args, { cwd: o.cwd, env: o.env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    // `pnpm dev` and the like: pnpm is a .cmd on Windows, found and run through cmd.exe there.
+    const child = spawnProgram(command, args, { cwd: o.cwd, env: o.env, stdio: ["ignore", "pipe", "pipe"], detached: true, windowsHide: true });
     p.child = child;
     p.pid = child.pid;
     if (child.pid !== undefined) {
       live.set(child.pid, p);
       this.remember(p);
     }
-    for (const from of [child.stdout, child.stderr]) from.setEncoding("utf8").on("data", take);
+    for (const from of [child.stdout!, child.stderr!]) from.setEncoding("utf8").on("data", take);
     child.on("error", (err: NodeJS.ErrnoException) => {
       if (child.pid !== undefined) return;
       p.child = null;
-      take(err.code === "ENOENT" ? `${command.split("/").at(-1)} is not on this computer.\n` : `${err.message}\n`);
+      take(err.code === "ENOENT" ? `${command.split(/[\\/]/).at(-1)} is not on this computer.\n` : `${err.message}\n`);
       finish("failed", null);
     });
     child.on("exit", (code, signal) => {
@@ -186,11 +188,7 @@ export class Programs {
       if (p.state === "running") p.state = "stopped";
       const { mine } = p;
       const over = new Promise<void>((r) => child.once("exit", () => r()));
-      try {
-        process.kill(-child.pid, "SIGTERM");
-      } catch {
-        // just ended
-      }
+      signalGroup(child.pid, "SIGTERM");
       await Promise.race([over, new Promise((r) => setTimeout(r, END_MS))]);
       const all = listProcesses();
       if (all.length > 0) killProcesses(stillRunning(all, mine));

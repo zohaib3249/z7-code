@@ -1,9 +1,10 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { exec, type ExecResult } from "../lib/exec.ts";
 import { hasFence, isLocked, locked, lockProblem } from "../lib/lock.ts";
+import { spawnProgram, windowsBasics } from "../lib/onWindows.ts";
 import { realPath } from "../lib/realPath.ts";
 import { withInstalled } from "../providers/install.ts";
 
@@ -26,7 +27,7 @@ function around({ root, also }: Where, command: string, args: readonly string[],
   const tmp = join(realPath(tmpdir()), "z7-checks");
   mkdirSync(tmp, { recursive: true });
   // Nothing else of the app's own settings: a key there is none of their business.
-  const env: NodeJS.ProcessEnv = { PATH: `${dirname(process.execPath)}:${withInstalled(process.env, homedir())}`, HOME: homedir(), TMPDIR: tmp, LANG: "en_US.UTF-8", NO_COLOR: "1", CI: "1" };
+  const env: NodeJS.ProcessEnv = { ...windowsBasics(), PATH: [dirname(process.execPath), withInstalled(process.env, homedir())].join(delimiter), HOME: homedir(), TMPDIR: tmp, LANG: "en_US.UTF-8", NO_COLOR: "1", CI: "1" };
   const [c, a] = hasFence() && isLocked() ? locked(command, args, { env, cwd, fence: { writes: [tmp], but: [], reads: [root, ...also, HERE, ...PACKAGES, dirname(process.execPath)], offline: true } }) : locked(command, args, { env, cwd });
   return { command: c, args: a, env };
 }
@@ -36,7 +37,7 @@ export const fenceProblem = (): string | null => lockProblem("The check of the c
 
 export function startFenced(where: Where, command: string, args: readonly string[], cwd = where.root): ChildProcess {
   const run = around(where, command, args, cwd);
-  return spawn(run.command, run.args, { cwd, env: run.env, stdio: ["pipe", "pipe", "ignore"] });
+  return spawnProgram(run.command, run.args, { cwd, env: run.env, stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
 }
 
 export function runFenced(where: Where, command: string, args: readonly string[], { cwd = where.root, input, timeoutMs = 120_000, signal }: { cwd?: string; input?: string; timeoutMs?: number; signal?: AbortSignal | undefined } = {}): Promise<ExecResult> {

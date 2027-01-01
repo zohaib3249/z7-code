@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import { isWindows, spawnProgram } from "./onWindows.ts";
+import { signalGroup } from "./processTree.ts";
 
 export interface ExecResult {
   /** Null when it was ended by a signal: too slow, called off, or too much output. */
@@ -46,7 +47,7 @@ export async function endAll(waitMs = 1000): Promise<void> {
 export function exec(command: string, args: readonly string[], { cwd, env, timeoutMs = 60_000, maxBytes = 32 * 1024 * 1024, signal, input, onStderr, apart = false, leavesNothing = false, encoding = "utf8" }: ExecOptions = {}): Promise<ExecResult> {
   return new Promise((resolve) => {
     if (signal?.aborted) return resolve({ code: null, stdout: "", stderr: "", missing: false, timedOut: false });
-    const child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: apart });
+    const child = spawnProgram(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: apart, windowsHide: true });
     // It may end without reading all of it; its answer says why.
     child.stdin.on("error", () => {});
     child.stdin.end(input);
@@ -56,11 +57,7 @@ export function exec(command: string, args: readonly string[], { cwd, env, timeo
     let timedOut = false;
     const kill = () => {
       if (!apart || child.pid === undefined) return void child.kill("SIGKILL");
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {
-        // already gone
-      }
+      signalGroup(child.pid, "SIGKILL");
     };
     running.set(kill, () => void child.kill("SIGTERM"));
     const timer =
@@ -89,7 +86,8 @@ export function exec(command: string, args: readonly string[], { cwd, env, timeo
       // Also raised when `cwd` is gone, which says nothing about the program.
       if (child.pid === undefined) done(null, e.code === "ENOENT" && e.syscall === `spawn ${command}` && cwd === undefined);
     });
-    if (apart && leavesNothing) child.on("exit", kill);
+    // On Windows its pid is free again once it is gone, and another program may get it: that one is not ended.
+    if (apart && leavesNothing && !isWindows()) child.on("exit", kill);
     child.on("close", (code) => done(code, false));
   });
 }

@@ -1,7 +1,8 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { AppError } from "../../lib/errors.ts";
 import { locked, lockProblem, type Closed, type Fence } from "../../lib/lock.ts";
-import { killRemembered, killTrees, killTreesSoon, processesNow, withDescendants, type ProcessRow } from "../../lib/processTree.ts";
+import { isWindows, spawnProgram } from "../../lib/onWindows.ts";
+import { killRemembered, killTrees, killTreesSoon, processesNow, signalGroup, withDescendants, type ProcessRow } from "../../lib/processTree.ts";
 import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 
 const STDERR_TAIL = 2048;
@@ -18,11 +19,8 @@ export function worksFor(pid: number | undefined, threadId: string | undefined):
 export const agentsNow = (): { pid: number; threadId: string | null }[] => [...live].map((pid) => ({ pid, threadId: chatOf.get(pid) ?? null }));
 
 function killGroup(pid: number): void {
-  try {
-    process.kill(-pid, "SIGKILL");
-  } catch {
-    // already gone
-  }
+  // On Windows the pid is free again once it exited; what it left is ended from what was remembered.
+  if (!isWindows()) signalGroup(pid, "SIGKILL");
 }
 
 // Claude runs in its own process group, so Ctrl-C and a crash of this server don't reach it. The commands it runs are in
@@ -68,7 +66,8 @@ export function spawnFenced(name: string, o: { command: string; args: string[]; 
 }
 
 function start([command, args]: [string, string[]], o: Pick<SpawnOptions, "cwd" | "env"> & { signal?: AbortSignal }): AgentProcess {
-  const child: ChildProcess = spawn(command, args, { cwd: o.cwd, env: o.env, signal: o.signal, stdio: ["pipe", "pipe", "pipe"], detached: true });
+  // A codex or gemini from npm is a .cmd on Windows: it is found and run through cmd.exe there.
+  const child: ChildProcess = spawnProgram(command, args, { cwd: o.cwd, env: o.env, signal: o.signal, stdio: ["pipe", "pipe", "pipe"], detached: true, windowsHide: true });
   const pid = child.pid;
   let tail = "";
   let children: ProcessRow[] = [];

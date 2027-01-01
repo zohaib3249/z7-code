@@ -6,6 +6,7 @@ import { bareModel, type ModelOption, modelId, type ProviderId, providerOf, PROV
 import { gitDataOf } from "../../git/inner.ts";
 import { AppError } from "../../lib/errors.ts";
 import { type Fence, isLocked, lockProblem } from "../../lib/lock.ts";
+import { hasProgram, withPath } from "../../lib/onWindows.ts";
 import { realPath } from "../../lib/realPath.ts";
 import { builtInCheck } from "../claude/options.ts";
 import { type AgentProcess, spawnFenced, worksFor } from "../claude/spawn.ts";
@@ -305,7 +306,8 @@ export class OtherPrograms implements Provider {
 
   private isHere({ command }: OtherProgram): boolean {
     if (command.includes("/")) return existsSync(command);
-    return withInstalled(this.deps.env ?? process.env, this.deps.home ?? homedir()).split(":").some((d) => existsSync(join(d, command)));
+    const env = this.deps.env ?? process.env;
+    return hasProgram(command, withPath(env, withInstalled(env, this.deps.home ?? homedir())));
   }
 }
 

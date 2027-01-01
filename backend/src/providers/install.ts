@@ -1,5 +1,6 @@
 // Adapted from T3 Code (MIT, © 2026 T3 Tools Inc., docs/licences/t3code.txt): packages/shared/src/vendorCliInstall.ts.
 import { join } from "node:path";
+import { joinPath, pathOf, splitPath } from "../lib/onWindows.ts";
 import { PROVIDER_IDS, type ProviderId } from "../../../shared/providers.ts";
 
 /**
@@ -28,7 +29,7 @@ export const mayInstall = (id: ProviderId): boolean => !ONLY_SHOWN.includes(id);
 /** Where these put their programs. None of them changes the PATH of this server, which is already running. */
 export function withInstalled(env: NodeJS.ProcessEnv, home: string): string {
   const folders = [".local/bin", ".opencode/bin", ".grok/bin"].map((f) => join(home, f));
-  return [...new Set([...(env.PATH ?? "").split(":").filter(Boolean), ...folders])].join(":");
+  return joinPath([...new Set([...splitPath(pathOf(env)), ...folders])]);
 }
 
 export const isProvider = (id: unknown): id is ProviderId => PROVIDER_IDS.includes(id as ProviderId);

@@ -1,10 +1,11 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { accessSync, constants, existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { exec, type ExecResult } from "../../lib/exec.ts";
 import { locked, lockProblem } from "../../lib/lock.ts";
-import { killTrees } from "../../lib/processTree.ts";
+import { isWindows, spawnProgram } from "../../lib/onWindows.ts";
+import { killTrees, signalGroup } from "../../lib/processTree.ts";
 import { KubeError, problemOf, signIn, slow, stopped, WAITS } from "./problems.ts";
 
 /** The cluster is always named, so the one the user has chosen in a terminal plays no part and is never switched. */
@@ -97,7 +98,8 @@ export class Kubectl {
   async start(args: readonly string[], place: Place): Promise<Running> {
     const env = await this.env();
     if (this.over.signal.aborted) throw stopped();
-    const child = spawn(...behind(await this.which(env), [...flags(place), ...args], env, this.opened()), { env, stdio: ["pipe", "pipe", "pipe"], detached: true });
+    const [command, words] = behind(await this.which(env), [...flags(place), ...args], env, this.opened());
+    const child = spawnProgram(command, words, { env, stdio: ["pipe", "pipe", "pipe"], detached: true, windowsHide: true });
     const running = new Running(child);
     this.running.add(running);
     void running.gone.then(() => this.running.delete(running));
@@ -125,12 +127,13 @@ export class Kubectl {
   private async env(): Promise<NodeJS.ProcessEnv> {
     const env = await this.environment();
     if (this.more === undefined || !existsSync(this.more)) return env;
-    return { ...env, KUBECONFIG: `${env.KUBECONFIG || join(homedir(), ".kube/config")}:${this.more}` };
+    return { ...env, KUBECONFIG: `${env.KUBECONFIG || join(homedir(), ".kube/config")}${delimiter}${this.more}` };
   }
 }
 
 async function newestOf(program: string, env: NodeJS.ProcessEnv): Promise<string> {
-  if (program.includes("/")) return program;
+  // On Windows the first one in PATH is taken, as a terminal there would.
+  if (program.includes("/") || isWindows()) return program;
   const real = new Map<string, string>();
   for (const folder of (env.PATH ?? "").split(":").filter((f) => f.startsWith("/"))) {
     try {
@@ -194,11 +197,7 @@ export class Running {
 
   kill(signal: NodeJS.Signals): void {
     if (this.child.pid === undefined) return;
-    try {
-      process.kill(-this.child.pid, signal);
-    } catch {
-      // already gone
-    }
+    signalGroup(this.child.pid, signal);
   }
 
   problem(place: Place): KubeError {
@@ -224,6 +223,8 @@ const WANTED = /^(KUBECONFIG|AWS_\w+|CLOUDSDK_\w+|GOOGLE_\w+|AZURE_\w+|USE_GKE_\
  */
 export async function usersEnv(own: NodeJS.ProcessEnv = process.env): Promise<NodeJS.ProcessEnv> {
   const env: NodeJS.ProcessEnv = { ...own };
+  // Windows has no login shell to ask, and its PATH is the user's own already.
+  if (isWindows()) return { ...env, LC_ALL: "en_US.UTF-8", KUBERC: "off" };
   let path = own.PATH ?? "";
   if (own.TERM === undefined && own.SHELL?.startsWith("/")) {
     const { stdout } = await exec(own.SHELL, ["-ilc", `printf %s ${MARK}; /usr/bin/env -0`], { env: own, apart: true, timeoutMs: 6_000 });

@@ -19,6 +19,7 @@ import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import { exec } from "../lib/exec.ts";
 import { isAppPort, locked, lockProblem } from "../lib/lock.ts";
+import { hasProgram, isWindows, windowsShell } from "../lib/onWindows.ts";
 import { listProcesses, withDescendants } from "../lib/processTree.ts";
 import { Held, standIns } from "../programs/held.ts";
 import { type Program, Programs } from "../programs/programs.ts";
@@ -949,7 +950,7 @@ export class Previews {
   /** Runs it and keeps what it writes. Gives back its exit code; null = it never ran. */
   private spawn(s: Side, [command = "", ...args]: string[], cwd: string, env: Record<string, string>, { name, held, hide = [], keep = false, started }: { name: string; held: Held; hide?: string[]; keep?: boolean; started: (p: Program) => void }): Promise<number | null> {
     // A Mac has no `python`, only `python3`.
-    const word = command === "python" && !(env.PATH ?? "").split(delimiter).some((d) => existsSync(join(d, "python"))) ? "python3" : command;
+    const word = command === "python" && !(isWindows() ? hasProgram("python", env) : (env.PATH ?? "").split(delimiter).some((d) => existsSync(join(d, "python")))) ? "python3" : command;
     // An agent can write what runs here.
     const [program, words] = locked(word, args, { env, cwd, open: [s.root], closed: { roots: [], rules: s.closes } });
     const p = this.programs.start({
@@ -1190,7 +1191,7 @@ const nodeModules = (root: string, folder: string): string | null => {
   for (const at of upTo(root, folder)) if (existsSync(join(at, "node_modules"))) return relative(root, join(at, "node_modules"));
   return null;
 };
-const shell = () => (/\/(zsh|bash)$/.test(process.env.SHELL ?? "") && existsSync(process.env.SHELL!) ? process.env.SHELL! : ["/bin/zsh", "/bin/bash", "/bin/sh"].find((x) => existsSync(x))!);
+const shell = () => (isWindows() ? windowsShell() : /\/(zsh|bash)$/.test(process.env.SHELL ?? "") && existsSync(process.env.SHELL!) ? process.env.SHELL! : ["/bin/zsh", "/bin/bash", "/bin/sh"].find((x) => existsSync(x))!);
 
 const partView = (r: Running): PreviewPart => ({ id: r.id, name: r.part.name, folder: r.part.folder, state: r.state, page: r.part.page, step: r.step, port: r.state === "ready" ? (r.proxy?.port ?? null) : null, address: r.state === "ready" ? r.address : null, lines: [...r.first, ...(r.program?.lines ?? [])].slice(-SHOWN_LINES), problem: r.problem, needs: r.needs && { text: r.needs.text, command: r.needs.command } });
 

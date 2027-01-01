@@ -9,10 +9,14 @@ export interface VersionView {
   install: string | null;
   /** When GitHub last said which one is the newest. */
   checkedAt: string | null;
+  /** The Windows app puts the newer one in place itself ("version.update"). Left out elsewhere. */
+  update?: true;
 }
 
 export interface VersionMethods {
   "version.get": { params: Record<string, never>; result: VersionView };
   /** Ask GitHub now. */
   "version.look": { params: Record<string, never>; result: VersionView };
+  /** Windows: downloads the newer one, then the app closes, installs it and opens again. */
+  "version.update": { params: Record<string, never>; result: Record<string, never> };
 }

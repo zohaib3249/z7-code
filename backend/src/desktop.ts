@@ -15,7 +15,8 @@ export const tellDesktop = (message: ToDesktop): Promise<void> =>
   });
 
 export function answerDesktop({ atWork }: { atWork: () => number }): void {
-  const close = () => void process.kill(process.pid, "SIGTERM");
+  // On Windows a signal to itself would end it on the spot, without closing cleanly.
+  const close = () => void (process.platform === "win32" ? process.emit("SIGTERM") : process.kill(process.pid, "SIGTERM"));
   const hear = (asked: FromDesktop) => {
     if (asked === "atWork?") void tellDesktop({ atWork: atWork() });
     else if (asked === "stop") close();

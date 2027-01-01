@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Changes } from "../lib/changes.ts";
-import { isNewer, RELEASES, Version, type VersionDeps, versionHere } from "./version.ts";
+import { isNewer, RELEASES, updateScript, Version, type VersionDeps, versionHere, windowsSetup } from "./version.ts";
 
 const release = (tag: string, url = `https://github.com/zohaib3249/z7-code/releases/tag/${tag}`) => JSON.stringify({ tag_name: tag, html_url: url });
 const version = (said: string, more: Partial<VersionDeps> = {}) => new Version({ now: "0.1.1", runs: "folder", changes: new Changes(), offline: () => false, from: `data:application/json,${encodeURIComponent(said)}`, github: { accounts: () => [], as: () => Promise.reject(new Error("not asked")) } as never, ...more });
@@ -39,4 +39,31 @@ test("only the Mac app is updated with a line for Terminal", () => {
   const line = (runs: "app" | "folder", platform: NodeJS.Platform) => version("{}", { runs, platform }).view().install;
   assert.match(line("app", "darwin")!, /^gh api .*install-mac\.sh \| bash$/);
   assert.deepEqual([line("app", "linux"), line("folder", "darwin")], [null, null]);
+});
+
+test("the Windows app puts a newer one in place itself, when the release has its installer", async () => {
+  const link = "https://github.com/zohaib3249/z7-code/releases/download/v0.2.0/z7-code-windows.exe";
+  const withSetup = JSON.stringify({ tag_name: "v0.2.0", html_url: "https://github.com/zohaib3249/z7-code/releases/tag/v0.2.0", assets: [{ name: "z7-code-mac.dmg", browser_download_url: "https://github.com/zohaib3249/z7-code/releases/download/v0.2.0/z7-code-mac.dmg" }, { name: "z7-code-windows.exe", browser_download_url: link }] });
+  const win = version(withSetup, { runs: "app", platform: "win32" });
+  await win.look();
+  assert.equal(win.view().update, true);
+  assert.deepEqual(win.view().newer, { version: "0.2.0", url: "https://github.com/zohaib3249/z7-code/releases/tag/v0.2.0" });
+  assert.equal(win.view().install, null);
+  const mac = version(withSetup, { runs: "app", platform: "darwin" });
+  await mac.look();
+  assert.equal("update" in mac.view(), false);
+  const none = version(release("v0.2.0"), { runs: "app", platform: "win32" });
+  await none.look();
+  assert.equal("update" in none.view(), false);
+  await assert.rejects(none.update(), /no new version/);
+  assert.equal(windowsSetup([{ name: "z7-code-windows.exe", browser_download_url: "https://evil.test/z7-code-windows.exe" }]), null);
+  assert.equal(windowsSetup("nonsense"), null);
+});
+
+test("the updater closes the app, waits for it, installs without questions and opens the new one", () => {
+  const s = updateScript("C:\\Users\\o'neil\\AppData\\Local\\Temp\\z7\\z7-code-windows.exe", 40, 30);
+  assert.match(s, /\$setup = 'C:\\Users\\o''neil\\AppData\\Local\\Temp\\z7\\z7-code-windows\.exe'/);
+  const order = ["Stop-Process -Id 30 -Force", "Wait-Process -Id 40", "Get-Process -Name 'Z7 Code' | Stop-Process -Force", "-ArgumentList '/S' -Wait", "DisplayIcon", "Remove-Item -LiteralPath $setup"].map((part) => s.indexOf(part));
+  assert.ok(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1]!)), String(order));
+  assert.match(s, /'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Z7Code'/);
 });

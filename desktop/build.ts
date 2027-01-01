@@ -1,6 +1,8 @@
 // Makes "Z7 Code.app" for this kind of Mac: `pnpm app:build`, with `--pack` also packed for other Macs. See README.md here.
-import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { X509Certificate } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { packager } from "@electron/packager";
@@ -71,8 +73,9 @@ try {
 
   say("4/5  closing and signing it");
   await closeDoors(join(app, "Contents/MacOS", NAME));
-  // "-" = by nobody: no certificate is looked for. Claude Code and Node keep the signatures of their makers.
-  const sign = (path: string, ...more: string[]) => run("/usr/bin/codesign", ["--force", "--sign", "-", "--timestamp=none", ...more, path]);
+  // Claude Code and Node keep the signatures of their makers.
+  const by = signer();
+  const sign = (path: string, ...more: string[]) => run("/usr/bin/codesign", ["--force", ...by, "--timestamp=none", ...more, path]);
   for (const program of programs) sign(join(resources, "z7", program));
   sign(app, "--deep");
   run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app]);
@@ -84,6 +87,22 @@ try {
   if (asked.pack) pack();
 } finally {
   rmSync(work, { recursive: true, force: true, maxRetries: 5 });
+}
+
+/**
+ * With the certificate `own-signature.sh` made on this Mac, macOS knows the next build as the same app and keeps what the
+ * user allowed. Without one "-" = by nobody: no certificate is looked for.
+ */
+function signer(): string[] {
+  const at = join(homedir(), ".z7-code-signing/mac");
+  const keychain = join(at, "z7.keychain-db");
+  if (!existsSync(keychain)) return ["--sign", "-"];
+  const password = readFileSync(join(at, "password.txt"), "utf8").trim();
+  // Opened first, else macOS asks the user for a password they can't know.
+  const open = spawnSync("/usr/bin/security", ["-i"], { input: `unlock-keychain -p ${password} "${keychain}"\n`, encoding: "utf8" });
+  if (open.status !== 0) stop(`The certificate in ${at} can't be opened. Delete that folder, run desktop/own-signature.sh, then build again.`);
+  const { fingerprint } = new X509Certificate(readFileSync(join(at, "certificate.pem")));
+  return ["--sign", fingerprint.replaceAll(":", ""), "--keychain", keychain];
 }
 
 /** 50 MB of words of the browser in other languages. The app speaks English. */

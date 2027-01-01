@@ -26,7 +26,7 @@ takes 15 seconds. The app is as large as it is (880 MB) because Claude Code (310
 - What it says while it runs is in `~/.z7-code/app.log`, the time before in `app.log.old`.
 
 macOS asks when something is needed for the first time: files on the Desktop, in Documents or in Downloads, on an external or network disk;
-your own network; notices, if you turn them on. Because nobody signs it, every new build is a new app for macOS: the questions about files, and
+your own network; notices, if you turn them on. Run `desktop/own-signature.sh` once on the Mac you build on, and macOS keeps what you allowed from build to build. Without it nobody signs the app and every new build is a new app for macOS: the questions about files, and
 maybe the one about the network, come back after each build.
 
 ## What is inside

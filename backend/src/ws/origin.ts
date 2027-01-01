@@ -52,8 +52,8 @@ export function originGuard(port: () => number): MiddlewareHandler {
     if (!isOriginAllowed(c.req.header("origin"), allowedOrigins(port()))) {
       return c.text("This page is not allowed to talk to Z7 Code. Open the app from its own address.", 403);
     }
-    // On a Mac the lock closes this port to agents. On Linux it can't, so none of them gets in here, not even to read.
-    if (process.platform === "linux" && (await comesFromUs(c))) return c.text("A program that was started inside of Z7 Code can't use Z7 Code itself. Open it in the browser or in its own window.", 403);
+    // On a Mac the lock closes this port to agents. On Linux it can't, and Windows has no lock, so none of them gets in here, not even to read.
+    if ((process.platform === "linux" || process.platform === "win32") && (await comesFromUs(c))) return c.text("A program that was started inside of Z7 Code can't use Z7 Code itself. Open it in the browser or in its own window.", 403);
     await next();
   };
 }

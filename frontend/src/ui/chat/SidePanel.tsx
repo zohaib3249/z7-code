@@ -77,8 +77,17 @@ export function SidePanel({ client, data, connected, place, side: { tabs, more, 
     requestAnimationFrame(() => bar?.querySelector("button")?.focus());
   };
   const offers = more.map((id) => ({ id, text: id === "pull" ? wordsOf(id) : OFFER[id], onPick: () => add(id) }));
+  const openFile = place.open;
+  const openAt = place.at;
   return (
     <>
+      {openFile && (
+        <button type="button" onClick={() => show({ page: "code" })} title="Open in code" className="flex min-h-7 w-full items-center gap-1.5 border-b border-line px-5 text-xs text-quiet hover:bg-hover hover:text-ink">
+          <Icon name="file" size={12} />
+          <span className="min-w-0 flex-1 truncate text-left">{openFile}{openAt ? `:${openAt}` : ""}</span>
+          <span className="shrink-0">Open</span>
+        </button>
+      )}
       <nav ref={setBar} aria-label="Beside the chat" className="tabs px-5">
         {shown.map(({ id, words, closes }) => (
           <Fragment key={id}>

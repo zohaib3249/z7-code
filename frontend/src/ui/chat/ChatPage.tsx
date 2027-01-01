@@ -7,6 +7,7 @@ import { WITHOUT_REPO } from "../../../../shared/withoutRepo.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
 import type { Choice } from "../../logic/pick.ts";
 import { chatViewHref, firstTab, HREF, newChatHref, readChatView, SIDE_TABS, toPart, type ChatView, type SideTab } from "../../logic/route.ts";
+import { rememberView } from "../../logic/chatMemory.ts";
 import { insertMention } from "../../logic/mention.ts";
 import { terminalCommand } from "../../logic/claudeSessions.ts";
 import { fitting, hasGit, placesOf, placeText, wholePull } from "../../logic/parts.ts";
@@ -99,6 +100,10 @@ export function ChatPage({ top, openMenu, client, threadId, project, repoId, nam
     const at = readChatView(query);
     return !plain || parts.length > 0 ? at : { ...at, page: "agent" as const };
   }, [query, plain, parts.length > 0]);
+  // Keep the file, side tab and which repo, so opening this chat again goes back to the same place.
+  useEffect(() => {
+    rememberView(threadId, { page: place.page, open: place.open, at: place.at, list: place.list, diff: place.diff, tab: place.tab, part: place.part });
+  }, [threadId, place.page, place.open, place.at, place.list, place.diff, place.tab, place.part]);
   /** On a phone the terminal is on the screen alone, so whatever else is opened takes its place. */
   const oneThing = useRef(false);
   /** Agent and code are side by side on the screen now. */

@@ -10,6 +10,7 @@ import { leftText } from "../logic/copies.ts";
 import { plainError } from "../logic/errors.ts";
 import { firstChats, wholeMark } from "../logic/parts.ts";
 import { chatHref, HREF, newChatHref, type Route } from "../logic/route.ts";
+import { rememberedQuery } from "../logic/chatMemory.ts";
 import { findSettings, settingsHref, settingsPageOf } from "../logic/settingsPages.ts";
 import { keyText } from "../logic/palette.ts";
 import type { Choice } from "../logic/pick.ts";
@@ -452,9 +453,10 @@ function ChatLink({ chat, title, open, className, children }: { chat: Thread; ti
   const client = useContext(Client);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
+  const memory = open ? "" : rememberedQuery(chat.id);
   return (
     <Link
-      href={chatHref(chat.id)}
+      href={memory ? `${chatHref(chat.id)}?${memory}` : chatHref(chat.id)}
       title={title}
       aria-current={open ? "page" : undefined}
       onPointerEnter={() => {

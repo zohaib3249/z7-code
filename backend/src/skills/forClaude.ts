@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync } from "node:fs";
+import { DIRECT } from "../tools/direct.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { SessionAgent, SessionHelper, SessionSkills, ToolCall } from "../providers/types.ts";
@@ -262,6 +263,7 @@ export function agentRefusal(agent: SessionAgent | null, call: Pick<ToolCall, "t
   if (!agent || ALWAYS_FINE.includes(call.tool)) return null;
   const who = call.helper === null ? agent : agent.helpers.find((h) => h.name === call.helper);
   if (!who) return "Blocked: this helper is not one the user set up.";
+  if (call.tool === DIRECT) return call.helper === null ? null : "Blocked: only the main agent of the chat asks the user for this. Say in your answer what should be done directly.";
   if (call.tool === ASK_USER || call.tool === ASK_MAIN || (call.tool === "SendMessage" && call.helper === null) || call.tool === NOTE || call.tool === LOOK || call.tool === CONNECTIONS || call.tool === CHAT_NOTES || call.tool === MEMORY || IS_ARTIFACT_TOOL.test(call.tool)) return null;
   if (call.tool === START_AGENTS) return call.helper === null ? null : "Blocked: only the main agent of the chat starts agents with this. Do it yourself, or say in your answer what is missing.";
   if (call.tool === USE_PAGE) return who.uses.includes("commands") ? null : `Blocked: ${who.title} may not ${WORDS.commands}. Look at the page with ${LOOK}, and say in your answer what has to be tried there.`;

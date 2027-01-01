@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { DIRECT } from "../tools/direct.ts";
 import { basename, isAbsolute, relative, sep } from "node:path";
 import type { SessionAgent, ToolCall } from "../providers/types.ts";
 import { agentRefusal, ALWAYS_FINE } from "../skills/forClaude.ts";
@@ -67,7 +68,7 @@ export function decide(call: ToolCall, ctx: GuardContext): GuardVerdict {
   const verdict = (decision: GuardVerdict["decision"], by: Pick<Guardrail, "title" | "scope"> | null, reason: string): GuardVerdict => ({ decision, title: by?.title ?? null, scope: by?.scope ?? null, reason, words, hidden });
   const builtIn = (id: string) => BUILT_IN_GUARDRAILS.find((g) => g.id === id)!;
 
-  if (tool === ASK_USER) return verdict("ask", null, "An agent has a question for you.");
+  if (tool === ASK_USER || tool === DIRECT) return verdict("ask", null, "An agent has a question for you.");
   if (ctx.free?.all) return verdict("allow", null, "Agents may do everything. You turned that on in Settings.");
   const sees = ctx.free?.secrets === true;
   const refusal = guardToolUse(tool, input, cwd, ctx.mainBranches, sees) ?? (line ? line.commands.map((c) => guardToolUse(tool, { command: c.words.join(" ") }, cwd, ctx.mainBranches, sees)).find((r) => r !== null) : null);
@@ -152,6 +153,8 @@ export function wordsFor(tool: string, input: Record<string, unknown>, cwd: stri
     case "Agent":
     case "Task":
       return `call ${text(input.subagent_type) || "a helper"}`;
+    case DIRECT:
+      return "do what you asked for right away";
     case ASK_USER:
       return `ask you: ${text(questionIn(input).question, 1000)}`;
     default: {

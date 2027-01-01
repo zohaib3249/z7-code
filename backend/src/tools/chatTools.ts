@@ -7,6 +7,7 @@ import { START_PROGRAM } from "../later/running.ts";
 import { LATER } from "../later/tool.ts";
 import { OFFER_REPO } from "../rules/mapTool.ts";
 import { USER_SERVER } from "./askUser.ts";
+import { DIRECT } from "./direct.ts";
 import { OwnToolError, type OwnTool } from "./ownServer.ts";
 import { PLAN_TOOL } from "./planTool.ts";
 import { AGREE, LEAVE_OUT, ON_AUTO, PLAN, type Way, WAYS } from "./ways.ts";
@@ -18,7 +19,7 @@ export const WAY = `mcp__${USER_SERVER}__way`;
 export const SWITCH = `mcp__${USER_SERVER}__suggest_switch`;
 export const SWITCH_LINE = `- ${SWITCH}: suggest that another agent takes over this chat, or that it goes on in another mode, when what comes next is their whole job. The user has a few seconds to say yes; without it go on as you are. For a part whose result you need, start a helper; small things do yourself.`;
 /** For the chat itself; its helpers don't get them. */
-export const CHAT_TOOLS: readonly string[] = [AGREE, LEAVE_OUT, PLAN, WAY, SWITCH, REPORT, LATER, START_PROGRAM, PROGRAM, APP_DO, OFFER_REPO, `mcp__${USER_SERVER}__agents`];
+export const CHAT_TOOLS: readonly string[] = [AGREE, LEAVE_OUT, PLAN, WAY, SWITCH, DIRECT, REPORT, LATER, START_PROGRAM, PROGRAM, APP_DO, OFFER_REPO, `mcp__${USER_SERVER}__agents`];
 
 /** `alone` = nobody waits for it: an automation started it, or it does a part for another chat. */
 export function chatTools(mode: ChatMode | null, alone = false, /** Told once a way is picked; what it returns is added to the answer. */ took?: (way: string, send?: string) => Promise<string>, /** Nothing can be changed here: there is no repo. */ looks = false): readonly OwnTool[] {

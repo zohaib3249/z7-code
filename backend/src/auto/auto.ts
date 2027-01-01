@@ -1,4 +1,5 @@
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
+import { DIRECT } from "../tools/direct.ts";
 import type { ChatMode } from "../../../shared/work.ts";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
@@ -84,6 +85,8 @@ interface Data {
   kept?: boolean;
   /** The user leads from here: no steps by themselves until they hand it back. */
   taken?: boolean;
+  /** Taken only for what they asked for in one message: with their next one the steps are back. */
+  direct?: boolean;
   /** The user was asked already what to do at a step that Claude does not finish. */
   askedOnce?: boolean;
   /** It is held because of what the user wrote about sending: going on is their yes. */
@@ -255,12 +258,35 @@ export class Auto {
       if (round) this.overTaken(round);
     });
   }
+  /** The user said yes to doing something at once, without the steps. `sends` = it goes to GitHub or a server. */
+  direct(threadId: string, sends: boolean): Promise<void> {
+    return this.lock.run(threadId, () => {
+      if (sends) this.kept.allowed(threadId);
+      if (this.isTaken(threadId)) return;
+      const live = this.live.get(threadId);
+      const round = live ?? this.lastOver(threadId) ?? this.begin(threadId, "code");
+      Object.assign(round.data, { taken: true, direct: true });
+      if (!this.live.has(threadId)) return this.save(round);
+      this.unask(round, null);
+      this.over(round, "stopped", "Done right away, without the usual steps, as you wanted. They are back with your next work.", live === undefined);
+    });
+  }
+  /** Their next message: what they said yes to is over. */
+  stepsBack(run: Run): void {
+    if (this.live.has(run.threadId) || !this.byUser(run) || !this.isDirect(run.threadId)) return;
+    const last = this.lastOver(run.threadId)!;
+    Object.assign(last.data, { taken: false, direct: false });
+    this.save(last);
+  }
+  isDirect(threadId: string): boolean {
+    return this.isTaken(threadId) && this.lastOver(threadId)?.data.direct === true;
+  }
   /** The next work goes on by itself again. */
   handBack(threadId: string): Promise<void> {
     return this.lock.run(threadId, () => {
       const round = this.live.has(threadId) ? null : this.lastOver(threadId);
       if (!round || !this.isTaken(threadId)) return;
-      round.data.taken = false;
+      Object.assign(round.data, { taken: false, direct: false });
       this.save(round);
     });
   }
@@ -823,7 +849,7 @@ export class Auto {
     const said = this.deps.helpers.check(threadId, call);
     if (said && "block" in said) return said;
     const round = this.live.get(threadId);
-    if (call.tool === "Bash" && typeof call.input.command === "string" && sends(call.input.command) && (round || this.keeps(threadId))) return !round || this.kept.of(threadId) === "no" ? { block: "Blocked: the user wants nothing sent from here, no push and no pull request. Leave the work committed on its branch and say where it is. If they ask for the pull request now, report step \"pull\" with a title and a text: the app asks them once and opens it." } : { block: "Blocked: nothing is pushed, opened or merged by an agent. Commit your work; the app sends it at the step “Pull request”." };
+    if (call.tool === "Bash" && typeof call.input.command === "string" && sends(call.input.command) && (round || this.keeps(threadId))) return !round || this.kept.of(threadId) === "no" ? { block: "Blocked: the user wants nothing sent from here, no push and no pull request. Leave the work committed on its branch and say where it is. If they ask for the pull request now, report step \"pull\" with a title and a text: the app asks them once and opens it. If they ask for a push, a merge or a deploy, call " + DIRECT + " and do it after their yes." } : { block: `Blocked: nothing is pushed, opened or merged by an agent. Commit your work; the app sends it at the step “Pull request”. If the user asked for this in their message, don't stop here: call ${DIRECT}, and after their yes run it again.` };
     if (!round?.data.planned && this.can(threadId) && this.stopOf(threadId) === "plan" && !this.isTaken(threadId) && !round?.data.watch && (call.tool === ADD_FOLDER || readOnly(call.tool, call.input) !== null)) return { block: "Blocked: the user wants to read the plan before anything changes. Look around as much as you need, show the plan with the plan tool, and end your answer. They start it with the button under the plan." };
     if (round && call.helper === null && !said) {
       const waits = this.waitingMessage(threadId);
@@ -857,6 +883,7 @@ export class Auto {
       this.save(round);
       return null;
     }
+    this.stepsBack(run);
     if (!round && this.byUser(run) && this.isTaken(threadId)) return TAKEN_NOTE;
     return round && this.byUser(run) ? besideNote(this.at(round), round.state === "paused") : null;
   }

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AutoStop } from "../../../shared/auto.ts";
+import { DIRECT, directTool, NO, YES } from "../tools/direct.ts";
 import { saysKeep } from "./kept.ts";
 import { autoHome } from "../test/autoHome.ts";
 import { until } from "../test/fakeClaude.ts";
@@ -249,6 +250,36 @@ test("“I take over” holds for what comes after it, until the user hands it b
   assert.equal(h.round().state, "running");
   await h.rounds().takeOver(h.threadId);
   assert.deepEqual([h.round().state, h.view().taken], ["stopped", true]);
+});
+
+test("doing it right away: one yes, also with questions off, nothing holds it back, and the steps are back after it", async (t) => {
+  const h = await home(t);
+  h.team.settings.update({ noQuestions: true });
+  const a = await h.agent();
+  await h.rounds().took(h.threadId, "code");
+  const push = { toolUseId: "p1", tool: "Bash", input: { command: "git push origin main" }, cwd: a.opts.cwd } as never;
+  const held = () => h.rounds().check(h.threadId, push) as { block?: string } | null;
+  assert.match(held()!.block!, /do_directly/);
+  const direct = () => directTool((sends) => h.rounds().direct(h.threadId, sends));
+  const call = { what: "Commit, push and merge into main.", skips: "review", sends: "yes" };
+  assert.match(String(await direct().run({ ...call, answer: NO })), /usual steps/);
+  await assert.rejects(async () => direct().run(call), /no answer/);
+  assert.match(held()!.block!, /Blocked/);
+  a.askFor("d1", DIRECT, call);
+  await until(() => h.runs.asking(h.threadId) !== null, "the card is there though questions are off");
+  assert.match(String(await direct().run({ ...call, answer: YES })), /Do all of it now/);
+  assert.equal(held(), null);
+  assert.deepEqual([h.round().state, h.view().taken], ["stopped", true]);
+  a.complete("Merged.");
+  await h.ended();
+  await h.rounds().look(h.threadId);
+  assert.equal(h.answers(), 1);
+  await h.say("Now the next one");
+  const b = await h.agent();
+  assert.doesNotMatch(b.current!.text, /took this work over/);
+  assert.equal(h.view().taken, false);
+  assert.match(await h.rounds().took(h.threadId, "code"), /goes by itself/);
+  assert.match(held()!.block!, /do_directly/);
 });
 
 test("a round the user took over before that was kept counts too", async (t) => {

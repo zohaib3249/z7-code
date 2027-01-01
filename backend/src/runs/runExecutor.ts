@@ -1,4 +1,5 @@
 import { DECIDE, DECIDED_TEXT, NO_QUESTIONS, NOT_ASKED } from "./noQuestions.ts";
+import { DIRECT } from "../tools/direct.ts";
 import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -384,7 +385,8 @@ async function answer(begun: Run, handle: RunHandle, timeline: Timeline, { store
       const questions = questionsOf(e.tool, e.input);
       if (questions !== null && asks) {
         if (questions.length === 0) return void session.answer(e.requestId, false, "There was no question in it.");
-        if (asks.quiet()) {
+        // Their own wish is made sure of, so that one is shown.
+        if (asks.quiet() && e.tool !== DIRECT) {
           timeline.notAsked(e, questions, e.helper === null ? null : (skills?.agent?.helpers.find((h) => h.name === e.helper)?.title ?? e.helper));
           return void session.answer(e.requestId, true, undefined, answeredInput(e.tool, e.input, questions, {}, DECIDE));
         }

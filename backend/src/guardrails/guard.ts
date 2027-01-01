@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { DIRECT } from "../tools/direct.ts";
 import { homedir } from "node:os";
 import { basename, join, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -79,7 +80,7 @@ export class Guard {
       if (!again) this.stopped(threadId, thread?.projectId ?? null, call.helper ? (agent?.helpers.find((h) => h.name === call.helper)?.title ?? titleOf(call.helper)) : (agent?.title ?? whoAnswers(thread?.model ?? "")), verdict);
       return verdict;
     }
-    if (!thread || ALWAYS_FINE.includes(call.tool) || call.tool === ASK_USER || call.tool === ASK_MAIN || call.tool === "SendMessage" || call.tool === CHAT_NOTES || call.tool === MEMORY || call.tool === CODE_MAP || call.tool === PROBLEMS) return verdict;
+    if (!thread || ALWAYS_FINE.includes(call.tool) || call.tool === ASK_USER || call.tool === DIRECT || call.tool === ASK_MAIN || call.tool === "SendMessage" || call.tool === CHAT_NOTES || call.tool === MEMORY || call.tool === CODE_MAP || call.tool === PROBLEMS) return verdict;
     const limit = this.limits.reached(threadId);
     const first = limit || verdict.decision !== "allow" || this.free.all ? null : this.asksFirst(threadId, call);
     if (first) return { ...verdict, decision: "ask", words: first.words, reason: first.reason, unsure: first.reason };

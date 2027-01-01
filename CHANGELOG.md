@@ -6,6 +6,7 @@ What is new in each version of Z7 Code, the newest first.
 
 ### New
 
+- **Say “do it now” and it is done.** Ask for a push, a merge, a deploy, or for work without tests or review, and you get one card that says what will be done and what is left out. After your yes the agent does all of it right away, not just a local commit. The card also comes with “Agents don't ask questions” on. With your next message the usual steps are back.
 - **See what is in use.** Settings → This computer shows processor, memory and disk of the whole computer with the part of Z7 Code in it, and what each agent, preview and terminal uses.
 - **Extensions, the light kind.** Settings has a page Extensions: add colours, file icons, snippets and languages made for VS Code, like Dracula or Catppuccin. Most take less than 1 MB. No program in them is ever run. You can also ask for one in a chat; the agent shows a card and waits for your yes.
 - **Agent and code side by side.** Between “Agent” and “Code” is now “Side by side” (⌥⌘E on a Mac): the chat on the left, your files on the right. Drag the line between them. A file you press in the chat opens beside it. It needs a window that is wide enough for both.

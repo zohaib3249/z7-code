@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { DIRECT, withDirectAnswer } from "../../tools/direct.ts";
 import { EventEmitter } from "node:events";
 import { fenceReads, fenceWrites, type Fence } from "../../lib/lock.ts";
 import { pathsOf } from "../../guardrails/rules.ts";
@@ -164,12 +165,12 @@ export abstract class OtherSession extends EventEmitter<{ event: [ProviderEvent]
       const { decision, reason } = await this.verdict(callId, step, false, true);
       if (decision === "block") throw new OwnToolError(reason ?? "Blocked.");
       let using = input;
-      if (decision === "ask" || name === ASK_USER || (tool.changes === true && !this.isFree)) {
+      if (decision === "ask" || name === ASK_USER || name === DIRECT || (tool.changes === true && !this.isFree)) {
         if (this.turn !== turn || turn.stopping || stop.signal.aborted) throw new OwnToolError(NO);
         const { yes, text, input: answered } = await this.card(callId, step, stop.signal);
         if (!yes) throw new OwnToolError(text ? `${NO} They said: ${text}` : NO);
         // What it wrote there as the answer is not the user's.
-        using = answered ?? (name === ASK_USER ? { question: input.question } : input);
+        using = answered ?? (name === ASK_USER ? { question: input.question } : name === DIRECT ? withDirectAnswer(input, "") : input);
       }
       if (this.turn !== turn || turn.stopping || stop.signal.aborted) throw new OwnToolError("This was stopped.");
       const said = await tool.run(using as Record<string, string>, callId, stop.signal);

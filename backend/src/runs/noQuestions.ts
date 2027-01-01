@@ -1,4 +1,5 @@
 import type { ChatMode } from "../../../shared/work.ts";
+import { DIRECT } from "../tools/direct.ts";
 import { APP_SAYS } from "./userWrites.ts";
 
 // The user switched questions off in Settings: agents decide alone and never wait. Told with each message and not in the
@@ -9,6 +10,7 @@ const HOW = "Look in the code, the rules, the memory and what was agreed before.
 export const NO_QUESTIONS = `${APP_SAYS} the user switched questions off. For this message:
 - Ask nothing, with no tool and not in your text: no choices to pick from, no "shall I", no waiting for an OK. Agents you start ask nobody either, not even you: write that into their task, with all they need to know.
 - Decide what is open yourself. ${HOW}
+- One thing is still shown to them: when they ask for something the usual steps hold back, like push, merge, deploy or no tests, call ${DIRECT} if you have it. They confirm with one press, and then you do all of it.
 - Work until all that was asked is done and checked. A plan is no reason to stop, unless a plan is what the user asked for or the mode of this chat. On Auto go the way "code", not "ask" or "plan".
 - What needs the user's OK is refused. Do it another way that needs none, or leave that part out and go on with the rest.
 - At the end say in a few lines what you decided and why, and what was left out.`;

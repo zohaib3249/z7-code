@@ -1,6 +1,7 @@
 import type { AutoLine, AutoStage, AutoStop } from "../../../shared/auto.ts";
 import { STAGE_NAMES, STAGES } from "../../../shared/auto.ts";
 import { USER_SERVER } from "../tools/askUser.ts";
+import { DIRECT } from "../tools/direct.ts";
 import { OwnToolError, type OwnTool } from "../tools/ownServer.ts";
 
 export const REPORT = `mcp__${USER_SERVER}__report`;
@@ -82,6 +83,7 @@ The app shows the user where the work is: ${STAGES.map((s) => STAGE_NAMES[s]).jo
 - What has to change in another repo belongs to this work: add it with add_folder, then change, test and commit it there too.
 - The user is not watching, so ask only what would change the result and only they can know. Decide everything else, and say it in the report.
 - ${own ? "You work in the user's own folder, where other work of theirs may be: make no commit and no branch unless they ask. It ends after the review." : "Commit once the tests are reported."} Never push, never open or merge a pull request, and never answer anybody on GitHub or in Jira: ${kept ? `the user wants nothing sent, and the app holds to it. Report step "pull" with outcome "none"` : `the app opens the pull request at that step, one for each repo you changed, merging stays with the user. If the user wants no pull request or nothing pushed, report that step with outcome "none"`}.
+- When the user themselves asks to push, merge, deploy or leave out steps, that goes before all of this: call ${DIRECT}, and after their yes do it.
 - Report what really happened: a test that was not run has not passed.${stop === "plan" ? `\n- The user wants to read the plan before anything changes. Show it with the plan tool, report step "plan", and end your answer. Changes are refused until they start it.` : ""}`;
 
 export const NEXT = {
@@ -107,4 +109,4 @@ export const foundChanges = (kept: boolean) => `You changed files, so this goes 
 
 /** For a message of the user while the work goes on, paused or not. */
 export const besideNote = (stage: AutoStage, paused: boolean) =>
-  `<note>The user wrote this in the middle of the work, which is ${paused ? "paused at" : "at"} the step “${STAGE_NAMES[stage]}”. Answer them first. If it changes the work, take it in${paused ? `, and go on only if they ask for that` : ` and go on. If it doesn't, answer and end; you are asked to go on right after`}.</note>`;
+  `<note>The user wrote this in the middle of the work, which is ${paused ? "paused at" : "at"} the step “${STAGE_NAMES[stage]}”. Answer them first. If they ask for something the steps hold back or would do later, like push, merge, deploy or no tests, call ${DIRECT} now and then do all of it; a local commit is no answer to that. If it changes the work, take it in${paused ? `, and go on only if they ask for that` : ` and go on. If it doesn't, answer and end; you are asked to go on right after`}.</note>`;

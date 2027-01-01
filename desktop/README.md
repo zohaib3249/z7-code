@@ -51,20 +51,22 @@ backend's source as it is, no certificate, no updates, nothing is uploaded. Take
 
 ## Windows
 
-`z7-code-windows.exe` comes from GitHub (`.github/workflows/windows.yml`): on a tag into the release, on a branch `build/…` for a week with the run. It is
-built on Linux and then installed, opened and closed on a Windows there (`windows/try.ps1`).
+`z7-code-windows.exe` comes from GitHub (`.github/workflows/windows.yml`): on a tag into the release, on a branch `build/…` for a week with the run.
+Cross-built from Linux — `@electron/packager` makes the win32 shell, a Windows Node is downloaded from nodejs.org, NSIS wraps it.
 
 | | |
 |---|---|
 | The window | a program of Windows, installed for one user without an administrator. Nobody signs it: SmartScreen says so at the first time, then More info › Run anyway |
-| The backend, agents, repos | in Linux inside of Windows (WSL 2), because the lock around agents can be made there (docs/design.md). `src/wsl.ts` looks for it, offers to install Ubuntu, gets `bubblewrap`, `lsof`, `git` and `gh`, and unpacks `resources/linux.tar.zst` to `~/.z7-code-app/<version>` |
-| How the two talk | in lines over the input and output of `wsl.exe` (`shared/desktop.ts`). When the window is gone the backend closes too |
-| Chats | in Linux, `~/.z7-code`. They stay when the app is removed |
-| What it says while it runs | `%APPDATA%\Z7 Code\app.log`, and `linux.log` for getting Linux ready |
+| The backend, agents, repos | a Node of Windows (`resources/node.exe`) runs the same backend the Mac app does, right next to the window. Git and `gh` come from Windows (users install them once); Claude Code works on Windows too |
+| How the two talk | over IPC (Electron's `child.send`/`on("message")`). When the window is gone the backend closes too |
+| Chats | `%APPDATA%\Z7 Code`. They stay when the app is removed |
+| What it says while it runs | `%APPDATA%\Z7 Code\app.log` |
 
-Closing the window quits, and asks first when an agent is at work. Repos are best kept in Linux too: those under `/mnt/c` are slow.
+Closing the window quits, and asks first when an agent is at work.
 
-**Not there yet**: other agent programs than Claude, scripts of plugins, workflows, phone access and tunnels, because they need the fence only
-macOS has; keeping the computer awake; Docker for agents, which on Linux gives the rights of an administrator; ending other programs. The app says so where it matters. A guardrail is checked before each action, but not inside of a script.
+**Not there yet**: the sandbox around agents. On macOS the app fences each agent in `sandbox-exec`, on Linux in `bubblewrap`; Windows has no ready-made
+equivalent that does not ask for an administrator. For now the app starts the backend with `Z7_WITHOUT_LOCK=1`: agents run with the same rights as the
+user. The guardrails in the UI still hold — `Do APP-133`, commands ending with `--force`, writes to ports you did not open, and so on. Plugin scripts,
+Docker, and phone access / tunnels are also off on Windows today. The app says so where it matters.
 
-A window for Linux itself would need little more: the backend already runs there.
+Not yet tested on Windows by anybody on the team; use and tell.

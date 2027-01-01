@@ -1,14 +1,12 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { closeSync, createWriteStream, existsSync, openSync, readFileSync, renameSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { app } from "electron";
-import { type FromDesktop, LINE, type ToDesktop } from "../../shared/desktop.ts";
-import { type Linux, startIn } from "./wsl.ts";
+import { type FromDesktop, type ToDesktop } from "../../shared/desktop.ts";
 
 /** What stands in the app beside Electron, laid out like the repo. See build.ts. */
 export const INSIDE = join(process.resourcesPath, "z7");
-const NODE = join(process.resourcesPath, "node");
+const NODE = join(process.resourcesPath, process.platform === "win32" ? "node.exe" : "node");
 
 /** What it was built with (`--data`, `--port`), so an app can open chats that are in another folder. In the app, where no agent can write. */
 export function given(): NodeJS.ProcessEnv {
@@ -28,7 +26,11 @@ interface Running {
   end(): void;
 }
 
-function onMac(env: NodeJS.ProcessEnv, log: string): Running {
+/**
+ * The backend runs natively on the computer: as a child Node process of the app, with the two sides talking over IPC
+ * (Electron's `child.send`/`on("message")`). Mac and Windows share this path.
+ */
+function nativeBackend(env: NodeJS.ProcessEnv, log: string): Running {
   const file = openSync(log, "w", 0o600);
   const child = spawn(NODE, [join(INSIDE, "backend/src/index.ts")], {
     cwd: join(INSIDE, "backend"),
@@ -40,27 +42,6 @@ function onMac(env: NodeJS.ProcessEnv, log: string): Running {
   return { child, hear: (what) => void child.on("message", what), say: (what) => void (child.connected && child.send(what, () => {})), end: () => void child.kill("SIGTERM") };
 }
 
-/** Linux has no other way to us than the input and output of `wsl.exe`. When that one ends, the backend closes too. */
-function inLinux(linux: Linux, log: string): Running {
-  const child = startIn(linux);
-  const file = createWriteStream(log, { mode: 0o600 });
-  const heard: ((m: ToDesktop) => void)[] = [];
-  createInterface({ input: child.stdout! }).on("line", (line) => {
-    if (!line.startsWith(LINE)) return void file.write(`${line}\n`);
-    try {
-      const m = JSON.parse(line.slice(LINE.length)) as ToDesktop;
-      for (const hear of heard) hear(m);
-    } catch {
-      file.write(`${line}\n`);
-    }
-  });
-  child.stderr!.on("data", (text: Buffer) => file.write(text));
-  child.once("close", () => file.end());
-  child.stdin!.on("error", () => {});
-  const say = (what: FromDesktop) => void (child.stdin!.writable && child.stdin!.write(`${what}\n`));
-  return { child, hear: (what) => void heard.push(what), say, end: () => say("stop") };
-}
-
 /** The same backend `pnpm start` runs, in a Node of its own. */
 export class Backend {
   private running: Running | undefined;
@@ -70,12 +51,12 @@ export class Backend {
   /** It ended and nobody asked it to. */
   onGone: () => void = () => {};
 
-  /** Gives its port. Throws with words for the user. `linux` = where it is on Windows. */
-  async start(env: NodeJS.ProcessEnv, dataDir: string, linux?: Linux): Promise<number> {
+  /** Gives its port. Throws with words for the user. */
+  async start(env: NodeJS.ProcessEnv, dataDir: string): Promise<number> {
     const log = join(dataDir, "app.log");
     if (existsSync(log)) renameSync(log, `${log}.old`);
     this.closing = this.ready = false;
-    const running = (this.running = linux ? inLinux(linux, log) : onMac(env, log));
+    const running = (this.running = nativeBackend(env, log));
     const { child } = running;
     const port = await new Promise<number>((ready, no) => {
       running.hear((m) => ("ready" in m ? ready(m.ready) : "problem" in m ? no(new Error(m.problem)) : this.told(m.atWork)));

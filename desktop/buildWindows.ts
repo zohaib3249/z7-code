@@ -1,37 +1,26 @@
-// Makes the installer for Windows: `node desktop/buildWindows.ts`, on Linux with an x64 processor and `makensis`. GitHub does it, see README.md here.
+// Makes the installer for Windows: `node desktop/buildWindows.ts`. The backend now runs natively in Windows, so the
+// installer bundles a Windows Node beside the Electron window and the packed z7/ repo — the same layout as the Mac app.
+// makensis wraps it into an installer; on Linux that is `apt install nsis`, on Windows it ships with the NSIS package.
+// GitHub does it, see README.md here.
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { createReadStream, copyFileSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { packager } from "@electron/packager";
 import { about, bundleMain, closeDoors, getNode, HERE, makeBackend, makePage, NAME, OUT, packing, run, say, stop, workFolder } from "./parts.ts";
 
 const SETUP = join(OUT, "z7-code-windows.exe");
 
-if (process.platform !== "linux" || process.arch !== "x64") stop("The app for Windows is built on Linux with an x64 processor: its backend runs in the Linux inside of Windows.");
+// The Windows Node and the win32 shell come ready from the web, so any processor can build this.
 const work = workFolder();
 try {
-  say("1/5  the page");
-  const linux = join(work, "linux");
-  mkdirSync(linux);
-  makePage(join(linux, "z7"));
-
-  say("2/5  the backend for the Linux inside of Windows");
-  makeBackend(join(linux, "z7"));
-  copyFileSync(await getNode("linux-x64", work), join(linux, "node"));
-  for (const name of ["start.sh", "run.sh"]) copyFileSync(join(HERE, "linux", name), join(linux, name));
-  writeFileSync(join(linux, "version"), about.version);
-  // Unpacked by the window (src/wsl.ts), so Linux needs no program for it. The installer can't make it any smaller.
-  const packed = join(work, "linux.tar.zst");
-  const tar = join(work, "linux.tar");
-  run("tar", ["--owner=0", "--group=0", "-cf", tar, "-C", linux, "."]);
-  run("zstd", ["-q", "-T0", "-19", "--long=27", "--rm", tar, "-o", packed]);
-  const hash = createHash("sha256");
-  for await (const part of createReadStream(packed)) hash.update(part as Buffer);
-
-  say("3/5  the window");
+  say("1/4  the backend and the page");
   const main = join(work, "main");
   await bundleMain(main);
+  const inside = join(main, "z7");
+  makePage(inside);
+  makeBackend(inside);
+
+  say("2/4  the window");
   const [app] = await packager({
     ...packing(),
     dir: main,
@@ -41,16 +30,15 @@ try {
     icon: join(HERE, "icon.ico"),
     win32metadata: { CompanyName: NAME, FileDescription: NAME, ProductName: NAME },
   });
-  const resources = join(app!, "resources");
-  renameSync(packed, join(resources, "linux.tar.zst"));
-  writeFileSync(join(resources, "linux.json"), JSON.stringify({ id: `${about.version}-${hash.digest("hex").slice(0, 12)}` }));
+  // The Windows Node beside it, at the same spot the Mac app keeps its own.
+  copyFileSync(await getNode("win-x64", work), join(app!, "resources", "node.exe"));
   // The words of the browser in other languages. The app speaks English.
   for (const name of readdirSync(join(app!, "locales"))) if (name !== "en-US.pak") rmSync(join(app!, "locales", name));
 
-  say("4/5  closing it");
+  say("3/4  closing it");
   await closeDoors(join(app!, `${NAME}.exe`));
 
-  say("5/5  the installer");
+  say("4/4  the installer");
   rmSync(SETUP, { force: true });
   execFileSync("makensis", ["-V2", `-DVERSION=${about.version}`, `-DFROM=${app!}`, `-DTO=${SETUP}`, `-DICON=${join(HERE, "icon.ico")}`, join(HERE, "windows/installer.nsi")], { stdio: "inherit" });
   say(`\n${SETUP}  (${Math.round(statSync(SETUP).size / 1e6)} MB)`);

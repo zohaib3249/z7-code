@@ -62,7 +62,7 @@ Section
   WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
 SectionEnd
 
-; The chats stay: they are in Linux, in ~/.z7-code.
+; The chats stay: they live in %APPDATA%\Z7 Code.
 Section "Uninstall"
   !insertmacro NotOpen
   RMDir /r "$INSTDIR"

@@ -24,7 +24,7 @@ const STARTED_BY_NAME = ["node", "git", "gh", "claude", "cp", "ps", "lsof", "sec
 /** Read by every shell the user opens, the terminal in the app too. */
 const SHELL_FILES = [".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout", ".bash_profile", ".bash_login", ".bashrc", ".profile"];
 const APP_CODE = ["backend", "frontend", "shared", "desktop", "remote", "node_modules", "package.json"].map((name) => join(import.meta.dirname, "../../..", name));
-/** Inside of Windows: the folder the app is unpacked to (desktop/src/wsl.ts), with a Node of its own. A later one comes beside it. */
+/** The Windows app used to unpack itself here before its backend moved natively to Windows. Old install folders that are still around are left readable so the app can clean them up. */
 const UNPACKED = join(import.meta.dirname, "../../../../..");
 const PACKED = basename(UNPACKED) === ".z7-code-app" ? [UNPACKED] : [];
 /** As the Mac app all of it lies in one bundle, with the window and a Node of its own. */

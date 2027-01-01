@@ -6,6 +6,8 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
+- **Windows app is a real Windows app.** The backend used to run in a Linux inside of Windows (WSL 2). It now runs as a Node of Windows next to the window, like on the Mac. The installer is smaller (about 260 MB instead of 850+), starts faster, needs no WSL, and has no more Linux steps on first run. Chats live in `%APPDATA%\Z7 Code`. A sandbox around agents is not part of Windows yet, so the app runs them without one; guardrails in the UI and the same rules around commands still hold. Not tested by the team — use and tell.
+- **A preview you started keeps running until you stop it.** The app used to end a live preview after 10 minutes of nobody looking at it. Now one you pressed Start for stays running until you press Stop. Previews the agent started beside its work already worked this way.
 - **Opening a chat puts your changes away for a moment to pull the new commits.** When main, dev or the branch you are on has new commits on GitHub that touch files you changed but have not committed yet, the app now puts those changes away (`git stash`), brings the new commits in, then puts the changes back. If the put-back runs into the new commits, your changes stay put away under a named stash entry and the chat says so, so you can bring them back by hand. Branches with commits of your own still wait for you to say "bring them together".
 
 ### New

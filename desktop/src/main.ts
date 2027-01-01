@@ -5,7 +5,6 @@ import { readConfig } from "../../backend/src/config.ts";
 import { Backend, given } from "./backend.ts";
 import { isOurs, mayAsk, opensOutside } from "./rules.ts";
 import { shellEnv } from "./shellEnv.ts";
-import { install, type Linux, Missing, openLinux, prepare } from "./wsl.ts";
 
 // The app for the Mac and for Windows: starts the backend and shows its page in a window. All else is the backend's and the page's.
 
@@ -23,11 +22,10 @@ if (MAC) app.commandLine.appendSwitch("use-mock-keychain");
 // So Windows shows notices under the app's name, and one button for it at the bottom.
 else app.setAppUserModelId("io.github.zohaib3249.z7code");
 
-const env = MAC ? { ...given(), ...(await shellEnv()) } : given();
+const env: NodeJS.ProcessEnv = MAC ? { ...given(), ...(await shellEnv()) } : { ...given(), Z7_HOME: join(app.getPath("appData"), NAME), Z7_WITHOUT_LOCK: "1" };
 let dataDir: string;
 try {
-  // On Windows the chats are in Linux, and only what the window needs is here.
-  dataDir = MAC ? readConfig(env).dataDir : join(app.getPath("appData"), NAME);
+  dataDir = MAC ? readConfig(env).dataDir : env.Z7_HOME!;
   // In the app's own folder: there no agent can write, or it could put its own words into the page.
   mkdirSync(join(dataDir, "window"), { recursive: true, mode: 0o700 });
   app.setPath("userData", join(dataDir, "window"));
@@ -41,7 +39,6 @@ try {
 const backend = new Backend();
 let port = 0;
 let main: BrowserWindow | undefined;
-let linux: Linux | undefined;
 let computerIsClosing = false;
 let quitting = false;
 /** All is ended: now the app may go. */
@@ -82,12 +79,7 @@ async function ready(): Promise<void> {
 
 async function start(): Promise<void> {
   try {
-    if (!MAC) linux = await getLinux();
-    port = await backend.start(env, dataDir, linux);
-    if (!MAC && !(await reaches(port))) {
-      await backend.stop();
-      throw new Error("Windows does not let it reach its own part in Linux. Restart the computer, then open Z7 Code again.");
-    }
+    port = await backend.start(env, dataDir);
     if (MAC && !(await answers(port))) await untilAllowed();
     waiting?.destroy();
     waiting = undefined;
@@ -96,14 +88,11 @@ async function start(): Promise<void> {
     show();
   } catch (err) {
     if (quitting) return;
-    if (err instanceof Missing) await missing(err);
-    else await again(`${NAME} can't start`, err instanceof Error ? err.message : String(err));
+    await again(`${NAME} can't start`, err instanceof Error ? err.message : String(err));
   }
 }
 
-// ---------- Linux inside of Windows ----------
-
-/** Shown until the page is there: the first time takes minutes. */
+/** Shown while macOS asks whether the app may reach the user's folders. */
 let waiting: BrowserWindow | undefined;
 
 /** One quick look: does it say anything? */
@@ -116,51 +105,8 @@ async function untilAllowed(): Promise<void> {
   while (!quitting && !(await answers(port))) await new Promise((r) => setTimeout(r, 500));
 }
 
-async function getLinux(): Promise<Linux> {
-  const log: string[] = [];
-  try {
-    if (!waiting || waiting.isDestroyed()) {
-      waiting = new BrowserWindow({ width: 460, height: 180, title: NAME, resizable: false, maximizable: false, fullscreenable: false, autoHideMenuBar: true, webPreferences: PAGE });
-      waiting.on("close", () => !quitting && app.quit());
-    }
-    return await prepare(process.resourcesPath, (text) => void waiting?.loadURL(words(text)).catch(() => {}), (text) => log.push(text));
-  } finally {
-    try {
-      writeFileSync(join(dataDir, "linux.log"), log.join("\n"));
-    } catch {
-      // It is only for finding mistakes.
-    }
-  }
-}
 const words = (text: string) =>
   `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><title>${NAME}</title><style>:root{color-scheme:light dark}body{font:15px/1.5 "Segoe UI",system-ui,sans-serif;height:90vh;display:grid;place-content:center;text-align:center;margin:0 32px}</style><body>${text}`)}`;
-
-/** Windows hands its own 127.0.0.1 on to Linux, a moment after something listens there. */
-async function reaches(at: number): Promise<boolean> {
-  for (let i = 0; i < 40; i++) {
-    if (await fetch(`http://127.0.0.1:${at}/`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false)) return true;
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  return false;
-}
-
-async function missing({ message, detail, fix, linux: name }: Missing): Promise<void> {
-  const buttons = [...(fix === "install" ? ["Install it"] : fix === "open" ? ["Try again", "Open Linux"] : ["Try again"]), "Quit"];
-  const { response } = await ask({ type: "info", message, detail, buttons, defaultId: 0, cancelId: buttons.length - 1 });
-  if (buttons[response] === "Quit") return app.quit();
-  if (fix === "install") {
-    void waiting?.loadURL(words("Windows is installing Linux… Leave this open.")).catch(() => {});
-    if (await install()) {
-      await ask({ type: "info", message: "Restart the computer now", detail: "After that Ubuntu may ask for a name and a password for you. Then open Z7 Code again.", buttons: ["OK"] });
-      return app.quit();
-    }
-    await ask({ type: "warning", message: "Linux was not installed", detail: "You can also do it by hand: open PowerShell as administrator, enter “wsl --install -d Ubuntu”, and restart the computer.", buttons: ["OK"] });
-  } else if (buttons[response] === "Open Linux") {
-    openLinux(name!);
-    await ask({ type: "info", message: "Ready?", detail: "When you are through in the other window, go on here.", buttons: ["Go on"] });
-  }
-  if (!quitting) await start();
-}
 
 async function again(message: string, detail: string): Promise<void> {
   if (quitting) return;

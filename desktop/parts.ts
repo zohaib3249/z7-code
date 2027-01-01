@@ -15,7 +15,7 @@ export const about = JSON.parse(readFileSync(join(HERE, "package.json"), "utf8")
 export const NAME = about.productName;
 
 /** The Node the backend is made and tested with. Electron has another one, see README.md. */
-const NODE = { version: "26.0.0", sha256: { "darwin-arm64": "880cf6f35eb9dea84b2373adba13b6023b50cc0decbad47b57824d146373265a", "linux-x64": "345d558514c62622b5c7d1f7b5f2a19c31ab1405d217df49f010c5ea8decc0f4" } };
+const NODE = { version: "26.0.0", sha256: { "darwin-arm64": "880cf6f35eb9dea84b2373adba13b6023b50cc0decbad47b57824d146373265a", "linux-x64": "345d558514c62622b5c7d1f7b5f2a19c31ab1405d217df49f010c5ea8decc0f4", "win-x64": "2d0458fa3dc95948f2101fa9ea0840321e14c117379f422ee4cec8bd802d08b2" } };
 
 export const say = (text: string) => console.log(text);
 export const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args, { cwd, stdio: ["ignore", "ignore", "inherit"] });
@@ -137,10 +137,20 @@ function isNotNeeded(path: string): boolean {
 }
 
 export async function getNode(kind: keyof typeof NODE.sha256, work: string): Promise<string> {
+  const isWin = kind === "win-x64";
   const name = `node-v${NODE.version}-${kind}`;
-  const program = join(KEPT, name);
+  const program = join(KEPT, isWin ? `${name}.exe` : name);
   if (existsSync(program)) return program;
   say(`     getting Node ${NODE.version} from nodejs.org`);
+  // Windows ships Node as a separate node.exe under SHASUMS256.txt, with its own hash. Other platforms use the tar.
+  if (isWin) {
+    const r = await fetch(`https://nodejs.org/dist/v${NODE.version}/win-x64/node.exe`);
+    if (!r.ok) stop("Node could not be downloaded from nodejs.org. Look at your internet connection and try again.");
+    const bytes = Buffer.from(await r.arrayBuffer());
+    if (createHash("sha256").update(bytes).digest("hex") !== NODE.sha256[kind]) stop("The Node that was downloaded is not the one expected. Try again; if it stays so, don't build.");
+    writeFileSync(program, bytes);
+    return program;
+  }
   const r = await fetch(`https://nodejs.org/dist/v${NODE.version}/${name}.tar.xz`);
   if (!r.ok) stop("Node could not be downloaded from nodejs.org. Look at your internet connection and try again.");
   const packed = Buffer.from(await r.arrayBuffer());

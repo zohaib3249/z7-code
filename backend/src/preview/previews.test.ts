@@ -377,7 +377,7 @@ test("ends with the chat, with the app, when nobody looks, and after a crash of 
   await until(() => !pids.some(isAlive), "the end with the chat");
   await ask("thread.archive", { threadId: s.id, archived: false });
 
-  // The test moves the clock: on a busy computer a short real wait is over before the page is there.
+  // The user started it: it runs until they press Stop, no auto-end after a quiet stretch. The test moves the clock to prove the preview stays.
   let time = Date.now();
   const clock = t.mock.method(Date, "now", () => time);
   t.mock.timers.enable({ apis: ["setInterval"] });
@@ -386,15 +386,13 @@ test("ends with the chat, with the app, when nobody looks, and after a crash of 
   await s.sideIs("ready", "now", idle);
   pids = await s.pids();
   const later = (minutes: number) => ((time += minutes * 60_000), t.mock.timers.tick(10_000));
-  later(9);
-  assert.equal((await idle.get(s.id)).now.state, "ready", "somebody looked 9 minutes ago");
-  later(9);
-  assert.equal((await idle.get(s.id)).now.state, "ready", "looking at it counts anew");
-  later(11);
+  later(30);
+  assert.equal((await idle.get(s.id)).now.state, "ready", "half an hour and nobody looked, it still runs");
+  assert.ok(pids.every(isAlive), "all its processes are still there");
   t.mock.timers.reset();
   clock.mock.restore();
-  await until(() => !pids.some(isAlive), "the end when nobody looks", 8000);
   await idle.close();
+  await until(() => !pids.some(isAlive), "closing the app ends it", 8000);
 
   pids = await start();
   await s.previews.close();

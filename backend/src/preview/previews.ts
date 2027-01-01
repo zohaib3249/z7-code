@@ -93,6 +93,8 @@ interface Side {
   address: string | null;
   startedAt: string;
   seen: number;
+  /** True = the user clicked Start. It runs until the user clicks Stop; no auto-end after a quiet stretch. */
+  byUser: boolean;
   /** What it was made from; only for "before". */
   sha: string | null;
   /** Of a page without a program. */
@@ -160,8 +162,8 @@ export class Previews {
     this.programs = deps.programs ?? new Programs(deps.db);
     this.pythons = deps.pythons ?? new Pythons(deps.dataDir);
     this.timer = setInterval(() => {
-      // One with a step before it reaches further than its page, like a tunnel: it runs until it is stopped.
-      for (const s of this.all.values()) if (s.state !== "failed" && !s.plan?.step && Date.now() - s.seen > IDLE_MS) void this.end(s);
+      // One the user pressed Start for runs until they press Stop. One with a step before it reaches further than its page, like a tunnel: same rule. The rest ends when nobody has looked for a while.
+      for (const s of this.all.values()) if (s.state !== "failed" && !s.byUser && !s.plan?.step && Date.now() - s.seen > IDLE_MS) void this.end(s);
     }, 10_000);
     this.timer.unref();
   }
@@ -306,7 +308,7 @@ export class Previews {
     if (this.all.get(key)) return;
     const root = which === "now" ? path : join(this.beforeFolder, createHash("sha256").update(path).digest("hex").slice(0, 24));
     const from = which === "now" ? own : path;
-    const side: Side = { key, which, root, from, own, also: which === "now" ? this.setupOf(thread, path).slice(1) : [], watch: undefined, told: 0, state: "copying", command, plan: plan && (root === path ? plan : moved(plan, path, root)), parts: [], taken: new Set(), installing: null, lines: [], notes: [], needs: null, mayInstall: install, problem: null, address: null, startedAt: new Date().toISOString(), seen: Date.now(), sha: was?.sha ?? null, proxy: null, over: new AbortController(), done: Promise.resolve(), closes: [] };
+    const side: Side = { key, which, root, from, own, also: which === "now" ? this.setupOf(thread, path).slice(1) : [], watch: undefined, told: 0, state: "copying", command, plan: plan && (root === path ? plan : moved(plan, path, root)), parts: [], taken: new Set(), installing: null, lines: [], notes: [], needs: null, mayInstall: install, problem: null, address: null, startedAt: new Date().toISOString(), seen: Date.now(), byUser: true, sha: was?.sha ?? null, proxy: null, over: new AbortController(), done: Promise.resolve(), closes: [] };
     this.all.set(key, side);
     this.deps.changes.tell("preview");
     side.done = this.run(side, path).catch((err: unknown) => {

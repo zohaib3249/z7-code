@@ -54,6 +54,16 @@ export const asAdmin = (line: string, withPassword: boolean): string => {
 };
 export const asSelf = (line: string): string => `${PATHS}; ${line}`;
 
+/** What is said about a container: without its variables, passwords stand there. */
+export const CONTAINER_ABOUT = `Name:     {{.Name}}
+Image:    {{.Config.Image}}
+State:    {{.State.Status}} (exit {{.State.ExitCode}})
+Started:  {{.State.StartedAt}}
+Restarts: {{.HostConfig.RestartPolicy.Name}}
+Command:  {{.Path}} {{join .Args " "}}
+Folders:  {{range .Mounts}}{{.Source}} → {{.Destination}}  {{end}}
+Networks: {{range $k, $v := .NetworkSettings.Networks}}{{$k}}  {{end}}`;
+
 export function aboutLine(t: ServerThing): string {
   const id = "id" in t ? quoted(t.id) : "";
   switch (t.kind) {
@@ -61,14 +71,7 @@ export function aboutLine(t: ServerThing): string {
       return `if command -v systemctl >/dev/null; then systemctl status --no-pager --full --lines=30 -- ${id}; echo; systemctl show --no-pager --property=FragmentPath,ExecStart,User,WorkingDirectory,Restart,NRestarts,ActiveEnterTimestamp -- ${id}; else rc-service ${id} status; fi 2>&1; true`;
     case "container":
       // Without its variables: passwords stand there.
-      return `D=docker; command -v docker >/dev/null || D=podman; $D ps >/dev/null 2>&1 || D="sudo -n $D"; $D inspect --format 'Name:     {{.Name}}
-Image:    {{.Config.Image}}
-State:    {{.State.Status}} (exit {{.State.ExitCode}})
-Started:  {{.State.StartedAt}}
-Restarts: {{.HostConfig.RestartPolicy.Name}}
-Command:  {{.Path}} {{join .Args " "}}
-Folders:  {{range .Mounts}}{{.Source}} → {{.Destination}}  {{end}}
-Networks: {{range $k, $v := .NetworkSettings.Networks}}{{$k}}  {{end}}' ${id} 2>&1; echo; echo 'Last lines it wrote:'; $D logs --tail 30 ${id} 2>&1; true`;
+      return `D=docker; command -v docker >/dev/null || D=podman; $D ps >/dev/null 2>&1 || D="sudo -n $D"; $D inspect --format '${CONTAINER_ABOUT}' ${id} 2>&1; echo; echo 'Last lines it wrote:'; $D logs --tail 30 ${id} 2>&1; true`;
     case "pm2":
       return `${PM2} describe ${id} --no-color 2>&1 | grep -v 'divergent\\|env:' ; true`;
     case "process":

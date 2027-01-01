@@ -17,7 +17,7 @@ import { builtInCheck, buildQueryOptions, keptIn, type PluginHookRun, sessionKey
 import { hider } from "../../tools/hide.ts";
 import { isLocked, LOCK_NOTICE, lockProblem } from "../../lib/lock.ts";
 import { ownSandboxNotice } from "./ownSandbox.ts";
-import { spawnClaude, type ClaudeProcess } from "./spawn.ts";
+import { spawnClaude, type ClaudeProcess, worksFor } from "./spawn.ts";
 
 /** Start-up can take a minute on a busy machine and the SDK has no limit of its own (T3 ClaudeAdapter.ts:483). */
 const BOOT_TIMEOUT_MS = 5 * 60_000;
@@ -164,6 +164,7 @@ export class ClaudeSession extends EventEmitter<SessionEvents> implements Provid
       spawn: (o) => {
         const { closed } = opts.skills ?? {};
         this.process = spawnClaude(o, closed && { ...closed, roots: [opts.cwd, ...closed.roots] }, [...(deps.open ?? []), ...(opts.skills?.scripts === undefined ? [] : [opts.skills.scripts])]);
+        worksFor(this.process.pid, opts.threadId);
         if (this.process.pid !== undefined) deps.onSpawn?.(this.process.pid);
         return this.process.child;
       },

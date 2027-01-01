@@ -204,6 +204,11 @@ export class Terminals {
     await Promise.all([...this.all.values()].filter((t) => t.threadId === threadId).map((t) => this.end(t)));
   }
 
+  /** The shells of all that are open. */
+  pids(): number[] {
+    return [...this.all.values()].filter((t) => t.code === undefined).map((t) => t.pty.pid);
+  }
+
   /** How many are open in this folder. */
   countIn(folder: string): number {
     return [...this.all.values()].filter((t) => t.folder === realPath(folder) && t.code === undefined).length;

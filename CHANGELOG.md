@@ -6,6 +6,7 @@ What is new in each version of Z7 Code, the newest first.
 
 ### New
 
+- **See what is in use.** Settings → This computer shows processor, memory and disk of the whole computer with the part of Z7 Code in it, and what each agent, preview and terminal uses.
 - **Extensions, the light kind.** Settings has a page Extensions: add colours, file icons, snippets and languages made for VS Code, like Dracula or Catppuccin. Most take less than 1 MB. No program in them is ever run. You can also ask for one in a chat; the agent shows a card and waits for your yes.
 - **Agent and code side by side.** Between “Agent” and “Code” is now “Side by side” (⌥⌘E on a Mac): the chat on the left, your files on the right. Drag the line between them. A file you press in the chat opens beside it. It needs a window that is wide enough for both.
 - **VS Code's shortcuts, and your own.** Settings has a page Shortcuts with all of them. Search by what one does or by its key, and give it another one. New are ⌘W, ⇧⌘T, ⇧⌘S and those to go from tab to tab.

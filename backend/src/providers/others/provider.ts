@@ -8,7 +8,7 @@ import { AppError } from "../../lib/errors.ts";
 import { type Fence, isLocked, lockProblem } from "../../lib/lock.ts";
 import { realPath } from "../../lib/realPath.ts";
 import { builtInCheck } from "../claude/options.ts";
-import { type AgentProcess, spawnFenced } from "../claude/spawn.ts";
+import { type AgentProcess, spawnFenced, worksFor } from "../claude/spawn.ts";
 import type { ApiConnections } from "../api/connections.ts";
 import { Door } from "../../tools/door.ts";
 import { ProviderStartError } from "../errors.ts";
@@ -275,7 +275,9 @@ export class OtherPrograms implements Provider {
       ...(opts?.skills?.free === undefined ? {} : { secrets: true }),
       ...(program.needs === undefined ? {} : { needs: program.needs }),
     };
-    return spawnFenced(PROVIDERS[program.id], { command: program.command, args: program.args(place), cwd, env: otherEnv(program, place, this.deps.env ?? process.env, tmp) }, fence, closed && { roots: [cwd, ...closed.roots], rules: closed.rules, ...(closed.free && opts?.interactionMode !== "plan" ? { free: true } : {}) });
+    const started = spawnFenced(PROVIDERS[program.id], { command: program.command, args: program.args(place), cwd, env: otherEnv(program, place, this.deps.env ?? process.env, tmp) }, fence, closed && { roots: [cwd, ...closed.roots], rules: closed.rules, ...(closed.free && opts?.interactionMode !== "plan" ? { free: true } : {}) });
+    worksFor(started.pid, opts?.threadId);
+    return started;
   }
 
   private place(id: ProviderId): Place {

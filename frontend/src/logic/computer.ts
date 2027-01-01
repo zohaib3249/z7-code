@@ -1,5 +1,5 @@
 import { clock } from "../../../shared/clock.ts";
-import { type ComputerView, gigabytes, SOON_MINUTES, type StayAwake } from "../../../shared/computer.ts";
+import { type ComputerView, gigabytes, SOON_MINUTES, type StayAwake, type UsePart } from "../../../shared/computer.ts";
 import type { CopyRow } from "../../../shared/protocol.ts";
 
 export const AWAKE: Record<StayAwake, string> = { work: "While agents work", always: "Always while the app runs", never: "Never" };
@@ -50,3 +50,12 @@ export function diskText({ free, level }: NonNullable<ComputerView["disk"]>): { 
 /** Copies no agent needs now that take the most room. */
 export const biggest = (copies: readonly CopyRow[], most = 3): CopyRow[] =>
   copies.filter((c) => !c.busy && (c.bytes ?? 0) > 0).sort((a, b) => b.bytes! - a.bytes!).slice(0, most);
+
+// ---------- what is in use ----------
+
+const PARTS: Record<Exclude<UsePart["kind"], "agent">, string> = { window: "The window", app: "The app behind it", asking: "Short questions of the app, like for a title", programs: "Previews and programs of chats", terminals: "Terminals" };
+/** An agent has the name of its chat. */
+export const partName = (kind: UsePart["kind"]): string => (kind === "agent" ? "An agent" : PARTS[kind]);
+export const percentText = (n: number): string => (n > 0 && n < 1 ? "under 1%" : `${Math.round(n)}%`);
+/** Both are measured a moment apart, so a part can be a little more than the whole. */
+export const restOf = (whole: number, part: number): number => Math.max(0, whole - part);

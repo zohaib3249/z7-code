@@ -62,7 +62,31 @@ export interface AppRow {
   name: string;
 }
 
+/** Something of Z7 Code that runs now, with all it started. */
+export interface UsePart {
+  /** window = what is seen, app = what works behind it, asking = short questions of the app itself. */
+  kind: "window" | "app" | "agent" | "asking" | "programs" | "terminals";
+  /** For an agent. */
+  chat: { id: string; title: string } | null;
+  /** Percent of the whole processor. */
+  cpu: number;
+  /** Bytes. */
+  memory: number;
+}
+/** What is in use now: of the whole computer, and of that by Z7 Code. */
+export interface ComputerUse {
+  /** Percent of the whole processor. */
+  cpu: { all: number; ours: number };
+  /** Bytes, as all below. */
+  memory: { total: number; used: number; ours: number };
+  /** Null = can't be told. */
+  disk: { total: number; used: number; /** Null = not measured yet. */ ours: { copies: number; data: number; measuring: boolean } | null } | null;
+  /** The largest first. */
+  parts: UsePart[];
+}
+
 export interface ComputerMethods {
+  "computer.use": { params: Record<string, never>; result: ComputerUse };
   "mac.running": { params: Record<string, never>; result: ProgramsView };
   /** `force` = at once, without letting it save. */
   "mac.end": { params: { id: string; force: boolean }; result: { said: string; gone: boolean } };

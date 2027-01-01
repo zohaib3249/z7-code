@@ -80,6 +80,12 @@ export class Copies {
     return { copies: all.map((l) => l.row), measuring: this.measured !== null };
   }
 
+  /** What all of them take up, as far as it is measured. */
+  async room(): Promise<{ bytes: number; measuring: boolean }> {
+    const { copies, measuring } = await this.list();
+    return { bytes: copies.reduce((n, c) => n + (c.bytes ?? 0), 0), measuring };
+  }
+
   /** Each is looked at again right before. */
   async remove(copies: readonly { path: string; seen: string }[]): Promise<{ removed: number; stayed: { path: string; why: string }[] }> {
     const places = await this.places();

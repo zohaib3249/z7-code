@@ -94,6 +94,16 @@ export const LOOKS: readonly Look[] = [
   }),
   look("artifacts", "Artifacts", "artifacts.list", "The artifacts that were made", { "all?": "true = of all chats, not only this one" }, async (given, ctx) => (await ctx.read("artifacts.list", { threadId: given.all === true ? null : ctx.threadId, deleted: false })).artifacts.slice(0, 100).map((a) => ({ id: a.id, title: a.title, kind: a.kind, version: a.version, chat: a.chat }))),
   settingsLook,
+  look("resources", "This computer", "computer.use", "How much processor, memory and disk is in use now, of the whole computer and by Z7 Code with each of its agents", {}, async (_, ctx) => {
+    const { cpu, memory, disk, parts } = await ctx.read("computer.use", {});
+    const gb = (bytes: number) => Math.round(bytes / 1e8) / 10;
+    return {
+      processor_percent: { whole_computer: cpu.all, z7_code: cpu.ours },
+      memory_gb: { total: gb(memory.total), in_use: gb(memory.used), z7_code: gb(memory.ours) },
+      ...(disk ? { disk_gb: { total: gb(disk.total), in_use: gb(disk.used), ...(disk.ours ? { copies_of_repos: gb(disk.ours.copies), chats_and_settings: gb(disk.ours.data), ...(disk.ours.measuring ? { still_measuring: true } : {}) } : {}) } } : {}),
+      z7_code_parts: parts.map((p) => ({ what: p.kind, ...(p.chat ? { chat: p.chat.title, chat_id: p.chat.id } : {}), processor_percent: p.cpu, megabytes: Math.round(p.memory / 1e6) })),
+    };
+  }),
   look("running_programs", "This computer", "mac.running", "Apps and background services that run on this computer, with memory, processor and ports", {}, async (_, ctx) =>
     (await ctx.read("mac.running", {})).programs.slice(0, 80).map((p) => ({ id: p.id, name: p.name, kind: p.kind, megabytes: Math.round(p.memory / 1e6), processor_percent: p.cpu, ...(p.ports.length > 0 ? { ports: p.ports } : {}), ...(p.locked ? { can_not_be_ended: p.locked } : {}) }))),
   look("apps_to_open", "This computer", "mac.apps", "The apps that are on this computer", {}, async (_, ctx) => (await ctx.read("mac.apps", {})).map((a) => a.name)),

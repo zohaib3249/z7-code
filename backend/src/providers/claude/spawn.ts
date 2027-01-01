@@ -9,6 +9,13 @@ const STDERR_TAIL = 2048;
 const live = new Set<number>();
 /** This one was started by us. */
 export const isOurs = (pid: number): boolean => live.has(pid);
+const chatOf = new Map<number, string>();
+/** This process works for this chat. */
+export function worksFor(pid: number | undefined, threadId: string | undefined): void {
+  if (pid !== undefined && threadId !== undefined && live.has(pid)) chatOf.set(pid, threadId);
+}
+/** All agents that run now. Without a chat: a question of the app itself, like for a title. */
+export const agentsNow = (): { pid: number; threadId: string | null }[] => [...live].map((pid) => ({ pid, threadId: chatOf.get(pid) ?? null }));
 
 function killGroup(pid: number): void {
   try {
@@ -72,6 +79,7 @@ function start([command, args]: [string, string[]], o: Pick<SpawnOptions, "cwd" 
       if (pid !== undefined) {
         killGroup(pid);
         live.delete(pid);
+        chatOf.delete(pid);
         return void killRemembered(children).finally(resolve);
       }
       resolve();

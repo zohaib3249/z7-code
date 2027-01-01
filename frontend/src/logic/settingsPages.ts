@@ -20,7 +20,7 @@ export const SETTINGS_PAGES = [
   { id: "artifacts", title: "Artifacts", icon: "artifact", about: "All pages, documents and diagrams your agents made.", find: "reports charts files pictures deleted" },
   { id: "team", title: "Skills repo", icon: "map", about: "Your team’s rules, skills and agents.", find: "rules skills agents terminal hooks merge" },
   { id: "folders", title: "Folders and copies", icon: "folder", about: "Where repos and the agents’ copies are kept, and backups of your chats.", find: "working folder worktree disk clean backup restore history lost damaged" },
-  { id: "computer", title: "This computer", icon: "laptop", about: "What runs on it, sleep, battery, internet, disk and memory.", find: "awake battery network display volume apps processes services running quit force terminate kill open" },
+  { id: "computer", title: "This computer", icon: "laptop", about: "What is in use and what runs on it, sleep, battery and internet.", find: "resources usage cpu processor ram disk memory space awake battery network display volume apps processes services running quit force terminate kill open" },
   { id: "devices", title: "Phone and other devices", icon: "phone", about: "Use Z7 Code from your phone or another computer, over your own private network.", find: "mobile iphone android tablet remote tailscale qr code pair link connect" },
 ] as const satisfies readonly { id: string; title: string; icon: IconName; about: string; find: string }[];
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]["id"];

@@ -66,6 +66,8 @@ interface Kept extends Program {
 
 /** Leaders of all that runs right now, so none outlives this app. */
 const live = new Map<number, Kept>();
+/** The processes of all of them, as last seen. */
+export const programsNow = (): number[] => [...new Set([...live].flatMap(([pid, p]) => [pid, ...p.mine.map((r) => r.pid)]))];
 process.on("exit", () => {
   if (live.size === 0) return;
   killProcesses(stillRunning(listProcesses(), [...live.values()].flatMap((p) => p.mine)));

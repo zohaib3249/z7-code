@@ -1,19 +1,19 @@
 import { useEffect, useState } from "react";
 import type { Settings } from "../../../../shared/protocol.ts";
-import { sizeText } from "../../logic/artifacts.ts";
-import { asleep, AWAKE, awakeText, batteryText, biggest, diskText, LID_CLOSED, lidText, memoryText, networkText } from "../../logic/computer.ts";
+import { asleep, AWAKE, awakeText, batteryText, LID_CLOSED, lidText, networkText } from "../../logic/computer.ts";
 import { plainError } from "../../logic/errors.ts";
 import { choices } from "../../logic/pick.ts";
 import type { WsClient } from "../../rpc/socket.ts";
-import { Button, ErrorText, Switch } from "../bits.tsx";
+import { ErrorText, Switch } from "../bits.tsx";
 import { useAnswer } from "../hooks.ts";
 import { Select } from "../Select.tsx";
 import { CheckRow, NumberRow, Row, Section, useSave } from "./bits.tsx";
+import { UseSections } from "./Use.tsx";
 
 const USUAL_MARK = 15;
 const Said = ({ text, bad }: { text: string; bad: boolean }) => <span className={bad ? "text-ask" : ""}>{text}</span>;
 
-/** Sleep, battery, internet, disk and memory. */
+/** What is in use, and sleep, battery and internet. */
 export function ComputerSection({ client, settings, onCopies }: { client: WsClient; settings: Settings; onCopies: () => void }) {
   const { data: v, error, refresh } = useAnswer(client, "computer.get", {}, ["computer", "settings"]);
   const [awake, display, battery] = [useSave(client), useSave(client), useSave(client)];
@@ -24,7 +24,9 @@ export function ComputerSection({ client, settings, onCopies }: { client: WsClie
   }, [refresh]);
   const mark = settings.stopAtBattery;
   return (
-    <Section title="This computer" alone>
+    <>
+    <UseSections client={client} now={v ?? null} onCopies={onCopies} />
+    <Section title="Sleep, battery and internet">
       {!v ? (
         <Row title={error ? "It could not be read" : "Looking…"} below={<ErrorText>{error}</ErrorText>} />
       ) : (
@@ -60,19 +62,10 @@ export function ComputerSection({ client, settings, onCopies }: { client: WsClie
             />
           )}
           <Row title="Internet" about={<Said {...networkText(v)} />} />
-          {v.disk && (
-            <Row title="Disk" about={<Said {...diskText(v.disk)} />} below={v.disk.level !== "ok" && <Biggest client={client} />}>
-              {v.disk.level !== "ok" && (
-                <Button look="quiet" className="max-md:-ml-3 md:-mr-3" onClick={onCopies}>
-                  Show copies of repos
-                </Button>
-              )}
-            </Row>
-          )}
-          {v.memory && <Row title="Memory" about={<Said {...memoryText(v.memory)} />} />}
         </>
       )}
     </Section>
+    </>
   );
 }
 
@@ -96,27 +89,5 @@ function LidRow({ client, lid }: { client: WsClient; lid: { on: boolean; problem
     >
       <Switch on={lid.on} label="Keep working with the lid closed" disabled={state.busy} onChange={(on) => void turn(on)} />
     </Row>
-  );
-}
-
-function Biggest({ client }: { client: WsClient }) {
-  const { data } = useAnswer(client, "copies.list", {}, ["copies"]);
-  if (!data) return null;
-  const rows = biggest(data.copies);
-  if (rows.length === 0) return <p className="mt-1.5 text-sm text-quiet">{data.measuring ? "Measuring the copies of repos…" : "No copy of a repo can go right now. Emptying the Trash and Downloads helps."}</p>;
-  return (
-    <div className="mt-1.5 text-sm">
-      <p className="text-quiet">Copies no agent needs now that take the most:</p>
-      <ul>
-        {rows.map((c) => (
-          <li key={c.path} className="flex justify-between gap-4 pt-0.5">
-            <span className="min-w-0 truncate">
-              {c.repo}, {c.chats[0]?.title ?? c.branch ?? "no chat uses it"}
-            </span>
-            <span className="shrink-0 tabular-nums">{sizeText(c.bytes!)}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }

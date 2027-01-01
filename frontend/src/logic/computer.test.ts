@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ComputerView } from "../../../shared/computer.ts";
 import type { CopyRow } from "../../../shared/protocol.ts";
-import { asleep, awakeText, batteryText, biggest, diskText, lidText, networkText } from "./computer.ts";
+import { asleep, awakeText, batteryText, biggest, diskText, lidText, networkText, percentText, restOf } from "./computer.ts";
 import { goesOnText, heldText, letGoText } from "./limits.ts";
 
 const view = (patch: Partial<ComputerView> = {}): ComputerView => ({ awake: { on: false, why: null, problem: null, lid: null }, battery: { percent: 60, onPower: true, lowPower: null }, network: { state: "ok", since: null, until: null }, disk: null, memory: null, fewer: null, line: null, ...patch });
@@ -41,4 +41,9 @@ test("the lid: what it does now, and what it says beside it", () => {
   assert.equal(lidText({ on: true, problem: "It broke." }), "It broke.");
   assert.match(asleep(false), /^Closing the lid/);
   assert.match(asleep(true), /^Nothing runs/);
+});
+
+test("what is in use, in words", () => {
+  assert.deepEqual([0, 0.4, 1.2, 99.6].map(percentText), ["0%", "under 1%", "1%", "100%"]);
+  assert.equal(restOf(10, 12), 0);
 });

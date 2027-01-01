@@ -3,9 +3,10 @@ import { fields, textOf } from "../skills/methods.ts";
 import type { MethodRegistry } from "../ws/methods.ts";
 import type { Computer } from "./computer.ts";
 import type { Programs } from "./programs.ts";
+import type { Use } from "./use.ts";
 
 /** Anybody may look. Only the user decides what agents wait for, and what happens to the programs of this computer. */
-export function registerComputerMethods(registry: MethodRegistry, computer: Computer, programs?: Programs): void {
+export function registerComputerMethods(registry: MethodRegistry, computer: Computer, programs?: Programs, use?: Use): void {
   registry.register("computer.get", () => computer.view());
   registry.register(
     "computer.startAnyway",
@@ -16,8 +17,9 @@ export function registerComputerMethods(registry: MethodRegistry, computer: Comp
     { pageOnly: true },
   );
   registry.register("computer.lid", async (p) => (await computer.setLid(fields(p).on === true), {}), { pageOnly: true, hereOnly: true });
-  if (!programs) return;
   const PAGE = { pageOnly: true };
+  if (use) registry.register("computer.use", () => use.view(), PAGE);
+  if (!programs) return;
   registry.register("mac.running", () => programs.view(), PAGE);
   registry.register("mac.apps", () => programs.apps(), PAGE);
   registry.register("mac.end", (p) => programs.end(textOf(fields(p).id, 2000), fields(p).force === true), PAGE);

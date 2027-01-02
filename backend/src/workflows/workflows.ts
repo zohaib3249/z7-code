@@ -242,6 +242,11 @@ export class Workflows {
     const row = this.deps.db.prepare("SELECT * FROM workflow_runs WHERE project_id = ? AND repo = ? AND number = ?").get(project, repo, number) as unknown as Row | undefined;
     return row ? rowOf(row) : null;
   }
+  /** Where a run that is not over works: each job in a folder of its own there, with the code its steps change and the files they write. Null = it is over. */
+  liveFolder(id: string): string | null {
+    return this.going.has(id) ? workOf(id) : null;
+  }
+
   /** Quick: asked at the start of every chat. */
   has(projectId: string): boolean {
     try {

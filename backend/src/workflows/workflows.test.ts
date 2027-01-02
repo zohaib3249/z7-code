@@ -279,6 +279,11 @@ test("an agent lists them, runs them on its branch and reads what failed", onMac
   await assert.rejects(ask({ stop: 1 }), /over already/);
   await assert.rejects(ask({ run: ["no.yml"] }), /not there any more/);
   assert.equal(s.flows.runs(s.project.id).runs[0]!.by, "agent");
+  // What a run can start with, and a run with a chosen set: here nothing.
+  assert.match(await ask({ envs: true }), /Python \d/);
+  assert.match(await ask({ run: ["ci.yml"], envs: [] }), /^\d+\. ci \(ci\.yml\) on main/);
+  assert.equal((s.db.prepare("SELECT envs_json FROM workflow_runs WHERE id = ?").get(s.flows.runs(s.project.id).runs[0]!.id) as { envs_json: string }).envs_json, "[]", "the run starts with what the agent picked");
+  await assert.rejects(ask({ repo: "nope" }), /no repo “nope” with workflows beside this one/);
 });
 
 test("a branch in a folder of its own has the workflows that are there, also a new one that is in no commit", onMac, async () => {
@@ -333,6 +338,13 @@ test("a submodule's workflows are listed, run on its own branch, also in a chat'
   assert.deepEqual(s.flows.runs(key).runs.map((r) => r.id), [id]);
   assert.equal(s.flows.runs(s.project.id).runs.length, 0);
   assert.equal((await s.flows.get(key)).workflows[0]!.last?.id, id);
+
+  // An agent of a chat in the main repo reaches them too.
+  const tool = workflowsTool(s.flows, { projectId: s.project.id, branch: async () => "main" });
+  const ask = async (g: object) => String(await tool.run(g as never));
+  assert.match(await ask({}), /This repo has no workflows\.\n\nRepos beside this one with workflows \(use `repo`\): api \(a submodule\)/);
+  assert.match(await ask({ repo: "api" }), /- ci\.yml/);
+  assert.match(await ask({ repo: "api", result: 1 }), /^1\. .* \(ci\.yml\) on main: Passed/);
 
   // A chat's copy: a worktree of the repo, and in it a worktree of the submodule on a branch of its own.
   const copy = join(s.dir, "copy");

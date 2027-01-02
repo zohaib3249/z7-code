@@ -234,7 +234,8 @@ try {
   };
   const workflowsFor = (threadId: string, without: boolean) => {
     const chat = without ? null : store.getThread(threadId);
-    if (!chat || !workflows.has(chat.projectId)) return [];
+    // Also when only a submodule or the linked repo has workflows: the tool lists those.
+    if (!chat || chat.projectId === WITHOUT_REPO) return [];
     return [workflowsTool(workflows, { projectId: chat.projectId, branch: () => branchIn(store.getThread(threadId)?.worktreePath ?? store.getProject(chat.projectId)?.rootPath ?? "") })];
   };
   const remembers = (threadId: string) => memoryTool({ memory: team.memory, store, decided: (id, words) => ({ here: work.agreed.about(id, words), elsewhere: work.chatNotes.others(id, words) }) }, threadId);

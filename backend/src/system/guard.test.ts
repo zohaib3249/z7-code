@@ -10,30 +10,7 @@ const ROOT = join(import.meta.dirname, "..");
 const ASKS = /process\.platform|isWindows\(/;
 /** What `system` is made of. */
 const LAYER = new Set(["lib/diskUse.ts", "lib/lock.ts", "lib/lockLinux.ts", "lib/netstat.ts", "lib/onWindows.ts", "lib/powershell.ts", "lib/processTree.ts"]);
-const TODO = new Set([
-  "git/git.ts",
-  "lib/exec.ts",
-  "lib/folders.ts",
-  "plugins/run.ts",
-  "preview/environment.ts",
-  "preview/launch.ts",
-  "preview/look.ts",
-  "preview/previews.ts",
-  "tools/hideRun.ts",
-  "tools/servers/client.ts",
-  "workflows/actions.ts",
-  "workflows/code.ts",
-  "workflows/job.ts",
-  "workflows/methods.ts",
-  "workflows/process.ts",
-  "workflows/versions.ts",
-  "workflows/workflows.ts",
-  "workspace/archives.ts",
-  "workspace/copies.ts",
-  "workspace/editing.ts",
-  "workspace/outside.ts",
-  "workspace/packages.ts",
-  "workspace/pythons.ts",
+const TODO = new Set<string>([
 ]);
 
 function files(dir: string): string[] {

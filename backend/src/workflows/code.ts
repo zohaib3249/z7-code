@@ -1,13 +1,14 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, statSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, statSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cp } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { FlowEnv, FlowPlace } from "../../../shared/workflows.ts";
 import { git } from "../git/git.ts";
 import { parseRemote } from "../git/remote.ts";
-import { exec } from "../lib/exec.ts";
 import { AppError } from "../lib/errors.ts";
 import { realPath } from "../lib/realPath.ts";
+import { system } from "../system/index.ts";
+import { moveLauncher } from "../system/launchers.ts";
 import { isSecretPath } from "../tools/guards.ts";
 import { installed } from "./versions.ts";
 
@@ -262,6 +263,11 @@ export function moveVenv(from: readonly string[], to: string): void {
       const file = join(dir, name);
       const stat = lstatSync(file, { throwIfNoEntry: false });
       if (!stat?.isFile() || stat.size > 1_000_000) continue;
+      // A launcher on Windows (pytest.exe) holds the path in a way that a plain swap of text would break.
+      if (/\.exe$/i.test(name)) {
+        moveLauncher(file, readFileSync(file), (t) => [...was].sort((a, b) => b.length - a.length).reduce((x, f) => x.split(f).join(to), t));
+        continue;
+      }
       const text = readFileSync(file, "latin1");
       const named = was.filter((f) => text.includes(f)).sort((a, b) => b.length - a.length);
       if (named.length === 0) continue;
@@ -279,18 +285,5 @@ export async function deepen(root: string, { folder, sha }: Code, signal: AbortS
 /** The whole folder once more. On a Mac that takes no room until something is changed. */
 export async function cloneFolder(from: string, to: string, signal: AbortSignal): Promise<boolean> {
   mkdirSync(to, { recursive: true });
-  if (process.platform === "win32") return copied(from, to);
-  const r = await exec("cp", [process.platform === "darwin" ? "-cR" : "-R", `${from}/.`, to], { timeoutMs: null, signal });
-  return r.code === 0;
-}
-
-/** A plain copy of all in a folder, for Windows, where there is no `cp`. Links stay links. */
-export function copied(from: string, to: string): boolean {
-  try {
-    cpSync(from, to, { recursive: true, verbatimSymlinks: true, force: true });
-    return true;
-  } catch (err) {
-    console.error("workflow: a folder could not be copied", err);
-    return false;
-  }
+  return system.files.copyFolder(from, to, { into: true, signal });
 }

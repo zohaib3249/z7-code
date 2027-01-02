@@ -7,13 +7,12 @@ import type { ChatStore } from "../chats/store.ts";
 import type { Project, Thread } from "../chats/types.ts";
 import type { Branches } from "../git/branches.ts";
 import { PACKAGES } from "../git/inside.ts";
-import { bytesIn } from "../lib/diskUse.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import { cloneAt, worktreesOf } from "../lib/clone.ts";
-import { exec } from "../lib/exec.ts";
 import { realPath } from "../lib/realPath.ts";
 import type { Previews } from "../preview/previews.ts";
+import { system } from "../system/index.ts";
 import type { RunManager } from "../runs/RunManager.ts";
 import type { SettingsStore } from "../settings/store.ts";
 import { isHalfClone, sharedFrom } from "./packages.ts";
@@ -252,12 +251,9 @@ export class Copies {
       for (const { row, packages } of copies) {
         if (this.over.signal.aborted) return;
         // Those of the user's folder take no room here, so all packages are left out and the copy's own are added.
-        const without = PACKAGES.flatMap((p) => (process.platform === "darwin" ? ["-I", p] : [`--exclude=${p}`]));
-        // No `du` on Windows: the files are added up here.
         const { signal } = this.over;
-        const win = process.platform === "win32";
-        const rest = win ? await bytesIn(row.path, { skipNames: PACKAGES, signal }) : await sizeOf([...without, row.path], signal);
-        const own = await Promise.all(packages.map((p) => (win ? bytesIn(join(row.path, p), { signal }) : sizeOf([join(row.path, p)], signal))));
+        const rest = await system.files.folderSize(row.path, { skipNames: PACKAGES, signal });
+        const own = await Promise.all(packages.map((p) => system.files.folderSize(join(row.path, p), { signal })));
         this.sizes.set(row.path, { bytes: [rest, ...own].reduce((a, b) => a + b, 0), at: Date.now() });
       }
     })()
@@ -280,7 +276,3 @@ export class Copies {
 
 const inode = (path: string) => statSync(path, { throwIfNoEntry: false })?.ino ?? 0;
 
-async function sizeOf(args: string[], signal: AbortSignal): Promise<number> {
-  const r = await exec("du", ["-sk", ...args], { timeoutMs: 10 * 60_000, signal });
-  return (Number(/^\d+/.exec(r.stdout)?.[0]) || 0) * 1024;
-}

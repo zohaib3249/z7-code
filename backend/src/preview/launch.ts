@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
-import { shellLine } from "../lib/powershell.ts";
+import { system } from "../system/index.ts";
 import { readSmall } from "./environment.ts";
 
 // `.vscode/launch.json` and `tasks.json`, read as plain programs: no debugger, no window. What can't be told as a
@@ -103,8 +103,11 @@ function split(text: string): string[] {
   return [...text.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]!);
 }
 
+/** What launch.json and tasks.json set for this system only: "osx", "windows" or "linux". */
+const OWN = system.places.editorKey;
+
 function programOf(c: Raw, workspace: string, inputs: Inputs): LaunchProgram | LeftOut["why"] {
-  const own = { ...c, ...(process.platform === "darwin" && isRaw(c.osx) ? c.osx : {}), ...(process.platform === "linux" && isRaw(c.linux) ? c.linux : {}) } as Raw;
+  const own = { ...c, ...(isRaw(c[OWN]) ? c[OWN] : {}) } as Raw;
   const type = str(own.type) ?? "";
   if (own.request === "attach") return "attach";
   const text = (v: unknown) => (typeof v === "string" || typeof v === "number" ? fill(String(v), workspace, inputs) : null);
@@ -134,7 +137,7 @@ function programOf(c: Raw, workspace: string, inputs: Inputs): LaunchProgram | L
     }
     if (type === "node-terminal") {
       const command = text(own.command);
-      return command ? { ...base, kind: "node", words: /[&|;<>`$()]/.test(command) ? shellLine(command, "/bin/sh").flat() : split(command) } : "kind";
+      return command ? { ...base, kind: "node", words: /[&|;<>`$()]/.test(command) ? system.places.scriptLine(command, "/bin/sh").flat() : split(command) } : "kind";
     }
     if (/^(chrome|pwa-chrome|msedge|pwa-msedge|firefox|safari)$/.test(type)) {
       const url = text(own.url) ?? "";
@@ -252,7 +255,7 @@ export function readTask(file: string, workspace: string, name: string, shell: s
   const find = (label: string, above: string[]): Task[] | null => {
     const t = all.find((x) => (str(x.label) ?? str(x.taskName)) === label || (x.type === "npm" && `npm: ${str(x.script)}` === label) || (/^\$\{defaultBuildTask\}$/.test(label) && isRaw(x.group) && x.group.kind === "build" && x.group.isDefault === true));
     if (!t || above.includes(label)) return null;
-    const own = { ...t, ...(process.platform === "darwin" && isRaw(t.osx) ? t.osx : {}) } as Raw;
+    const own = { ...t, ...(isRaw(t[OWN]) ? t[OWN] : {}) } as Raw;
     const before: Task[] = [];
     for (const d of Array.isArray(own.dependsOn) ? own.dependsOn : own.dependsOn === undefined ? [] : [own.dependsOn]) {
       const more = find(str(d) ?? (isRaw(d) && d.type === "npm" ? `npm: ${str(d.script)}` : ""), [...above, label]);
@@ -271,7 +274,7 @@ export function readTask(file: string, workspace: string, name: string, shell: s
       const args = (Array.isArray(own.args) ? own.args : []).map(text);
       if (own.type === "process") return [...before, { name: label, words: [command, ...args], cwd, env, background }];
       if (own.type !== "shell" && own.type !== undefined) return null;
-      return [...before, { name: label, words: [shell, "-c", [command, ...args.map((a) => (/^[\w./:=@%+-]+$/.test(a) ? a : `'${a.replaceAll("'", `'\\''`)}'`))].join(" ")], cwd, env, background }];
+      return [...before, { name: label, words: system.places.lineWords([command, ...args.map((a) => (/^[\w./:=@%+-]+$/.test(a) ? a : `'${a.replaceAll("'", `'\\''`)}'`))].join(" "), shell), cwd, env, background }];
     } catch (err) {
       if (err instanceof Asks) return null;
       throw err;

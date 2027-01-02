@@ -1,8 +1,9 @@
 import { homedir } from "node:os";
 import { createInterface } from "node:readline";
 import { locked } from "../../lib/lock.ts";
-import { isWindows, spawnProgram } from "../../lib/onWindows.ts";
+import { spawnProgram } from "../../lib/onWindows.ts";
 import { signalGroup } from "../../lib/processTree.ts";
+import { system } from "../../system/index.ts";
 
 /** How to reach a tool server, secrets filled in. */
 export type Connection = { type: "stdio"; command: string; args: string[]; env: Record<string, string> } | { type: "http"; url: string; headers: Record<string, string> };
@@ -106,7 +107,7 @@ function overProgram({ command, args, env }: Extract<Connection, { type: "stdio"
       const pid = child.pid;
       signalGroup(pid, "SIGTERM");
       // Windows ends it for good at once; a second time could meet another program with the same pid.
-      if (!isWindows()) setTimeout(() => signalGroup(pid, "SIGKILL"), 1_000).unref();
+      if (system.places.hasProcessGroups) setTimeout(() => signalGroup(pid, "SIGKILL"), 1_000).unref();
     },
   };
 }

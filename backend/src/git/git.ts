@@ -1,9 +1,8 @@
-import { readlinkSync, statSync } from "node:fs";
-import { join } from "node:path";
 import { execAway } from "../lib/away.ts";
 import { exec, type ExecOptions, type ExecResult } from "../lib/exec.ts";
 import { lockedGit, lockedLook } from "../lib/lock.ts";
 import { InLine } from "../lib/inLine.ts";
+import { system } from "../system/index.ts";
 import { gitDataOf } from "./inner.ts";
 import { isLook, onlyRefs, remembered, startsNothing } from "./remembered.ts";
 
@@ -73,22 +72,9 @@ export function git(cwd: string, args: readonly string[], options: Omit<ExecOpti
   return shared(JSON.stringify([cwd, args, options]), run);
 }
 
-/** On a Mac `git` is a small program that first looks for the real one, each time. */
+/** On a Mac `git` is a small program that first looks for the real one, each time: the real one, once (system/places.ts). */
 let real: string | null = null;
 export function program(): string {
-  if (real !== null) return real;
-  real = "git";
-  const first = (process.env.PATH ?? "").split(":").find((d) => d !== "" && statSync(join(d, "git"), { throwIfNoEntry: false })?.isFile());
-  if (process.platform === "darwin" && first !== undefined) real = join(first, "git");
-  if (process.platform === "darwin" && first === "/usr/bin" && process.env.DEVELOPER_DIR === undefined) {
-    let tools = "/Library/Developer/CommandLineTools";
-    try {
-      tools = readlinkSync("/var/db/xcode_select_link");
-    } catch {
-      // Nobody picked another one.
-    }
-    const at = join(tools, "usr/bin/git");
-    if (statSync(at, { throwIfNoEntry: false })?.isFile()) real = at;
-  }
+  real ??= system.places.gitProgram();
   return real;
 }

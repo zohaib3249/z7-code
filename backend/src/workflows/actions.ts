@@ -1,7 +1,8 @@
-import { existsSync, globSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, globSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { realPath } from "../lib/realPath.ts";
-import { copied, moveVenv } from "./code.ts";
+import { system } from "../system/index.ts";
+import { moveVenv } from "./code.ts";
 import type { Job, StepOut } from "./job.ts";
 import { best, find, versionOf } from "./versions.ts";
 
@@ -13,11 +14,11 @@ export type Action = (job: Job, given: Given, env: Record<string, string>) => Pr
 
 const OK: StepOut = { ok: true };
 const yes = (v: string | undefined) => /^true$/i.test(v ?? "");
-const missing = (what: string, name: string): StepOut => ({ ok: false, note: `${what} is not on this computer. Install it, for example with “brew install ${name}”, then run it again.` });
+const missing = (what: string, name: string): StepOut => ({ ok: false, note: `${what} is not on this computer. Install it${system.places.installExample(name)}, then run it again.` });
 
 /** Inside the job's own folder, or it is not taken. */
 function inJob(job: Job, path: string): string | null {
-  const full = path.startsWith("~") ? join(job.home, path.slice(1)) : path.startsWith("/") ? path : join(job.workspace, path);
+  const full = path.startsWith("~") ? join(job.home, path.slice(1)) : system.isFullPath(path) ? path : join(job.workspace, path);
   const real = realPath(full);
   const own = realPath(job.given.root);
   return real === own || real.startsWith(own + sep) ? full : null;
@@ -43,8 +44,7 @@ const checkout: Action = async (job, given) => {
   const to = inJob(job, path);
   if (to === null) return { ok: false, note: `“${path}” is outside of the job’s folder.` };
   mkdirSync(to, { recursive: true });
-  const code_ = process.platform === "win32" ? (copied(code.folder, to) ? 0 : 1) : await job.exec("cp", [process.platform === "darwin" ? "-cR" : "-R", `${code.folder}/.`, to], { hidden: true });
-  if (code_ !== 0) return { ok: false, note: "The code could not be copied. Check that there is room on the disk, then run it again." };
+  if (!(await system.files.copyFolder(code.folder, to, { into: true, signal: job.stepSignal }))) return { ok: false, note: "The code could not be copied. Check that there is room on the disk, then run it again." };
   job.line("out", `${code.branch} at ${code.sha.slice(0, 7)}${code.unsaved > 0 ? `, with ${code.unsaved} ${code.unsaved === 1 ? "file" : "files"} that ${code.unsaved === 1 ? "is" : "are"} not committed` : ""}`);
   if (code.envs.length > 0) job.line("out", `${code.picked ? "Starts with the environments you picked" : "Starts with what is installed in the branch's folder"}: ${code.envs.map((e) => e.name).join(", ")}`);
   else if (code.picked) job.line("out", "Starts with nothing installed, as you picked");
@@ -57,7 +57,7 @@ const checkout: Action = async (job, given) => {
   if (code.use.node) {
     link(job, code.use.node, "node");
     for (const name of ["npm", "npx"]) {
-      const with_ = [join(dirname(code.use.node), name), join(dirname(realPath(code.use.node)), name)].find(existsSync);
+      const with_ = system.places.programFiles(name).flatMap((f) => [join(dirname(code.use.node!), f), join(dirname(realPath(code.use.node!)), f)]).find(existsSync);
       if (with_) link(job, with_, name);
     }
   }
@@ -69,7 +69,7 @@ const checkout: Action = async (job, given) => {
     }
     // What the user picked runs by its name: python, pip, pytest, or a program of a package.
     if (!code.picked) continue;
-    job.addPath(join(to, env.name, env.kind === "node" ? ".bin" : process.platform === "win32" ? "Scripts" : "bin"));
+    job.addPath(env.kind === "node" ? join(to, env.name, ".bin") : system.places.envBin(join(to, env.name)));
     if (env.kind === "python") job.env.VIRTUAL_ENV ??= join(to, env.name);
   }
   const other = ref !== "" && ![code.sha, code.branch, `refs/heads/${code.branch}`].includes(ref) && !ref.startsWith("refs/pull/");
@@ -80,9 +80,7 @@ const checkout: Action = async (job, given) => {
 
 /** One that is not on the path under its own name is linked into the job's folder. */
 function link(job: Job, program: string, as: string): void {
-  const to = join(job.bin, as);
-  rmSync(to, { force: true });
-  symlinkSync(program, to);
+  system.places.programLink(program, job.bin, as);
 }
 const other = (job: Job, what: string, wanted: string, got: string): string => {
   const words = `${what} ${wanted} is not on this computer. It runs with ${got}.`;
@@ -100,7 +98,7 @@ const node: Action = async (job, given) => {
   const folder = dirname(realPath(found.program));
   link(job, found.program, "node");
   for (const name of ["npm", "npx"]) {
-    const with_ = [join(dirname(found.program), name), join(folder, name)].find(existsSync);
+    const with_ = system.places.programFiles(name).flatMap((f) => [join(dirname(found.program), f), join(folder, f)]).find(existsSync);
     if (with_) link(job, with_, name);
   }
   job.line("out", `Node ${found.version}`);
@@ -118,12 +116,12 @@ const python: Action = async (job, given) => {
   // Its own packages, so nothing lands in the ones of this computer.
   const own = join(job.given.root, `_python${found.version}`);
   if (!existsSync(own) && (await job.exec(found.program, ["-m", "venv", own])) !== 0) return { ok: false, note: `Python ${found.version} could not be set up. The lines above say why.` };
-  job.addPath(join(own, "bin"));
+  job.addPath(system.places.envBin(own));
   Object.assign(job.env, { pythonLocation: own, Python_ROOT_DIR: own });
   job.line("out", `Python ${found.version}`);
   job.python = { program: found.program, version: found.version };
   for (const venv of job.venvs) await onPython(job, venv);
-  return { ok: true, outputs: { "python-version": found.version, "python-path": join(own, "bin/python"), "cache-hit": "false" }, ...(found.exact ? {} : { note: other(job, "Python", wanted, found.version) }) };
+  return { ok: true, outputs: { "python-version": found.version, "python-path": system.places.envProgram(own, "python"), "cache-hit": "false" }, ...(found.exact ? {} : { note: other(job, "Python", wanted, found.version) }) };
 };
 
 /**
@@ -138,7 +136,8 @@ async function onPython(job: Job, venv: string): Promise<void> {
   const minor = version.split(".").slice(0, 2).join(".");
   if (made === minor) {
     // Links to the user's Python stay otherwise: venv only makes those that are missing.
-    for (const f of readdirSync(join(venv, "bin"), { withFileTypes: true }).filter((e) => /^python(\d(\.\d+)?)?$/.test(e.name))) rmSync(join(venv, "bin", f.name), { force: true });
+    const bin = system.places.envBin(venv);
+    for (const f of readdirSync(bin, { withFileTypes: true }).filter((e) => /^python(\d(\.\d+)?)?$/.test(e.name) || /^pythonw?\.exe$/i.test(e.name))) rmSync(join(bin, f.name), { force: true });
     if ((await job.exec(program, ["-m", "venv", "--upgrade", venv], { hidden: true })) === 0) return void job.line("out", `${name} now works with Python ${version}, with its packages.`);
   }
   rmSync(venv, { recursive: true, force: true });

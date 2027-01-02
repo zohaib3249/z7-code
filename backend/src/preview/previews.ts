@@ -19,11 +19,10 @@ import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import { exec } from "../lib/exec.ts";
 import { isAppPort, locked, lockProblem } from "../lib/lock.ts";
-import { hasProgram, isWindows, windowsShell } from "../lib/onWindows.ts";
-import { heldOnWindows, listenersOf } from "../lib/netstat.ts";
 import { listProcesses, withDescendants } from "../lib/processTree.ts";
 import { Held, standIns } from "../programs/held.ts";
 import { type Program, Programs } from "../programs/programs.ts";
+import { system } from "../system/index.ts";
 import { bringNode, closedFor, halfOf, isCutOff, sameLock, setupFolders, type Packages } from "../workspace/packages.ts";
 import { Pythons } from "../workspace/pythons.ts";
 import { isInSameRepo } from "../workspace/setupFrom.ts";
@@ -336,7 +335,7 @@ export class Previews {
     const part = known ?? all.find((p) => p.page) ?? all[0];
     const steps = (s?.plan ?? (command && planOf(folder.path, command, await this.find(thread, folder.path))))?.stepIn;
     const last = (part && id !== "step") || !steps ? undefined : tasksOf(steps)?.at(-1);
-    if (last) return { cwd: last.cwd, env: last.env, text: (last.words[1] === "-c" ? last.words[2]! : last.words.map(inShell).join(" ")).replace(/[\r\n]+/g, " ") };
+    if (last) return { cwd: last.cwd, env: last.env, text: (/^(-c|-Command|\/c)$/i.test(last.words.at(-2) ?? "") ? last.words.at(-1)! : last.words.map(inShell).join(" ")).replace(/[\r\n]+/g, " ") };
     if (!part || command === null) return { cwd: folder.path, env: {}, text: "" };
     if (!isFolder(part.cwd)) throw new AppError("conflict", `The folder ${part.folder} is not there any more. Press “Change how it starts” and pick another way.`);
     const port = String(part.port ?? (await freePort()));
@@ -910,7 +909,7 @@ export class Previews {
     const env: Record<string, string> = { ...base, ...(s.command.entry === undefined ? {} : { TERM_PROGRAM: "vscode" }), ...file };
     for (const [k, v] of Object.entries(part.env)) env[k] = fillEnv(v, env);
     const bins = [...upTo(s.root, part.cwd)].map((at) => join(at, "node_modules", ".bin")).filter((at) => part.kind === "node" && existsSync(at));
-    env.PATH = [standIns(this.deps.dataDir), ...(python === null || python.broken ? [] : [join(python.home, "bin")]), ...bins, ...(part.kind === "python" ? [] : [this.pythons.look(s.root)]), env.PATH ?? ""].join(delimiter);
+    env.PATH = [standIns(this.deps.dataDir), ...(python === null || python.broken ? [] : [system.places.envBin(python.home)]), ...bins, ...(part.kind === "python" ? [] : [this.pythons.look(s.root)]), env.PATH ?? ""].join(delimiter);
     return { env, hide: file === null ? null : Object.values(file).filter((v) => v.length >= 6 && !/^(true|false|\d{1,6}|(https?:\/\/)?(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?\/?)$/i.test(v)) };
   }
 
@@ -951,7 +950,7 @@ export class Previews {
   /** Runs it and keeps what it writes. Gives back its exit code; null = it never ran. */
   private spawn(s: Side, [command = "", ...args]: string[], cwd: string, env: Record<string, string>, { name, held, hide = [], keep = false, started }: { name: string; held: Held; hide?: string[]; keep?: boolean; started: (p: Program) => void }): Promise<number | null> {
     // A Mac has no `python`, only `python3`.
-    const word = command === "python" && !(isWindows() ? hasProgram("python", env) : (env.PATH ?? "").split(delimiter).some((d) => existsSync(join(d, "python")))) ? "python3" : command;
+    const word = command === "python" && system.findProgram("python", env) === null ? "python3" : command;
     // An agent can write what runs here.
     const [program, words] = locked(word, args, { env, cwd, open: [s.root], closed: { roots: [], rules: s.closes } });
     const p = this.programs.start({
@@ -1192,7 +1191,7 @@ const nodeModules = (root: string, folder: string): string | null => {
   for (const at of upTo(root, folder)) if (existsSync(join(at, "node_modules"))) return relative(root, join(at, "node_modules"));
   return null;
 };
-const shell = () => (isWindows() ? windowsShell() : /\/(zsh|bash)$/.test(process.env.SHELL ?? "") && existsSync(process.env.SHELL!) ? process.env.SHELL! : ["/bin/zsh", "/bin/bash", "/bin/sh"].find((x) => existsSync(x))!);
+const shell = () => system.places.scriptShell();
 
 const partView = (r: Running): PreviewPart => ({ id: r.id, name: r.part.name, folder: r.part.folder, state: r.state, page: r.part.page, step: r.step, port: r.state === "ready" ? (r.proxy?.port ?? null) : null, address: r.state === "ready" ? r.address : null, lines: [...r.first, ...(r.program?.lines ?? [])].slice(-SHOWN_LINES), problem: r.problem, needs: r.needs && { text: r.needs.text, command: r.needs.command } });
 
@@ -1225,36 +1224,13 @@ function freePort(): Promise<number> {
   });
 }
 
-/** What these processes can be reached at, where each runs, and what it is called. */
-async function listening(pids: readonly number[]): Promise<{ port: number; cwd: string; name: string }[]> {
-  if (pids.length === 0) return [];
-  // Windows has no lsof, and no way to tell the folder a program runs in: it is named by its program.
-  if (isWindows()) return [...(await portsOnWindows(pids))].map(([port, name]) => ({ port, name, cwd: "" }));
-  const r = await exec("lsof", ["-nP", "-a", "-p", pids.join(","), "-iTCP", "-sTCP:LISTEN", "-Fpcn"], { timeoutMs: 5000 });
-  const found = new Map<number, { pid: string; name: string }>();
-  let [pid, name] = ["", ""];
-  for (const line of r.stdout.split("\n")) {
-    if (line.startsWith("p")) pid = line.slice(1);
-    else if (line.startsWith("c")) name = line.slice(1);
-    const port = /^n.*:(\d+)$/.exec(line)?.[1];
-    if (port !== undefined && !found.has(Number(port))) found.set(Number(port), { pid, name });
-  }
-  return Promise.all([...found].map(async ([port, { pid, name }]) => ({ port, name, cwd: /^n(.*)$/m.exec((await exec("lsof", ["-a", "-p", pid, "-d", "cwd", "-Fn"], { timeoutMs: 5000 })).stdout)?.[1] ?? "" })));
-}
+/** What these processes can be reached at, where each runs, and what it is called (system/ports.ts). */
+const listening = (pids: readonly number[]) => system.files.listening(pids);
 
 /** Where this program and those it started can be reached. */
 async function portsOf(pid: number | undefined): Promise<number[]> {
   if (pid === undefined) return [];
-  const pids = withDescendants(listProcesses(), [pid]).map((p) => p.pid);
-  if (isWindows()) return [...(await portsOnWindows(pids)).keys()].sort((a, b) => a - b);
-  const r = await exec("lsof", ["-nP", "-a", "-p", pids.join(","), "-iTCP", "-sTCP:LISTEN", "-Fn"], { timeoutMs: 5000 });
-  return [...r.stdout.matchAll(/^n.*:(\d+)$/gm)].map((m) => Number(m[1])).sort((a, b) => a - b);
-}
-
-/** Windows: the ports these processes listen on, each with the name of its program. */
-async function portsOnWindows(pids: readonly number[]): Promise<Map<number, string>> {
-  const { held, names } = await heldOnWindows((program, args) => exec(program, args, { timeoutMs: 5000 }));
-  return listenersOf(held, names, pids);
+  return system.files.listeningPorts(withDescendants(listProcesses(), [pid]).map((p) => p.pid));
 }
 
 const isOpen = (port: number, host: string) =>

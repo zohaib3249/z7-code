@@ -3,6 +3,8 @@
 import type { ChildProcess, SpawnOptions } from "node:child_process";
 import type { SetupSide } from "./setup.ts";
 import type { ComputerSide } from "./computer.ts";
+import type { FilesSide } from "./files.ts";
+import type { PlacesSide } from "./places.ts";
 import type { ProcessesSide } from "./processes.ts";
 import type { ToolsSide } from "./tools.ts";
 
@@ -98,4 +100,8 @@ export interface System {
   readonly tools: ToolsSide;
   /** Installing, terminals and sign-ins (system/setup.ts). */
   readonly setup: SetupSide;
+  /** Folders and files: copies, sizes, archives, the Trash, the file manager, and listening ports (system/files.ts, ports.ts). */
+  readonly files: FilesSide;
+  /** Where programs are, Python environments, shells for scripts, stand-ins, and words for this computer (system/places.ts). */
+  readonly places: PlacesSide;
 }

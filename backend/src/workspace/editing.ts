@@ -9,7 +9,7 @@ import { type ChatStore, threadNotFound } from "../chats/store.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import { exec } from "../lib/exec.ts";
-import { powershellArgs, psText } from "../lib/onWindows.ts";
+import { system } from "../system/index.ts";
 import { isSecretPath } from "../tools/guards.ts";
 import { unpackInto } from "./archives.ts";
 import { chatsAt } from "./chatsAt.ts";
@@ -17,23 +17,6 @@ import { type ChatFiles, partsOf, readStart } from "./files.ts";
 import { endsOf, MAX_TEXT, plainLines, readText, versionOf, withLineEnds, writeText } from "./textFile.ts";
 
 const MAX_NAME_BYTES = 255;
-const TRASH = process.platform === "darwin" ? "/usr/bin/trash" : process.platform === "win32" ? "powershell.exe" : "gio";
-
-/** On Windows the Recycle Bin is reached through .NET: a folder and a file each have their own call. */
-export function recycleScript(paths: readonly string[]): string {
-  return [
-    "Add-Type -AssemblyName Microsoft.VisualBasic",
-    "$failed = $false",
-    `foreach ($p in @(${paths.map(psText).join(", ")})) {`,
-    "  try {",
-    "    if (Test-Path -LiteralPath $p -PathType Container) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }",
-    "    else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }",
-    "  } catch { [Console]::Error.WriteLine($_.Exception.Message); $failed = $true }",
-    "}",
-    "if ($failed) { exit 1 }",
-  ].join("\n");
-}
-const trashArgs = (files: string[]): string[] => (TRASH === "gio" ? ["trash", ...files] : TRASH === "powershell.exe" ? powershellArgs(recycleScript(files)) : files);
 
 const TAKEN = (name: string) => new AppError("conflict", `There is already something called “${name}” here. Pick another name.`);
 const GONE = "This is no longer there. It was deleted or moved.";
@@ -88,7 +71,7 @@ export class Editing {
     const now = this.textOf(at.real);
     if (now === null || now.cut) throw new AppError("conflict", "This file is no longer one that can be changed here. Copy your text to keep it.");
     if (now.version !== base) return { state: "changed", version: now.version, text: plainLines(now.text) };
-    if (!mayWrite(at.real)) throw new AppError("conflict", "This file is protected against changes. Allow writing it in Finder, then save again.");
+    if (!mayWrite(at.real)) throw new AppError("conflict", `This file is protected against changes. Allow writing it in ${system.fileManager}, then save again.`);
     const bytes = writeText(ends ? plainLines(words).replaceAll("\n", ends === "crlf" ? "\r\n" : "\n") : withLineEnds(words, now.text), now.encoding);
     if (!Buffer.isBuffer(bytes)) throw new AppError("bad_request", `This file is saved in an older way that has no “${bytes.letter}”. Take that sign out, then save again.`);
     const version = versionOf(bytes);
@@ -233,7 +216,8 @@ export class Editing {
     const all = paths.map((p) => this.there(root, p));
     const files = all.map((f) => f.full);
     const own = this.deps.trashPath;
-    const r = await exec(own ?? TRASH, own === undefined ? trashArgs(files) : files);
+    const trash = own === undefined ? system.files.trashCommand(files) : { program: own, args: files };
+    const r = await exec(trash.program, trash.args);
     this.changed(threadId, ...paths);
     if (r.missing) throw new AppError("conflict", "The Trash can't be used from here, so nothing was deleted.");
     const left = all.find((f) => isThere(f.full));

@@ -6,6 +6,7 @@ import type { Hono } from "hono";
 import { AppError } from "../lib/errors.ts";
 import { Together } from "../lib/together.ts";
 import { fields, reload, textOf } from "../skills/methods.ts";
+import { system } from "../system/index.ts";
 import type { MethodRegistry } from "../ws/methods.ts";
 import type { Workflows } from "./workflows.ts";
 
@@ -87,8 +88,8 @@ export function registerWorkflowRoutes(app: Hono, flows: Workflows): void {
       // the run is not kept any more
     }
     if (folder === null) return c.text("These files are not kept any more.", 404);
-    // Windows has no zip, but its tar writes one.
-    const zip = process.platform === "win32" ? spawn("tar.exe", ["--format", "zip", "-cf", "-", "."], { cwd: folder, stdio: ["ignore", "pipe", "ignore"], windowsHide: true }) : spawn("/usr/bin/zip", ["-qry", "-", "."], { cwd: folder, stdio: ["ignore", "pipe", "ignore"] });
+    const how = system.files.zipHere();
+    const zip = spawn(how.program, how.args, { cwd: folder, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
     zip.on("error", (err) => zip.stdout.destroy(err));
     c.req.raw.signal.addEventListener("abort", () => zip.kill());
     return c.body(Readable.toWeb(zip.stdout) as ReadableStream, 200, { "content-type": "application/zip", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}.zip`, "x-content-type-options": "nosniff", "cache-control": "private, no-store" });

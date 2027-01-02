@@ -13,7 +13,8 @@ import type { JobLog } from "./log.ts";
 import { Processes } from "./process.ts";
 import { listOf, type Map as Fields, mapOf, WorkflowError } from "./read.ts";
 import type { Services } from "./services.ts";
-import { find, gitBash, gitBashPath, searchPath } from "./versions.ts";
+import { system } from "../system/index.ts";
+import { find, gitBash, searchPath } from "./versions.ts";
 import { readYaml } from "../lib/yaml.ts";
 
 const USUAL_MINUTES = 360;
@@ -89,6 +90,10 @@ export class Job {
   private step = 0;
   private quiet: string | null = null;
   private current: AbortSignal;
+  /** Ends with the job, or when the step it is in takes too long. */
+  get stepSignal(): AbortSignal {
+    return this.current;
+  }
   /** What else has to be known of the step that runs, from its lines. */
   private refused: string | null = null;
 
@@ -316,12 +321,12 @@ export class Job {
     const github = mapOf(contexts.github);
     const names = ["event_name", "sha", "ref", "ref_name", "ref_type", "repository", "repository_owner", "actor", "triggering_actor", "workflow", "workflow_ref", "run_id", "run_number", "run_attempt", "job", "server_url", "api_url", "graphql_url", "head_ref", "base_ref"];
     const own = this.given.services.inEnv({ ...env, ...this.env });
-    const path = [...this.paths, this.bin, standIns, ...(own.PATH ? own.PATH.split(delimiter) : []), ...(WINDOWS ? gitBashPath() : []), ...searchPath()];
+    const path = [...this.paths, this.bin, standIns, ...(own.PATH ? own.PATH.split(delimiter) : []), ...system.places.bashFolders(gitBash()), ...searchPath()];
     return {
       LANG: "en_US.UTF-8",
       USER: process.env.USER ?? "runner",
       LOGNAME: process.env.USER ?? "runner",
-      SHELL: WINDOWS ? (gitBash() ?? "bash") : "/bin/bash",
+      SHELL: gitBash() ?? system.places.bash() ?? "bash",
       CI: "true",
       GITHUB_ACTIONS: "true",
       ...Object.fromEntries(names.map((n) => [`GITHUB_${n.toUpperCase()}`, asText(github[n])])),
@@ -347,7 +352,7 @@ export class Job {
 
   exec(command: string, args: readonly string[], { cwd = this.workspace, env = {}, hidden = false }: { cwd?: string; env?: Record<string, string>; hidden?: boolean } = {}): Promise<number | null> {
     // On Windows, Bash and sh are those of Git for Windows, which are not on the path by themselves.
-    if (WINDOWS && (command === "bash" || command === "sh")) command = gitBash() ?? command;
+    if (!system.places.runsShebang && (command === "bash" || command === "sh")) command = gitBash() ?? command;
     return this.processes.run({ command, args, cwd, env: this.vars(env), signal: this.current, onLine: (l) => (hidden ? undefined : this.heard(l)) });
   }
 
@@ -419,14 +424,16 @@ export class Job {
     const text = this.given.services.inText(filledText(s.run, scope));
     const shell = filledText(s.shell ?? frame.defaults.shell, scope);
     const folder = join(this.workspace, filledText(s["working-directory"] ?? frame.defaults["working-directory"], scope).replace(this.workspace, ""));
-    if (/^(pwsh|powershell|cmd)\b/.test(shell) && !(shell === "pwsh" && find("pwsh"))) return { ok: true, notHere: "It is written for Windows." };
+    const shells = system.places.stepShells();
+    if (/^(pwsh|powershell|cmd)\b/.test(shell) && !(shell in shells && (shell !== "pwsh" || find("pwsh")))) return { ok: true, notHere: shell === "pwsh" && "powershell" in shells ? "It needs PowerShell 7, which is not on this computer. Install it, then run it again." : "It is written for Windows." };
     if (!existsSync(folder)) return { ok: false, note: `The folder “${relative(this.workspace, folder)}” is not there. Is the code checked out before this step?` };
-    const file = join(this.temp, `${randomUUID()}${shell === "python" ? ".py" : shell === "pwsh" ? ".ps1" : ".sh"}`);
-    writeFileSync(file, `${text}\n`, { mode: 0o755 });
+    const file = join(this.temp, `${randomUUID()}${shell === "python" ? ".py" : shell === "pwsh" || shell === "powershell" ? ".ps1" : shell === "cmd" ? ".cmd" : ".sh"}`);
+    // cmd reads its lines by CR LF.
+    writeFileSync(file, `${shell === "cmd" ? text.replace(/\r?\n/g, "\r\n") : text}\n`, { mode: 0o755 });
     const lines = text.split("\n");
     for (const l of lines.slice(0, MAX_SHOWN)) this.line("command", l);
     if (lines.length > MAX_SHOWN) this.line("command", `… (${lines.length - MAX_SHOWN} more lines)`);
-    const [command, ...args] = (SHELLS[shell] ?? (shell.includes("{0}") ? shell : `${shell} {0}`)).split(/\s+/).map((a) => a.replace("{0}", file));
+    const [command, ...args] = (shells[shell] ?? (shell.includes("{0}") ? shell : `${shell} {0}`)).split(/\s+/).map((a) => a.replace("{0}", file));
     return this.withFiles(env, (all) => this.exec(command!, args, { cwd: folder, env: all }));
   }
 
@@ -477,10 +484,8 @@ export class Job {
   }
 }
 
-const WINDOWS = process.platform === "win32";
-const OS = process.platform === "darwin" ? "macOS" : WINDOWS ? "Windows" : "Linux";
+const OS = system.name;
 const ARCH = process.arch === "arm64" ? "ARM64" : "X64";
-const SHELLS: Record<string, string> = { "": "bash -e {0}", bash: "bash --noprofile --norc -eo pipefail {0}", sh: "sh -e {0}", python: "python3 {0}", pwsh: "pwsh -command . '{0}'" };
 
 export function wordsOf(err: unknown): string {
   if (err instanceof ExprError || err instanceof WorkflowError || err instanceof AppError) return err.message;

@@ -7,14 +7,13 @@ import { createGunzip, createZstdDecompress } from "node:zlib";
 import type { ArchiveEntry } from "../../../shared/work.ts";
 import { AppError } from "../lib/errors.ts";
 import { exec } from "../lib/exec.ts";
-import { system32 } from "../lib/powershell.ts";
+import { system } from "../system/index.ts";
 
 // Zip, rar, 7z, tar and their like. libarchive reads all of them; macOS brings it along as `bsdtar`. It takes no path that
 // leads out of the folder it unpacks into, neither by "..", from the root, nor through a link in the archive.
 
-// Windows 10 and 11 bring it as their own tar.exe. Git's tar, which may come first in PATH, is another one that reads no zip.
-const TOOL = process.platform === "darwin" ? "/usr/bin/bsdtar" : process.platform === "win32" ? system32("tar.exe") : "bsdtar";
-const ENV = { ...process.env, LC_ALL: process.platform === "darwin" ? "en_US.UTF-8" : "C.UTF-8" };
+// Windows 10 and 11 bring it as their own tar.exe (system/files.ts).
+const { program: TOOL, env: ENV, missing: NO_TOOL } = system.files.archiver();
 export const MAX_ENTRIES = 20_000;
 const LIST_MS = 2 * 60_000;
 const UNPACK_MS = 30 * 60_000;
@@ -136,7 +135,7 @@ function staysIn(link: string, top: string): boolean {
 const unzipper = (file: string) => (/\.zst$/i.test(file) ? createZstdDecompress() : createGunzip());
 /** Else it asks for a password again and again. With a wrong one it says so. */
 const noQuestion = (file: string) => (/\.(zip|jar|cbz)$/i.test(file) ? ["--passphrase", "-"] : []);
-const noTool = () => new AppError("conflict", process.platform === "win32" ? "This computer can't open archives: the tar program of Windows is missing. Update Windows, then try again." : "This computer can't open archives yet. Install “libarchive-tools”, then try again.");
+const noTool = () => new AppError("conflict", NO_TOOL);
 const noRoom = () => new AppError("conflict", "There is not enough room on the disk to unpack this. Make some room, then try again.");
 function problem(said: string, timedOut: boolean): AppError {
   if (timedOut) return new AppError("busy", "This archive took too long. Unpack it with another program.");

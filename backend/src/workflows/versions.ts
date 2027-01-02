@@ -2,7 +2,7 @@ import { accessSync, constants, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { exec } from "../lib/exec.ts";
-import { findProgram } from "../lib/onWindows.ts";
+import { system } from "../system/index.ts";
 import { realPath } from "../lib/realPath.ts";
 import { withInstalled } from "../providers/install.ts";
 
@@ -10,8 +10,8 @@ import { withInstalled } from "../providers/install.ts";
 
 /** Where programs are, also when the app was opened from the Dock. */
 export function searchPath(): string[] {
-  const all = [...withInstalled(process.env, homedir()).split(delimiter), "/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
-  return [...new Set(all.filter((d) => isAbsolute(d) && !d.includes("/node_modules/")))];
+  const all = [...withInstalled(process.env, homedir()).split(delimiter), ...system.places.usualFolders()];
+  return [...new Set(all.filter((d) => isAbsolute(d) && !/[\\/]node_modules[\\/]/.test(d)))];
 }
 const isProgram = (path: string) => {
   try {
@@ -22,28 +22,19 @@ const isProgram = (path: string) => {
   }
 };
 /** On Windows also with the endings a program has there (.exe, .cmd). */
-export const find = (name: string): string | null => (process.platform === "win32" ? findProgram(name, { ...process.env, PATH: searchPath().join(delimiter) }) : (searchPath().map((d) => join(d, name)).find(isProgram) ?? null));
+export function find(name: string): string | null {
+  const files = system.places.programFiles(name);
+  for (const d of searchPath()) for (const f of files) if (isProgram(join(d, f))) return join(d, f);
+  return null;
+}
 
 /** What a run says on Windows when Git Bash is not there. */
 export const NO_GIT_BASH = "Workflows need Git for Windows. Install it from git-scm.com, then run again.";
 /**
- * On Windows: the Bash that comes with Git for Windows, which runs the steps. Null = not there. The `bash.exe` of Windows
- * itself starts Linux (WSL) and is left out.
+ * On Windows: the Bash that comes with Git for Windows, which runs the steps. Null = not there, and on a Mac and Linux,
+ * where bash and sh are in PATH. The `bash.exe` of Windows itself starts Linux (WSL) and is left out.
  */
-export function gitBash(): string | null {
-  if (process.platform !== "win32") return null;
-  const roots = [process.env.ProgramFiles, process.env.ProgramW6432, process.env["ProgramFiles(x86)"], "C:\\Program Files", process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, "Programs")].filter((r): r is string => typeof r === "string" && r !== "");
-  const known = roots.map((r) => join(r, "Git", "bin", "bash.exe"));
-  const onPath = searchPath().map((d) => join(d, "bash.exe")).filter((f) => !/[\\/]system32[\\/]/i.test(f) && !/[\\/]WindowsApps[\\/]/i.test(f));
-  return [...known, ...onPath].find(isProgram) ?? null;
-}
-/** On Windows: the folders of Git for Windows with its Bash, `cp`, `tar` and the rest, for the path of a step. */
-export function gitBashPath(): string[] {
-  const bash = gitBash();
-  if (bash === null) return [];
-  const git = dirname(dirname(bash));
-  return [dirname(bash), join(git, "usr", "bin"), join(git, "mingw64", "bin")];
-}
+export const gitBash = (): string | null => (system.places.runsShebang ? null : system.places.bash({ ...process.env, PATH: searchPath().join(delimiter) }));
 
 const inEach = (folder: string, rest: string, only = /./) => {
   try {
@@ -52,23 +43,11 @@ const inEach = (folder: string, rest: string, only = /./) => {
     return [];
   }
 };
-const home = (path: string) => join(homedir(), path);
-const PLACES: Record<Kind, () => string[]> = {
-  node: () => [...["/opt/homebrew/opt", "/usr/local/opt"].flatMap((d) => inEach(d, "bin/node", /^node/)), ...inEach(home(".nvm/versions/node"), "bin/node"), ...inEach(home(".local/share/fnm/node-versions"), "installation/bin/node"), ...inEach(home(".local/share/mise/installs/node"), "bin/node"), ...inEach(home(".asdf/installs/nodejs"), "bin/node"), ...inEach(home(".volta/tools/image/node"), "bin/node")],
-  python: () => [
-    ...searchPath().flatMap((d) => inEach(d, "", /^python3\.\d+$/).map((p) => p.replace(/\/$/, ""))),
-    ...["/opt/homebrew/opt", "/usr/local/opt"].flatMap((d) => inEach(d, "libexec/bin/python3", /^python@/)),
-    ...inEach("/Library/Frameworks/Python.framework/Versions", "bin/python3", /^3/),
-    ...inEach(home(".pyenv/versions"), "bin/python3"),
-    ...inEach(home(".local/share/uv/python"), "bin/python3", /^cpython/),
-    ...inEach(home(".local/share/mise/installs/python"), "bin/python3"),
-    ...inEach(home(".asdf/installs/python"), "bin/python3"),
-  ],
-  java: () => [...["/opt/homebrew/opt", "/usr/local/opt"].flatMap((d) => inEach(d, "libexec/openjdk.jdk/Contents/Home/bin/java", /^openjdk/)), ...inEach("/Library/Java/JavaVirtualMachines", "Contents/Home/bin/java"), ...inEach(home("Library/Java/JavaVirtualMachines"), "Contents/Home/bin/java")],
-  go: () => ["/opt/homebrew/opt", "/usr/local/opt"].flatMap((d) => inEach(d, "bin/go", /^go(@|$)/)),
-};
+/** Where installers and version managers put them, as this system has them. */
+const placesOf = (kind: Kind): string[] =>
+  system.places.runtimePlaces(kind, homedir(), searchPath()).flatMap((p) => (typeof p === "string" ? [p] : inEach(p.in, p.then, p.only).map((f) => (p.then === "" ? f.replace(/[\\/]$/, "") : f))));
 export type Kind = "node" | "python" | "java" | "go";
-const PROGRAM: Record<Kind, string> = { node: "node", python: "python3", java: "java", go: "go" };
+const PROGRAM: Record<Kind, string> = { node: "node", python: system.places.pythonName, java: "java", go: "go" };
 const ASK: Record<Kind, string> = { node: "--version", python: "--version", java: "-version", go: "version" };
 
 export interface Installed {
@@ -79,8 +58,9 @@ const known = new Map<string, string | null>();
 
 /** The usual one of this computer first. */
 export async function installed(kind: Kind): Promise<Installed[]> {
-  const usual = searchPath().map((d) => join(d, PROGRAM[kind]));
-  const programs = [...new Map([...usual, ...PLACES[kind]()].filter(isProgram).map((p) => [realPath(p), p])).entries()];
+  const usual = searchPath().map((d) => join(d, system.places.programFile(PROGRAM[kind])));
+  // The python.exe of WindowsApps only offers the Store.
+  const programs = [...new Map([...usual, ...placesOf(kind)].filter((p) => isProgram(p) && !/[\\/]WindowsApps[\\/]/i.test(p)).map((p) => [realPath(p), p])).entries()];
   const all = await Promise.all(programs.map(async ([real, program]) => {
     // Asking `/usr/bin/java` with no Java there opens a window of macOS.
     if (kind === "java" && dirname(program) === "/usr/bin") return null;

@@ -19,6 +19,7 @@ import { wordsOf } from "./job.ts";
 import { JobLog, readLog } from "./log.ts";
 import { type Containers, noServices, sweep } from "./services.ts";
 import { aboutFile, eventsOf, inputsOf, parse, WorkflowError } from "./read.ts";
+import { system } from "../system/index.ts";
 import { gitBash, NO_GIT_BASH } from "./versions.ts";
 
 const FOLDER = ".github/workflows";
@@ -34,15 +35,6 @@ const OPEN = "('waiting', 'running')";
 const START_TEXT = `#!/bin/sh
 # Put here by Z7 Code: workflows are written for Linux, where these are.
 `;
-const STAND_INS: Record<string, string> = {
-  sudo: 'while :; do case "$1" in -u|-g|-h|-p) shift 2 ;; -*) shift ;; *) break ;; esac; done\n[ $# -eq 0 ] && exit 0\nexec env "$@"',
-  "apt-get": 'echo "::warning::Left out, as this is not Linux: apt-get $*. If a later step misses a program, install it with Homebrew."',
-  apt: 'echo "::warning::Left out, as this is not Linux: apt $*. If a later step misses a program, install it with Homebrew."',
-  corepack: "exit 0",
-  nproc: "exec getconf _NPROCESSORS_ONLN",
-  sha256sum: 'exec shasum -a 256 "$@"',
-};
-const NATIVE_ON_WINDOWS = new Set(["nproc", "sha256sum"]);
 
 interface Row {
   id: string; number: number; project_id: string; repo: string; file: string; name: string; event: string; inputs_json: string; envs_json: string | null; branch: string; sha: string; title: string; unsaved: number;
@@ -380,7 +372,7 @@ export class Workflows {
       for (const f of [folder, join(folder, "logs"), work]) mkdirSync(f, { recursive: true });
       db.prepare("UPDATE workflow_runs SET state = 'running', started_at = ? WHERE id = ?").run(now(), row.id);
       this.tell();
-      if (process.platform === "win32" && gitBash() === null) throw new WorkflowError(NO_GIT_BASH);
+      if (!system.places.runsShebang && gitBash() === null) throw new WorkflowError(NO_GIT_BASH);
       const code = await getCode(top, join(work, "code"), { branch: row.branch, asCommitted: row.by_whom === "auto", signal, envs: row.envs_json === null ? null : (JSON.parse(row.envs_json) as string[]) });
       db.prepare("UPDATE workflow_runs SET sha = ?, title = ?, unsaved = ? WHERE id = ?").run(code.sha, code.title, code.unsaved, row.id);
       const text = readIn(code.folder, join(FOLDER, row.file));
@@ -394,8 +386,7 @@ export class Workflows {
       }
       const standIns = join(work, "stand-ins");
       mkdirSync(standIns);
-      // Git for Windows has its own of these.
-      for (const [name, script] of Object.entries(STAND_INS)) if (process.platform !== "win32" || !NATIVE_ON_WINDOWS.has(name)) writeFileSync(join(standIns, name), `${START_TEXT}${script}\n`, { mode: 0o755 });
+      for (const [name, script] of Object.entries(system.places.standIns())) writeFileSync(join(standIns, name), `${START_TEXT}${script}\n`, { mode: 0o755 });
       await runGraph({
         flow,
         github: githubOf(row, code, eventsOf(flow).includes(row.event) ? row.event : "push", inputs),

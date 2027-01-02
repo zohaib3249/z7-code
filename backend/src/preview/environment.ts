@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, relative, sep } from "node:path";
 import { realPath } from "../lib/realPath.ts";
+import { system, type System } from "../system/index.ts";
 
 // Which Python an app is run with, and what has to be installed when there is none.
 
@@ -40,11 +41,11 @@ export function* upTo(root: string, folder: string): Generator<string> {
 }
 
 /** Where the programs of an environment are: `bin`, and on Windows `Scripts`. */
-export const envBin = (home: string, platform: NodeJS.Platform = process.platform): string => join(home, platform === "win32" ? "Scripts" : "bin");
+export const envBin = (home: string, on: System = system): string => on.places.envBin(home);
 /** One program of an environment: bin/python, on Windows Scripts\python.exe. */
-export const envProgram = (home: string, name: string, platform: NodeJS.Platform = process.platform): string => join(envBin(home, platform), platform === "win32" ? `${name}.exe` : name);
+export const envProgram = (home: string, name: string, on: System = system): string => on.places.envProgram(home, name);
 /** The Python that makes a new environment: python3, on Windows python. */
-export const systemPython = (platform: NodeJS.Platform = process.platform): string => (platform === "win32" ? "python" : "python3");
+export const systemPython = (on: System = system): string => on.places.pythonName;
 
 const isEnv = (home: string) => existsSync(join(home, "pyvenv.cfg")) || existsSync(envProgram(home, "python")) || existsSync(join(home, "conda-meta"));
 

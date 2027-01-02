@@ -4,7 +4,9 @@ import { posix, win32 } from "node:path";
 import { envOf, findProgram, joinPath, pathKey, spawnProgram, splitPath, windowsBasics, windowsShell } from "../lib/onWindows.ts";
 import { freshWindowsPath } from "../lib/powershell.ts";
 import { makeComputer } from "./computer.ts";
+import { fileParts } from "./files.ts";
 import { planInstall } from "./install.ts";
+import { placeParts } from "./places.ts";
 import { makeProcesses } from "./processes.ts";
 import { makeSetup } from "./setup.ts";
 import { makeTools } from "./tools.ts";
@@ -95,6 +97,8 @@ export function makeSystem(platform: Platform): System {
     },
 
     computer: makeComputer(id),
+    files: fileParts(id),
+    places: placeParts(id),
     processes: makeProcesses(id),
     tools: makeTools(id),
     setup: makeSetup(id, platform),

@@ -192,7 +192,7 @@ test("only our own page may do it: not a program without an address, and no othe
 });
 
 test("on Windows a folder and a file go to the Recycle Bin, and no name can break out of its quotes", async () => {
-  const { recycleScript } = await import("./editing.ts");
+  const { recycleScript } = await import("../system/files.ts");
   const script = recycleScript(["C:\\repo\\a folder", "C:\\repo\\it's.txt"]);
   assert.match(script, /foreach \(\$p in @\('C:\\repo\\a folder', 'C:\\repo\\it''s\.txt'\)\)/);
   assert.match(script, /DeleteDirectory\(\$p, 'OnlyErrorDialogs', 'SendToRecycleBin'\)/);

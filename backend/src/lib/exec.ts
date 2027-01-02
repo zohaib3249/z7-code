@@ -1,4 +1,5 @@
-import { isWindows, spawnProgram } from "./onWindows.ts";
+import { system } from "../system/index.ts";
+import { spawnProgram } from "./onWindows.ts";
 import { signalGroup } from "./processTree.ts";
 
 export interface ExecResult {
@@ -87,7 +88,7 @@ export function exec(command: string, args: readonly string[], { cwd, env, timeo
       if (child.pid === undefined) done(null, e.code === "ENOENT" && e.syscall === `spawn ${command}` && cwd === undefined);
     });
     // On Windows its pid is free again once it is gone, and another program may get it: that one is not ended.
-    if (apart && leavesNothing && !isWindows()) child.on("exit", kill);
+    if (apart && leavesNothing && system.places.hasProcessGroups) child.on("exit", kill);
     child.on("close", (code) => done(code, false));
   });
 }

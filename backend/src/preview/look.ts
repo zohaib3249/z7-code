@@ -3,8 +3,9 @@ import { existsSync, mkdtempSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
 import { rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join, win32 } from "node:path";
+import { join } from "node:path";
 import { killTrees } from "../lib/processTree.ts";
+import { system } from "../system/index.ts";
 import { USER_SERVER } from "../tools/askUser.ts";
 import { OwnToolError, type OwnTool } from "../tools/ownServer.ts";
 import type { Previews } from "./previews.ts";
@@ -16,18 +17,8 @@ export const USE_PAGE = `mcp__${USER_SERVER}__use_page`;
 export const USE_PAGE_LINE = `${USE_PAGE}: click, type and press on a page of this repo and see how it looks after. Use it to try what you built or to see a mistake happen.`;
 export const WIDTHS = { phone: [390, 844], wide: [1280, 900] } as const;
 
-const ON_A_MAC = ["Google Chrome.app/Contents/MacOS/Google Chrome", "Chromium.app/Contents/MacOS/Chromium", "Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "Brave Browser.app/Contents/MacOS/Brave Browser"];
-const ELSEWHERE = ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge"];
-/** Chrome where its installer puts it, for all or for this user, else Edge, which every Windows has. */
-export const onWindows = (env: NodeJS.ProcessEnv): string[] => {
-  const chrome = "Google\\Chrome\\Application\\chrome.exe";
-  return [
-    ...[env.ProgramFiles, env["ProgramFiles(x86)"], env.LOCALAPPDATA].filter((at): at is string => !!at).map((at) => win32.join(at, chrome)),
-    ...[env["ProgramFiles(x86)"], env.ProgramFiles].filter((at): at is string => !!at).map((at) => win32.join(at, "Microsoft\\Edge\\Application\\msedge.exe")),
-  ];
-};
-export const browserPath = (): string | null =>
-  (process.platform === "win32" ? onWindows(process.env) : [...["/Applications", join(homedir(), "Applications")].flatMap((at) => ON_A_MAC.map((b) => join(at, b))), ...ELSEWHERE]).find((p) => existsSync(p)) ?? null;
+/** Chrome, Chromium, Edge or Brave where their installers put them on this computer (system/places.ts). */
+export const browserPath = (): string | null => system.places.browserPlaces(homedir()).find((p) => existsSync(p)) ?? null;
 
 const LOOK_MS = 60_000;
 const live = new Set<number>();

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { locked } from "../lib/lock.ts";
 import { runGit } from "../test/fakeGitHub.ts";
-import { closedFor, isCutOff, isTiedTo, movedLauncher, Packages, readyText, setupFolders, sharedFrom, venvsIn } from "./packages.ts";
+import { closedFor, isCutOff, isTiedTo, Packages, readyText, setupFolders, sharedFrom, venvsIn } from "./packages.ts";
 
 /** A repo with a real Python environment, and a copy of it. The folder's name has a space: paths in scripts must stand that. */
 function setup(t: TestContext, { files = {}, at = "", ignore = ".venv/\nnode_modules/\n" }: { files?: Record<string, string>; at?: string; ignore?: string } = {}) {
@@ -201,15 +201,3 @@ test("an npm install that stopped halfway in a copy is put right with the user's
   assert.equal(existsSync(join(s.copy, "node_modules")), false);
 });
 
-test("a program pip made on Windows points at the copy's Python afterwards, the zip behind it untouched", () => {
-  const zip = Buffer.from("PK\x03\x04zipped __main__.py\nPK\x01\x02end", "latin1");
-  const exe = Buffer.concat([Buffer.from("MZ launcher\x00\x00#!not this\x00", "latin1"), Buffer.from("#!C:\\Users\\ann\\shop\\.venv\\Scripts\\python.exe\n", "utf8"), zip]);
-  const swap = (t: string) => t.replace("C:\\Users\\ann\\shop\\.venv", "C:\\Users\\ann\\copies\\shop b\\.venv");
-  const moved = movedLauncher(exe, swap)!;
-  assert.ok(moved.includes(Buffer.from("#!C:\\Users\\ann\\copies\\shop b\\.venv\\Scripts\\python.exe\nPK\x03\x04", "latin1")));
-  assert.deepEqual(moved.subarray(moved.length - zip.length), zip);
-  assert.deepEqual(moved.subarray(0, 24), exe.subarray(0, 24));
-  // One of another environment, or no launcher at all: left as it is.
-  assert.equal(movedLauncher(exe, (t) => t), null);
-  assert.equal(movedLauncher(Buffer.from("MZ just a program", "latin1"), swap), null);
-});

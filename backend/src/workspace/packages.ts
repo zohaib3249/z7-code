@@ -11,6 +11,8 @@ import { KeyedLock } from "../lib/keyedLock.ts";
 import { isLocked } from "../lib/lock.ts";
 import { lockOf } from "../preview/command.ts";
 import { bringSettings, type Brought } from "./settingFiles.ts";
+import { moveLauncher } from "../system/launchers.ts";
+import { system } from "../system/index.ts";
 
 // A copy of a repo works with the packages that are installed in the user's own folder, so nothing is installed twice.
 // Python: `.venv` here is a folder of links to what is in the user's, so it is ignored by git like a real one and only
@@ -313,8 +315,7 @@ export function moveVenv(at: string, venvs: string[], to: string, roots: string[
   for (const file of [join(at, "pyvenv.cfg"), ...programs, ...pathFiles(at)]) {
     if (!isFile(file)) continue;
     if (/\.exe$/i.test(file)) {
-      const moved = movedLauncher(readFileSync(file), swap);
-      if (moved !== null) writeFileSync(file, moved);
+      moveLauncher(file, readFileSync(file), swap);
       continue;
     }
     const before = readFileSync(file, "utf8");
@@ -327,22 +328,6 @@ export function moveVenv(at: string, venvs: string[], to: string, roots: string[
   }
 }
 
-/**
- * A program pip made on Windows (pip.exe) is a small launcher, then the line of the Python it runs with (`#!C:\\…\\python.exe`),
- * then a zip. The launcher finds that line back from the end of the zip, so it may get longer or shorter. Null = nothing to change.
- */
-export function movedLauncher(bytes: Buffer, swap: (text: string) => string): Buffer | null {
-  const mark = Buffer.from("\nPK\x03\x04", "latin1");
-  for (let at = bytes.indexOf(mark); at > 0; at = bytes.indexOf(mark, at + 1)) {
-    const start = bytes.lastIndexOf(Buffer.from("#!", "latin1"), at);
-    if (start < 0 || bytes.subarray(start, at).includes(0x0a) || at - start > 4096) continue;
-    const zip = at + 1;
-    const line = bytes.subarray(start, zip).toString("utf8");
-    const after = swap(line);
-    return after === line ? null : Buffer.concat([bytes.subarray(0, start), Buffer.from(after, "utf8"), bytes.subarray(zip)]);
-  }
-  return null;
-}
 
 /** Exchanges whole paths, each once, the longest first; also as they stand in an address (`file:///a%20b`). */
 function swapper(pairs: [string, string][]): { swap(text: string): string; find(text: string): string[] } {
@@ -442,24 +427,13 @@ async function cloneTo(source: string, root: string, then: (at: string) => Promi
   if (!anyDisk && statSync(source).dev !== statSync(beside).dev) return false;
   const at = halfOf(root);
   try {
-    // On a Mac's disk this takes no room. Windows has no `cp`: Node copies it, links as links.
-    const copied = process.platform === "win32" ? await copyAll(source, at) : (await exec("cp", process.platform === "darwin" ? ["-cRp", source, at] : ["-Rp", "--reflink=auto", source, at], { timeoutMs: null, ...(signal === undefined ? {} : { signal }) })).code === 0;
+    // On a Mac's disk this takes no room; Windows copies file by file, links as links, and stops between two files.
+    const copied = await system.files.copyFolder(source, at, { keepTimes: true, signal });
     if (!copied || signal?.aborted) return false;
     await then(at);
     return true;
   } finally {
     await rm(at, { recursive: true, force: true, maxRetries: 3 });
-  }
-}
-
-/** What `cp -Rp` does, for Windows. False = it could not be copied. */
-async function copyAll(source: string, to: string): Promise<boolean> {
-  try {
-    await cp(source, to, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true, errorOnExist: true, force: false });
-    return true;
-  } catch (err) {
-    console.error(`${source} could not be copied`, err);
-    return false;
   }
 }
 

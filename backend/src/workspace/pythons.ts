@@ -7,6 +7,7 @@ import type { ChatStore } from "../chats/store.ts";
 import type { QuestionPayload } from "../chats/types.ts";
 import { AppError } from "../lib/errors.ts";
 import { elsewhereOf, envBin, envProgram, pythonEnvOf, type PythonEnv, readSmall, upTo } from "../preview/environment.ts";
+import { system } from "../system/index.ts";
 import { ASK_USER } from "../tools/askUser.ts";
 import { sharedFrom, venvsIn } from "./packages.ts";
 
@@ -18,7 +19,7 @@ const MAKES_ENV = /venv|virtualenv|poetry|pipenv|\buv\b|conda|\bpdm\b|\btox\b|in
 // what the user picked for it; the nearest .venv going up to the opened folder; the only one in the whole folder;
 // with several the user is asked once. Commands find it through small programs that come first in PATH (`FINDER`).
 
-/** The Mac's own Python was picked. */
+/** The computer's own Python was picked. */
 const NONE = "-";
 const USUAL = ["python", "python3", "pip", "pip3", "pytest", "celery", "django-admin", "uvicorn", "gunicorn", "flask", "streamlit", "alembic", "mypy", "ruff", "black", "isort", "flake8", "pylint", "ipython", "jupyter", "coverage", "tox", "nox", "poe", "daphne", "hypercorn", "fastapi", "scrapy", "pre-commit"];
 const NOT_OURS = /^(activate.*|Activate.*|deactivate|.*\.(fish|csh|ps1|nu|bat)|python\d.*|pip\d.*)$/;
@@ -98,6 +99,96 @@ echo "$name: command not found" >&2
 exit 127
 `;
 
+/**
+ * The same for Windows, where a script with "#!" runs only in Git's bash: in Node, which runs the app anyway, started by
+ * `name.cmd` (PowerShell, cmd, the preview) and by `name` (Git's bash, where Claude Code runs its commands).
+ */
+const FINDER_JS = `// Put here by Z7 Code: runs this program from the Python environment of the folder it is for.
+import { spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, readFileSync, readSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+const NONE = "${NONE}";
+const here = dirname(fileURLToPath(import.meta.url));
+const [name = "", ...args] = process.argv.slice(2);
+const same = (a, b) => resolve(a).toLowerCase() === resolve(b).toLowerCase();
+const rows = (file) => { try { return readFileSync(file, "utf8").split("\\n").filter(Boolean).map((l) => l.replace(/\\r$/, "").split("\\t")); } catch { return []; } };
+const python = (env) => join(env, "Scripts", "python.exe");
+let from = process.cwd();
+if (/^python|^pytest$/i.test(name))
+  for (const a of args) {
+    if (a === "-c" || a === "-m") break;
+    if (a.startsWith("-")) continue;
+    const s = statSync(resolve(a), { throwIfNoEntry: false });
+    if (s) { from = s.isDirectory() ? resolve(a) : dirname(resolve(a)); break; }
+  }
+let at = from, env = null, own = false, asks = null;
+const map = rows(join(here, ".map"));
+for (;;) {
+  let home = "", more = "";
+  for (const [f = "", h = "", m = ""] of map) if (same(f, at)) [home, more] = [h, m];
+  if (home === NONE) { own = true; break; }
+  if (home !== "" && home !== "?" && existsSync(python(home))) { env = home; break; }
+  const v = [".venv", "venv"].map((n) => join(at, n)).find((p) => existsSync(python(p)));
+  if (v) { env = v; break; }
+  if (home === "?") { asks = join(here, more); break; }
+  if (same(at, homedir()) || dirname(at) === at) break;
+  at = dirname(at);
+}
+const line = () => {
+  const one = Buffer.alloc(1);
+  let text = "";
+  try { while (readSync(0, one, 0, 1, null) === 1 && one[0] !== 10) text += String.fromCharCode(one[0]); } catch {}
+  return text.trim();
+};
+if (asks && existsSync(asks) && !process.env.GIT_DIR && !process.env.GIT_INDEX_FILE) {
+  const list = rows(asks);
+  if (process.stdin.isTTY && process.stderr.isTTY) {
+    process.stderr.write("Which Python should be used here? You are asked once.\\n" + list.slice(1).map((r, i) => "  " + (i + 1) + "  " + r[0] + "\\n").join("") + "Number: ");
+    const picked = line();
+    const row = /^\\d+$/.test(picked) && Number(picked) >= 1 ? list[Number(picked)] : undefined;
+    if (row) {
+      appendFileSync(join(here, ".chosen"), list[0][0] + "\\t" + from.slice(at.length).replace(/^[\\\\/]/, "") + "\\t" + row[2] + "\\n");
+      appendFileSync(join(here, ".map"), from + "\\t" + row[1] + "\\n");
+      if (row[1] === NONE) own = true; else env = row[1];
+    }
+  }
+  if (!env && !own) {
+    process.stderr.write(name + " was not started: this folder has several Python environments and nobody said which one to use. Run it in the folder of the service it is for, or ask the user.\\n");
+    process.exit(1);
+  }
+}
+const endings = (process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean).map((e) => e.toLowerCase());
+const findIn = (dir) => endings.map((e) => join(dir, name + e)).find((f) => statSync(f, { throwIfNoEntry: false })?.isFile());
+const run = (file, words) => {
+  const quoted = (w) => '"' + w.replaceAll('"', '""') + '"';
+  const r = /\\.(cmd|bat)$/i.test(file) ? spawnSync(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", '"' + [file, ...words].map(quoted).join(" ") + '"'], { stdio: "inherit", windowsVerbatimArguments: true }) : spawnSync(file, words, { stdio: "inherit" });
+  if (r.error) { process.stderr.write(name + " could not be started: " + r.error.message + "\\n"); process.exit(126); }
+  process.exit(r.status ?? 1);
+};
+if (env) {
+  process.env.VIRTUAL_ENV = env;
+  process.env.PATH = join(env, "Scripts") + ";" + (process.env.PATH || "");
+  const mine = findIn(join(env, "Scripts"));
+  if (mine) run(mine, args);
+  if (/^pip3?$/i.test(name)) {
+    // Another pip would install into another Python.
+    const uv = (process.env.PATH || "").split(";").filter(Boolean).map((d) => ["uv.exe", "uv.cmd"].map((f) => join(d, f)).find((f) => existsSync(f))).find(Boolean);
+    if (uv) run(uv, ["pip", ...args]);
+    process.stderr.write("There is no pip in " + env + ". Add it with: python -m ensurepip\\n");
+    process.exit(1);
+  }
+}
+for (const d of (process.env.PATH || "").split(";")) {
+  if (d === "" || same(d, here)) continue;
+  const found = findIn(d);
+  if (found) run(found, args);
+}
+process.stderr.write(name + ": command not found\\n");
+process.exit(127);
+`;
+
 export type Picked = { env: PythonEnv | null; /** The user said so. */ said: boolean } | { ask: PythonChoice[] };
 
 export class Pythons {
@@ -127,7 +218,7 @@ export class Pythons {
 
   /** What can be picked for a folder, also when nothing has to be asked. */
   choices(root: string, all = this.allIn(root)): PythonChoice[] {
-    return [...all.map((e) => ({ id: relative(root, e.home), name: dirname(relative(root, e.home)) === "." ? "The top folder" : dirname(relative(root, e.home)), folder: relative(root, e.home) })), { id: NONE, name: process.platform === "darwin" ? "The Mac's own Python" : "This computer's own Python", folder: "" }];
+    return [...all.map((e) => ({ id: relative(root, e.home), name: dirname(relative(root, e.home)) === "." ? "The top folder" : dirname(relative(root, e.home)), folder: relative(root, e.home) })), { id: NONE, name: `${system.places.theComputer}'s own Python`, folder: "" }];
   }
 
   /** What the user picked for exactly this folder. */
@@ -165,14 +256,22 @@ export class Pythons {
     for (const [folder, rel] of this.said(root)) if (rel === NONE || envAt(root, rel)) lines.push([join(root, folder), rel === NONE ? NONE : join(root, rel)]);
     const others = this.rows(".map").filter(([f = ""]) => f !== root && !f.startsWith(`${root}${sep}`) && existsSync(f));
     this.put(".map", [...others, ...lines.filter((l) => !l.some((p) => /[\t\n]/.test(p)))].map((l) => `${l.join("\t")}\n`).join(""), 0o644);
-    const programs = all.flatMap((e) => names(join(sharedFrom(e.home) ?? e.home, "bin"))).filter((n) => /^[\w][\w.-]*$/.test(n) && !NOT_OURS.test(n) && !SYSTEM.has(n));
-    for (const name of new Set([...USUAL, ...programs])) this.put(name, FINDER, 0o755);
+    // Windows: pytest.exe, or pytest.cmd and pytest.pyz of a copied environment (system/launchers.ts).
+    const plain = (n: string) => (system.places.runsShebang ? n : n.replace(/\.(exe|cmd|pyz)$/i, ""));
+    const programs = all.flatMap((e) => names(system.places.envBin(sharedFrom(e.home) ?? e.home)).map(plain)).filter((n) => /^[\w][\w.-]*$/.test(n) && !NOT_OURS.test(n) && !SYSTEM.has(n));
+    if (!system.places.runsShebang) this.put(".finder.mjs", FINDER_JS, 0o644);
+    for (const name of new Set([...USUAL, ...programs])) {
+      if (system.places.runsShebang) this.put(name, FINDER, 0o755);
+      else for (const [file, text] of Object.entries(system.places.linkFiles(process.execPath, name, [join(this.at, ".finder.mjs"), name]))) this.put(file, text, 0o755);
+    }
     return this.at;
   }
 
   /** Read by Claude Code before each command, after the user's own shell settings. */
   envFile(before = process.env.CLAUDE_ENV_FILE): string {
-    this.put(".env.sh", `${before === undefined || before.startsWith(this.at) ? "" : `[ -f ${quoted(before)} ] && . ${quoted(before)}\n`}export PATH=${quoted(this.at)}:"$PATH"\n`, 0o644);
+    // Git's bash on Windows writes the folders of PATH as /c/Users/….
+    const [was, at] = [before === undefined ? "" : system.places.bashPath(before), system.places.bashPath(this.at)];
+    this.put(".env.sh", `${before === undefined || before.startsWith(this.at) ? "" : `[ -f ${quoted(was)} ] && . ${quoted(was)}\n`}export PATH=${quoted(at)}:"$PATH"\n`, 0o644);
     return join(this.at, ".env.sh");
   }
 

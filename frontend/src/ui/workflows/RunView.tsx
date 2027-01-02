@@ -9,6 +9,7 @@ import type { WsClient } from "../../rpc/socket.ts";
 import { Blank, Button, ErrorText, Link } from "../bits.tsx";
 import { Reply } from "../chat/Rows.tsx";
 import { goTo, useAction, useAnswer, useNow, useOnce } from "../hooks.ts";
+import { Confirm } from "../Confirm.tsx";
 import { Icon } from "../icons.tsx";
 import { JobLog } from "./Log.tsx";
 import { Report } from "./Report.tsx";
@@ -55,7 +56,7 @@ export function RunView({ client, id, hrefOf, connected, fix }: { client: WsClie
           </section>
         </div>
       )}
-      {run.files.length > 0 && <Kept run={run} />}
+      {run.files.length > 0 && <Kept client={client} run={run} />}
       {run.summary.trim() !== "" && (
         <section aria-label="Summary" className="flex flex-col gap-2">
           <h2 className="px-1 font-medium">Summary</h2>
@@ -84,6 +85,7 @@ function Head({ client, run, hrefOf, connected, fix }: { client: WsClient; run: 
   const now = useNow(going ? 1_000 : 30_000);
   const stop = useAction({ again: true });
   const again = useOnce();
+  const [deleting, setDeleting] = useState(false);
   const about = [`Run ${run.number}`, `on ${run.branch}`, run.sha && `at ${shortSha(run.sha)}`, run.unsaved > 0 && `with ${run.unsaved} ${run.unsaved === 1 ? "file" : "files"} not committed`].filter(Boolean).join(" ");
   return (
     <header className="flex flex-wrap items-start gap-x-4 gap-y-3 px-1">
@@ -112,7 +114,15 @@ function Head({ client, run, hrefOf, connected, fix }: { client: WsClient; run: 
               <Icon name="refresh" size={13} />
               {again.busy ? "Starting…" : "Run again"}
             </Button>
+            <Button aria-label="Delete this run" onClick={() => setDeleting(true)}>
+              Delete
+            </Button>
           </>
+        )}
+        {deleting && (
+          <Confirm title="Delete this run?" yes="Delete run" work={() => client.request("workflows.remove", { id: run.id })} then={() => goTo(hrefOf(null))} onClose={() => setDeleting(false)}>
+            Run {run.number} is removed from this computer, with its logs and the files it kept.
+          </Confirm>
         )}
       </div>
     </header>
@@ -120,8 +130,9 @@ function Head({ client, run, hrefOf, connected, fix }: { client: WsClient; run: 
 }
 
 /** What it kept with upload-artifact. One with a page, data, text or pictures in it opens here as a report. */
-function Kept({ run }: { run: FlowRun }) {
+function Kept({ client, run }: { client: WsClient; run: FlowRun }) {
   const [open, setOpen] = useState<string | null>(() => run.files.find((f) => f.shows.length > 0)?.name ?? null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const shown = run.files.find((f) => f.name === open && f.shows.length > 0);
   return (
     <section aria-label="Files it kept" className="flex flex-col gap-2">
@@ -140,10 +151,18 @@ function Kept({ run }: { run: FlowRun }) {
             <a download href={`/api/workflow-files?${new URLSearchParams({ run: run.id, name: f.name }).toString()}`} className="inline-flex min-h-8 items-center rounded-md px-2 text-sm text-quiet hover:bg-hover hover:text-ink">
               Download
             </a>
+            <button type="button" aria-label={`Delete ${f.name}`} onClick={() => setRemoving(f.name)} className="inline-flex min-h-8 items-center rounded-md px-2 text-sm text-quiet hover:bg-hover hover:text-bad">
+              Delete
+            </button>
           </li>
         ))}
       </ul>
       {shown && <Report key={shown.name} run={run} file={shown} />}
+      {removing !== null && (
+        <Confirm title="Delete these files?" yes="Delete files" work={() => client.request("workflows.removeKept", { id: run.id, name: removing })} onClose={() => setRemoving(null)}>
+          “{removing}” is removed from this computer. The run and its logs stay.
+        </Confirm>
+      )}
       <p className="px-1 text-xs text-quiet [overflow-wrap:anywhere]">On this computer they are in {run.folder}. A workflow keeps a report with the usual upload-artifact step: a folder with an index.html, JSON, Markdown, text or pictures shows here.</p>
     </section>
   );

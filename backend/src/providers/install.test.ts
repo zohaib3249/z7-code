@@ -43,7 +43,7 @@ test("on Windows each program tries every way there is, the maker's script first
   }
   const W = "--exact --source winget --accept-source-agreements --accept-package-agreements";
   assert.deepEqual(installStep("claude", fake("win32", all)).tries, ["irm https://claude.ai/install.ps1 | iex", `winget install --id Anthropic.ClaudeCode ${W}`, "npm install -g @anthropic-ai/claude-code", "scoop install claude-code", "choco install claude-code -y"]);
-  assert.deepEqual(installStep("codex", fake("win32", all)).tries, ["irm https://chatgpt.com/codex/install.ps1 | iex", `winget install --id OpenAI.Codex ${W}`, "npm install -g @openai/codex", "scoop install codex", "choco install codex -y"]);
+  assert.deepEqual(installStep("codex", fake("win32", all)).tries, ["$env:CODEX_NON_INTERACTIVE='1'; irm https://chatgpt.com/codex/install.ps1 | iex", `winget install --id OpenAI.Codex ${W}`, "npm install -g @openai/codex", "scoop install codex", "choco install codex -y"]);
   assert.deepEqual(installStep("cursor", fake("win32", all)).tries, ["irm 'https://cursor.com/install?win32=true' | iex", "scoop install cursor-cli"]);
   assert.deepEqual(installStep("gemini", fake("win32", all)).tries, ["npm install -g @google/gemini-cli", "choco install gemini-cli -y"]);
   assert.deepEqual(installStep("antigravity", fake("win32", all)).tries, ["irm https://antigravity.google/cli/install.ps1 | iex", `winget install --id Google.AntigravityCLI ${W}`, "scoop install antigravity-cli", "choco install antigravity-cli -y"]);
@@ -54,8 +54,8 @@ test("on Windows each program tries every way there is, the maker's script first
 });
 
 test("on Windows only the installers that are here are tried", () => {
-  assert.deepEqual(installStep("codex", fake("win32", none)).tries, ["irm https://chatgpt.com/codex/install.ps1 | iex"]);
-  assert.equal(installCommand("codex", fake("win32", none)), "irm https://chatgpt.com/codex/install.ps1 | iex", "one way: as its maker wrote it");
+  assert.deepEqual(installStep("codex", fake("win32", none)).tries, ["$env:CODEX_NON_INTERACTIVE='1'; irm https://chatgpt.com/codex/install.ps1 | iex"]);
+  assert.equal(installCommand("codex", fake("win32", none)), "$env:CODEX_NON_INTERACTIVE='1'; irm https://chatgpt.com/codex/install.ps1 | iex", "one way: as its maker wrote it");
   assert.equal(installCommand("api", fake("win32", only("npm"))), "npm install -g @opencode/cli");
   assert.deepEqual(installStep("opencode", fake("win32", only("scoop", "choco"))).tries, ["scoop install opencode", "choco install opencode -y"]);
 });

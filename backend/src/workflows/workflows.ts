@@ -452,6 +452,36 @@ export class Workflows {
   private logAt = (id: string, job: string) => join(this.folder(id), "logs", `${encodeURIComponent(job).slice(0, 200)}.jsonl`);
   private tell = () => this.deps.changes.tell("workflows");
 
+  /** Gone with its logs and the files it kept. One that runs is stopped first by the user. */
+  remove(id: string): void {
+    const row = this.row(id);
+    if (isOpen(row.state) || this.going.has(id)) throw new AppError("conflict", "This run is still going. Stop it first, then delete it.");
+    rmSync(this.folder(id), { recursive: true, force: true, maxRetries: 3 });
+    this.deps.db.prepare("DELETE FROM workflow_runs WHERE id = ?").run(id);
+    this.tell();
+  }
+
+  /** One thing a run kept, gone from this computer. */
+  removeKept(id: string, name: string): void {
+    const folder = this.kept(id, name);
+    if (folder === null) throw new AppError("not_found", "These files are not kept any more.");
+    rmSync(folder, { recursive: true, force: true, maxRetries: 3 });
+    this.tell();
+  }
+
+  /** Every run of this repo that is over, with its logs and files. Those that go on stay. Resolves to how many went. */
+  clear(key: string): number {
+    const { projectId, repo } = this.spot(key);
+    const over = this.deps.db.prepare(`SELECT id FROM workflow_runs WHERE project_id = ? AND repo = ? AND state NOT IN ${OPEN}`).all(projectId, repo) as { id: string }[];
+    for (const { id } of over) {
+      if (this.going.has(id)) continue;
+      rmSync(this.folder(id), { recursive: true, force: true, maxRetries: 3 });
+      this.deps.db.prepare("DELETE FROM workflow_runs WHERE id = ?").run(id);
+    }
+    this.tell();
+    return over.length;
+  }
+
   private tidy(projectId: string, repo: string): void {
     const old = this.deps.db.prepare(`SELECT id FROM workflow_runs WHERE project_id = ? AND repo = ? AND state NOT IN ${OPEN} ORDER BY created_at DESC LIMIT -1 OFFSET ?`).all(projectId, repo, KEEP) as { id: string }[];
     for (const { id } of old) {

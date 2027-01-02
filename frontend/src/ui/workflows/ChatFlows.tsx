@@ -10,6 +10,7 @@ import { useAgain } from "../again.ts";
 import { goTo, useAction, useAnswer } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { FlowPill, RunRow } from "./Parts.tsx";
+import { Confirm } from "../Confirm.tsx";
 import { RunDialog } from "./RunDialog.tsx";
 import { RunView } from "./RunView.tsx";
 
@@ -120,6 +121,7 @@ function OneRepoFlows({ client, projectId, branch: named, own, run, hrefOf, conn
   const place = own ? (all.data?.places.find((p) => p.folder === "own") ?? null) : (all.data?.places[0] ?? null);
   const branch = own || named !== null ? (place?.branch ?? null) : null;
   const runs = useAnswer(client, "workflows.runs", branch === null ? null : { projectId, branch }, ["workflows"]);
+  const [clearing, setClearing] = useState(false);
   /** The workflows the dialog opens for: it shows what the run starts with (Python, Node, venvs, node_modules) before it starts. */
   const [asking, setAsking] = useState<readonly string[] | null>(null);
   const workflows = all.data?.workflows ?? [];
@@ -169,7 +171,19 @@ function OneRepoFlows({ client, projectId, branch: named, own, run, hrefOf, conn
             </ul>
           </section>
           <section aria-label="Runs" className="flex flex-col gap-2">
-            <h2 className="font-medium">Runs on this branch</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="flex-1 font-medium">Runs on this branch</h2>
+              {runs.data?.runs.some((r) => r.state !== "running" && r.state !== "waiting") && (
+                <button type="button" onClick={() => setClearing(true)} className="inline-flex min-h-8 items-center rounded-md px-2 text-sm text-quiet hover:bg-hover hover:text-bad">
+                  Delete finished runs
+                </button>
+              )}
+            </div>
+            {clearing && (
+              <Confirm title="Delete the finished runs?" yes="Delete runs" work={() => client.request("workflows.clear", { projectId })} onClose={() => setClearing(false)}>
+                Every run of this repo that is over is removed from this computer, with its logs and the files it kept. Runs that are still going stay.
+              </Confirm>
+            )}
             <ErrorText>{runs.error}</ErrorText>
             {!runs.data?.runs.length ? (
               <p className="text-sm text-quiet">{branch !== null && !runs.data ? "Loading…" : "Nothing ran yet."}</p>

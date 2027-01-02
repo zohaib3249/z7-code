@@ -46,8 +46,8 @@ export const PROGRAMS: Record<ProviderId, Installable> = {
   codex: {
     name: PROVIDERS.codex,
     page: "https://developers.openai.com/codex/cli",
-    // CODEX_NON_INTERACTIVE skips the script's "Start Codex now?". On Windows it asks in the terminal, and Enter is a no.
-    ways: [script("curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh", "irm https://chatgpt.com/codex/install.ps1 | iex"), ...onWindows({ winget: "OpenAI.Codex", npm: "@openai/codex", scoop: "codex", choco: "codex" })],
+    // CODEX_NON_INTERACTIVE skips the script's questions ("Replace it…?", "Start Codex now?"): in the app's terminal nobody answers, and it would wait forever.
+    ways: [script("curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh", "$env:CODEX_NON_INTERACTIVE='1'; irm https://chatgpt.com/codex/install.ps1 | iex"), ...onWindows({ winget: "OpenAI.Codex", npm: "@openai/codex", scoop: "codex", choco: "codex" })],
   },
   cursor: {
     name: PROVIDERS.cursor,

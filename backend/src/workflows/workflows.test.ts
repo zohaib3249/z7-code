@@ -515,3 +515,26 @@ jobs:
   assert.match(text, new RegExp(`\\.venv now works with Python ${theirs.version.replaceAll(".", "\\.")}`));
   assert.match(text, new RegExp(`works ${theirs.version.replaceAll(".", "\\.")}`));
 });
+
+test("the user deletes a run, one thing it kept, or every run that is over", onMac, async () => {
+  const s = setup({ "ci.yml": `on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - run: mkdir -p out && echo hi > out/a.txt
+      - { uses: actions/upload-artifact@v4, with: { name: out, path: out } }
+` });
+  const one = await s.go("ci.yml");
+  const two = await s.go("ci.yml");
+  assert.ok(existsSync(join(one.folder, "out/a.txt")));
+  s.flows.removeKept(one.id, "out");
+  assert.deepEqual(s.flows.run(one.id).files, [], "the file is gone, the run stays");
+  assert.throws(() => s.flows.removeKept(one.id, "out"), /not kept any more/);
+  s.flows.remove(one.id);
+  assert.throws(() => s.flows.run(one.id));
+  assert.ok(!existsSync(dirname(one.folder)), "its logs and files are gone");
+  assert.equal(s.flows.clear(s.project.id), 1);
+  assert.throws(() => s.flows.run(two.id));
+  assert.equal(s.flows.runs(s.project.id).runs.length, 0);
+});

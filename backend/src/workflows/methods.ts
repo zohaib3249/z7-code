@@ -49,6 +49,9 @@ export function registerWorkflowMethods(registry: MethodRegistry, flows: Workflo
   }, { pageOnly: true });
   registry.register("workflows.again", async (p) => ({ id: await flows.again(id(fields(p).id), command(fields(p).commandId)) }), { pageOnly: true });
   registry.register("workflows.stop", (p) => (flows.stopRun(id(fields(p).id)), {}), { pageOnly: true });
+  registry.register("workflows.remove", (p) => (flows.remove(id(fields(p).id)), {}), { pageOnly: true });
+  registry.register("workflows.removeKept", (p) => (flows.removeKept(id(fields(p).id), textOf(fields(p).name, 250)), {}), { pageOnly: true });
+  registry.register("workflows.clear", (p) => ({ removed: flows.clear(repo(fields(p).projectId)) }), { pageOnly: true });
   registry.register("workflows.auto", (p) => (flows.setAuto(repo(fields(p).projectId), textOf(fields(p).file, 250), fields(p).on === true), {}), { pageOnly: true });
 }
 

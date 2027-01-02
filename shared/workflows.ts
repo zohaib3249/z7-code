@@ -159,6 +159,12 @@ export interface WorkflowMethods {
   /** The same once more, with the code as it is now. */
   "workflows.again": { params: { id: string; commandId: string }; result: { id: string } };
   "workflows.stop": { params: { id: string }; result: Record<string, never> };
+  /** A run that is over, with its logs and the files it kept. */
+  "workflows.remove": { params: { id: string }; result: Record<string, never> };
+  /** One thing a run kept. */
+  "workflows.removeKept": { params: { id: string; name: string }; result: Record<string, never> };
+  /** Every run of the repo that is over. */
+  "workflows.clear": { params: { projectId: string }; result: { removed: number } };
   "workflows.auto": { params: { projectId: string; file: string; on: boolean }; result: Record<string, never> };
 }
 

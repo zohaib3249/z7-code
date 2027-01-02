@@ -48,3 +48,25 @@ test("a Claude chat switches at the limit only when the user set it so", async (
   setting = "wait";
   assert.equal(sw.offered("c"), null);
 });
+
+test("plan_limits says every limit of every program, fresh, and what is not known", async () => {
+  const { planLimitsText } = await import("./tool.ts");
+  const now = Date.parse("2027-01-02T10:00:00Z");
+  const asked: string[] = [];
+  const text = await planLimitsText({
+    programs: () => ["claude", "codex", "cursor"],
+    of: async (id, fresh) => {
+      asked.push(`${id}:${fresh}`);
+      if (id === "claude") return { windows: [{ id: "five_hour", name: "5-hour limit", percent: 97, resetsAt: "2027-01-02T10:30:00Z", at: "" }, { id: "seven_day", name: "Weekly limit", percent: 41, resetsAt: null, at: "" }], problem: null };
+      if (id === "codex") return { windows: [{ id: "w", name: "Weekly limit", percent: 12, resetsAt: null, at: "" }], problem: null };
+      return { windows: [], problem: null };
+    },
+    models: () => MODELS,
+    now: () => now,
+  }, true);
+  assert.deepEqual(asked, ["claude:true", "codex:true", "cursor:true"]);
+  assert.match(text, /## Claude: used up, don't pick it\n- 5-hour limit: 97% used, starts anew in 30 min/);
+  assert.match(text, /- Weekly limit: 41% used/);
+  assert.match(text, /## Codex\n- Weekly limit: 12% used\n- model codex:gpt-5\.5: good for coding and tests/);
+  assert.match(text, /## Cursor: it doesn't say how much is used/);
+});

@@ -54,6 +54,7 @@ import { ChatNames } from "./chats/nameChat.ts";
 import { askUsage } from "./limits/ask.ts";
 import { roomOf, type Rooms } from "./limits/room.ts";
 import { LimitSwitch } from "./limits/switch.ts";
+import { planLimitsTool } from "./limits/tool.ts";
 import { OtherLimits } from "./limits/others.ts";
 import { Stops } from "./limits/stops.ts";
 import { ApiConnections } from "./providers/api/connections.ts";
@@ -270,6 +271,7 @@ try {
       ...(skills?.mode === "auto" && auto.mayLead(threadId) ? [auto.tool(threadId), auto.stepsTool(threadId), ...(skills.alone ? [] : [directTool((sends) => auto.direct(threadId, sends))])] : []),
       ...(skills?.mode && !skills.alone ? [switches.tool(threadId)] : []),
       ...(!skills?.noRepo && (skills?.mode === "debug" || skills?.mode === "auto") ? [lookTool(work.previews, threadId), ...(plan ? [] : [usePageTool(work.previews, threadId)])] : []),
+      planLimits,
       ...workflowsFor(threadId, skills?.noRepo === true || !commands),
       ...(skills?.agent?.servers === true || commands ? [serversTool(serverAgents, threadId)] : []),
       ...(skills?.worksIn ? [work.folders.tool(threadId)] : []),
@@ -302,6 +304,17 @@ try {
     }
     return all;
   };
+  const planLimits = planLimitsTool({
+    programs: () => ["claude", ...team.settings.get().otherPrograms.filter((id) => id !== "claude")],
+    of: async (id, fresh) => {
+      if (id === "claude") {
+        if (fresh) await stops.ask(accounts.of(null));
+        return stops.windows(accounts.of(null));
+      }
+      return fresh ? otherLimits.fresh(id, accounts.of(null, id)) : otherLimits.of(id, accounts.of(null, id));
+    },
+    models: () => work.agentPrograms.usable(),
+  });
   const limitSwitch = new LimitSwitch({ settings: team.settings, model: (threadId) => store.getThread(threadId)?.model ?? null, models: work.agentPrograms, rooms, setModel: (threadId, model) => work.chats.setModel(threadId, model, null) });
   const runs: RunManager = new RunManager({ atLimit: (threadId) => limitSwitch.atLimit(threadId), wrote: (threadId) => void names.look(threadId), answered: (threadId) => void contexts.keep(threadId).catch((err: unknown) => console.error(`could not keep how much of chat ${threadId} is in view`, err)), tooLong: (threadId) => contexts.isTooLong(threadId), limits: stops, db, store, stream, atOnce: () => computer.atOnce(team.settings.get().agentsAtOnce), unreachable: () => computer.network.lost(), skillsFor: (thread) => team.skillsFor(thread), pageOf: (thread, path) => team.pageTitle(thread.projectId, path), decided: (threadId, text) => work.agreed.note(threadId, text), remembered: (threadId, text) => team.memory.note(threadId, text), skillsNamed: (threadId, text, open) => team.skillsNamed(threadId, text, open), rulesGiven: (callId) => team.rulesGiven(callId), folderFor: async (thread, text, signal) => {
     await noNewCopy(thread, computer);

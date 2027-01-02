@@ -52,7 +52,7 @@ export function roomsText(rooms: Rooms, models: readonly ModelOption[]): string 
   const programs = [...new Set(models.filter((m) => !m.hidden).map((m) => m.provider))];
   if (programs.length === 0) return "";
   return [
-    "How much of each program's plan is used:",
+    "How much of each program's plan was used when this chat opened (call plan_limits for the numbers now):",
     ...programs.map((p) => `- ${roomText(p, rooms[p])}`),
     "Pick by the part: the hardest parts to the strongest model, simple parts to a quick one, and never a program whose plan is used up. Spread big work over programs that have room.",
   ].join("\n");

@@ -36,6 +36,13 @@ export class OtherLimits {
     return { windows: look.windows, problem: look.problem, asking: look.asking !== null };
   }
 
+  /** Asked now, or joins the asking that goes on. Never rejects. */
+  async fresh(id: OtherId, account: string): Promise<Omit<ProgramLimits, "account">> {
+    this.of(id, account, true);
+    await this.looks.get(`${id}:${account}`)?.asking;
+    return this.of(id, account);
+  }
+
   private ask(look: Look, id: OtherId, account: string): void {
     look.askedAt = this.now();
     look.asking = this.read(id, account)

@@ -125,5 +125,5 @@ Your last message goes to that agent, not to the user, and is all it sees of you
 - You start no other agents.`;
 
 /** Of the app's tools, those an agent gets that another one started: to look things up, not to lead the chat. */
-const FOR_STARTED = new Set(["chat_notes", "memory", "code_map", "problems", "look", "use_page", "app_look", "workflows", "servers", "add_folder", "connections", "get_repo"]);
+const FOR_STARTED = new Set(["chat_notes", "memory", "code_map", "problems", "look", "use_page", "app_look", "workflows", "servers", "add_folder", "connections", "get_repo", "plan_limits"]);
 export const forStarted = (skills: SessionSkills | undefined, tools: readonly OwnTool[]): readonly OwnTool[] => (skills?.started ? tools.filter((t) => FOR_STARTED.has(t.name)) : tools);

@@ -2,7 +2,7 @@
 // name may need ".exe" or ".cmd", and a .cmd (what npm installs, like codex.cmd or pnpm.cmd) runs only through cmd.exe.
 // Everything takes the platform, so the Windows side can be tested on any computer.
 import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams, type SpawnOptions } from "node:child_process";
-import { statSync } from "node:fs";
+import { lstatSync, statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 
 type Platform = NodeJS.Platform;
@@ -54,6 +54,14 @@ export function windowsBasics(env: NodeJS.ProcessEnv = process.env, platform: Pl
 const isFile = (path: string): boolean => {
   try {
     return statSync(path).isFile();
+  } catch (err) {
+    // A program from the Microsoft Store (winget, python) is an app alias in WindowsApps: a link nobody may follow, yet it runs.
+    return (err as NodeJS.ErrnoException).code === "EACCES" && isAppAlias(path);
+  }
+};
+const isAppAlias = (path: string): boolean => {
+  try {
+    return /[\\/]WindowsApps[\\/][^\\/]+\.exe$/i.test(path) && lstatSync(path).isSymbolicLink();
   } catch {
     return false;
   }

@@ -3,7 +3,7 @@ import type { RepoList, SignInState } from "../../../shared/protocol.ts";
 import { plainError } from "../logic/errors.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { Button, ErrorText, Switch } from "./bits.tsx";
-import { useAction } from "./hooks.ts";
+import { useAction, useAnswer } from "./hooks.ts";
 
 const STATE = { ok: null, "signed-out": "Its sign-in has ended.", unreachable: "GitHub can't be reached right now." };
 
@@ -34,11 +34,18 @@ export function Accounts({ client, repos, signIn }: { client: WsClient; repos: R
         ))}
         {repos?.accounts.length === 0 && <li className="py-3 text-sm text-quiet">{repos.refreshing ? "Looking for accounts…" : "No account is signed in yet. You can also go on without one and work on repos that are on this computer."}</li>}
         {!repos && <li className="py-3 text-sm text-quiet">Loading…</li>}
-        <li className="flex items-center gap-3 py-3">
-          <p className="flex-1">{repos?.accounts.length ? "Use another account" : "Use a GitHub account"}</p>
-          <SignInButton client={client} host="github.com" busy={signIn.state === "waiting" || repos?.ghMissing === true} label="Sign in with GitHub" text="Sign in" />
-        </li>
+        {repos?.ghMissing ? (
+          <li className="py-3">
+            <GhMissing client={client} />
+          </li>
+        ) : (
+          <li className="flex items-center gap-3 py-3">
+            <p className="flex-1">{repos?.accounts.length ? "Use another account" : "Use a GitHub account"}</p>
+            <SignInButton client={client} host="github.com" busy={signIn.state === "waiting"} label="Sign in with GitHub" text="Sign in" />
+          </li>
+        )}
       </ul>
+      <SshKeyRow client={client} />
       <SignInCard client={client} signIn={signIn} />
       <ErrorText>{error}</ErrorText>
     </div>
@@ -61,6 +68,80 @@ function SignInButton({ client, host, busy, label, text }: { client: WsClient; h
         {text}
       </Button>
     </>
+  );
+}
+
+/** Signing in goes through GitHub's own program: without it, it is installed the way this computer does it, then the sign-in starts. */
+function GhMissing({ client }: { client: WsClient }) {
+  const how = useAnswer(client, "signIn.ghHow", {}, ["repos"]).data;
+  const install = useAction({ again: true });
+  const again = useAction({ again: true });
+  return (
+    <div className="flex flex-col gap-2">
+      <p>Signing in to GitHub needs GitHub’s own program, which is not on this computer yet.</p>
+      <p className="text-sm text-quiet">
+        {how?.shown ? `Install it here: it runs “${how.shown}”, then GitHub opens for you to sign in.` : <>Install it from <a href={how?.page ?? "https://cli.github.com"} target="_blank" rel="noreferrer" className="text-accent hover:underline">GitHub’s page</a>, then press Check again. Or use an SSH key below.</>}
+      </p>
+      <ErrorText>{install.error ?? again.error}</ErrorText>
+      <div className="flex flex-wrap gap-2">
+        {how?.shown && (
+          <Button look="main" disabled={install.phase !== "ready"} onClick={() => void install.run(() => client.request("signIn.ghInstall", {}))}>
+            {install.phase === "ready" ? "Install and sign in" : "Installing…"}
+          </Button>
+        )}
+        <Button disabled={again.phase !== "ready"} onClick={() => void again.run(() => client.request("repos.refresh", {}))}>
+          Check again
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** The other way in: an SSH key that GitHub knows. Made here when there is none; one that is there stays as it is. */
+function SshKeyRow({ client }: { client: WsClient }) {
+  const [open, setOpen] = useState(false);
+  const key = useAnswer(client, "sshKey.get", {}, []);
+  const make = useAction({ again: true });
+  const [check, setCheck] = useState<{ busy: boolean; said: string | null; ok: boolean }>({ busy: false, said: null, ok: false });
+  const publicKey = key.data?.publicKey ?? null;
+  const test = () => {
+    setCheck({ busy: true, said: null, ok: false });
+    client.request("sshKey.check", {}).then((r) => setCheck({ busy: false, said: r.message, ok: r.login !== null }), (err: unknown) => setCheck({ busy: false, said: plainError(err), ok: false }));
+  };
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="self-start text-sm text-accent hover:underline">
+        Use an SSH key instead
+      </button>
+    );
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-line p-3">
+      <p className="font-medium">SSH key</p>
+      {publicKey === null ? (
+        <>
+          <p className="text-sm text-quiet">There is no SSH key on this computer yet. Make one, then add it to your GitHub account.</p>
+          <ErrorText>{make.error}</ErrorText>
+          <Button disabled={make.phase !== "ready"} onClick={() => void make.run(async () => (await client.request("sshKey.make", {}), key.refresh()))} className="self-start">
+            Make a key
+          </Button>
+        </>
+      ) : (
+        <>
+          <p className="text-sm text-quiet">Copy this key and add it on GitHub’s page, then check that it works.</p>
+          <code className="block max-h-24 overflow-auto rounded bg-raised p-2 font-mono text-xs [overflow-wrap:anywhere]">{publicKey}</code>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => void navigator.clipboard.writeText(publicKey)}>Copy</Button>
+            <a href="https://github.com/settings/ssh/new" target="_blank" rel="noreferrer" className="inline-flex min-h-8 items-center rounded-md px-2 text-sm text-accent hover:underline">
+              Add it on GitHub
+            </a>
+            <Button disabled={check.busy} onClick={test}>
+              {check.busy ? "Checking…" : "Check it works"}
+            </Button>
+          </div>
+          {check.said && <p role="status" className={`text-sm ${check.ok ? "text-good" : "text-ask"}`}>{check.said}</p>}
+        </>
+      )}
+    </div>
   );
 }
 

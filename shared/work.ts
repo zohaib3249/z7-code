@@ -822,6 +822,14 @@ export interface WorkMethods {
   /** Sign in with GitHub in the browser; a second call while one is open shows the same code. */
   "signIn.start": { params: { host: string }; result: SignInState };
   "signIn.cancel": { params: Record<string, never>; result: SignInState };
+  /** How GitHub's program is installed on this computer. `shown` null = by hand, from `page`. */
+  "signIn.ghHow": { params: Record<string, never>; result: { missing: boolean; shown: string | null; page: string } };
+  /** Installs it, then starts the sign-in. */
+  "signIn.ghInstall": { params: Record<string, never>; result: Record<string, never> };
+  /** The SSH key git uses; `publicKey` null = none yet. */
+  "sshKey.get": { params: Record<string, never>; result: { publicKey: string | null; path: string } };
+  "sshKey.make": { params: Record<string, never>; result: { publicKey: string | null; path: string } };
+  "sshKey.check": { params: Record<string, never>; result: { login: string | null; message: string } };
   /** A folder, or "owner/name" on GitHub, which is cloned if it is not here yet. Null or "" = none. Answers when it is in use. */
   "setup.rulesRepo": { params: { repo: string | null }; result: Record<string, never> };
   /** What a folder holds, as a skills repo. Null = the one in use. The answer is null when none is set. */

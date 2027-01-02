@@ -1,3 +1,4 @@
+import { checkSshKey, findGh, GH_PAGE, ghInstall, installGh, makeSshKey, sshKey } from "../github/setupTools.ts";
 import { registerApiModelMethods } from "../providers/api/methods.ts";
 import { Outside } from "./outside.ts";
 import { isProvider } from "../providers/install.ts";
@@ -103,6 +104,26 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
     return work.github.signIn.start(host);
   });
   registry.register("signIn.cancel", () => work.github.signIn.cancel());
+  registry.register("signIn.ghHow", () => ({ missing: findGh() === null, shown: ghInstall()?.shown ?? null, page: GH_PAGE }));
+  // Installed, then the sign-in starts by itself: GitHub's page opens with the code.
+  registry.register("signIn.ghInstall", async () => {
+    const plan = ghInstall();
+    if (!plan) throw new AppError("conflict", `Install GitHub's program from ${GH_PAGE}, then press Check again.`);
+    const problem = await installGh(plan);
+    if (problem) throw new AppError("conflict", problem);
+    await work.github.refresh();
+    if (findGh() !== null) await work.github.signIn.start("github.com");
+    return {};
+  }, { pageOnly: true });
+  registry.register("sshKey.get", () => sshKey());
+  registry.register("sshKey.make", async () => {
+    try {
+      return await makeSshKey();
+    } catch (err) {
+      throw new AppError("conflict", err instanceof Error ? err.message : "The key could not be made. Try again.");
+    }
+  }, { pageOnly: true });
+  registry.register("sshKey.check", () => checkSshKey());
   registry.register("setup.rulesRepo", async (params) => {
     const { repo } = fields(params);
     await work.setup.useRules(repo === null || repo === "" ? null : text(repo));

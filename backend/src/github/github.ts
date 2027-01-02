@@ -1,3 +1,4 @@
+import { findGh } from "./setupTools.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { GitHubAccount, GitHubRepo } from "../../../shared/work.ts";
 import type { Changes } from "../lib/changes.ts";
@@ -211,7 +212,9 @@ export class GitHub {
     const env: NodeJS.ProcessEnv = { ...(this.deps.env ?? process.env) };
     // A token in the environment would hide the accounts the user signed in with.
     for (const name of ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_DEBUG"]) delete env[name];
-    return exec(this.deps.command, args, { env: { ...env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1", ...extra }, timeoutMs: 120_000, ...more, signal: more.signal ? AbortSignal.any([more.signal, this.closing.signal]) : this.closing.signal });
+    // One installed while the app runs is found where its installer put it.
+    const program = this.deps.command === "gh" ? (findGh() ?? "gh") : this.deps.command;
+    return exec(program, args, { env: { ...env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1", ...extra }, timeoutMs: 120_000, ...more, signal: more.signal ? AbortSignal.any([more.signal, this.closing.signal]) : this.closing.signal });
   }
 
   private setState(a: Account): void {

@@ -17,7 +17,9 @@ const HOW = `Runs the workflows of this repo on this computer, in a copy of this
 - \`result\`: the number of a run: how it stands now; waits when it is not over. With \`job\` more of what that job wrote.
 - \`stop\`: the number of a run.
 A database and the like that a job wants beside it (\`services:\`) comes from Docker, new and empty for each run. Is Docker off, ask the user to start it.
-"not here" = it can't run on this computer, and says why: no fault of the code.`;
+"not here" = it can't run on this computer, and says why: no fault of the code.
+A job that passes the workflow's timeout-minutes is ended, as on GitHub: raise it in the workflow when the work needs longer.
+To show results to the user in the app (a test report, coverage, a table), add no new syntax: have a step write a folder with an index.html (its CSS, JS and pictures beside it, the data inside the page, as it can't load more at runtime), or JSON, Markdown, text, CSV or pictures, and keep it with the usual step \`uses: actions/upload-artifact@v4\` with \`name:\` and \`path:\` (use \`if: always()\` so a failed run keeps it too). The user opens it in the run under "Files it kept", and the same workflow works on GitHub as it is.`;
 
 export function workflowsTool(flows: Workflows, { projectId, branch }: { projectId: string; branch(): Promise<string | null> }): OwnTool {
   const byNumber = (n: number): FlowRunRow => {
@@ -34,7 +36,7 @@ export function workflowsTool(flows: Workflows, { projectId, branch }: { project
       const left = j.steps.filter((s) => s.state === "not_here").map((s) => s.name);
       return `- ${j.name}: ${flowWords(j.state)}${j.note ? `. ${j.note}` : ""}${bad >= 0 ? `. Step “${j.steps[bad]!.name}”: ${j.steps[bad]!.note ?? "failed"}` : ""}${left.length > 0 ? `. Left out here: ${left.join(", ")}` : ""}${lines.length > 0 ? `\n\`\`\`\n${lines.join("\n")}\n\`\`\`` : ""}`;
     });
-    return `${line(r)}\n${jobs.join("\n")}${r.files.length > 0 ? `\nKept files: ${r.files.map((f) => f.name).join(", ")} in ${r.folder}` : ""}`;
+    return `${line(r)}\n${jobs.join("\n")}${r.files.length > 0 ? `\nKept files: ${r.files.map((f) => (f.shows.length > 0 ? `${f.name} (the user can open ${f.shows[0]} in the run)` : f.name)).join(", ")} in ${r.folder}` : ""}`;
   };
   return {
     name: "workflows",

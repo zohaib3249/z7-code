@@ -27,6 +27,7 @@ import type { Laters } from "./later/laters.ts";
 import type { Running } from "./later/running.ts";
 import { registerLaterMethods } from "./later/methods.ts";
 import { registerLimitMethods } from "./limits/methods.ts";
+import type { LimitSwitch } from "./limits/switch.ts";
 import type { OtherLimits } from "./limits/others.ts";
 import type { Stops } from "./limits/stops.ts";
 import { registerRunMethods } from "./runs/methods.ts";
@@ -84,6 +85,7 @@ export interface ServerDeps {
   stops?: Stops;
   contexts?: ChatContexts;
   otherLimits?: OtherLimits;
+  limitSwitch?: LimitSwitch;
   computer?: Computer;
   use?: Use;
   /** Left out = not a Mac. */
@@ -168,7 +170,7 @@ export function startServer(deps: ServerDeps, opts: ServerOptions): Promise<Runn
   registerThreadHas(methods, { store: deps.store, plans: deps.work.plans, agreed: deps.work.agreed, memory: deps.team.memory, artifacts: deps.team.artifacts, tickets: deps.team.tickets, checklist: deps.checklist });
   if (deps.helpers) registerHelperMethods(methods, deps.helpers);
   if (deps.laters && deps.running) registerLaterMethods(methods, deps.laters, deps.running, deps.work);
-  if (deps.stops) registerLimitMethods(methods, { db: deps.db, limits: deps.team.guard.limits, stops: deps.stops, runs: deps.runs, accounts: deps.work.accounts, others: deps.otherLimits });
+  if (deps.stops) registerLimitMethods(methods, { db: deps.db, limits: deps.team.guard.limits, stops: deps.stops, runs: deps.runs, accounts: deps.work.accounts, others: deps.otherLimits, switcher: deps.limitSwitch });
   if (deps.computer) registerComputerMethods(methods, deps.computer, deps.programs, deps.use);
   if (deps.databases) registerDatabaseMethods(methods, deps.databases);
   if (deps.devices) registerDeviceMethods(methods, deps.devices);

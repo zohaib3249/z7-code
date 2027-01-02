@@ -240,3 +240,22 @@ test("a folder is had alone: not while a chat works in it, and chats wait until 
   (await provider.answering("two")).complete("2", "m2");
   await ended(b!.runId);
 });
+
+test("the usage limit: set to go on with another program, the chat switches and goes on at once", async (t) => {
+  const { provider, newManager, send, runs, ended, store, threadId } = setup(t);
+  const m = newManager({
+    atLimit: async (id) => {
+      store.setModel(id, "codex:gpt-5.5", null);
+      return "Codex GPT-5.5";
+    },
+  });
+  const a = await send(m, "one");
+  (await provider.answering("one")).end({ status: "failed", failure: { kind: "usage_limit", message: "limit", resetAt: new Date(Date.now() + 60_000).toISOString() } });
+  await ended(a.runId);
+  const again = await answering(provider, /now goes on with Codex GPT-5\.5/);
+  assert.equal(again.opts.model.model, "codex:gpt-5.5");
+  again.complete("on", "m2");
+  await until(() => runs().length === 2 && runs()[1]!.completedAt !== null, "the switched answer to end", 2000);
+  assert.deepEqual(runs().map((r) => r.source), ["user", "limit_resume"]);
+  assert.equal(store.getThread(threadId)!.runState, "finished");
+});

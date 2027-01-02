@@ -17,6 +17,7 @@ import { titleFrom } from "../chats/title.ts";
 import { hasMessageBefore } from "../chats/flagged.ts";
 import { executeRun, RunHandle, type ExecutorDeps } from "./runExecutor.ts";
 import { RunStore } from "./runStore.ts";
+import { switchedPrompt } from "../limits/switch.ts";
 import { SessionPool } from "./sessionPool.ts";
 import type { DispatchInput, DispatchResult } from "./types.ts";
 
@@ -90,6 +91,8 @@ export interface RunManagerDeps {
   unreachable?: () => Promise<boolean>;
   /** How long a step may still go on then. */
   stepMs?: number;
+  /** Claude's own limit stopped this chat. Resolves to who it goes on with now, the chat switched already; null = it waits. */
+  atLimit?: (threadId: string) => Promise<string | null>;
 }
 
 /** Decides who may not go on; `Stops` in `limits/stops.ts`. */
@@ -659,6 +662,7 @@ export class RunManager {
       if (!this.stopping.signal.aborted) this.closeWhenIdle(threadId);
       if (!this.stopping.signal.aborted && this.sessions.has(threadId)) this.deps.answered?.(threadId);
     });
+    if (!this.stopping.signal.aborted && (await this.switchedAtLimit(threadId))) return this.startWaiting();
     if (handle.ended && !this.stopping.signal.aborted) {
       const hold = this.deps.limits?.hold(threadId);
       // Lifted, or for another time, while Claude was just stopping.
@@ -666,6 +670,25 @@ export class RunManager {
       else await this.goOnInOrder([threadId]);
     }
     this.startWaiting();
+  }
+
+  /** Claude's limit stopped it, and the user wants it to go on with another program at once. True = it does. */
+  private async switchedAtLimit(threadId: string): Promise<boolean> {
+    const last = this.runs.latest(threadId);
+    const model = this.deps.store.getThread(threadId)?.model;
+    if (!this.deps.atLimit || last?.errorClass !== "usage_limit" || last.stopped || model === undefined || providerOf(model) !== "claude") return false;
+    const who = await this.deps.atLimit(threadId);
+    if (who === null) return false;
+    await this.goOn(this.deps.store.getRun(last.id)!, "limit_resume", switchedPrompt(who)).catch((err: unknown) => console.error(`chat ${threadId} could not go on with ${who}`, err));
+    return true;
+  }
+
+  /** The user switched a chat that a limit stopped to another program: it goes on there now. */
+  async goOnSwitched(threadId: string, who: string): Promise<void> {
+    await this.putAway();
+    const last = this.runs.latest(threadId);
+    if (!last || last.errorClass !== "usage_limit" || last.stopped || this.active.has(threadId)) return;
+    await this.goOn(this.deps.store.getRun(last.id)!, "limit_resume", switchedPrompt(who));
   }
 
   /** Under the lock. Start the oldest waiting message, if the chat is free. `asked` = the user wants it now, usage limit or not. */

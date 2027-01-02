@@ -5,6 +5,7 @@ import type { Accounts } from "../accounts/accounts.ts";
 import type { Limits } from "../guardrails/limits.ts";
 import type { RunManager } from "../runs/RunManager.ts";
 import type { OtherLimits } from "./others.ts";
+import type { LimitSwitch } from "./switch.ts";
 import type { Stops } from "./stops.ts";
 
 const MOST = 8;
@@ -13,9 +14,11 @@ export interface LimitsDeps {
   db: DatabaseSync;
   limits: Limits;
   stops: Stops;
-  runs: Pick<RunManager, "isStopping" | "working">;
+  runs: Pick<RunManager, "isStopping" | "working" | "goOnSwitched">;
   accounts?: Pick<Accounts, "has" | "titleOf" | "of"> | null;
   others?: OtherLimits | undefined;
+  /** Going on with another program when Claude's limit is reached. */
+  switcher?: LimitSwitch | undefined;
 }
 
 /** Everything the page Limits shows. */

@@ -165,6 +165,8 @@ const CHECKS: { [K in Key]: Check<Settings[K]> } = {
     return value as number | null;
   },
   goOnAfterReset: yesNo,
+  atClaudeLimit: oneOf("wait", "ask", "switch"),
+  limitModel: orOff(model),
   stayAwake: oneOf("work", "always", "never"),
   displayToo: yesNo,
   lidToo: yesNo,
@@ -214,6 +216,8 @@ export class SettingsStore {
       stopAtWeek: null,
       shortenAt: null,
       goOnAfterReset: true,
+      atClaudeLimit: "ask",
+      limitModel: null,
       stayAwake: "work",
       displayToo: false,
       lidToo: false,

@@ -35,6 +35,7 @@ export const SETTINGS: Record<string, One> = {
   stop_at_five_hours: { key: "stopAtFiveHours", title: "5-hour limit: stop all agents at", page: "/limits", range: [1, 100], stricter: less, unit: "%" },
   stop_at_week: { key: "stopAtWeek", title: "Weekly limit: stop all agents at", page: "/limits", range: [1, 100], stricter: less, unit: "%" },
   stop_at_battery: { key: "stopAtBattery", title: "On battery, stop agents below", page: "/settings", range: [5, 80], stricter: more, unit: "%" },
+  at_claude_limit: { key: "atClaudeLimit", title: "When Claude's limit is reached", page: "/limits", picks: [["wait", "Wait for the reset"], ["ask", "Ask me in the chat"], ["switch", "Go on with another program"]] },
   go_on_after_reset: { key: "goOnAfterReset", title: "Go on by itself after the reset", page: "/limits", picks: YES_NO, stricter: (now, to) => now === true && to === false },
 };
 
@@ -46,6 +47,7 @@ export const BY_HAND_ONLY = {
   hiddenModels: "accounts",
   ownModels: "accounts",
   helpersModel: "accounts",
+  limitModel: "accounts",
   ownClaudeSettings: "gives agents more",
   teamRepo: "gives agents more",
   seeSecrets: "gives agents more",

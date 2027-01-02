@@ -242,10 +242,26 @@ function Limited({ client, run, who, connected }: { client: WsClient; run: Run; 
         <span className="text-quiet">{goes ? "This chat then resumes by itself." : "This chat stays stopped until you say so."}</span>
       </p>
       <ErrorText>{action.error}</ErrorText>
+      <GoOnElsewhere client={client} threadId={threadId} connected={connected} />
       <Button disabled={action.phase !== "ready" || !connected} onClick={() => void action.run(() => (goes ? client.request("thread.stop", { threadId }) : client.request("limits.resume", { threadId })))}>
         {goes ? "Don’t resume by itself" : "Resume when the limit resets"}
       </Button>
     </section>
+  );
+}
+
+/** Claude's plan is used up: the chat can go on with another program that has room, with all it knows. */
+function GoOnElsewhere({ client, threadId, connected }: { client: WsClient; threadId: string; connected: boolean }) {
+  const action = useAction({ again: true });
+  const offer = useAnswer(client, "limits.offer", { threadId }, ["limits", "settings", "providers"]).data?.offer ?? null;
+  if (offer === null) return null;
+  return (
+    <>
+      <ErrorText>{action.error}</ErrorText>
+      <Button title="The chat keeps all it knows and goes on where it stopped" disabled={action.phase !== "ready" || !connected} onClick={() => void action.run(() => client.request("limits.switch", { threadId }))}>
+        {`Go on with ${offer.label}`}
+      </Button>
+    </>
   );
 }
 
@@ -262,6 +278,7 @@ function Held({ client, threadId, hold, doing, told, connected }: { client: WsCl
         </Link>
       </p>
       <ErrorText>{go.error}</ErrorText>
+      {(hold.why === "five_hour" || hold.why === "seven_day") && <GoOnElsewhere client={client} threadId={threadId} connected={connected} />}
       <Button disabled={go.phase !== "ready" || !connected} onClick={() => void go.run(() => client.request("limits.goOn", { threadId }))}>
         Go on anyway
       </Button>

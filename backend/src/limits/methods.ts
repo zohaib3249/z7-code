@@ -26,6 +26,14 @@ export function registerLimitMethods(registry: MethodRegistry, deps: LimitsDeps)
     const { threadId } = fields(p);
     return { hold: stops.hold(threadId === null ? null : textOf(threadId, 200)) };
   });
+  registry.register("limits.offer", (p) => ({ offer: deps.switcher?.offered(textOf(fields(p).threadId, 200)) ?? null }));
+  registry.register("limits.switch", async (p) => {
+    const threadId = textOf(fields(p).threadId, 200);
+    const who = await deps.switcher?.to(threadId);
+    if (!who) throw new AppError("conflict", "No other program has room right now, so this chat still waits for Claude. Turn on another program in Settings, or wait for the reset.");
+    await deps.runs.goOnSwitched(threadId, who);
+    return { who };
+  }, { pageOnly: true });
   registry.register("limits.stopAll", () => {
     stops.stopAll();
     return {};

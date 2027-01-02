@@ -52,6 +52,8 @@ import { Version, versionHere } from "./version/version.ts";
 import { askClaude } from "./providers/claude/ask.ts";
 import { ChatNames } from "./chats/nameChat.ts";
 import { askUsage } from "./limits/ask.ts";
+import { roomOf, type Rooms } from "./limits/room.ts";
+import { LimitSwitch } from "./limits/switch.ts";
 import { OtherLimits } from "./limits/others.ts";
 import { Stops } from "./limits/stops.ts";
 import { ApiConnections } from "./providers/api/connections.ts";
@@ -287,7 +289,21 @@ try {
   const prompts = new SentPrompts(db);
   let agents: WithAgents;
   const names = new ChatNames(store, (question) => askClaude({ ...question, env: usual(), usage: (info) => stops.heard(info), reached, spent: (dollars) => team.guard.limits.spent("chat title", dollars), ...(config.claudePath === undefined ? {} : { executable: config.claudePath }) }));
-  const runs: RunManager = new RunManager({ wrote: (threadId) => void names.look(threadId), answered: (threadId) => void contexts.keep(threadId).catch((err: unknown) => console.error(`could not keep how much of chat ${threadId} is in view`, err)), tooLong: (threadId) => contexts.isTooLong(threadId), limits: stops, db, store, stream, atOnce: () => computer.atOnce(team.settings.get().agentsAtOnce), unreachable: () => computer.network.lost(), skillsFor: (thread) => team.skillsFor(thread), pageOf: (thread, path) => team.pageTitle(thread.projectId, path), decided: (threadId, text) => work.agreed.note(threadId, text), remembered: (threadId, text) => team.memory.note(threadId, text), skillsNamed: (threadId, text, open) => team.skillsNamed(threadId, text, open), rulesGiven: (callId) => team.rulesGiven(callId), folderFor: async (thread, text, signal) => {
+  const otherLimits = new OtherLimits((id, account) => others.usage(id, account), team.changes);
+  /** How much of each program's plan is used, as far as it is known; asked for beside when it is old. */
+  const rooms = (): Rooms => {
+    const all: Rooms = {};
+    const claude = roomOf(stops.windows(accounts.of(null)).windows);
+    if (claude) all.claude = claude;
+    for (const id of team.settings.get().otherPrograms) {
+      if (id === "claude") continue;
+      const room = roomOf(otherLimits.of(id, accounts.of(null, id)).windows);
+      if (room) all[id] = room;
+    }
+    return all;
+  };
+  const limitSwitch = new LimitSwitch({ settings: team.settings, model: (threadId) => store.getThread(threadId)?.model ?? null, models: work.agentPrograms, rooms, setModel: (threadId, model) => work.chats.setModel(threadId, model, null) });
+  const runs: RunManager = new RunManager({ atLimit: (threadId) => limitSwitch.atLimit(threadId), wrote: (threadId) => void names.look(threadId), answered: (threadId) => void contexts.keep(threadId).catch((err: unknown) => console.error(`could not keep how much of chat ${threadId} is in view`, err)), tooLong: (threadId) => contexts.isTooLong(threadId), limits: stops, db, store, stream, atOnce: () => computer.atOnce(team.settings.get().agentsAtOnce), unreachable: () => computer.network.lost(), skillsFor: (thread) => team.skillsFor(thread), pageOf: (thread, path) => team.pageTitle(thread.projectId, path), decided: (threadId, text) => work.agreed.note(threadId, text), remembered: (threadId, text) => team.memory.note(threadId, text), skillsNamed: (threadId, text, open) => team.skillsNamed(threadId, text, open), rulesGiven: (callId) => team.rulesGiven(callId), folderFor: async (thread, text, signal) => {
     await noNewCopy(thread, computer);
     const where = await work.chats.folderFor(thread, text, signal);
     for (const t of [store.getThread(thread.id), ...store.partsOf(thread.id).map((id) => store.getThread(id))]) if (t && t.projectId !== WITHOUT_REPO) team.codeMap.soon(t.worktreePath ?? store.getProject(t.projectId)?.rootPath ?? "");
@@ -295,7 +311,7 @@ try {
   }, filesFor: (files) => work.attachments.forClaude(files), keepPicture: (threadId, name, bytes) => work.attachments.addSeen(name, bytes, threadId), asks: work.asks, snapshots: work.snapshots, plans: work.plans, checklist, autoNote: (run, plan) => [auto.note(run, plan), laters.note(run), doing.note(run), helpers.earlier(run.threadId, providerOf(run.model) === "claude")].filter(Boolean).join("\n\n") || null, catchUp: (threadId) => work.sessions.beforeMessage(threadId), flagged: { drops: () => team.settings.get().dropFlagged, cut: (sessionId, turnIds) => cutBefore(sessionId, turnIds), dropFiles: (ids, threadId) => work.attachments.drop(ids, threadId) }, isOpenElsewhere: async (threadId) => (await work.sessions.openIn(threadId)) !== null, provider: agents = new WithAgents(new ProviderRouter(new ClaudeProvider({ sent: (opts, prompt) => prompts.sent(opts, prompt), dataDir: config.dataDir, foldersOf: (threadId) => store.allFoldersOf(threadId), usage: (info, account) => (accounts.keepSoon("claude", account), stops.heard(info, account)), accounts: { of: (threadId) => accounts.of(threadId), vars: (id) => accounts.vars("claude", id), ready: (id) => accounts.ready("claude", id), began: (threadId, id) => accounts.began(threadId, "claude", id) }, reached, env: { ...process.env, CLAUDE_ENV_FILE: work.pythons.envFile() }, ...(config.claudePath === undefined ? {} : { executable: config.claudePath }), check, open: () => [team.settings.get().copiesFolder], helpersAtOnce: () => team.settings.get().helpersAtOnce, helperBack: (threadId, callId) => helpers.back(threadId, callId), helperOf: (threadId, agentId) => helpers.of(threadId, agentId), pluginHook: (opts, plugin, at, event) => team.plugins.hook(plugin, at, event, { folder: opts.cwd, closed: opts.skills?.closed }, opts.threadId), ending: (threadId, text, working) => (working ? helpers.ending(threadId, true) : [otherCode.ending(threadId, text) ?? helpers.ending(threadId) ?? checklist.ending(threadId), team.settings.get().noQuestions ? asksAtEnd(text, store.getThread(threadId)?.mode ?? null) : null, team.skillsUnread(threadId)].filter(Boolean).join("\n\n") || null), reminder: (threadId, why, helper) => {
     if (why === "shortened") team.shortened(threadId);
     return [why === "helper" ? otherCode.told(threadId, helper) : null, work.chatNotes.reminder(threadId, why), why === "helper" ? team.memory.forHelper(threadId) : [team.memory.shortened(threadId), REVISIT].filter(Boolean).join("\n\n"), why === "shortened" ? checklist.shortened(threadId) : null, why === "shortened" ? helpers.shortened(threadId) : null].filter(Boolean).join("\n\n") || null;
-  }, tools: createToolbox(team.tools, team, team, { artifacts: team.artifacts, readFile: (threadId, path) => repoFile(work.files, threadId, path) }, (threadId, skills) => ownToolsOf(threadId, skills, true), (threadId, way, send) => auto.took(threadId, way, send), (threadId) => (callId, question, waits) => helpers.ask(threadId, callId, question, waits), { of: (opts, plugin) => scriptServer(team.plugins, plugin, { folder: opts.cwd, closed: opts.skills?.closed }, opts.threadId), stop: (threadId) => team.plugins.stop(threadId) }) }), others), { check, skillsOf: (threadId, name, model) => team.skillsOfHelper(store.getThread(threadId)!, name, model), models: work.agentPrograms, earlier: (threadId, agentId) => helpers.conversation(threadId, agentId), back: (threadId, callId) => helpers.back(threadId, callId) }) });
+  }, tools: createToolbox(team.tools, team, team, { artifacts: team.artifacts, readFile: (threadId, path) => repoFile(work.files, threadId, path) }, (threadId, skills) => ownToolsOf(threadId, skills, true), (threadId, way, send) => auto.took(threadId, way, send), (threadId) => (callId, question, waits) => helpers.ask(threadId, callId, question, waits), { of: (opts, plugin) => scriptServer(team.plugins, plugin, { folder: opts.cwd, closed: opts.skills?.closed }, opts.threadId), stop: (threadId) => team.plugins.stop(threadId) }) }), others), { check, skillsOf: (threadId, name, model) => team.skillsOfHelper(store.getThread(threadId)!, name, model), models: work.agentPrograms, rooms, earlier: (threadId, agentId) => helpers.conversation(threadId, agentId), back: (threadId, callId) => helpers.back(threadId, callId) }) });
   work.connect(runs);
   bus.on("event", (e) => {
     if (e.type !== "item.upserted" || (e.payload.status !== "completed" && e.payload.status !== "failed")) return;
@@ -330,7 +346,7 @@ try {
     titleOf: (threadId) => store.getThread(threadId)?.title ?? null,
     ours: () => ({ agents: agentsNow(), programs: programsNow(), terminals: work.terminals.pids() }),
   });
-  const server = await startServer({ db, backups, version, extensions, workflows, servers, bus, store, stream, runs, contexts, otherLimits: new OtherLimits((id, account) => others.usage(id, account), team.changes), team, work, automations, auto, switches, checklist, helpers, stops, computer, use, ...(process.platform === "darwin" ? { programs: new Programs(config.computerFile === undefined ? realMac : onlyLooks) } : process.platform === "win32" && config.computerFile === undefined ? { programs: new WindowsPrograms(realWindows()) } : {}), laters, running, databases, devices, doing, frame }, { port: config.port, dataDir: config.dataDir, pageDir: config.pageDir });
+  const server = await startServer({ db, backups, version, extensions, workflows, servers, bus, store, stream, runs, contexts, otherLimits, limitSwitch, team, work, automations, auto, switches, checklist, helpers, stops, computer, use, ...(process.platform === "darwin" ? { programs: new Programs(config.computerFile === undefined ? realMac : onlyLooks) } : process.platform === "win32" && config.computerFile === undefined ? { programs: new WindowsPrograms(realWindows()) } : {}), laters, running, databases, devices, doing, frame }, { port: config.port, dataDir: config.dataDir, pageDir: config.pageDir });
   // Only now: when the port was free, no other Z7 Code is working on these chats.
   team.recover();
   work.snapshots.sweep();

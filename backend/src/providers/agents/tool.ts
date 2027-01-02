@@ -1,4 +1,5 @@
 import { bareModel, type ModelOption, providerOf, PROVIDER_IDS, PROVIDERS, whoAnswers } from "../../../../shared/providers.ts";
+import { fitOf } from "../../limits/room.ts";
 import { USER_SERVER } from "../../tools/askUser.ts";
 import { type OwnTool, OwnToolError } from "../../tools/ownServer.ts";
 import type { SessionHelper, SessionSkills } from "../types.ts";
@@ -62,13 +63,14 @@ export function modelMeant(given: string, models: readonly ModelOption[]): strin
 
 export function modelsText(models: readonly ModelOption[]): string {
   const shown = models.filter((m) => !m.hidden);
-  return PROVIDER_IDS.map((id) => [id, shown.filter((m) => m.provider === id)] as const).flatMap(([provider, all]) => [...all.slice(0, MOST_NAMED).map((m) => `- ${m.id}: ${provider === "api" ? whoAnswers(m.id) : `${PROVIDERS[provider]}, ${m.label}`}`), ...(all.length > MOST_NAMED ? [`- and ${all.length - MOST_NAMED} more of ${PROVIDERS[provider]}, by the name the user says`] : [])]).join("\n");
+  const fit = (m: ModelOption) => (fitOf(m) === "" ? "" : ` — good for ${fitOf(m)}`);
+  return PROVIDER_IDS.map((id) => [id, shown.filter((m) => m.provider === id)] as const).flatMap(([provider, all]) => [...all.slice(0, MOST_NAMED).map((m) => `- ${m.id}: ${provider === "api" ? whoAnswers(m.id) : `${PROVIDERS[provider]}, ${m.label}`}${fit(m)}`), ...(all.length > MOST_NAMED ? [`- and ${all.length - MOST_NAMED} more of ${PROVIDERS[provider]}, by the name the user says`] : [])]).join("\n");
 }
 
 const field = (description: string) => ({ type: "string", description });
 
 /** `claude` = Claude runs the chat, and has the Agent tool for its own models. */
-export function startAgentsTool({ claude, helpers, models, start }: { claude: boolean; helpers: readonly Pick<SessionHelper, "name" | "description" | "model">[]; models: readonly ModelOption[]; start(callId: string | undefined, asked: Asked[], signal: AbortSignal | undefined): Promise<string> }): OwnTool {
+export function startAgentsTool({ claude, helpers, models, rooms = "", start }: { claude: boolean; helpers: readonly Pick<SessionHelper, "name" | "description" | "model">[]; models: readonly ModelOption[]; /** How much of each plan is used, for the agent. */ rooms?: string; start(callId: string | undefined, asked: Asked[], signal: AbortSignal | undefined): Promise<string> }): OwnTool {
   const shown = claude ? models.filter((m) => m.provider !== "claude") : models;
   const own = (h: Pick<SessionHelper, "model">) => (h.model === null || (claude && providerOf(h.model) === "claude") ? "" : ` (works with ${h.model})`);
   return {
@@ -80,6 +82,7 @@ export function startAgentsTool({ claude, helpers, models, start }: { claude: bo
       "They know only what you write: the goal, what was found, what the user decided, what must stay as it is, and what you want back. Give each its own part and its own files. One that changes files and one that tests or reviews them don't go into the same call.",
       `Agents:\n${helpers.map((h) => `- ${h.name}${own(h)}: ${h.description}`).join("\n")}`,
       shown.length === 0 ? "" : `Models:\n${modelsText(shown)}`,
+      rooms,
     ].filter(Boolean).join("\n\n"),
     takes: {},
     shape: {

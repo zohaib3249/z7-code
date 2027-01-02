@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { ContextSaid } from "../../../../shared/context.ts";
-import { type ModelOption, providerOf, whoAnswers } from "../../../../shared/providers.ts";
+import { type ModelOption, providerOf, PROVIDERS, whoAnswers } from "../../../../shared/providers.ts";
+import { isFull, roomsText, roomText, type Rooms } from "../../limits/room.ts";
 import { AppError } from "../../lib/errors.ts";
 import { type OwnTool, OwnToolError } from "../../tools/ownServer.ts";
 import { ProviderStartError } from "../errors.ts";
@@ -38,6 +39,8 @@ export interface AgentsDeps {
   };
   earlier(threadId: string, agentId: string): Earlier | null;
   back?: HelperBack;
+  /** How much of each program's plan is used, as far as it is known now. */
+  rooms?: () => Rooms;
 }
 
 /** The id a call of a started agent has in the chat. Claude's are its own everywhere, those of others count from one. */
@@ -91,6 +94,7 @@ export class WithAgents implements Provider {
       claude,
       helpers,
       models: this.deps.models.usable(),
+      rooms: roomsText(this.deps.rooms?.() ?? {}, this.deps.models.usable()),
       start: async (callId, asked, signal) => {
         const chat = this.chats.get(threadId);
         if (!chat) throw new OwnToolError("This chat is not open any more, so nobody was started.");
@@ -342,6 +346,11 @@ class MainSession extends EventEmitter<{ event: [ProviderEvent]; exit: [] }> imp
     // It can't take its conversation into another program.
     const model = earlier?.model ?? (asked.model === null ? (helper.model ?? this.opts.model.model) : (modelMeant(asked.model, usable) ?? asked.model));
     const effort = model === this.opts.model.model ? this.opts.model.effort : null;
+    const rooms = this.deps.rooms?.() ?? {};
+    if (isFull(rooms, model)) {
+      const room = usable.filter((m) => !isFull(rooms, m.id) && !(providerOf(this.opts.model.model) === "claude" && m.provider === "claude"));
+      throw new OwnToolError(`Nobody was started: ${roomText(providerOf(model), rooms[providerOf(model)])}. ${earlier === null ? "Pick a model of a program that has room" : `It can only go on with ${PROVIDERS[providerOf(model)]}: start a new one with another model, and give it all it needs to know`}.\n${roomsText(rooms, usable)}${room.length === 0 ? "" : `\nModels that have room:\n${modelsText(room)}`}`);
+    }
     try {
       await models.check(model, effort);
       return { asked, earlier, model, effort, ...skillsOf(this.threadId, helper.name, model) };

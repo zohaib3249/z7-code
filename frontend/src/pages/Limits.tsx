@@ -7,6 +7,8 @@ import { chatHref } from "../logic/route.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { Blank, Button, ErrorText, Link, TextField } from "../ui/bits.tsx";
 import { Confirm } from "../ui/Confirm.tsx";
+import { Select } from "../ui/Select.tsx";
+import { choices } from "../logic/pick.ts";
 import { More } from "../ui/chat/LimitLine.tsx";
 import { ModelPicker, useProviders } from "../ui/ModelPicker.tsx";
 import { modelWords } from "../logic/models.ts";
@@ -103,6 +105,7 @@ export function Limits({ client }: { client: WsClient }) {
       <Section title="Claude’s own limits" about="Set a percent to stop all agents there. It counts once, then it is empty again.">
         <Windows client={client} view={v} settings={settings} now={now} />
         <Itself client={client} settings={settings} />
+        <AtLimit client={client} settings={settings} />
       </Section>
 
       {others.map((p) => (
@@ -260,6 +263,35 @@ function Held({ client, chat: c, now }: { client: WsClient; chat: HeldChat; now:
 function Itself({ client, settings }: { client: WsClient; settings: Settings }) {
   const saver = useSave(client);
   return <CheckRow title="Go on by itself after the reset" about={settings.goOnAfterReset ? "What a limit stopped goes on where it was, in the same order" : "What a limit stopped waits until you let it go on here"} on={settings.goOnAfterReset} saver={saver} onChange={(goOnAfterReset) => void saver.save({ goOnAfterReset })} />;
+}
+
+const AT_LIMIT = { wait: "Wait for the reset", ask: "Ask me in the chat", switch: "Go on with another program" } as const;
+
+/** What a chat does when Claude's own limit stops it: wait, offer another program, or go on with one at once. */
+function AtLimit({ client, settings }: { client: WsClient; settings: Settings }) {
+  const [how, which] = [useSave(client), useSave(client)];
+  const providers = useProviders(client);
+  const [choosing, setChoosing] = useState(false);
+  const own = settings.limitModel;
+  const first = providers.filter((p) => p.id !== "claude" && p.on && p.state === "ready").flatMap((p) => p.models)[0]?.id ?? "";
+  const about = { wait: "The chat stops until Claude’s limit resets", ask: "The chat offers a button to go on with another program", switch: "The chat goes on at once with another program, with all it knows" }[settings.atClaudeLimit];
+  return (
+    <>
+      <Row title="When Claude’s limit is reached" about={about} below={how.says}>
+        <Select aria-label="When Claude’s limit is reached" className="text-sm" value={settings.atClaudeLimit} disabled={how.busy} onPick={(atClaudeLimit) => void how.save({ atClaudeLimit })} options={choices(AT_LIMIT)} />
+      </Row>
+      {settings.atClaudeLimit !== "wait" && (
+        <>
+          <CheckRow title="Pick the program by itself" about={own === null ? "The strongest model of a program that still has room" : `Goes on with ${modelWords(providers, own)} while it has room`} on={own === null && !choosing} saver={which} onChange={(auto) => (auto ? (setChoosing(false), void which.save({ limitModel: null })) : setChoosing(true))} />
+          {(own !== null || choosing) && first !== "" && (
+            <Row title="Go on with" about="Used only while its own plan has room">
+              <ModelPicker client={client} account={null} providers={providers.filter((p) => p.id !== "claude")} model={own ?? first} effort={null} disabled={which.busy} onPick={(model) => (setChoosing(false), void which.save({ limitModel: model }))} />
+            </Row>
+          )}
+        </>
+      )}
+    </>
+  );
 }
 
 function Chats({ client, settings }: { client: WsClient; settings: Settings }) {

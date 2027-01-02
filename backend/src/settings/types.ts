@@ -70,6 +70,10 @@ export interface Settings {
   shortenAt: number | null;
   /** What a limit stopped goes on by itself when it is over. */
   goOnAfterReset: boolean;
+  /** When Claude's own limit stops a chat: it waits for the reset, the chat asks whether to go on with another program, or it goes on with one at once. */
+  atClaudeLimit: "wait" | "ask" | "switch";
+  /** What it goes on with then. Null = the strongest model of a program that has room. */
+  limitModel: string | null;
   /** When the Mac is kept from going to sleep, and whether its display is too. */
   stayAwake: StayAwake;
   displayToo: boolean;

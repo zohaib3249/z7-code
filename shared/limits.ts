@@ -85,6 +85,10 @@ export interface LimitMethods {
   /** One chat goes on by itself when Claude's limit is over. */
   "limits.resume": { params: { threadId: string }; result: Record<string, never> };
   "limits.goOn": { params: { threadId: string }; result: Record<string, never> };
+  /** What a chat that Claude's limit stopped can go on with now. Null = nothing else has room. */
+  "limits.offer": { params: { threadId: string }; result: { offer: { model: string; label: string } | null } };
+  /** It goes on with that at once. */
+  "limits.switch": { params: { threadId: string }; result: { who: string } };
 }
 
 /** "at 16:10", "tomorrow at 09:00", "on Friday 26 December at 21:00". */

@@ -7,6 +7,7 @@ What is new in each version of Z7 Code, the newest first.
 ### Better
 
 - **Agents know how much of each plan is left.** When the main agent starts helpers, it sees what percent of each program's plan is used and what each model is good at (hardest parts, everyday coding, quick simple parts). A program whose plan is used up is not started; the agent is told which ones have room.
+- **The Windows app starts again.** It said "A part of the app is missing" every time, however often it was installed: its backend was sealed inside the window's own archive, where its Node can't read it. It now stands beside the window, as on the Mac.
 - **Workflow reports show in the app.** What a workflow keeps with the usual upload-artifact step opens in the run: a folder with an index.html runs as a page in a sandbox of its own (it can't reach the app or the internet), and JSON, Markdown, text and pictures show as they are. Nothing new to write in the workflow.
 - **Workflows say why they failed.** A job that runs out of its time-out says so on the step it was at, and the steps after it say they never ran. A failed step adds the last error line it wrote. The first reason stands in red at the top of the run.
 - **The window no longer slides up with a blank strip** when a workflow run, a review or a pull request's changes open. Only the list it belongs to moves.

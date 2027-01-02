@@ -3,7 +3,7 @@
 // makensis wraps it into an installer; on Linux that is `apt install nsis`, on Windows it ships with the NSIS package.
 // GitHub does it, see README.md here.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, readdirSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { packager } from "@electron/packager";
 import { about, bundleMain, closeDoors, getNode, HERE, makeBackend, makePage, NAME, OUT, packing, ROOT, say, stop, type Target, workFolder } from "./parts.ts";
@@ -19,7 +19,8 @@ try {
   say("1/4  the backend and the page");
   const main = join(work, "main");
   await bundleMain(main);
-  const inside = join(main, "z7");
+  // Beside the window, not in it: packed into app.asar, the Node of the app could not read it, and the app would say a part of it is missing.
+  const inside = join(work, "z7");
   makePage(inside);
   const programs = PROGRAMS.filter((p) => existsSync(join(ROOT, p)));
   for (const p of PROGRAMS) if (!programs.includes(p)) say(`Without ${p}: it is not built yet.`);
@@ -43,8 +44,10 @@ try {
     icon: join(HERE, "icon.ico"),
     win32metadata: { CompanyName: NAME, FileDescription: NAME, ProductName: NAME },
   });
-  // The Windows Node beside it, at the same spot the Mac app keeps its own.
+  // The repo and the Windows Node beside it, at the same spots the Mac app keeps its own (desktop/src/backend.ts).
+  renameSync(inside, join(app!, "resources", "z7"));
   copyFileSync(await getNode("win-x64", work), join(app!, "resources", "node.exe"));
+  for (const part of ["node.exe", "z7/backend/src/index.ts", "z7/frontend/dist/index.html"]) if (!existsSync(join(app!, "resources", part))) stop(`The app would miss ${part}. Build it again.`);
   // The words of the browser in other languages. The app speaks English.
   for (const name of readdirSync(join(app!, "locales"))) if (name !== "en-US.pak") rmSync(join(app!, "locales", name));
 

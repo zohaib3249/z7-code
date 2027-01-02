@@ -1,7 +1,7 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cp } from "node:fs/promises";
-import { basename, dirname, join, resolve, sep } from "node:path";
-import type { FlowPlace } from "../../../shared/workflows.ts";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import type { FlowEnv, FlowPlace } from "../../../shared/workflows.ts";
 import { git } from "../git/git.ts";
 import { parseRemote } from "../git/remote.ts";
 import { exec } from "../lib/exec.ts";
@@ -24,10 +24,10 @@ export interface Code {
   title: string;
   author: string;
   unsaved: number;
-  /** Environments of the branch's folder it starts with, like ".venv" and "node_modules". */
-  envs: string[];
-  /** That folder. */
-  envsFrom: string;
+  /** Environments it starts with, where they are in the code ("ecom-be/.venv", "node_modules"), and the folder each is a copy of. */
+  envs: { name: string; from: string; kind: FlowEnv["kind"] }[];
+  /** Picked by the user: their programs come first on the path. */
+  picked: boolean;
   /** "owner/name", as GitHub calls it. */
   repo: string;
   main: string;
@@ -109,7 +109,7 @@ export async function headsOf(root: string): Promise<Map<string, { sha: string; 
 }
 
 /** A clone of its own to run in: nothing a workflow does reaches the user's folder. */
-export async function getCode(root: string, to: string, { branch, asCommitted, signal }: { branch: string; /** Without what is in no commit yet. */ asCommitted: boolean; signal: AbortSignal }): Promise<Code> {
+export async function getCode(root: string, to: string, { branch, asCommitted, signal, envs: chosen = null }: { branch: string; /** Without what is in no commit yet. */ asCommitted: boolean; signal: AbortSignal; /** Folders of environments the user picked; null = those of the branch's folder. */ envs?: readonly string[] | null }): Promise<Code> {
   const run = async (cwd: string, args: string[]) => {
     const r = await git(cwd, args, { timeoutMs: null, signal, env: QUIET });
     if (r.code !== 0 && !signal.aborted) {
@@ -148,8 +148,8 @@ export async function getCode(root: string, to: string, { branch, asCommitted, s
     unsaved += 1;
   }
   const envsFrom = folder ?? (await foldersOf(root, true)).get(branch) ?? root;
-  const envs = await withEnvs(envsFrom, to, signal);
-  return { folder: to, envs, envsFrom, branch, sha, before: about[0]?.split(" ")[0] || "0".repeat(sha.length), author: about[1] ?? "", title: about.slice(2).join(" "), unsaved, repo: name ? `${name.owner}/${name.name}` : `local/${basename(root)}`, main: main || "main" };
+  const envs = chosen === null ? await withEnvs(envsFrom, to, signal) : await withPicked(await folderList(root), chosen, to, signal);
+  return { folder: to, envs, picked: chosen !== null, branch, sha, before: about[0]?.split(" ")[0] || "0".repeat(sha.length), author: about[1] ?? "", title: about.slice(2).join(" "), unsaved, repo: name ? `${name.owner}/${name.name}` : `local/${basename(root)}`, main: main || "main" };
 }
 
 /** Folders a project installs its packages into; they are in no commit. */
@@ -158,14 +158,81 @@ const ENVS = [".venv", "venv", "node_modules"];
  * What is installed in the folder the branch is worked in, so the run starts with it: an install only adds what is
  * missing or different, and needs no internet for the rest. A clone of its own, so the user's stays as it is.
  */
-async function withEnvs(from: string, to: string, signal: AbortSignal): Promise<string[]> {
-  const found: string[] = [];
+async function withEnvs(from: string, to: string, signal: AbortSignal): Promise<Code["envs"]> {
+  const found: Code["envs"] = [];
   for (const name of ENVS) {
     if (signal.aborted) break;
     if (!lstatSync(join(from, name), { throwIfNoEntry: false })?.isDirectory() || lstatSync(join(to, name), { throwIfNoEntry: false })) continue;
-    if (await cloneFolder(join(from, name), join(to, name), signal)) found.push(name);
+    if (await cloneFolder(join(from, name), join(to, name), signal)) found.push({ name, from: join(from, name), kind: name === "node_modules" ? "node" : "python" });
   }
   return found;
+}
+
+/** The folders of a repo: its own and those of its branches. */
+async function folderList(root: string): Promise<string[]> {
+  return [...new Set([root, ...(await foldersOf(root, true)).values()])];
+}
+
+/** Those the user picked, each at the same place in the code as in its own folder. One outside of the repo's folders is left out. */
+async function withPicked(folders: readonly string[], chosen: readonly string[], to: string, signal: AbortSignal): Promise<Code["envs"]> {
+  const found: Code["envs"] = [];
+  for (const path of chosen) {
+    if (signal.aborted) break;
+    const home = folders.filter((f) => path.startsWith(f + sep)).sort((a, b) => b.length - a.length)[0];
+    const kind = envKind(path);
+    if (home === undefined || kind === null) continue;
+    const name = relative(home, path);
+    if (lstatSync(join(to, name), { throwIfNoEntry: false })) rmSync(join(to, name), { recursive: true, force: true });
+    mkdirSync(dirname(join(to, name)), { recursive: true });
+    if (await cloneFolder(path, join(to, name), signal)) found.push({ name, from: path, kind });
+  }
+  return found;
+}
+
+const envKind = (path: string): FlowEnv["kind"] | null => {
+  if (basename(path) === "node_modules") return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() ? "node" : null;
+  return lstatSync(join(path, "pyvenv.cfg"), { throwIfNoEntry: false })?.isFile() ? "python" : null;
+};
+
+/** Not looked into for environments: too big, or never one. */
+const SKIP = new Set(["node_modules", ".git", ".venv", "venv", "dist", "build", ".next", "target", "__pycache__", ".cache"]);
+const DEPTH = 3;
+const MOST_ENVS = 40;
+
+/** The Python and Node environments in the folders of a repo, to pick from for a run. `usual` = what a run starts with when nothing is picked. */
+export async function envsOf(root: string, branch: string): Promise<{ envs: FlowEnv[]; usual: string[] }> {
+  const branches = await foldersOf(root, true);
+  const mine = branches.get(branch) ?? root;
+  const whose = new Map<string, string>([[root, "the repo's folder"], ...[...branches].map(([b, f]) => [f, `branch ${b}`] as [string, string])]);
+  const envs: FlowEnv[] = [];
+  const look = (home: string, dir: string, depth: number) => {
+    let names: string[];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return;
+    }
+    for (const name of names.sort()) {
+      if (envs.length >= MOST_ENVS) return;
+      const path = join(dir, name);
+      if (!lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) continue;
+      const kind = envKind(path);
+      if (kind !== null) envs.push({ path, kind, name: relative(home, path), label: kind === "python" ? `Python${pythonVersion(path)}` : "Node packages", where: whose.get(home)! });
+      else if (depth < DEPTH && !SKIP.has(name) && !name.startsWith(".")) look(home, path, depth + 1);
+    }
+  };
+  // The branch's own folder first.
+  for (const home of [mine, ...[...whose.keys()].filter((f) => f !== mine)]) look(home, home, 1);
+  return { envs, usual: ENVS.map((n) => join(mine, n)).filter((p) => envKind(p) !== null) };
+}
+
+function pythonVersion(venv: string): string {
+  try {
+    const v = /^version(?:_info)?\s*=\s*([\d.]+)/m.exec(readFileSync(join(venv, "pyvenv.cfg"), "utf8"))?.[1];
+    return v === undefined ? "" : ` ${v.split(".").slice(0, 2).join(".")}`;
+  } catch {
+    return "";
+  }
 }
 
 /** A venv names its own folder in its scripts and activate files: in a copy they name the copy. `from` = where they may say it was. */

@@ -105,6 +105,21 @@ export interface FlowStart {
   /** Null = what fits each one best. */
   event: string | null;
   inputs: Record<string, string>;
+  /** Folders of the environments it starts with. Left out or null = what the branch's folder has installed; empty = none. */
+  envs?: string[] | null;
+}
+
+/** A Python or Node environment in a folder of the repo, to start a run with. */
+export interface FlowEnv {
+  /** Its folder. */
+  path: string;
+  kind: "python" | "node";
+  /** Where it is in its folder: "ecom-be/.venv". */
+  name: string;
+  /** "Python 3.12", "Node packages". */
+  label: string;
+  /** Whose folder: "branch main", "the repo's folder". */
+  where: string;
 }
 
 /**
@@ -136,6 +151,8 @@ export interface WorkflowMethods {
   /** `from` = the `next` of the answer before; 0 = from the start. */
   "workflows.log": { params: { id: string; job: string; from: number }; result: { lines: FlowLine[]; next: number } };
   "workflows.start": { params: FlowStart & { commandId: string }; result: { ids: string[] } };
+  /** The environments a run of this branch can start with. `usual` = those it starts with when none are picked. */
+  "workflows.envs": { params: { projectId: string; branch: string }; result: { envs: FlowEnv[]; usual: string[] } };
   /** The same once more, with the code as it is now. */
   "workflows.again": { params: { id: string; commandId: string }; result: { id: string } };
   "workflows.stop": { params: { id: string }; result: Record<string, never> };

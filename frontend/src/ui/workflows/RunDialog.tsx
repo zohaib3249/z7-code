@@ -1,10 +1,10 @@
 import { useState } from "react";
-import type { FlowInput, Workflow } from "../../../../shared/workflows.ts";
+import type { FlowEnv, FlowInput, Workflow } from "../../../../shared/workflows.ts";
 import { eventWords } from "../../../../shared/flowWords.ts";
 import { limitText, mayRun, startsText } from "../../logic/workflows.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, Dialog, ErrorText, Switch, TextField } from "../bits.tsx";
-import { useOnce } from "../hooks.ts";
+import { useAnswer, useOnce } from "../hooks.ts";
 import { Select } from "../Select.tsx";
 
 /** What to run, with which code. `ticked` = those that are picked when it opens. */
@@ -12,6 +12,9 @@ export function RunDialog({ client, projectId, workflows, branch, ticked, starte
   const [files, setFiles] = useState<ReadonlySet<string>>(() => new Set(ticked));
   const [event, setEvent] = useState("");
   const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
+  /** Null = what the branch's folder has installed. */
+  const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
+  const found = useAnswer(client, "workflows.envs", { projectId, branch }, []).data;
   const start = useOnce();
   const picked = workflows.filter((w) => files.has(w.file));
   const events = [...new Set(picked.flatMap((w) => w.events))];
@@ -27,7 +30,7 @@ export function RunDialog({ client, projectId, workflows, branch, ticked, starte
   };
   const run = () =>
     start.run(async (commandId) => {
-      const { ids } = await client.request("workflows.start", { projectId, files: picked.map((w) => w.file), branch, event: how || null, inputs: Object.fromEntries(inputs.map((i) => [i.name, valueOf(i)])), commandId });
+      const { ids } = await client.request("workflows.start", { projectId, files: picked.map((w) => w.file), branch, event: how || null, inputs: Object.fromEntries(inputs.map((i) => [i.name, valueOf(i)])), envs: chosen === null ? null : [...chosen], commandId });
       onClose();
       started(ids);
     });
@@ -74,6 +77,7 @@ export function RunDialog({ client, projectId, workflows, branch, ticked, starte
               <Select aria-label="As if it was started by" value={how} onPick={(v) => change(() => setEvent(v))} options={[{ value: "", label: "What fits each one" }, ...events.map((e) => ({ value: e, label: eventWords(e) }))]} />
             </div>
           )}
+          {found && <Envs envs={found.envs} ticked={chosen ?? new Set(found.usual)} onChange={(next) => change(() => setChosen(next))} />}
           {inputs.map((i) => (
             <Field key={i.name} input={i} value={valueOf(i)} onChange={(v) => change(() => setTyped({ ...typed, [i.name]: v }))} />
           ))}
@@ -87,6 +91,38 @@ export function RunDialog({ client, projectId, workflows, branch, ticked, starte
         </footer>
       </form>
     </Dialog>
+  );
+}
+
+/** What is installed already, to start the run with: an install then only adds what is missing. */
+function Envs({ envs, ticked, onChange }: { envs: readonly FlowEnv[]; ticked: ReadonlySet<string>; onChange: (next: ReadonlySet<string>) => void }) {
+  if (envs.length === 0) return <p className="text-sm text-quiet">Nothing is installed in this repo’s folders yet, so the run installs what it needs itself.</p>;
+  return (
+    <fieldset className="flex flex-col gap-1">
+      <legend className="text-sm font-medium">Start with what is installed</legend>
+      <p className="text-xs text-quiet">Each one ticked is copied into the run, so installs only add what is missing, and its programs like python, pip or pytest run by their name. Your folders stay as they are.</p>
+      <ul className="rows">
+        {envs.map((e) => (
+          <li key={e.path}>
+            <label className="flex min-h-10 cursor-pointer items-center gap-3 py-2">
+              <input
+                type="checkbox"
+                checked={ticked.has(e.path)}
+                onChange={() => {
+                  const next = new Set(ticked);
+                  if (!next.delete(e.path)) next.add(e.path);
+                  onChange(next);
+                }}
+              />
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                {`${e.label} · ${e.name}`}
+                <span className="block text-xs text-quiet">{`In ${e.where}`}</span>
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </fieldset>
   );
 }
 

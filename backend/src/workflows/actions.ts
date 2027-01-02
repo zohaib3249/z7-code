@@ -46,8 +46,15 @@ const checkout: Action = async (job, given) => {
   const code_ = process.platform === "win32" ? (copied(code.folder, to) ? 0 : 1) : await job.exec("cp", [process.platform === "darwin" ? "-cR" : "-R", `${code.folder}/.`, to], { hidden: true });
   if (code_ !== 0) return { ok: false, note: "The code could not be copied. Check that there is room on the disk, then run it again." };
   job.line("out", `${code.branch} at ${code.sha.slice(0, 7)}${code.unsaved > 0 ? `, with ${code.unsaved} ${code.unsaved === 1 ? "file" : "files"} that ${code.unsaved === 1 ? "is" : "are"} not committed` : ""}`);
-  if (code.envs.length > 0) job.line("out", `Starts with what is installed in the branch's folder: ${code.envs.join(", ")}`);
-  for (const env of code.envs) if (env !== "node_modules") moveVenv([join(code.envsFrom, env), join(code.folder, env)], join(to, env));
+  if (code.envs.length > 0) job.line("out", `${code.picked ? "Starts with the environments you picked" : "Starts with what is installed in the branch's folder"}: ${code.envs.map((e) => e.name).join(", ")}`);
+  else if (code.picked) job.line("out", "Starts with nothing installed, as you picked");
+  for (const env of code.envs) {
+    if (env.kind === "python") moveVenv([env.from, join(code.folder, env.name)], join(to, env.name));
+    // What the user picked runs by its name: python, pip, pytest, or a program of a package.
+    if (!code.picked) continue;
+    job.addPath(join(to, env.name, env.kind === "node" ? ".bin" : process.platform === "win32" ? "Scripts" : "bin"));
+    if (env.kind === "python") job.env.VIRTUAL_ENV ??= join(to, env.name);
+  }
   const other = ref !== "" && ![code.sha, code.branch, `refs/heads/${code.branch}`].includes(ref) && !ref.startsWith("refs/pull/");
   if (other) job.line("warning", `It asks for “${ref}”. It got the branch you picked.`);
   if (submodules && submodules !== "false") job.line("warning", "Repos inside this one are not brought along.");

@@ -1065,6 +1065,8 @@ export const migrations: readonly Step[] = [
    INSERT INTO workflow_auto_new (project_id, file) SELECT project_id, file FROM workflow_auto;
    DROP TABLE workflow_auto;
    ALTER TABLE workflow_auto_new RENAME TO workflow_auto;`,
+  // The environments the user picked for a run; null = those of the branch's folder.
+  `ALTER TABLE workflow_runs ADD COLUMN envs_json TEXT;`,
 ];
 
 /** Those of a time when agents had no names, or first names that said nothing. */

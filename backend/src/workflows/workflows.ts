@@ -12,7 +12,7 @@ import { cloneAt } from "../lib/clone.ts";
 import { AppError } from "../lib/errors.ts";
 import { lockProblem } from "../lib/lock.ts";
 import { realPath } from "../lib/realPath.ts";
-import { checkoutIn, type Code, deepen, folderOf, getCode, headsOf, placesOf, readIn, unsavedIn } from "./code.ts";
+import { checkoutIn, type Code, deepen, folderOf, getCode, envsOf, headsOf, placesOf, readIn, unsavedIn } from "./code.ts";
 import type { Value } from "./expr.ts";
 import { runGraph, stateOf } from "./graph.ts";
 import { wordsOf } from "./job.ts";
@@ -45,7 +45,7 @@ const STAND_INS: Record<string, string> = {
 const NATIVE_ON_WINDOWS = new Set(["nproc", "sha256sum"]);
 
 interface Row {
-  id: string; number: number; project_id: string; repo: string; file: string; name: string; event: string; inputs_json: string; branch: string; sha: string; title: string; unsaved: number;
+  id: string; number: number; project_id: string; repo: string; file: string; name: string; event: string; inputs_json: string; envs_json: string | null; branch: string; sha: string; title: string; unsaved: number;
   by_whom: FlowRunRow["by"]; state: FlowState; note: string | null; jobs_json: string; summary: string; created_at: string; started_at: string | null; ended_at: string | null;
 }
 const rowOf = (r: Row): FlowRunRow => ({ id: r.id, number: r.number, projectId: relatedKey(r.project_id, r.repo), file: r.file, name: r.name, event: r.event, branch: r.branch, sha: r.sha, title: r.title, unsaved: r.unsaved, by: r.by_whom, state: r.state, note: r.note, createdAt: r.created_at, startedAt: r.started_at, endedAt: r.ended_at });
@@ -137,6 +137,12 @@ export class Workflows {
   }
 
   /** `branch` = as it is there, with the files of the folder it is worked on in. */
+  /** The environments a run of this branch can start with. */
+  async envs(projectId: string, branch: string): Promise<WorkflowMethods["workflows.envs"]["result"]> {
+    const { top } = this.spot(projectId);
+    return top === null ? { envs: [], usual: [] } : envsOf(top, branch);
+  }
+
   async get(projectId: string, branch?: string): Promise<WorkflowMethods["workflows.get"]["result"]> {
     const spot = this.spot(projectId);
     const { top } = spot;
@@ -302,7 +308,7 @@ export class Workflows {
   }
 
   /** `commandId`: pressed twice, it runs once. */
-  async begin({ projectId, files, branch, event, inputs }: FlowStart, by: FlowRunRow["by"], commandId: string = randomUUID()): Promise<string[]> {
+  async begin({ projectId, files, branch, event, inputs, envs = null }: FlowStart, by: FlowRunRow["by"], commandId: string = randomUUID()): Promise<string[]> {
     const { db } = this.deps;
     const problem = lockProblem("The workflow", true);
     if (problem) throw new AppError("conflict", problem);
@@ -323,7 +329,7 @@ export class Workflows {
     for (const p of plans) {
       if (db.prepare("SELECT 1 FROM workflow_runs WHERE id = ?").get(p.id)) continue;
       const { n } = db.prepare("SELECT coalesce(max(number), 0) + 1 AS n FROM workflow_runs WHERE project_id = ? AND repo = ?").get(project, repo) as { n: number };
-      db.prepare("INSERT INTO workflow_runs (id, number, project_id, repo, file, name, event, inputs_json, branch, by_whom, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?)").run(p.id, n, project, repo, p.file, p.name, p.event, JSON.stringify(inputs), branch, by, now());
+      db.prepare("INSERT INTO workflow_runs (id, number, project_id, repo, file, name, event, inputs_json, envs_json, branch, by_whom, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?)").run(p.id, n, project, repo, p.file, p.name, p.event, JSON.stringify(inputs), envs === null ? null : JSON.stringify(envs), branch, by, now());
       const live = { stop: new AbortController(), rows: [] as FlowJob[], summary: "", done: Promise.resolve() };
       this.going.set(p.id, live);
       live.done = this.go(top, this.row(p.id), live).finally(() => (this.going.delete(p.id), this.tell()));
@@ -335,7 +341,7 @@ export class Workflows {
 
   async again(id: string, commandId: string): Promise<string> {
     const r = this.row(id);
-    return (await this.begin({ projectId: relatedKey(r.project_id, r.repo), files: [r.file], branch: r.branch, event: r.event, inputs: JSON.parse(r.inputs_json) as Record<string, string> }, "you", commandId))[0]!;
+    return (await this.begin({ projectId: relatedKey(r.project_id, r.repo), files: [r.file], branch: r.branch, event: r.event, inputs: JSON.parse(r.inputs_json) as Record<string, string>, envs: r.envs_json === null ? null : (JSON.parse(r.envs_json) as string[]) }, "you", commandId))[0]!;
   }
 
   /** Until all of these are over, or `ms` are gone. */
@@ -362,7 +368,7 @@ export class Workflows {
       db.prepare("UPDATE workflow_runs SET state = 'running', started_at = ? WHERE id = ?").run(now(), row.id);
       this.tell();
       if (process.platform === "win32" && gitBash() === null) throw new WorkflowError(NO_GIT_BASH);
-      const code = await getCode(top, join(work, "code"), { branch: row.branch, asCommitted: row.by_whom === "auto", signal });
+      const code = await getCode(top, join(work, "code"), { branch: row.branch, asCommitted: row.by_whom === "auto", signal, envs: row.envs_json === null ? null : (JSON.parse(row.envs_json) as string[]) });
       db.prepare("UPDATE workflow_runs SET sha = ?, title = ?, unsaved = ? WHERE id = ?").run(code.sha, code.title, code.unsaved, row.id);
       const text = readIn(code.folder, join(FOLDER, row.file));
       if (text === null) throw new WorkflowError(`“${row.file}” is not there on the branch “${row.branch}”.`);

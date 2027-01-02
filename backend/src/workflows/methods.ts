@@ -32,15 +32,17 @@ export function registerWorkflowMethods(registry: MethodRegistry, flows: Workflo
     if (typeof from !== "number" || !Number.isSafeInteger(from) || from < 0) throw reload();
     return flows.log(id(run), textOf(job, 1_000), from);
   });
+  registry.register("workflows.envs", (p) => flows.envs(repo(fields(p).projectId), textOf(fields(p).branch, 250)));
   registry.register("workflows.start", async (p) => {
-    const { commandId, projectId, files, branch, event, inputs } = fields(p);
+    const { commandId, projectId, files, branch, event, inputs, envs } = fields(p);
     if (!Array.isArray(files) || files.length > 50 || typeof inputs !== "object" || inputs === null) throw reload();
+    if (envs !== undefined && envs !== null && (!Array.isArray(envs) || envs.length > 20)) throw reload();
     const given = Object.fromEntries(Object.entries(inputs).map(([k, v]) => {
       if (typeof v !== "string") throw reload();
       if (v.length > 20_000) throw new AppError("bad_request", `What you typed for “${k}” is too long.`);
       return [k, v];
     }));
-    return { ids: await flows.begin({ projectId: repo(projectId), files: files.map((f) => textOf(f, 250)), branch: textOf(branch, 250), event: maybe(event) ?? null, inputs: given }, "you", command(commandId)) };
+    return { ids: await flows.begin({ projectId: repo(projectId), files: files.map((f) => textOf(f, 250)), branch: textOf(branch, 250), event: maybe(event) ?? null, inputs: given, envs: Array.isArray(envs) ? envs.map((e) => textOf(e, 1_000)) : null }, "you", command(commandId)) };
   }, { pageOnly: true });
   registry.register("workflows.again", async (p) => ({ id: await flows.again(id(fields(p).id), command(fields(p).commandId)) }), { pageOnly: true });
   registry.register("workflows.stop", (p) => (flows.stopRun(id(fields(p).id)), {}), { pageOnly: true });

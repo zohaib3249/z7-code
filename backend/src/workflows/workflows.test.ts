@@ -42,8 +42,8 @@ function setup(files: Record<string, string>, atOnce = 4, docker?: Containers, c
   lockAround(dataDir, 1);
   const flows = new Workflows({ db, store, changes: new Changes(), dataDir, atOnce, ...(docker && { docker }), codeLinks: () => codeLinks });
   cleanups.push(cleanup, () => flows.stop());
-  const go = async (file: string, more: { event?: string; inputs?: Record<string, string>; branch?: string } = {}): Promise<FlowRun> => {
-    const ids = await flows.begin({ projectId: project.id, files: [file], branch: more.branch ?? "main", event: more.event ?? null, inputs: more.inputs ?? {} }, "you");
+  const go = async (file: string, more: { event?: string; inputs?: Record<string, string>; branch?: string; envs?: string[] | null } = {}): Promise<FlowRun> => {
+    const ids = await flows.begin({ projectId: project.id, files: [file], branch: more.branch ?? "main", event: more.event ?? null, inputs: more.inputs ?? {}, envs: more.envs ?? null }, "you");
     await flows.wait(ids, 60_000);
     return flows.run(ids[0]!);
   };
@@ -420,4 +420,31 @@ jobs:
   assert.match(text, /module\.exports = 1/);
   assert.match(text, /tool of HERE\/\.venv/, "its scripts name the clone, not the user's venv");
   assert.ok(!existsSync(join(s.root, "node_modules/left-pad/extra.txt")), "the user's own stays as it was");
+});
+
+test("the user picks the environments a run starts with: a venv deeper in the repo runs by its name, the others stay out", onMac, async () => {
+  const s = setup({ "ci.yml": `on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: tool; test ! -e node_modules && echo "no node packages"; echo "env $VIRTUAL_ENV" | sed "s|$(pwd)|HERE|"
+`, ".gitignore": "node_modules/\n.venv/\n" });
+  s.put("node_modules/left-pad/index.js", "module.exports = 1\n");
+  s.put("api/.venv/pyvenv.cfg", "home = /usr/bin\nversion = 3.12.13\n");
+  s.put("api/.venv/bin/tool", `#!/bin/sh\necho "tool of ${join(s.root, "api/.venv")}" | sed "s|$(pwd)|HERE|"\n`);
+  chmodSync(join(s.root, "api/.venv/bin/tool"), 0o755);
+  const { envs, usual } = await s.flows.envs(s.project.id, "main");
+  assert.deepEqual(envs.map((e) => [e.label, e.name, e.kind]), [["Python 3.12", "api/.venv", "python"], ["Node packages", "node_modules", "node"]]);
+  assert.deepEqual(usual.map((u) => u.replace(/^\/private(?=\/)/, "")), [join(s.root, "node_modules").replace(/^\/private(?=\/)/, "")], "what a run takes when nothing is picked");
+  const run = await s.go("ci.yml", { envs: [envs[0]!.path] });
+  const text = s.text(run, "a");
+  assert.equal(run.state, "passed", text);
+  assert.match(text, /Starts with the environments you picked: api\/\.venv/);
+  assert.match(text, /tool of HERE\/api\/\.venv/);
+  assert.match(text, /no node packages/);
+  assert.match(text, /env HERE\/api\/\.venv/);
+  const none = await s.go("ci.yml", { envs: [] });
+  assert.match(s.text(none, "a"), /Starts with nothing installed, as you picked/);
 });

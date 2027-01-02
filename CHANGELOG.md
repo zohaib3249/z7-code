@@ -6,6 +6,9 @@ What is new in each version of Z7 Code, the newest first.
 
 ### Better
 
+- **Agents know how much of each plan is left.** When the main agent starts helpers, it sees what percent of each program's plan is used and what each model is good at (hardest parts, everyday coding, quick simple parts). A program whose plan is used up is not started; the agent is told which ones have room.
+- **Go on with another program when Claude's limit is reached.** On the Limits page, pick what a chat does then: wait for the reset, ask in the chat, or go on with another program at once. It keeps all it knows. The program is picked by itself (the strongest one with room) or by you. The limit banner in the chat offers "Go on with …" too.
+- **Pick the environments a workflow starts with.** The run dialog lists the Python venvs and Node packages found in the repo's folders and branch folders. Tick the ones to start with, or none for a clean install. The programs of a picked one (python, pip, pytest…) run by their name.
 - **Workflows start with what is already installed.** A run begins with the `.venv`, `venv` and `node_modules` of the folder the branch is worked in, as a copy of its own. Install steps then only add what is missing or different, and need no internet for the rest. Your own folders stay as they are.
 
 - **Stop ends a command that runs beside the chat.** The Stop button did nothing before. A command whose process is already gone (for example after the app was closed) leaves the list when you press Stop.

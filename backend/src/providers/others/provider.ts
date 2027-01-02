@@ -5,7 +5,7 @@ import { MAIN_ACCOUNT } from "../../../../shared/accounts.ts";
 import { bareModel, type ModelOption, modelId, type ProviderId, providerOf, PROVIDERS, whoAnswers } from "../../../../shared/providers.ts";
 import { gitDataOf } from "../../git/inner.ts";
 import { AppError } from "../../lib/errors.ts";
-import { type Fence, isLocked, lockProblem } from "../../lib/lock.ts";
+import { type Fence, lockProblem } from "../../lib/lock.ts";
 import { hasProgram, withPath } from "../../lib/onWindows.ts";
 import { realPath } from "../../lib/realPath.ts";
 import { builtInCheck } from "../claude/options.ts";
@@ -58,7 +58,6 @@ export interface OthersDeps {
   listsWithinMs?: number;
 }
 
-const WITHOUT_LOCK = "It only runs closed off from the rest of this computer, and Z7 Code was started without that protection. Start Z7 Code as usual to use it.";
 
 /** Agent programs besides Claude Code: what is there, and chats with them. */
 export class OtherPrograms implements Provider {
@@ -141,7 +140,6 @@ export class OtherPrograms implements Provider {
     const none = { version: null, models: [] };
     const missing = { ...none, state: "missing" as const, says: null, command: installCommand(id) };
     if (!this.isHere(program)) return missing;
-    if (!isLocked()) return { ...none, state: "broken", says: WITHOUT_LOCK, command: null };
     const problem = lockProblem(name, true);
     if (problem !== null) return { ...none, state: "broken", says: problem, command: null };
     if (id === "api") {
@@ -258,7 +256,6 @@ export class OtherPrograms implements Provider {
   }
 
   private start(program: OtherProgram, place: Place, tmp: string, cwd: string, reach: Fence, opts?: SessionOptions): AgentProcess {
-    if (!isLocked()) throw new AppError("conflict", `${PROVIDERS[program.id]} was not started. ${WITHOUT_LOCK}`);
     mkdirSync(tmp, { recursive: true });
     mkdirSync(place.own, { recursive: true });
     // At its first start it could not make them itself: what is above is closed.

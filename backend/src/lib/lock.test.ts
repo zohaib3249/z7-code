@@ -273,6 +273,5 @@ test("where macOS refuses the lock, nothing is started, and it says why", onMac,
   const inside = (env: Record<string, string> = {}) => execFileSync(...locked(process.execPath, ["--input-type=module", "-e", script]), { encoding: "utf8", env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "ignore"] });
   assert.match(inside(), /^Claude was not started\. .*normal terminal.*\nstopped Claude was not started/);
   assert.equal(existsSync(join(top, "started")), false);
-  assert.match(inside({ Z7_WITHOUT_LOCK: "1" }), /^null/);
   assert.equal(lockProblem("Claude"), null);
 });

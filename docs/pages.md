@@ -1064,4 +1064,4 @@ pull requests (9) → 15, 16; the decision record (15) is used by 5, 6, 7.
 - Settings, own tools: signing in to a tool in the browser, and the older kind of web tool (SSE). A key in a header works.
 - Inbox: "What it touches" for something to allow. The app only knows the command and what Claude says it is for, so it shows those two.
 - Inbox: "Done without you today" is "done today", because it also lists chats you started yourself.
-- The protection that keeps what agents run away from the app works on a Mac only. Elsewhere agents start only when it is switched off (`Z7_WITHOUT_LOCK=1`).
+- The protection that keeps what agents run away from the rest of the computer works on a Mac (and on Linux with bubblewrap). Windows has none: there agents run with the user's rights, and the app refuses programs it started itself.

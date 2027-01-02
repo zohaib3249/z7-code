@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { DevicesView, WayState } from "../../../shared/link.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
-import { hasFence, isLocked, lockProblem } from "../lib/lock.ts";
+import { hasFence, lockProblem } from "../lib/lock.ts";
 import { cleanName, Door, type DoorDeps } from "./door.ts";
 import { Helper, type Said } from "./helper.ts";
 import { hashOf, Pairing } from "./pairing.ts";
@@ -19,7 +19,7 @@ const PROBLEMS: Record<string, string> = {
   status: "Tailscale does not answer. Check the internet connection of this computer; it is tried again by itself.",
 };
 const OTHER_PROBLEM = "The connection to Tailscale ended. It is tried again by itself. If it stays like this, switch this off and on again.";
-const NO_LOCK = process.platform === "darwin" ? "Devices can only be let in while agents are closed off from this app, and that is switched off or does not work here. Start Z7 Code on a Mac in the normal way, without Z7_WITHOUT_LOCK." : "Letting in your phone or other devices works only on a Mac so far. Use Z7 Code on a Mac for that.";
+const NO_LOCK = process.platform === "darwin" ? "Devices can only be let in while agents are closed off from this app, and this Mac did not allow that. Start Z7 Code from a normal terminal window; if that does not help, restart the Mac." : "Letting in your phone or other devices works only on a Mac so far. Use Z7 Code on a Mac for that.";
 
 interface Row {
   id: string;
@@ -90,7 +90,7 @@ export class Devices {
   }
 
   turn(on: boolean): Promise<void> {
-    if (on && (!hasFence() || !isLocked() || lockProblem("The connection for your devices") !== null)) throw new AppError("conflict", NO_LOCK);
+    if (on && (!hasFence() || lockProblem("The connection for your devices") !== null)) throw new AppError("conflict", NO_LOCK);
     this.setOn(on);
     this.tell();
     return this.inTurn(() => (on ? this.open() : this.shut())).finally(() => this.tell());
@@ -136,7 +136,7 @@ export class Devices {
   private async open(): Promise<void> {
     if (this.door !== null || !this.isOn()) return;
     this.problem = this.said = null;
-    if (!hasFence() || !isLocked() || lockProblem("The connection for your devices") !== null) {
+    if (!hasFence() || lockProblem("The connection for your devices") !== null) {
       this.problem = NO_LOCK;
       return;
     }

@@ -6,7 +6,7 @@ one that writes code, one that finds the cause of a mistake, one that designs pa
 
 ## You need
 
-- A Mac. The protection around agents only works there; elsewhere agents start only with `Z7_WITHOUT_LOCK=1`.
+- A Mac, Windows or Linux. On a Mac (and on Linux with bubblewrap) what agents run is closed off from the rest of the computer; Windows has no such lock, so there agents run with your rights.
 - Node 26 (the version it is made and tested with), pnpm 9 and git.
 - `gh`, GitHub's own program. Signing in can be done in the app.
 - Claude Code, signed in: run `claude` in a terminal once.
@@ -214,6 +214,5 @@ spent. It uses the same page address, so stop the app first. What you can type i
 | `Z7_CLAUDE_PATH` | Another Claude Code than the one that comes with the app |
 | `Z7_GH_PATH` | Another `gh` |
 | `Z7_DEVICES_PORT` | Port on this computer for your phone and other devices (4320) |
-| `Z7_WITHOUT_LOCK=1` | Starts agents without the protection around them. They could then press buttons in this app |
 
 `pnpm try` sets a few more for its made-up services; they are in `backend/src/config.ts`.

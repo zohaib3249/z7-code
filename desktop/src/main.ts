@@ -24,7 +24,7 @@ if (MAC) app.commandLine.appendSwitch("use-mock-keychain");
 else if (WINDOWS) app.setAppUserModelId("io.github.zohaib3249.z7code");
 
 // Opened from the Finder or a Linux menu, the app lacks what the user's shell adds to PATH. Windows has no such shell to ask.
-const env: NodeJS.ProcessEnv = WINDOWS ? { ...given(), Z7_HOME: join(app.getPath("appData"), NAME), Z7_WITHOUT_LOCK: "1" } : { ...given(), ...(await shellEnv()) };
+const env: NodeJS.ProcessEnv = WINDOWS ? { ...given(), Z7_HOME: join(app.getPath("appData"), NAME) } : { ...given(), ...(await shellEnv()) };
 let dataDir: string;
 try {
   dataDir = WINDOWS ? env.Z7_HOME! : readConfig(env).dataDir;

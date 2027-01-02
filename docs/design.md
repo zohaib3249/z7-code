@@ -89,7 +89,7 @@ helper, because all share one process. A change makes another `sessionKey`, so t
   started is refused at the door instead (`childHolds`): it can't cut itself loose from the app, and ends with what started it. There is
   no fence and no guardrail inside of a script there: other agent programs, scripts of plugins, workflows and phone access don't start and say so.
 - **No lock, no agent.** If macOS refuses it, Claude and previews don't start and the chat says why.
-  `Z7_WITHOUT_LOCK=1` starts the app without it; every new chat says so.
+  Windows has no such lock: there agents run with the user's rights, every new chat says so, and the app refuses programs it started itself (ws/peer.ts).
 - **No lock inside a lock.** Claude Code's own `sandbox` setting is turned off in the app, and the chat says so. Chrome in a
   test needs `--no-sandbox`; `swift build` needs `--disable-sandbox`.
 - An agent can't change the copy of Z7 Code that is running. Work on it from another folder or in a chat with its own copy.

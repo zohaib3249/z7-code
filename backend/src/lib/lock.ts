@@ -89,7 +89,8 @@ export interface Fence {
   secrets?: boolean;
 }
 
-export const LOCK_NOTICE = "Agents are not closed off from Z7 Code, because it was started with Z7_WITHOUT_LOCK. A command of an agent could press your buttons here.";
+/** Told on Windows, which has no such lock. Programs that agents start still can't use the app: it asks who started them (ws/peer.ts). */
+export const LOCK_NOTICE = "On Windows, what agents run is not closed off from your files, as Windows has no such lock. It runs with your rights, as a program you start yourself would.";
 
 let app: { dataDir: string; ports: readonly number[] } | undefined;
 let known: { key: string; profile: string }[] = [];
@@ -104,7 +105,8 @@ export function lockAround(dataDir: string, port: number, devicesPort: number = 
   known = [];
 }
 
-const isOff = () => process.env.Z7_WITHOUT_LOCK === "1";
+/** Windows has no lock for single programs: there agents run as the user, and the app refuses programs it started (ws/peer.ts). */
+const isOff = () => process.platform === "win32";
 
 /** Why nothing of an agent can be started, for the user; null = it can. `what` = what was not started. */
 export function lockProblem(what: string, /** It needs the fence too. */ fenced = false): string | null {
@@ -112,10 +114,9 @@ export function lockProblem(what: string, /** It needs the fence too. */ fenced 
   if (fenced && !hasFence()) return `${what} was not started. Z7 Code can only close it off from your files on a Mac so far.`;
   if (works) return null;
   const why = `${what} was not started. Z7 Code closes off what agents run, so that it can't press your buttons in this app`;
-  const without = "To go on without this protection, start Z7 Code with Z7_WITHOUT_LOCK=1.";
-  if (process.platform === "linux") return linuxProblem(why, without);
-  if (process.platform !== "darwin") return `${why}. That does not work on this kind of computer. ${without}`;
-  const refused = `${why}, and this Mac did not allow that. Start Z7 Code from a normal terminal window; if that doesn't help, restart the Mac. ${without}`;
+  if (process.platform === "linux") return linuxProblem(why);
+  if (process.platform !== "darwin") return `${why}. That does not work on this kind of computer.`;
+  const refused = `${why}, and this Mac did not allow that. Start Z7 Code from a normal terminal window; if that doesn't help, restart the Mac.`;
   if (Date.now() - failed < 10_000) return refused;
   try {
     execFileSync(LOCK, ["-p", profileFor([]), "/usr/bin/true"], { stdio: ["ignore", "ignore", "pipe"], timeout: 20_000 });
@@ -131,15 +132,15 @@ export function lockProblem(what: string, /** It needs the fence too. */ fenced 
 /** Only macOS holds a program to single files and ports. */
 export const hasFence = (): boolean => process.platform === "darwin";
 
-function linuxProblem(why: string, without: string): string | null {
-  if (!isProgram(BWRAP)) return `${why}. For that it needs the program bubblewrap. Install it in a terminal with: sudo apt install bubblewrap. Then try again. ${without}`;
+function linuxProblem(why: string): string | null {
+  if (!isProgram(BWRAP)) return `${why}. For that it needs the program bubblewrap. Install it in a terminal with: sudo apt install bubblewrap. Then try again.`;
   try {
     execFileSync(BWRAP, [...linuxArgs([]), "/bin/true"], { stdio: ["ignore", "ignore", "pipe"], timeout: 20_000 });
     works = true;
     return null;
   } catch (err) {
     console.error("the lock around agents does not work", err);
-    return `${why}, and this computer did not allow that. Ask whoever runs it to allow “unprivileged user namespaces”. ${without}`;
+    return `${why}, and this computer did not allow that. Ask whoever runs it to allow “unprivileged user namespaces”.`;
   }
 }
 const linuxArgs = (open: readonly string[], closed?: Closed): string[] => {
@@ -147,7 +148,7 @@ const linuxArgs = (open: readonly string[], closed?: Closed): string[] => {
   return bwrapArgs({ dataDir, open, hidden: [...PRIVATE, WINDOW, NETWORK_FOLDER, BACKUPS_FOLDER], fixed: [...APP_CODE, ...PACKED, ...[...SHELL_FILES, ...START_FOLDERS].map((f) => join(homedir(), f)), sharedOf()], accounts: accountsOf(dataDir), servers: sshFolderOf(dataDir), ...(closed?.free ? { free: true } : {}) });
 };
 
-/** False = the user chose to do without. */
+/** False on Windows, which has no lock for single programs. */
 export const isLocked = (): boolean => !isOff();
 
 /**

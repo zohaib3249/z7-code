@@ -66,7 +66,7 @@ Cross-built from Linux — `@electron/packager` makes the win32 shell, a Windows
 Closing the window quits, and asks first when an agent is at work.
 
 **Not there yet**: the sandbox around agents. On macOS the app fences each agent in `sandbox-exec`, on Linux in `bubblewrap`; Windows has no ready-made
-equivalent that does not ask for an administrator. For now the app starts the backend with `Z7_WITHOUT_LOCK=1`: agents run with the same rights as the
+equivalent that does not ask for an administrator. Windows has no such lock, so there agents run with the same rights as the
 user. The guardrails in the UI still hold — `Do APP-133`, commands ending with `--force`, writes to ports you did not open, and so on. Plugin scripts,
 Docker, and phone access / tunnels are also off on Windows today. The app says so where it matters.
 

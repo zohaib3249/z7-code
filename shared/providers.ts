@@ -35,6 +35,10 @@ export interface SetUpStep {
   command: string;
   /** The app can run it; else it is only shown. */
   runs: boolean;
+  /** Where it is typed when the user runs it: PowerShell on Windows, any terminal elsewhere. Left out = any terminal. */
+  shell?: "terminal" | "powershell";
+  /** What the user must know or do first, in plain words. */
+  says?: string;
 }
 export type SetUpWhat = "install" | "sign-in";
 

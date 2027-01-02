@@ -10,7 +10,7 @@ import { type ChatStore, threadNotFound } from "../chats/store.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import { exec } from "../lib/exec.ts";
-import { isWindows, windowsShell } from "../lib/onWindows.ts";
+import { isWindows, windowsShell, withPath } from "../lib/onWindows.ts";
 import { killTrees } from "../lib/processTree.ts";
 import { realPath } from "../lib/realPath.ts";
 import type { ChatFiles } from "./files.ts";
@@ -124,7 +124,7 @@ export class Terminals {
   async run(name: string, line: string, folder: string, cols: number, rows: number): Promise<{ id: string; ended: Promise<number | null> }> {
     await this.closeOf(name);
     const env = cleanEnv();
-    const t = await this.begin(name, folder, shellOf(), runArgs(shellOf(), line), { ...env, PATH: withInstalled(env, homedir()) }, cols, rows, null);
+    const t = await this.begin(name, folder, shellOf(), runArgs(shellOf(), line), withPath(env, withInstalled(env, homedir())) as Record<string, string>, cols, rows, null);
     return { id: t.id, ended: t.ended.then(() => t.code ?? null) };
   }
 
@@ -345,8 +345,8 @@ function killAll(pids: readonly number[]): void {
 const nameOf = (path: string): string => (isWindows() ? path.split(/[\\/]/) : path.split("/")).at(-1)!;
 const SHELLS = /^(sh|bash|zsh|fish|dash|ksh|pwsh\.exe|powershell\.exe|cmd\.exe)$/;
 const isPowerShell = (shell: string) => /^(pwsh|powershell)(\.exe)?$/i.test(nameOf(shell));
-/** One line in the user's shell, and it ends after it. */
-const runArgs = (shell: string, line: string): string[] => (!isWindows() ? ["-l", "-i", "-c", line] : isPowerShell(shell) ? ["-NoLogo", "-Command", line] : ["/d", "/s", "/c", line]);
+/** One line in the user's shell, and it ends after it. PowerShell past its script rule: npm and what it installs start as .ps1 there, which Windows blocks unless allowed. */
+const runArgs = (shell: string, line: string): string[] => (!isWindows() ? ["-l", "-i", "-c", line] : isPowerShell(shell) ? ["-NoLogo", "-ExecutionPolicy", "Bypass", "-Command", line] : ["/d", "/s", "/c", line]);
 /** Typed before a command so it runs in another folder. */
 const goTo = (shell: string, folder: string): string => (!isWindows() ? `cd ${inShell(folder)} && ` : isPowerShell(shell) ? `Set-Location -LiteralPath '${folder.replaceAll("'", "''")}'; ` : `cd /d "${folder}" & `);
 const clamp = (n: number) => Math.max(2, Math.min(1000, Math.floor(n) || 80));

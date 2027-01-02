@@ -36,9 +36,9 @@ export function ProvidersSection({ client }: { client: WsClient }) {
         {all.data?.providers.map((p) => p.id !== "api" && <ProviderCard key={p.id} client={client} provider={p} />)}
         {!all.data && !all.error && <p className="py-3 text-quiet">Checking…</p>}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line py-2.5">
-          <p className="text-sm text-quiet">Installed something or signed in outside of this page?</p>
+          <p className="text-sm text-quiet">Installed a program or signed in outside of this page? Check again to see what is installed and who is signed in now.</p>
           <Button disabled={look.phase !== "ready"} onClick={() => void look.run(async () => void (await client.request("providers.list", { again: true }), all.refresh()))}>
-            Look again
+            {look.phase === "busy" ? "Checking…" : "Check again"}
           </Button>
           <ErrorText>{look.error ?? all.error}</ErrorText>
         </div>
@@ -110,7 +110,8 @@ function SetUp({ client, provider: p }: { client: WsClient; provider: ProviderVi
     <div ref={box} className="flex flex-col gap-3 text-sm empty:hidden">
       {steps.map(([what, step]) => (
         <div key={what} className="flex flex-col gap-1.5">
-          <p className="text-quiet">{!step.runs ? "Run this in a terminal of your own, then press Look again:" : p.state === "ready" ? "To use another account, sign in again:" : SAYS[what].about}</p>
+          {step.says && <p>{step.says}</p>}
+          <p className="text-quiet">{!step.runs ? `Run this in ${step.shell === "powershell" ? "PowerShell" : "a terminal of your own"}, then press Check again:` : p.state === "ready" ? "To use another account, sign in again:" : SAYS[what].about}</p>
           <div className="flex flex-wrap items-center gap-2">
             <code className="min-w-0 flex-[1_1_240px] rounded-md bg-raised px-3 py-2 font-mono text-xs select-all [overflow-wrap:anywhere]">{step.command}</code>
             <CopyButton text={step.command} />

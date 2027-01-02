@@ -12,7 +12,7 @@ import { takesTools } from "./others/programs.ts";
 import type { Accounts } from "../accounts/accounts.ts";
 import { CLAUDE_MODELS } from "./claude/models.ts";
 import type { Terminals } from "../workspace/terminals.ts";
-import { installCommand, mayInstall } from "./install.ts";
+import { installStep } from "./install.ts";
 import type { OtherId } from "./others/programs.ts";
 
 /** What a program said about itself. */
@@ -117,7 +117,7 @@ export class AgentPrograms {
   private steps(id: ProviderId, { state, command }: Found): Partial<Record<SetUpWhat, SetUpStep>> {
     if (state === "looking") return {};
     // Claude Code comes with the app: when it is missing, the app itself is incomplete, and `command` says what to do.
-    if (state === "missing") return { install: id === "claude" ? { command: command ?? installCommand(id), runs: false } : { command: installCommand(id), runs: mayInstall(id) } };
+    if (state === "missing") return { install: id === "claude" ? { ...installStep(id), ...(command ? { command } : {}), runs: false } : installStep(id) };
     // Nothing to run when it is Claude's and works, or when signing in would not help.
     const signIn = id === "claude" || state === "broken" ? command : this.deps.others!.signIn(id);
     // The user's own services have no sign-in.
@@ -128,8 +128,8 @@ export class AgentPrograms {
   async setUp(id: ProviderId, what: SetUpWhat, cols: number, rows: number): Promise<{ id: string }> {
     const now = (await this.list()).find((p) => p.id === id);
     const step = now?.setUp[what];
-    if (step === undefined) throw new AppError("conflict", `There is nothing to do for ${PROVIDERS[id]} right now. Look again to see how it is.`);
-    if (!step.runs) throw new AppError("conflict", `This has to be run in a terminal of your own: ${step.command}`);
+    if (step === undefined) throw new AppError("conflict", `There is nothing to do for ${PROVIDERS[id]} right now. Press Check again to see how it is.`);
+    if (!step.runs) throw new AppError("conflict", step.says ?? `Run this in ${step.shell === "powershell" ? "PowerShell" : "a terminal of your own"}, then press Check again: ${step.command}`);
     // An empty folder: some of them look at the one they are started in.
     const folder = join(tmpdir(), "z7-code", "set-up");
     mkdirSync(folder, { recursive: true });
@@ -253,7 +253,7 @@ export class AgentPrograms {
           (found) => this.keep(mine, found),
           (err: unknown) => {
             console.error(`${id} could not be looked at`, err);
-            return this.keep(mine, { ...LOOKING, state: "broken", says: "It could not be started. Look again." });
+            return this.keep(mine, { ...LOOKING, state: "broken", says: "It could not be started. Press Check again." });
           },
         ),
       };

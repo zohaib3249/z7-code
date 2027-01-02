@@ -171,7 +171,7 @@ export class OtherPrograms implements Provider {
         if (!(await talk.isSignedIn())) return { ...none, version, state: "signed-out", says: null, command: program.signIn };
         models = (await talk.models()).map((m) => ({ id: modelId(id, m.model ?? m.id), label: m.displayName ?? m.id, provider: id, efforts: (m.supportedReasoningEfforts ?? []).map((e) => e.reasoningEffort) }));
       }
-      if (models.length === 0) return { ...none, version, state: "broken", says: `${name} named no models. Sign in again, then look again.`, command: program.signIn };
+      if (models.length === 0) return { ...none, version, state: "broken", says: `${name} named no models. Sign in again, then press Check again.`, command: program.signIn };
       const says = program.says?.(models) ?? null;
       return { state: "ready", says, command: says === null ? null : program.signIn, version, models };
     } catch (err) {
@@ -180,7 +180,7 @@ export class OtherPrograms implements Provider {
       if (refused !== null) return { ...none, version, state: "broken", says: refused, command: program.signIn };
       if ((err instanceof RpcError && (err.code === -32000 || /auth|sign.?in|log.?in|no browser is available/i.test(why))) || (err instanceof NoAnswer && program.quietWithoutSignIn)) return { ...none, version, state: "signed-out", says: null, command: program.signIn };
       console.error(`${name} could not be asked what it has`, err, proc?.stderrTail());
-      return { ...none, version, state: "broken", says: `${name} is here but did not answer. Bring it up to date or sign in again, then look again.`, command: program.signIn };
+      return { ...none, version, state: "broken", says: `${name} is here but did not answer. Bring it up to date or sign in again, then press Check again.`, command: program.signIn };
     } finally {
       await proc?.rememberChildren();
       proc?.kill();

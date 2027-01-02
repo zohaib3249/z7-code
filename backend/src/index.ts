@@ -271,7 +271,7 @@ try {
       ...(skills?.mode === "auto" && auto.mayLead(threadId) ? [auto.tool(threadId), auto.stepsTool(threadId), ...(skills.alone ? [] : [directTool((sends) => auto.direct(threadId, sends))])] : []),
       ...(skills?.mode && !skills.alone ? [switches.tool(threadId)] : []),
       ...(!skills?.noRepo && (skills?.mode === "debug" || skills?.mode === "auto") ? [lookTool(work.previews, threadId), ...(plan ? [] : [usePageTool(work.previews, threadId)])] : []),
-      planLimits,
+      planLimitsOf(threadId),
       ...workflowsFor(threadId, skills?.noRepo === true || !commands),
       ...(skills?.agent?.servers === true || commands ? [serversTool(serverAgents, threadId)] : []),
       ...(skills?.worksIn ? [work.folders.tool(threadId)] : []),
@@ -304,14 +304,17 @@ try {
     }
     return all;
   };
-  const planLimits = planLimitsTool({
+  /** The same numbers as the Limits page and the limit line of the chat, of the chat's own accounts. */
+  const planLimitsOf = (threadId: string) => planLimitsTool({
     programs: () => ["claude", ...team.settings.get().otherPrograms.filter((id) => id !== "claude")],
     of: async (id, fresh) => {
       if (id === "claude") {
-        if (fresh) await stops.ask(accounts.of(null));
-        return stops.windows(accounts.of(null));
+        const account = stops.accountOf(threadId);
+        if (fresh) await stops.ask(account);
+        return stops.windows(account);
       }
-      return fresh ? otherLimits.fresh(id, accounts.of(null, id)) : otherLimits.of(id, accounts.of(null, id));
+      const account = accounts.of(threadId, id);
+      return fresh ? otherLimits.fresh(id, account) : otherLimits.of(id, account);
     },
     models: () => work.agentPrograms.usable(),
   });

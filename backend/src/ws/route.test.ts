@@ -15,7 +15,9 @@ after(async () => {
 test("right protocol version → hello with protocol, bootId, serverTime; socket stays open", async () => {
   const c = new TestClient(t.url());
   const hello = await c.waitFor((m) => m.t === "hello");
-  assert.deepEqual(Object.keys(hello).sort(), ["bootId", "protocol", "serverTime", "t", "twelve"]);
+  assert.deepEqual(Object.keys(hello).sort(), ["bootId", "protocol", "serverTime", "system", "t", "twelve"]);
+  // The page learns which computer the app runs on, also on a phone, so its words and install lines fit it.
+  assert.deepEqual(hello.t === "hello" && Object.keys(hello.system ?? {}).sort(), ["fileManager", "id", "name"]);
   assert.equal(hello.t === "hello" && hello.protocol, PROTOCOL_VERSION);
   assert.equal(hello.t === "hello" && hello.bootId, t.server.bootId);
   await new Promise((r) => setTimeout(r, 50));

@@ -1,6 +1,8 @@
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { RepoName, SetupView } from "../../../shared/work.ts";
+import type { InstallHelp, RepoName, SetupView } from "../../../shared/work.ts";
+import { GH, GIT, installPlan } from "../github/setupTools.ts";
+import { type Installable, system } from "../system/index.ts";
 import type { ChatStore } from "../chats/store.ts";
 import type { Clones } from "../git/clones.ts";
 import { parseRemote } from "../git/remote.ts";
@@ -17,6 +19,12 @@ export interface SetupDeps {
   settings: SettingsStore;
   clones: Clones;
   claude: () => Promise<SetupView["claude"]>;
+}
+
+/** How it is installed by hand here. */
+function helpFor(what: Installable): InstallHelp {
+  const { tries, note } = installPlan(what);
+  return { tries, note, shell: system.shellKind() === "posix" ? "terminal" : "powershell" };
 }
 
 /** The page waits for the answer. */
@@ -36,7 +44,8 @@ export class Setup {
     // Installed while this page was open.
     if (!gh.missing && github.ghMissing && !github.refreshing) void github.refresh();
     // On a Mac without the developer tools there is a `git` that only says to install them.
-    return { gitMissing: git.missing || git.code !== 0, ghMissing: gh.missing, signIn: github.signIn.state, claude: now, suggestedFolder: this.suggestedFolder() };
+    const gitMissing = git.missing || git.code !== 0;
+    return { gitMissing, ghMissing: gh.missing, ...(gitMissing ? { gitInstall: helpFor(GIT) } : {}), ...(gh.missing ? { ghInstall: helpFor(GH) } : {}), signIn: github.signIn.state, claude: now, suggestedFolder: this.suggestedFolder() };
   }
 
   /** Where most of the user's repos are, else a new folder. */

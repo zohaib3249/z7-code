@@ -5,6 +5,7 @@ import { AppError } from "./errors.ts";
 import { exec } from "./exec.ts";
 import { KeyedLock } from "./keyedLock.ts";
 import { OLD_NAME } from "./oldName.ts";
+import { system } from "../system/index.ts";
 
 /** Where tokens live. Never in the database, a log or a command line. */
 export interface Secrets {
@@ -25,7 +26,7 @@ const NOT_FOUND = 44;
 const KEY_BYTES = 32;
 
 /** Where a saved token is, in the user's words: off the Mac it is a sealed file of the app. */
-export const KEPT_IN = process.platform === "darwin" ? "the Keychain" : "the app’s saved sign-ins";
+export const KEPT_IN = system.setup.keptIn;
 
 const LOCKED = "The Keychain of this Mac did not answer. Unlock it (open the app Keychain Access), then try again.";
 

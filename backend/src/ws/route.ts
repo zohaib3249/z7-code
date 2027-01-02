@@ -10,6 +10,7 @@ import type { MethodRegistry } from "./methods.ts";
 import type { Topics } from "./subscription.ts";
 import { originGuard } from "./origin.ts";
 import { isOwnChild } from "./peer.ts";
+import { system } from "../system/index.ts";
 
 export interface WsRouteOptions {
   /** Changes on every server start; a client that sees a new one knows in-flight text is gone. */
@@ -43,7 +44,7 @@ export function registerWsRoute(app: Hono, upgradeWebSocket: UpgradeWebSocket<un
       return {
         onOpen(_event, ws) {
           conn = new Connection(ws.raw as SocketLike, { heartbeatMs: opts.heartbeatMs, methods: opts.methods, topics: opts.topics, fromPage, fromDevice: deviceOf(c) !== undefined });
-          conn.send({ t: "hello", protocol: PROTOCOL_VERSION, bootId: opts.bootId, serverTime: new Date().toISOString(), twelve: isTwelve() });
+          conn.send({ t: "hello", protocol: PROTOCOL_VERSION, bootId: opts.bootId, serverTime: new Date().toISOString(), twelve: isTwelve(), system: { id: system.id, name: system.name, fileManager: system.fileManager } });
           if (!versionOk) conn.closeWith(CLOSE_PROTOCOL_MISMATCH, "This page is out of date. Reload it to reconnect.");
           else stopChanges = opts.changes?.listen((what, chats) => conn?.send({ t: "changed", what, ...(chats && { chats }) }));
         },

@@ -3,20 +3,35 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { findGh, ghInstall, ghPlaces, makeSshKey, sshKey } from "./setupTools.ts";
+import { planInstall } from "../system/install.ts";
+import { systemFor } from "../system/index.ts";
+import { findGh, GH, GIT, makeSshKey, sshKey } from "./setupTools.ts";
 
-test("gh is installed the way each OS does it, or by hand", () => {
-  assert.equal(ghInstall("win32", (p) => p === "winget")?.shown, "winget install --id GitHub.cli --exact --silent --accept-source-agreements --accept-package-agreements");
-  assert.equal(ghInstall("darwin", (p) => p === "brew")?.shown, "brew install gh");
-  assert.equal(ghInstall("darwin", () => false), null, "no Homebrew: from GitHub's page");
-  assert.equal(ghInstall("win32", () => false), null);
+test("gh and Git: every way each OS has, tried in order, or by hand", () => {
+  const W = "--exact --source winget --accept-source-agreements --accept-package-agreements";
+  assert.deepEqual(planInstall(GH, "windows", "powershell", () => true).tries, [`winget install --id GitHub.cli ${W}`, "scoop install gh", "choco install gh -y"]);
+  assert.deepEqual(planInstall(GH, "windows", "powershell", (p) => p === "choco").tries, ["choco install gh -y"]);
+  assert.equal(planInstall(GH, "mac", "posix", (p) => p === "brew").line, "brew install gh");
+  const noBrew = planInstall(GH, "mac", "posix", () => false);
+  assert.equal(noBrew.line, null, "no Homebrew: from GitHub's page");
+  assert.match(noBrew.note!, /Homebrew.*cli\.github\.com/);
+  assert.deepEqual(planInstall(GH, "linux", "posix", () => true).tries, ["brew install gh", "sudo apt install -y gh"]);
+  assert.deepEqual(planInstall(GIT, "windows", "powershell", () => true).tries, [`winget install --id Git.Git ${W}`, "scoop install git", "choco install git -y"]);
+  assert.equal(planInstall(GIT, "mac", "posix", () => false).line, "xcode-select --install", "a Mac: Apple's developer tools, as before");
+  assert.deepEqual(planInstall(GIT, "linux", "posix", () => true).tries, ["sudo apt install -y git"]);
 });
 
 test("a gh that was just installed is found where its installer put it", () => {
-  const env = { ProgramFiles: "C:\\Program Files", LOCALAPPDATA: "C:\\Users\\a\\AppData\\Local", PATH: "" };
-  assert.ok(ghPlaces("win32", env).some((p) => p.endsWith(join("GitHub CLI", "gh.exe"))));
-  assert.equal(findGh("darwin", { PATH: "" }, (p) => p === "/opt/homebrew/bin/gh"), "/opt/homebrew/bin/gh");
-  assert.equal(findGh("darwin", { PATH: "" }, () => false), null);
+  const mac = systemFor("darwin");
+  assert.ok(mac.setup.packageFolders("/h").includes("/opt/homebrew/bin"));
+  assert.ok(systemFor("win32").setup.packageFolders("C:\\Users\\a", { ProgramFiles: "C:\\Program Files" }).includes("C:\\Program Files\\GitHub CLI"));
+  const folder = mkdtempSync(join(tmpdir(), "z7-gh-"));
+  try {
+    writeFileSync(join(folder, "gh"), "");
+    assert.equal(findGh({ PATH: folder }, mac), join(folder, "gh"), "the PATH first, then where installers put it");
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 test("an SSH key is made once, and one that is there stays as it is", async () => {

@@ -8,6 +8,7 @@ import type { VersionView } from "../../../shared/version.ts";
 import type { GitHub } from "../github/github.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
+import { system, type System } from "../system/index.ts";
 import { powershellPath, psArgs, psText } from "../lib/powershell.ts";
 import type { MethodRegistry } from "../ws/methods.ts";
 
@@ -51,7 +52,7 @@ export function versionHere(given = process.env.Z7_VERSION): string | null {
 export interface VersionDeps {
   now: string | null;
   runs: "app" | "folder";
-  platform?: NodeJS.Platform;
+  system?: Pick<System, "setup">;
   changes: Changes;
   github: Pick<GitHub, "accounts" | "as">;
   offline: () => boolean;
@@ -93,9 +94,9 @@ export class Version {
 
   view(): VersionView {
     const { now, runs } = this.deps;
-    const platform = this.deps.platform ?? process.platform;
+    const update = (this.deps.system ?? system).setup.appUpdate;
     const newer = now !== null && this.newest !== null && isNewer(this.newest.version, now) ? this.newest : null;
-    return { now, runs, install: runs === "app" && platform === "darwin" ? INSTALL : null, newer: newer && { version: newer.version, url: newer.url }, checkedAt: this.checkedAt, ...(runs === "app" && platform === "win32" && newer?.windows ? { update: true as const } : {}) };
+    return { now, runs, install: runs === "app" && update === "line" ? INSTALL : null, newer: newer && { version: newer.version, url: newer.url }, checkedAt: this.checkedAt, ...(runs === "app" && update === "installer" && newer?.windows ? { update: true as const } : {}) };
   }
 
   /** False = nobody answered. That is no reason to bother the user. */

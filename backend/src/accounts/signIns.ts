@@ -7,6 +7,7 @@ import { AppError } from "../lib/errors.ts";
 import { exec } from "../lib/exec.ts";
 import { feedSecurity } from "../lib/keychain.ts";
 import { HOMES, writePrivate } from "./homes.ts";
+import { system } from "../system/index.ts";
 
 /** A sign-in as the program keeps it. Never in a log, a message or an answer to the page. */
 export interface SignIn {
@@ -31,7 +32,7 @@ export class SignIns {
   private readonly env: NodeJS.ProcessEnv;
   private readonly keychain: boolean;
 
-  constructor({ security = "/usr/bin/security", env = process.env, keychain = process.platform === "darwin" }: { security?: string | undefined; env?: NodeJS.ProcessEnv; keychain?: boolean } = {}) {
+  constructor({ security = "/usr/bin/security", env = process.env, keychain = system.setup.keychain }: { security?: string | undefined; env?: NodeJS.ProcessEnv; keychain?: boolean } = {}) {
     this.security = security;
     this.env = env;
     this.keychain = keychain;

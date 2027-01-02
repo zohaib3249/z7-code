@@ -25,7 +25,7 @@ import { startFrameServer } from "./artifacts/frame.ts";
 import { repoFile } from "./artifacts/repoFile.ts";
 import { ARTIFACTS_SERVER, artifactTools } from "./artifacts/tool.ts";
 import { Computer } from "./computer/computer.ts";
-import { caffeinate, pretend, stayAwakeWindows } from "./computer/awake.ts";
+import { keepAwake, pretend } from "./computer/awake.ts";
 import { pretendLid, realLid, windowsLid } from "./computer/lid.ts";
 import { noNewCopy, takesRoom } from "./computer/room.ts";
 import { realSenses, sensesFrom } from "./computer/senses.ts";
@@ -43,6 +43,7 @@ import { clockIs } from "../../shared/clock.ts";
 import { looksOnly } from "../../shared/modes.ts";
 import { twelveHours } from "./lib/clockSetting.ts";
 import { Keychain } from "./lib/keychain.ts";
+import { system } from "./system/index.ts";
 import { lockAround, SAVED_SIGN_INS, SIGN_IN_KEY } from "./lib/lock.ts";
 import { onlyOne } from "./lib/onlyOne.ts";
 import { quitOnSignals } from "./lib/quit.ts";
@@ -133,7 +134,7 @@ try {
   const bus = createChatBus();
   const store = new ChatStore(db, bus);
   const stream = new StreamBuffer(store, bus);
-  const secrets = new Keychain(config.keychainPath, join(config.dataDir, SIGN_IN_KEY), process.platform === "darwin" || config.keychainPath !== undefined ? null : join(config.dataDir, SAVED_SIGN_INS));
+  const secrets = new Keychain(config.keychainPath, join(config.dataDir, SIGN_IN_KEY), system.setup.keychain || config.keychainPath !== undefined ? null : join(config.dataDir, SAVED_SIGN_INS));
   const team = createTeam({ db, store, dataDir: config.dataDir, secrets, slackBase: config.slackBase, googleBase: config.googleBase, googleClient: ownClient(config.googleClient), ask: (question) => computer.during(() => askClaude({ ...question, env: usual(), usage: (info) => stops.heard(info), reached, ...(config.claudePath === undefined ? {} : { executable: config.claudePath }) })) });
   // Without them agents work without the team's skills and rules, and nobody would notice.
   team.settings.lookForTeamRepo(({ workingFolder }) => findRules({ workingFolder, repos: store.listProjects().map((p) => p.rootPath) }));
@@ -174,8 +175,8 @@ try {
     settings: team.settings,
     changes: team.changes,
     senses: config.computerFile === undefined ? realSenses : sensesFrom(config.computerFile),
-    startHolder: config.computerFile !== undefined ? pretend : process.platform === "darwin" ? caffeinate : process.platform === "win32" ? stayAwakeWindows : null,
-    lid: config.computerFile !== undefined ? pretendLid() : process.platform === "darwin" ? realLid : process.platform === "win32" ? windowsLid(config.dataDir) : null,
+    startHolder: config.computerFile !== undefined ? pretend : keepAwake,
+    lid: config.computerFile !== undefined ? pretendLid() : system.id === "mac" ? realLid : system.id === "windows" ? windowsLid(config.dataDir) : null,
     env: process.env,
     folders: () => [config.dataDir, team.settings.get().copiesFolder],
     stops: () => stops,
@@ -362,7 +363,7 @@ try {
     titleOf: (threadId) => store.getThread(threadId)?.title ?? null,
     ours: () => ({ agents: agentsNow(), programs: programsNow(), terminals: work.terminals.pids() }),
   });
-  const server = await startServer({ db, backups, version, extensions, workflows, servers, bus, store, stream, runs, contexts, otherLimits, limitSwitch, team, work, automations, auto, switches, checklist, helpers, stops, computer, use, ...(process.platform === "darwin" ? { programs: new Programs(config.computerFile === undefined ? realMac : onlyLooks) } : process.platform === "win32" && config.computerFile === undefined ? { programs: new WindowsPrograms(realWindows()) } : {}), laters, running, databases, devices, doing, frame }, { port: config.port, dataDir: config.dataDir, pageDir: config.pageDir });
+  const server = await startServer({ db, backups, version, extensions, workflows, servers, bus, store, stream, runs, contexts, otherLimits, limitSwitch, team, work, automations, auto, switches, checklist, helpers, stops, computer, use, ...(system.id === "mac" ? { programs: new Programs(config.computerFile === undefined ? realMac : onlyLooks) } : system.id === "windows" && config.computerFile === undefined ? { programs: new WindowsPrograms(realWindows()) } : {}), laters, running, databases, devices, doing, frame }, { port: config.port, dataDir: config.dataDir, pageDir: config.pageDir });
   // Only now: when the port was free, no other Z7 Code is working on these chats.
   team.recover();
   work.snapshots.sweep();

@@ -44,12 +44,13 @@ test("a line of shell: sh elsewhere, Git's bash on Windows, else PowerShell", ()
 
 test("OpenCode's commands never get the key: a script on a Mac, BASH_ENV with Git's bash on Windows", async () => {
   const { keyless } = await import("../providers/others/programs.ts");
-  const mac = keyless("/own", "darwin");
+  const { systemFor } = await import("../system/index.ts");
+  const mac = keyless("/own", systemFor("darwin"));
   assert.equal(mac.shell, "/own/shell/zsh");
   assert.match(mac.files["/own/shell/zsh"]!, /^#!\/bin\/sh\nunset \w+\nexec \/bin\/zsh "\$@"\n$/);
-  const win = keyless("/own", "win32", () => "C:\\Git\\bin\\bash.exe");
+  const win = keyless("/own", systemFor("win32"), () => "C:\\Git\\bin\\bash.exe");
   assert.equal(win.shell, "C:\\Git\\bin\\bash.exe");
   assert.equal(win.env.BASH_ENV, "/own/shell/first.sh");
   assert.match(Object.values(win.files)[0]!, /^unset \w+\n$/);
-  assert.deepEqual(keyless("/own", "win32", () => null), { env: {}, files: {} });
+  assert.deepEqual(keyless("/own", systemFor("win32"), () => null), { env: {}, files: {} });
 });

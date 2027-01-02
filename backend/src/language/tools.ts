@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { delimiter, dirname, extname, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { withInstalled } from "../providers/install.ts";
-import { findProgram } from "../lib/onWindows.ts";
+import { system } from "../system/index.ts";
 import { envProgram, readSmall, upTo } from "../preview/environment.ts";
 import type { Pythons } from "../workspace/pythons.ts";
 
@@ -75,10 +75,8 @@ function has(from: string, name: string): boolean {
 }
 
 function onPath(name: string): string | null {
-  // Windows: with its endings, like ruff.exe.
-  if (process.platform === "win32") return findProgram(name, { ...process.env, PATH: withInstalled(process.env, homedir()) });
-  for (const d of withInstalled(process.env, homedir()).split(delimiter)) if (isAbsolute(d) && existsSync(join(d, name))) return join(d, name);
-  return null;
+  // With the endings of Windows, like ruff.exe.
+  return system.findProgram(name, { ...process.env, PATH: withInstalled(process.env, homedir()).split(delimiter).filter((d) => isAbsolute(d)).join(delimiter) });
 }
 
 export interface PythonTools {

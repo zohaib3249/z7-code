@@ -1,4 +1,4 @@
-import { commandLine } from "../../lib/shellLine.ts";
+import { system, type System } from "../../system/index.ts";
 import { join } from "node:path";
 import type { ProviderId } from "../../../../shared/providers.ts";
 import type { Fence } from "../../lib/lock.ts";
@@ -77,8 +77,8 @@ const shellIn = (own: string) => join(own, "shell/zsh");
  * The shell for OpenCode's commands, which must not get the key. On a Mac a script drops it, then starts zsh. On Windows Git's
  * bash drops it from the file in BASH_ENV, which it reads before each command. Without Git OpenCode takes its own shell.
  */
-export function keyless(own: string, platform: NodeJS.Platform = process.platform, bash: () => string | null = gitBash): { shell?: string; env: NodeJS.ProcessEnv; files: Record<string, string> } {
-  if (platform !== "win32") return { shell: shellIn(own), env: {}, files: { [shellIn(own)]: `#!/bin/sh\nunset ${KEY_VAR}\nexec /bin/zsh "$@"\n` } };
+export function keyless(own: string, sys: Pick<System, "shellKind"> = system, bash: () => string | null = gitBash): { shell?: string; env: NodeJS.ProcessEnv; files: Record<string, string> } {
+  if (sys.shellKind() === "posix") return { shell: shellIn(own), env: {}, files: { [shellIn(own)]: `#!/bin/sh\nunset ${KEY_VAR}\nexec /bin/zsh "$@"\n` } };
   const found = bash();
   const first = join(own, "shell", "first.sh");
   return found === null ? { env: {}, files: {} } : { shell: found, env: { BASH_ENV: first.replaceAll("\\", "/") }, files: { [first]: `unset ${KEY_VAR}\n` } };
@@ -165,7 +165,7 @@ export const OTHER_PROGRAMS: readonly OtherProgram[] = [
     args: ({ own }) => ["acp", ...agyFolder(own)],
     speaks: "acp",
     signIn: "agy acp --login",
-    signInAt: ({ own }) => commandLine(["agy", "acp", ...agyFolder(own), "--login"], { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1", AGY_ACP_FORCE_FILE_STORAGE: "1", AGY_CLI_DISABLE_AUTO_UPDATE: "true" }),
+    signInAt: ({ own }) => system.commandLine(["agy", "acp", ...agyFolder(own), "--login"], { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1", AGY_ACP_FORCE_FILE_STORAGE: "1", AGY_CLI_DISABLE_AUTO_UPDATE: "true" }),
     authMethod: "oauth-personal",
     env: ({ own }) => ({
       GEMINI_HOME: join(own, "home"),

@@ -4,7 +4,7 @@ import { basename, delimiter, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { exec } from "../lib/exec.ts";
 import { AppError } from "../lib/errors.ts";
-import { findProgram, isWindows } from "../lib/onWindows.ts";
+import { system } from "../system/index.ts";
 import { isFolder, namesIn, readText, secretLine, versionOf } from "../skills/files.ts";
 import { tilde } from "../skills/places.ts";
 import { add, has, remove } from "./jsonEdit.ts";
@@ -285,7 +285,8 @@ export class TerminalSetup {
       const at = onPath(PYTHON(), this.env);
       if (at === null) return missing;
       // Apple's stand-in opens a window that offers to install something.
-      if (at === "/usr/bin/python3" && process.platform === "darwin" && (await exec("/usr/bin/xcode-select", ["-p"])).code !== 0) return missing;
+      const standIn = system.setup.python.standIn(at);
+      if (standIn !== false && (standIn === true || (await exec(...standIn)).code !== 0)) return missing;
       const { stdout, code } = await exec(at, ["-c", "import sys; print(sys.version_info >= (3, 9))"], { env: this.env, timeoutMs: 15_000 });
       return code !== 0 ? missing : stdout.trim() === "True" ? null : "The Python on this computer is too old. The hooks need version 3.9 or newer. Install a newer one, then reload this page.";
     })().then((problem) => {
@@ -453,14 +454,12 @@ const firstLine = (text: string) => /^\s*"""(.+?)(?:"""|$)/m.exec(text)?.[1]?.tr
 
 function onPath(name: string, env: NodeJS.ProcessEnv): string | null {
   // Windows: with its endings, and not the stand-in of the Microsoft Store that only offers to install Python.
-  if (isWindows()) {
-    const found = findProgram(name, env);
-    return found === null || /[\\/]WindowsApps[\\/]/i.test(found) ? null : found;
-  }
-  return (env.PATH ?? "").split(delimiter).filter((d) => d.startsWith("/")).map((d) => join(d, name)).find((p) => statSync(p, { throwIfNoEntry: false })?.isFile()) ?? null;
+  const key = system.pathKey(env);
+  const found = system.findProgram(name, { ...env, [key]: system.joinPath(system.splitPath(env[key]).filter((d) => system.isFullPath(d))) });
+  return found === null || system.setup.python.standIn(found) === true ? null : found;
 }
 /** Python 3 is called python on Windows. The hooks run in Git's bash there, as Claude Code runs them. */
-export const PYTHON = (platform: NodeJS.Platform = process.platform): string => (platform === "win32" ? "python" : "python3");
+export const PYTHON = (): string => system.setup.python.name;
 /** A path that stays the same when Node.js is updated, when there is one. */
 function nodeHere(env: NodeJS.ProcessEnv): string {
   const own = realpathSync(process.execPath);

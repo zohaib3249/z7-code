@@ -1,4 +1,4 @@
-import { checkSshKey, findGh, GH_PAGE, ghInstall, installGh, makeSshKey, sshKey } from "../github/setupTools.ts";
+import { checkSshKey, findGh, GH, installGh, installPlan, makeSshKey, sshKey } from "../github/setupTools.ts";
 import { registerApiModelMethods } from "../providers/api/methods.ts";
 import { Outside } from "./outside.ts";
 import { isProvider } from "../providers/install.ts";
@@ -104,12 +104,13 @@ export function registerWorkMethods(registry: MethodRegistry, work: Work, { stor
     return work.github.signIn.start(host);
   });
   registry.register("signIn.cancel", () => work.github.signIn.cancel());
-  registry.register("signIn.ghHow", () => ({ missing: findGh() === null, shown: ghInstall()?.shown ?? null, page: GH_PAGE }));
+  registry.register("signIn.ghHow", () => {
+    const { tries, note } = installPlan(GH);
+    return { missing: findGh() === null, tries, note, page: GH.page };
+  });
   // Installed, then the sign-in starts by itself: GitHub's page opens with the code.
   registry.register("signIn.ghInstall", async () => {
-    const plan = ghInstall();
-    if (!plan) throw new AppError("conflict", `Install GitHub's program from ${GH_PAGE}, then press Check again.`);
-    const problem = await installGh(plan);
+    const problem = await installGh(installPlan(GH));
     if (problem) throw new AppError("conflict", problem);
     await work.github.refresh();
     if (findGh() !== null) await work.github.signIn.start("github.com");

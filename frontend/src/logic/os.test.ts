@@ -42,3 +42,11 @@ test("how to install Git and GitHub's program on each computer", () => {
   assert.equal(installHelp("gh", "linux").command, null);
   for (const os of ["mac", "windows", "linux", null] as const) for (const what of ["git", "gh"] as const) assert.doesNotMatch(installHelp(what, os).text, /undefined/);
 });
+
+test("the backend's word on its computer counts before the page's own guess, also on a phone", () => {
+  const windows = { id: "windows" as const, name: "Windows", fileManager: "File Explorer" };
+  assert.equal(hostOs(undefined, false, "mac", windows), "windows");
+  assert.equal(hostOs(undefined, true, "mac", windows), "windows");
+  assert.equal(hostOs("linux", true, "mac", windows), "linux", "a method's own answer first");
+  assert.equal(hostOs(undefined, false, "mac", null), null);
+});

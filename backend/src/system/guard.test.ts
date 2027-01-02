@@ -11,31 +11,16 @@ const ASKS = /process\.platform|isWindows\(/;
 /** What `system` is made of. */
 const LAYER = new Set(["lib/diskUse.ts", "lib/lock.ts", "lib/lockLinux.ts", "lib/netstat.ts", "lib/onWindows.ts", "lib/powershell.ts", "lib/processTree.ts"]);
 const TODO = new Set([
-  "accounts/signIns.ts",
-  "desktop.ts",
   "git/git.ts",
-  "github/setupTools.ts",
-  "index.ts",
-  "language/helpers.ts",
-  "language/tools.ts",
   "lib/exec.ts",
   "lib/folders.ts",
-  "lib/keychain.ts",
-  "lib/shellLine.ts",
   "plugins/run.ts",
   "preview/environment.ts",
   "preview/launch.ts",
   "preview/look.ts",
   "preview/previews.ts",
-  "providers/claude/env.ts",
-  "providers/claude/spawn.ts",
-  "providers/claude/status.ts",
-  "providers/install.ts",
-  "providers/others/programs.ts",
-  "terminal/setup.ts",
   "tools/hideRun.ts",
   "tools/servers/client.ts",
-  "version/version.ts",
   "workflows/actions.ts",
   "workflows/code.ts",
   "workflows/job.ts",
@@ -49,7 +34,6 @@ const TODO = new Set([
   "workspace/outside.ts",
   "workspace/packages.ts",
   "workspace/pythons.ts",
-  "workspace/terminals.ts",
 ]);
 
 function files(dir: string): string[] {

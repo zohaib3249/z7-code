@@ -6,6 +6,7 @@ import { freshWindowsPath } from "../lib/powershell.ts";
 import { makeComputer } from "./computer.ts";
 import { planInstall } from "./install.ts";
 import { makeProcesses } from "./processes.ts";
+import { makeSetup } from "./setup.ts";
 import { makeTools } from "./tools.ts";
 import type { ShellKind, System, SystemId } from "./types.ts";
 
@@ -96,6 +97,7 @@ export function makeSystem(platform: Platform): System {
     computer: makeComputer(id),
     processes: makeProcesses(id),
     tools: makeTools(id),
+    setup: makeSetup(id, platform),
 
     isFullPath: (path) => (windows ? win32.isAbsolute(path) && /^([a-z]:[\\/]|\\\\)/i.test(path) : path.startsWith("/")),
   };

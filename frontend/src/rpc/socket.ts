@@ -1,4 +1,5 @@
 import { clockIs } from "../../../shared/clock.ts";
+import { hostIs } from "../logic/os.ts";
 import {
   CLOSE_PROTOCOL_MISMATCH,
   PROTOCOL_VERSION,
@@ -223,6 +224,7 @@ export class WsClient {
     this.idleTimer = setTimeout(() => this.ping(DEAD_MS), IDLE_MS);
     if (msg.t === "hello") {
       clockIs(msg.twelve === true);
+      hostIs(msg.system);
       this.boot = msg.bootId;
       this.opened();
     }

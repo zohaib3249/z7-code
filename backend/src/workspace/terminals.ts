@@ -1,4 +1,3 @@
-import { withInstalled } from "../providers/install.ts";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -10,11 +9,12 @@ import { type ChatStore, threadNotFound } from "../chats/store.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import { exec } from "../lib/exec.ts";
-import { isWindows, windowsShell, withPath } from "../lib/onWindows.ts";
+import { withPath } from "../lib/onWindows.ts";
+import { system } from "../system/index.ts";
+import { withInstalled } from "../providers/install.ts";
 import { killTrees } from "../lib/processTree.ts";
 import { realPath } from "../lib/realPath.ts";
 import type { ChatFiles } from "./files.ts";
-import { inShell } from "./plays.ts";
 
 const MAX_PER_CHAT = 12;
 /** So much of what was written is there again after a reload. */
@@ -105,7 +105,7 @@ export class Terminals {
     if (before && by) {
       if (before.first === null) {
         // Whatever stands in the line goes first.
-        before.pty.write(`${isWindows() ? "\x1b" : "\x05\x15"}${before.at === by.cwd ? "" : goTo(this.programOf(before), by.cwd)}${by.text}${by.run ? "\r" : ""}`);
+        before.pty.write(`${system.setup.clearLine(kindOf(this.programOf(before)))}${before.at === by.cwd ? "" : system.cdLine(by.cwd, kindOf(this.programOf(before)))}${by.text}${by.run ? "\r" : ""}`);
         before.entered ||= by.run;
         before.at = by.cwd;
       }
@@ -124,7 +124,7 @@ export class Terminals {
   async run(name: string, line: string, folder: string, cols: number, rows: number): Promise<{ id: string; ended: Promise<number | null> }> {
     await this.closeOf(name);
     const env = cleanEnv();
-    const t = await this.begin(name, folder, shellOf(), runArgs(shellOf(), line), withPath(env, withInstalled(env, homedir())) as Record<string, string>, cols, rows, null);
+    const t = await this.begin(name, folder, shellOf(), system.runLineArgs(line, shellOf()), withPath(env, withInstalled(env, homedir())) as Record<string, string>, cols, rows, null);
     return { id: t.id, ended: t.ended.then(() => t.code ?? null) };
   }
 
@@ -297,7 +297,7 @@ export class Terminals {
       try {
         if (t.held) t.pty.resume();
         // Windows has no signals: what runs in it is ended first, and then its console closes.
-        if (isWindows()) {
+        if (!system.setup.signals) {
           killTrees([t.pty.pid]);
           t.pty.kill();
         } else t.pty.kill("SIGHUP");
@@ -313,7 +313,7 @@ export class Terminals {
   }
 
   private async startedIn(t: Terminal): Promise<number[]> {
-    if (isWindows()) return [t.pty.pid];
+    if (!system.setup.signals) return [t.pty.pid];
     const tty = (await exec("ps", ["-o", "tty=", "-p", String(t.pty.pid)])).stdout.trim();
     if (!/^tty|^pts/.test(tty)) return [t.pty.pid];
     const r = await exec("ps", ["-t", tty, "-o", "pid="]);
@@ -331,7 +331,7 @@ export class Terminals {
 }
 
 function killAll(pids: readonly number[]): void {
-  if (isWindows()) return killTrees(pids);
+  if (!system.setup.signals) return killTrees(pids);
   for (const pid of pids) {
     try {
       process.kill(pid, "SIGKILL");
@@ -342,19 +342,12 @@ function killAll(pids: readonly number[]): void {
 }
 
 /** What a shell is called, without its folder. */
-const nameOf = (path: string): string => (isWindows() ? path.split(/[\\/]/) : path.split("/")).at(-1)!;
+const nameOf = (path: string): string => system.setup.baseName(path);
 const SHELLS = /^(sh|bash|zsh|fish|dash|ksh|pwsh\.exe|powershell\.exe|cmd\.exe)$/;
-const isPowerShell = (shell: string) => /^(pwsh|powershell)(\.exe)?$/i.test(nameOf(shell));
-/** One line in the user's shell, and it ends after it. PowerShell past its script rule: npm and what it installs start as .ps1 there, which Windows blocks unless allowed. */
-const runArgs = (shell: string, line: string): string[] => (!isWindows() ? ["-l", "-i", "-c", line] : isPowerShell(shell) ? ["-NoLogo", "-ExecutionPolicy", "Bypass", "-Command", line] : ["/d", "/s", "/c", line]);
-/** Typed before a command so it runs in another folder. */
-const goTo = (shell: string, folder: string): string => (!isWindows() ? `cd ${inShell(folder)} && ` : isPowerShell(shell) ? `Set-Location -LiteralPath '${folder.replaceAll("'", "''")}'; ` : `cd /d "${folder}" & `);
+/** What a shell's lines are written for. */
+const kindOf = (shell: string) => system.shellKind(shell);
 const clamp = (n: number) => Math.max(2, Math.min(1000, Math.floor(n) || 80));
-const shellOf = () => {
-  if (isWindows()) return windowsShell();
-  const own = process.env.SHELL;
-  return own && existsSync(own) ? own : ["/bin/zsh", "/bin/bash", "/bin/sh"].find((s) => existsSync(s))!;
-};
+const shellOf = () => system.shell();
 
 /** As in a window of its own: without what Z7 Code and what started it put in. */
 export function cleanEnv(): Record<string, string> {
@@ -397,7 +390,7 @@ PROMPT_COMMAND="_z7_node\${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
 function withFirst(env: Record<string, string>, shell: string, first: string | undefined, root: string): Record<string, string> {
   if (first === undefined) return env;
   // No shell files to go through: PowerShell and cmd.exe take the PATH as it is given.
-  if (isWindows()) return { ...env, PATH: [first, env.PATH ?? "", join(root, "node_modules", ".bin")].filter(Boolean).join(delimiter) };
+  if (kindOf(shell) !== "posix") return { ...env, PATH: [first, env.PATH ?? "", join(root, "node_modules", ".bin")].filter(Boolean).join(delimiter) };
   const now = { ...env, PATH: `${first}${delimiter}${env.PATH ?? ""}${delimiter}${join(root, "node_modules", ".bin")}`, ...(/\/(zsh|bash)$/.test(shell) ? { Z7_ROOT: root } : {}) };
   if (!shell.endsWith("/zsh")) return now;
   const at = `${first}.zsh`;
@@ -410,7 +403,7 @@ function withFirst(env: Record<string, string>, shell: string, first: string | u
   return { ...now, Z7_ZDOTDIR: env.ZDOTDIR ?? env.HOME ?? "", ZDOTDIR: at };
 }
 const argsOf = (shell: string, first: string | undefined): string[] => {
-  if (isWindows()) return isPowerShell(shell) ? ["-NoLogo"] : [];
+  if (kindOf(shell) !== "posix") return kindOf(shell) === "powershell" ? ["-NoLogo"] : [];
   if (first === undefined) return ["-l"];
   if (shell.endsWith("/fish")) return ["-l", "-C", `set -gx PATH '${first}' $PATH`];
   if (!shell.endsWith("/bash")) return ["-l"];
@@ -423,15 +416,14 @@ const argsOf = (shell: string, first: string | undefined): string[] => {
 /** Started from a terminal with a Python environment on, the app would hand the one of the user's folder on to a copy. */
 function withoutPython({ VIRTUAL_ENV, VIRTUAL_ENV_PROMPT: _, ...env }: Record<string, string>): Record<string, string> {
   if (VIRTUAL_ENV === undefined) return env;
-  if (isWindows()) return { ...env, PATH: (env.PATH ?? "").split(delimiter).filter((p) => p !== join(VIRTUAL_ENV, "Scripts")).join(delimiter) };
-  return { ...env, PATH: (env.PATH ?? "").split(delimiter).filter((p) => p !== join(VIRTUAL_ENV, "bin")).join(delimiter) };
+  return { ...env, PATH: (env.PATH ?? "").split(delimiter).filter((p) => p !== join(VIRTUAL_ENV, system.setup.venvPrograms)).join(delimiter) };
 }
 
 let loading: Promise<typeof import("node-pty")> | undefined;
 /** Loaded when the first terminal opens. Its small helper comes without the right to run. */
 function loadPty(): Promise<typeof import("node-pty")> {
   loading ??= (async () => {
-    const helper = join(dirname(createRequire(import.meta.url).resolve("node-pty/package.json")), "prebuilds", `${process.platform}-${process.arch}`, "spawn-helper");
+    const helper = join(dirname(createRequire(import.meta.url).resolve("node-pty/package.json")), "prebuilds", system.setup.target, "spawn-helper");
     if (existsSync(helper) && (statSync(helper).mode & 0o111) === 0) chmodSync(helper, 0o755);
     const loaded = await import("node-pty");
     return (loaded as unknown as { default?: typeof loaded }).default ?? loaded;

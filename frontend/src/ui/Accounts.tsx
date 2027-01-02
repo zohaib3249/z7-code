@@ -80,11 +80,11 @@ function GhMissing({ client }: { client: WsClient }) {
     <div className="flex flex-col gap-2">
       <p>Signing in to GitHub needs GitHub’s own program, which is not on this computer yet.</p>
       <p className="text-sm text-quiet">
-        {how?.shown ? `Install it here: it runs “${how.shown}”, then GitHub opens for you to sign in.` : <>Install it from <a href={how?.page ?? "https://cli.github.com"} target="_blank" rel="noreferrer" className="text-accent hover:underline">GitHub’s page</a>, then press Check again. Or use an SSH key below.</>}
+        {how && how.tries.length > 0 ? `Install it here: it runs “${how.tries[0]}”${how.tries.length > 1 ? ", and if that doesn’t work the next way this computer has" : ""}, then GitHub opens for you to sign in.` : <>{how?.note ? `${how.note} ` : "Install it from "}{!how?.note && <a href={how?.page ?? "https://cli.github.com"} target="_blank" rel="noreferrer" className="text-accent hover:underline">GitHub’s page</a>}{!how?.note && ", then press Check again."} Or use an SSH key below.</>}
       </p>
       <ErrorText>{install.error ?? again.error}</ErrorText>
       <div className="flex flex-wrap gap-2">
-        {how?.shown && (
+        {how && how.tries.length > 0 && (
           <Button look="main" disabled={install.phase !== "ready"} onClick={() => void install.run(() => client.request("signIn.ghInstall", {}))}>
             {install.phase === "ready" ? "Install and sign in" : "Installing…"}
           </Button>

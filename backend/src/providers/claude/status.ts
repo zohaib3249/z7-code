@@ -1,15 +1,15 @@
-import { commandLine } from "../../lib/shellLine.ts";
 import { createRequire } from "node:module";
 import { exec } from "../../lib/exec.ts";
 import type { SetupView } from "../../../../shared/work.ts";
 import { claudeEnv } from "./env.ts";
+import { system } from "../../system/index.ts";
 
 /** The Claude Code that chats run: the one given, else the one that comes with the app. Null = not there. */
 export function claudeExecutable(given: string | undefined): string | null {
   if (given !== undefined) return given;
   try {
     const sdk = createRequire(import.meta.url).resolve("@anthropic-ai/claude-agent-sdk");
-    return createRequire(sdk).resolve(`@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/claude${process.platform === "win32" ? ".exe" : ""}`);
+    return createRequire(sdk).resolve(`@anthropic-ai/claude-agent-sdk-${system.setup.target}/${system.setup.programFile("claude")}`);
   } catch {
     return null;
   }
@@ -28,8 +28,8 @@ export async function claudeVersion(given: string | undefined): Promise<string |
 /** The command that signs in, for the user's shell. */
 export async function claudeSignIn(given: string | undefined): Promise<string | null> {
   const path = claudeExecutable(given);
-  if (given !== undefined) return commandLine([...started(given).flat(), "auth", "login"]);
-  return path === null ? null : commandLine([(await exec("claude", ["--version"], { timeoutMs: 20_000 })).missing ? path : "claude", "auth", "login"]);
+  if (given !== undefined) return system.commandLine([...started(given).flat(), "auth", "login"]);
+  return path === null ? null : system.commandLine([(await exec("claude", ["--version"], { timeoutMs: 20_000 })).missing ? path : "claude", "auth", "login"]);
 }
 
 /** Asks Claude Code itself; no message is sent to Claude. */

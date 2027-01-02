@@ -1,5 +1,7 @@
 // Which kind of computer: for the keys to show and to listen to, and for words about the computer Z7 Code runs on.
 
+import type { HostSystem } from "../../../shared/protocol.ts";
+
 export type Os = "mac" | "windows" | "linux";
 
 /** From what the browser says (`navigator.platform`). iPhone and iPad count as a Mac: their keyboards have ⌘. */
@@ -22,11 +24,17 @@ export const ON_MAC = PAGE_OS === "mac";
 /** The page is open on the computer Z7 Code runs on, not on a phone or another computer. */
 export const SAME_COMPUTER = typeof location !== "undefined" && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 
+let told: HostSystem | null = null;
+/** What the backend says about the computer it runs on, in each hello: also on a phone, where the page can't know it. */
+export const hostIs = (system: HostSystem | undefined): void => void (told = system ?? null);
+/** The computer Z7 Code runs on, as the backend told it. Null = not told yet (or an older backend). */
+export const hostSystem = (): HostSystem | null => told;
+
 /**
- * The computer Z7 Code runs on, for words about its settings and programs. `said` = what the backend told; else the
- * page's own when it is open on that computer. Null = not known: say it in words that fit any.
+ * The computer Z7 Code runs on, for words about its settings and programs. `said` = what a method answered; else what
+ * the backend told at the start; else the page's own when it is open on that computer. Null = not known: say it in words that fit any.
  */
-export const hostOs = (said?: Os | null, same = SAME_COMPUTER, page = PAGE_OS): Os | null => said ?? (same ? page : null);
+export const hostOs = (said?: Os | null, same = SAME_COMPUTER, page = PAGE_OS, known: HostSystem | null = told): Os | null => said ?? known?.id ?? (same ? page : null);
 
 /** "⌘S" on a Mac, "Ctrl+S" elsewhere. */
 export const keyName = (mac: string, other: string, on: boolean = ON_MAC): string => (on ? mac : other);

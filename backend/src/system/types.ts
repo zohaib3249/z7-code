@@ -1,6 +1,7 @@
 // What differs from one kind of computer to another, in one place. Everything else in the app asks `system` (./index.ts)
 // and never looks at the OS itself; system/guard.test.ts holds to that.
 import type { ChildProcess, SpawnOptions } from "node:child_process";
+import type { SetupSide } from "./setup.ts";
 import type { ComputerSide } from "./computer.ts";
 import type { ProcessesSide } from "./processes.ts";
 import type { ToolsSide } from "./tools.ts";
@@ -10,14 +11,20 @@ export type SystemId = "mac" | "windows" | "linux";
 export type ShellKind = "posix" | "powershell" | "cmd";
 
 /** One way to install a program. Each system takes the ways it knows, in the order given, and the first that is here. */
-export type InstallWay =
+export type InstallWay = (
   | { via: "script"; posix?: string; powershell?: string }
   | { via: "winget"; id: string }
   | { via: "scoop"; id: string; bucket?: string }
   | { via: "choco"; id: string }
   | { via: "brew"; id: string; cask?: boolean }
   | { via: "apt"; id: string }
-  | { via: "npm"; id: string };
+  | { via: "npm"; id: string }
+  /** Apple's developer tools (Git comes with them): a Mac only. */
+  | { via: "xcode" }
+) & {
+  /** Only on these systems: a fallback one system needs and the others don't. Left out = wherever it works. */
+  on?: readonly SystemId[];
+};
 
 /** A program the app can install. */
 export interface Installable {
@@ -89,4 +96,6 @@ export interface System {
   readonly computer: ComputerSide;
   readonly processes: ProcessesSide;
   readonly tools: ToolsSide;
+  /** Installing, terminals and sign-ins (system/setup.ts). */
+  readonly setup: SetupSide;
 }

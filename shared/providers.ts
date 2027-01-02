@@ -32,7 +32,10 @@ export interface ModelOption {
 
 /** Something of a program the user does in a terminal. */
 export interface SetUpStep {
+  /** The line the terminal runs. Empty = nothing on this computer can install it: `says` tells what to do. */
   command: string;
+  /** The ways it tries, one after the other until one works, as the user reads them. Left out = `command` alone. */
+  tries?: string[];
   /** The app can run it; else it is only shown. */
   runs: boolean;
   /** Where it is typed when the user runs it: PowerShell on Windows, any terminal elsewhere. Left out = any terminal. */

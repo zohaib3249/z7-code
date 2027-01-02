@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Changes } from "../lib/changes.ts";
+import { systemFor } from "../system/index.ts";
 import { isNewer, RELEASES, updateScript, Version, type VersionDeps, versionHere, windowsSetup } from "./version.ts";
 
 const release = (tag: string, url = `https://github.com/zohaib3249/z7-code/releases/tag/${tag}`) => JSON.stringify({ tag_name: tag, html_url: url });
@@ -36,7 +37,7 @@ test("it asks as the owner of the repo and as nobody else", async () => {
 });
 
 test("only the Mac app is updated with a line for Terminal", () => {
-  const line = (runs: "app" | "folder", platform: NodeJS.Platform) => version("{}", { runs, platform }).view().install;
+  const line = (runs: "app" | "folder", platform: NodeJS.Platform) => version("{}", { runs, system: systemFor(platform) }).view().install;
   assert.match(line("app", "darwin")!, /^gh api .*install-mac\.sh \| bash$/);
   assert.deepEqual([line("app", "linux"), line("folder", "darwin")], [null, null]);
 });
@@ -44,15 +45,15 @@ test("only the Mac app is updated with a line for Terminal", () => {
 test("the Windows app puts a newer one in place itself, when the release has its installer", async () => {
   const link = "https://github.com/zohaib3249/z7-code/releases/download/v0.2.0/z7-code-windows.exe";
   const withSetup = JSON.stringify({ tag_name: "v0.2.0", html_url: "https://github.com/zohaib3249/z7-code/releases/tag/v0.2.0", assets: [{ name: "z7-code-mac.dmg", browser_download_url: "https://github.com/zohaib3249/z7-code/releases/download/v0.2.0/z7-code-mac.dmg" }, { name: "z7-code-windows.exe", browser_download_url: link }] });
-  const win = version(withSetup, { runs: "app", platform: "win32" });
+  const win = version(withSetup, { runs: "app", system: systemFor("win32") });
   await win.look();
   assert.equal(win.view().update, true);
   assert.deepEqual(win.view().newer, { version: "0.2.0", url: "https://github.com/zohaib3249/z7-code/releases/tag/v0.2.0" });
   assert.equal(win.view().install, null);
-  const mac = version(withSetup, { runs: "app", platform: "darwin" });
+  const mac = version(withSetup, { runs: "app", system: systemFor("darwin") });
   await mac.look();
   assert.equal("update" in mac.view(), false);
-  const none = version(release("v0.2.0"), { runs: "app", platform: "win32" });
+  const none = version(release("v0.2.0"), { runs: "app", system: systemFor("win32") });
   await none.look();
   assert.equal("update" in none.view(), false);
   await assert.rejects(none.update(), /no new version/);

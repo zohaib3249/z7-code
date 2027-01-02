@@ -1,5 +1,6 @@
+import { system } from "../../system/index.ts";
 /** Where a company puts its managed MCP list. */
-export const MANAGED_MCP_FILE = process.platform === "darwin" ? "/Library/Application Support/ClaudeCode/managed-mcp.json" : "/etc/claude-code/managed-mcp.json";
+export const MANAGED_MCP_FILE = system.setup.managedMcpFile;
 
 /** Exported by a Claude Code session that started this server; a CLI that sees them acts as part of it. */
 const PARENT_SESSION_VARIABLES = [

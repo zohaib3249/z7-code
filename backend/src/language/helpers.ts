@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { exec } from "../lib/exec.ts";
-import { system32 } from "../lib/powershell.ts";
+import { system } from "../system/index.ts";
 import { realPath } from "../lib/realPath.ts";
 
 export interface Part {
@@ -77,7 +77,7 @@ export class Helper {
 }
 
 /** Windows' own tar reads a .zip too. Not one of Git in PATH: that one can't. */
-const TAR = process.platform === "win32" ? system32("tar.exe") : "tar";
+const TAR = system.setup.tar();
 export const unpackArgs = (packed: string, zip: boolean): string[] => (zip ? ["-xf", packed] : ["-xzf", packed, "--strip-components", "1"]);
 
 const isIt = (bytes: Buffer, sum: string): boolean => (sum.startsWith("sha256:") ? `sha256:${createHash("sha256").update(bytes).digest("hex")}` : `sha512-${createHash("sha512").update(bytes).digest("base64")}`) === sum;
@@ -111,7 +111,7 @@ const OXLINT_SUMS: Record<string, [name: string, sum: string]> = {
   "win32-arm64": ["win32-arm64-msvc", "7y+X2ls5l5vvtQFUkXCD46YS1vtfmi/jLqE85Dqf5dW9VirO93CHmNcqSE8GZhaJSIoynnxseUz7TvK1gNus0Q=="],
 };
 
-export function helpersIn(dataDir: string, computer = `${process.platform}-${process.arch}`): Helpers {
+export function helpersIn(dataDir: string, computer = system.setup.target): Helpers {
   const at = (name: string) => join(realPath(dataDir), "helpers", name);
   const npm = "https://registry.npmjs.org";
   const ruff = RUFF_SUMS[computer];

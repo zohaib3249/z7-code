@@ -823,7 +823,7 @@ export interface WorkMethods {
   "signIn.start": { params: { host: string }; result: SignInState };
   "signIn.cancel": { params: Record<string, never>; result: SignInState };
   /** How GitHub's program is installed on this computer. `shown` null = by hand, from `page`. */
-  "signIn.ghHow": { params: Record<string, never>; result: { missing: boolean; shown: string | null; page: string } };
+  "signIn.ghHow": { params: Record<string, never>; result: { missing: boolean; /** The ways Install tries, in order; empty = none is here, and `note` says what to do. */ tries: string[]; note: string | null; page: string } };
   /** Installs it, then starts the sign-in. */
   "signIn.ghInstall": { params: Record<string, never>; result: Record<string, never> };
   /** The SSH key git uses; `publicKey` null = none yet. */
@@ -855,9 +855,21 @@ export type SignInState =
   | { state: "failed"; message: string }
   | { state: "done"; login: string | null };
 
+/** How a missing program is installed by hand on the computer Z7 Code runs on. */
+export interface InstallHelp {
+  /** Lines that each install it, the first that works is enough. Empty = none is here: `note` says what to do. */
+  tries: string[];
+  note: string | null;
+  /** Where they are typed: PowerShell on Windows, a terminal elsewhere. */
+  shell: "terminal" | "powershell";
+}
+
 export interface SetupView {
   gitMissing: boolean;
   ghMissing: boolean;
+  /** How to install each missing one here. Left out = not missing (or an older backend). */
+  gitInstall?: InstallHelp;
+  ghInstall?: InstallHelp;
   signIn: SignInState;
   claude: { state: "ok"; name: string | null } | { state: "signed-out" | "missing" | "unknown"; /** What to type in a terminal. */ command: string | null };
   /** A good place for repos, when none is chosen yet. */

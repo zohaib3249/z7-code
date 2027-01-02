@@ -27,6 +27,15 @@ import type { MemoryMethods } from "./memory.ts";
 import type { WorkChanged, WorkMethods } from "./work.ts";
 import type { WorkflowMethods } from "./workflows.ts";
 
+/** The computer Z7 Code runs on, as the backend knows it. */
+export interface HostSystem {
+  id: "mac" | "windows" | "linux";
+  /** "macOS", "Windows", "Linux". */
+  name: string;
+  /** "Finder", "File Explorer", "the file manager". */
+  fileManager: string;
+}
+
 export type * from "./apiModels.ts";
 export type * from "./auto.ts";
 export type * from "./backups.ts";
@@ -93,7 +102,7 @@ export type SubMsg = Extract<ClientMsg, { t: "sub" }>;
 export type SubEndReason = "overflow" | "error" | "not-found";
 
 export type ServerMsg =
-  | { t: "hello"; protocol: number; bootId: string; serverTime: string; /** The computer shows 7:35 pm, not 19:35. */ twelve?: boolean }
+  | { t: "hello"; protocol: number; bootId: string; serverTime: string; /** The computer shows 7:35 pm, not 19:35. */ twelve?: boolean; /** The computer Z7 Code runs on: "Windows", "File Explorer". */ system?: HostSystem }
   | { t: "res"; id: ReqId; ok: true; result: unknown }
   | { t: "res"; id: ReqId; ok: false; error: WireError }
   // subscription stream

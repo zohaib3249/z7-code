@@ -1,5 +1,4 @@
-import { freshWindowsPath } from "../lib/powershell.ts";
-import { withVarsLine } from "../lib/shellLine.ts";
+import { system } from "../system/index.ts";
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,7 +40,7 @@ export interface AgentProgramsDeps {
 
 const CLAUDES: readonly ModelOption[] = CLAUDE_MODELS.map(({ id, label, efforts, context }) => ({ id, label, provider: "claude", efforts, context }));
 /** In the command itself: the user's shell files are read before it, and could say something else. */
-const withVars = (command: string, vars: Record<string, string>) => withVarsLine(command, vars);
+const withVars = (command: string, vars: Record<string, string>) => system.withVars(command, vars);
 const LOOKING: Found = { state: "looking", says: null, command: null, version: null, models: [] };
 
 /** Those the user added to this one. Nobody knows how hard they can think. */
@@ -66,7 +65,7 @@ export class AgentPrograms {
   /** `again` = look anew at what is installed and signed in. The others take a while: "looking" until it is known, and then the page is told. */
   async list(again = false): Promise<ProviderView[]> {
     if (again) {
-      await freshWindowsPath();
+      await system.refreshPath();
       this.claude = undefined;
       this.deps.accounts?.lookAgain();
       for (const [id, look] of this.looks) if (look.found !== null) this.looks.delete(id);
@@ -117,7 +116,7 @@ export class AgentPrograms {
   private steps(id: ProviderId, { state, command }: Found): Partial<Record<SetUpWhat, SetUpStep>> {
     if (state === "looking") return {};
     // Claude Code comes with the app: when it is missing, the app itself is incomplete, and `command` says what to do.
-    if (state === "missing") return { install: id === "claude" ? { ...installStep(id), ...(command ? { command } : {}), runs: false } : installStep(id) };
+    if (state === "missing") return { install: id === "claude" ? { ...installStep(id), ...(command ? { command, tries: [command] } : {}), runs: false } : installStep(id) };
     // Nothing to run when it is Claude's and works, or when signing in would not help.
     const signIn = id === "claude" || state === "broken" ? command : this.deps.others!.signIn(id);
     // The user's own services have no sign-in.
@@ -189,7 +188,7 @@ export class AgentPrograms {
   }
 
   private async lookAgain(id: ProviderId, turnOn: boolean): Promise<void> {
-    await freshWindowsPath();
+    await system.refreshPath();
     this.deps.accounts?.lookAgain(id);
     // OpenCode also runs the user's own services.
     if (id === "opencode" || id === "api") this.looks.delete(id === "api" ? "opencode" : "api");

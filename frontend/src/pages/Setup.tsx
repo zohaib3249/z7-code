@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import type { SetupView } from "../../../shared/protocol.ts";
+import type { InstallHelp, SetupView } from "../../../shared/protocol.ts";
 import { plainError } from "../logic/errors.ts";
 import { hostOs, installHelp } from "../logic/os.ts";
 import type { WsClient } from "../rpc/socket.ts";
@@ -142,11 +142,20 @@ export function Setup({ client, onDone }: { client: WsClient; onDone: () => void
   );
 }
 
+/** The backend's own plan for the computer it runs on: the first way it has, and how many more there are. */
+function fromBackend(what: "git" | "gh", help: InstallHelp): { text: string; command: string | null } {
+  const why = installHelp(what, null).text.split(". ")[0]!;
+  if (help.tries.length === 0) return { text: `${why}. ${help.note ?? ""}`, command: null };
+  const where = help.shell === "powershell" ? "PowerShell" : "a terminal";
+  const others = help.tries.length > 1 ? ` (if it doesn’t work: ${help.tries.slice(1).join(", or ")})` : "";
+  return { text: `${why}. Install it with this in ${where}${others}${help.shell === "powershell" ? ", then quit Z7 Code and open it again" : ""}:`, command: help.tries[0]! };
+}
+
 function Missing({ view }: { view: SetupView }) {
   const { claude } = view;
   const rows: { title: string; text: string; command: string | null }[] = [];
-  if (view.gitMissing) rows.push({ title: "Git is not on this computer", ...installHelp("git", hostOs()) });
-  if (view.ghMissing) rows.push({ title: "GitHub's program is not on this computer", ...installHelp("gh", hostOs()) });
+  if (view.gitMissing) rows.push({ title: "Git is not on this computer", ...(view.gitInstall ? fromBackend("git", view.gitInstall) : installHelp("git", hostOs())) });
+  if (view.ghMissing) rows.push({ title: "GitHub's program is not on this computer", ...(view.ghInstall ? fromBackend("gh", view.ghInstall) : installHelp("gh", hostOs())) });
   if (claude.state === "signed-out") rows.push({ title: "Claude is not signed in", text: "Run this in a terminal and follow it:", command: claude.command });
   if (claude.state === "missing") rows.push({ title: "Claude Code is not here", text: "Run this in the folder of Z7 Code, then start the app again:", command: claude.command });
   if (claude.state === "unknown") rows.push({ title: "It is not clear if Claude is signed in", text: "If chats don't get an answer, run this in a terminal:", command: claude.command });

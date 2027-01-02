@@ -111,10 +111,21 @@ function SetUp({ client, provider: p }: { client: WsClient; provider: ProviderVi
       {steps.map(([what, step]) => (
         <div key={what} className="flex flex-col gap-1.5">
           {step.says && <p>{step.says}</p>}
-          <p className="text-quiet">{!step.runs ? `Run this in ${step.shell === "powershell" ? "PowerShell" : "a terminal of your own"}, then press Check again:` : p.state === "ready" ? "To use another account, sign in again:" : SAYS[what].about}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <code className="min-w-0 flex-[1_1_240px] rounded-md bg-raised px-3 py-2 font-mono text-xs select-all [overflow-wrap:anywhere]">{step.command}</code>
-            <CopyButton text={step.command} />
+          {step.command !== "" && (
+            <p className="text-quiet">{!step.runs ? `Run this in ${step.shell === "powershell" ? "PowerShell" : "a terminal of your own"}, then press Check again:` : p.state === "ready" ? "To use another account, sign in again:" : (step.tries?.length ?? 0) > 1 ? "This installs it on your computer. It tries these ways one after the other, until one works:" : SAYS[what].about}</p>
+          )}
+          {(step.tries?.length ?? 0) > 1 && (
+            <ol className="flex list-decimal flex-col gap-1 pl-5">
+              {step.tries!.map((t) => (
+                <li key={t}>
+                  <code className="font-mono text-xs [overflow-wrap:anywhere]">{t}</code>
+                </li>
+              ))}
+            </ol>
+          )}
+          <div className="flex flex-wrap items-center gap-2 empty:hidden">
+            {step.command !== "" && (step.tries?.length ?? 0) <= 1 && <code className="min-w-0 flex-[1_1_240px] rounded-md bg-raised px-3 py-2 font-mono text-xs select-all [overflow-wrap:anywhere]">{step.command}</code>}
+            {step.command !== "" && <CopyButton text={step.command} />}
             {step.runs && (
               <Button look={p.state === "ready" ? "plain" : "main"} disabled={run.phase !== "ready" || terminal?.over === false} onClick={() => void run.run(async () => void (await client.request("providers.setUp", { id: p.id, what, ...sizeFor(box.current) }), list.refresh()))}>
                 {SAYS[what].button}

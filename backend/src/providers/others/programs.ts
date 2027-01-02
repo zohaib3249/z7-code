@@ -1,3 +1,4 @@
+import { commandLine } from "../../lib/shellLine.ts";
 import { join } from "node:path";
 import type { ProviderId } from "../../../../shared/providers.ts";
 import type { Fence } from "../../lib/lock.ts";
@@ -69,7 +70,6 @@ export interface OtherProgram {
 
 const AGY_DATA = "antigravity-acp";
 const agyFolder = (own: string) => ["--gemini-dir", join(own, "home"), "--app-data-dir", AGY_DATA];
-const quoted = (word: string) => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`);
 const NO = { allow: [], deny: [] };
 const underscored = (tool: string) => `${OWN_SERVER}_${tool}`;
 const shellIn = (own: string) => join(own, "shell/zsh");
@@ -165,7 +165,7 @@ export const OTHER_PROGRAMS: readonly OtherProgram[] = [
     args: ({ own }) => ["acp", ...agyFolder(own)],
     speaks: "acp",
     signIn: "agy acp --login",
-    signInAt: ({ own }) => `env AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 AGY_ACP_FORCE_FILE_STORAGE=1 AGY_CLI_DISABLE_AUTO_UPDATE=true agy acp ${agyFolder(own).map(quoted).join(" ")} --login`,
+    signInAt: ({ own }) => commandLine(["agy", "acp", ...agyFolder(own), "--login"], { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1", AGY_ACP_FORCE_FILE_STORAGE: "1", AGY_CLI_DISABLE_AUTO_UPDATE: "true" }),
     authMethod: "oauth-personal",
     env: ({ own }) => ({
       GEMINI_HOME: join(own, "home"),

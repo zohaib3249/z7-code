@@ -3,6 +3,7 @@
 // All of it takes its environment, so it is tested on any computer.
 import { existsSync } from "node:fs";
 import { win32 } from "node:path";
+import { exec } from "./exec.ts";
 
 /** A variable whatever its spelling, as Windows reads them. */
 const envOf = (env: NodeJS.ProcessEnv, name: string): string | undefined => env[name] ?? Object.entries(env).find(([k]) => k.toUpperCase() === name.toUpperCase())?.[1];
@@ -60,4 +61,20 @@ export function shellLine(line: string, unix: string, platform: NodeJS.Platform 
   if (platform !== "win32") return [unix, ["-c", line]];
   const bash = gitBash(env, exists);
   return bash !== null ? [bash, ["-c", line]] : [powershellPath(env), psArgs(line)];
+}
+
+/**
+ * Installers write the PATH of the user and of the computer; a program that runs keeps the one it was started with. Here
+ * both are read again and what is new is put in front of this server's own, so a program installed meanwhile is found.
+ * Only on Windows; never rejects.
+ */
+export async function freshWindowsPath(env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  if (process.platform !== "win32") return;
+  const r = await exec(powershellPath(env), psArgs("[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')"), { timeoutMs: 15_000 }).catch(() => null);
+  if (!r || r.code !== 0) return;
+  const key = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "Path";
+  const now = (env[key] ?? "").split(";").filter(Boolean);
+  const seen = new Set(now.map((p) => p.toLowerCase()));
+  const added = r.stdout.trim().split(";").map((p) => p.trim()).filter((p) => p !== "" && !seen.has(p.toLowerCase()));
+  if (added.length > 0) env[key] = [...added, ...now].join(";");
 }

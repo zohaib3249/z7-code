@@ -1,3 +1,4 @@
+import { commandLine } from "../../lib/shellLine.ts";
 import { createRequire } from "node:module";
 import { exec } from "../../lib/exec.ts";
 import type { SetupView } from "../../../../shared/work.ts";
@@ -27,8 +28,8 @@ export async function claudeVersion(given: string | undefined): Promise<string |
 /** The command that signs in, for the user's shell. */
 export async function claudeSignIn(given: string | undefined): Promise<string | null> {
   const path = claudeExecutable(given);
-  if (given !== undefined) return `${started(given).flat().map((p) => `"${p}"`).join(" ")} auth login`;
-  return path === null ? null : `${(await exec("claude", ["--version"], { timeoutMs: 20_000 })).missing ? `"${path}"` : "claude"} auth login`;
+  if (given !== undefined) return commandLine([...started(given).flat(), "auth", "login"]);
+  return path === null ? null : commandLine([(await exec("claude", ["--version"], { timeoutMs: 20_000 })).missing ? path : "claude", "auth", "login"]);
 }
 
 /** Asks Claude Code itself; no message is sent to Claude. */

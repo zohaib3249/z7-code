@@ -24,7 +24,9 @@ if (MAC) app.commandLine.appendSwitch("use-mock-keychain");
 else if (WINDOWS) app.setAppUserModelId("io.github.zohaib3249.z7code");
 
 // Opened from the Finder or a Linux menu, the app lacks what the user's shell adds to PATH. Windows has no such shell to ask.
-const env: NodeJS.ProcessEnv = WINDOWS ? { ...given(), Z7_HOME: join(app.getPath("appData"), NAME) } : { ...given(), ...(await shellEnv()) };
+// Windows keeps all of it in the app's own environment: OS, USERPROFILE, APPDATA, PATH… Without them installers refuse
+// ("supports Windows only") and programs miss their folders.
+const env: NodeJS.ProcessEnv = WINDOWS ? { ...process.env, ...given(), Z7_HOME: join(app.getPath("appData"), NAME) } : { ...given(), ...(await shellEnv()) };
 let dataDir: string;
 try {
   dataDir = WINDOWS ? env.Z7_HOME! : readConfig(env).dataDir;

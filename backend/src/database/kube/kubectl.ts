@@ -4,8 +4,9 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { exec, type ExecResult } from "../../lib/exec.ts";
 import { locked, lockProblem } from "../../lib/lock.ts";
-import { isWindows, spawnProgram } from "../../lib/onWindows.ts";
+import { spawnProgram } from "../../lib/onWindows.ts";
 import { killTrees, signalGroup } from "../../lib/processTree.ts";
+import { system } from "../../system/index.ts";
 import { KubeError, problemOf, signIn, slow, stopped, WAITS } from "./problems.ts";
 
 /** The cluster is always named, so the one the user has chosen in a terminal plays no part and is never switched. */
@@ -132,8 +133,8 @@ export class Kubectl {
 }
 
 async function newestOf(program: string, env: NodeJS.ProcessEnv): Promise<string> {
-  // On Windows the first one in PATH is taken, as a terminal there would.
-  if (program.includes("/") || isWindows()) return program;
+  // With the user's own PATH the first one in it is taken, as a terminal would.
+  if (program.includes("/") || system.tools.ownPath) return program;
   const real = new Map<string, string>();
   for (const folder of (env.PATH ?? "").split(":").filter((f) => f.startsWith("/"))) {
     try {
@@ -224,7 +225,7 @@ const WANTED = /^(KUBECONFIG|AWS_\w+|CLOUDSDK_\w+|GOOGLE_\w+|AZURE_\w+|USE_GKE_\
 export async function usersEnv(own: NodeJS.ProcessEnv = process.env): Promise<NodeJS.ProcessEnv> {
   const env: NodeJS.ProcessEnv = { ...own };
   // Windows has no login shell to ask, and its PATH is the user's own already.
-  if (isWindows()) return { ...env, LC_ALL: "en_US.UTF-8", KUBERC: "off" };
+  if (system.tools.ownPath) return { ...env, LC_ALL: "en_US.UTF-8", KUBERC: "off" };
   let path = own.PATH ?? "";
   if (own.TERM === undefined && own.SHELL?.startsWith("/")) {
     const { stdout } = await exec(own.SHELL, ["-ilc", `printf %s ${MARK}; /usr/bin/env -0`], { env: own, apart: true, timeoutMs: 6_000 });

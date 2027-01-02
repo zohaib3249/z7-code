@@ -6,6 +6,7 @@ import { AppError } from "../lib/errors.ts";
 import type { OutsideStop, Stops } from "../limits/stops.ts";
 import type { RunManager } from "../runs/RunManager.ts";
 import type { SettingsStore } from "../settings/store.ts";
+import { system } from "../system/index.ts";
 import { Awake, type StartHolder } from "./awake.ts";
 import type { Lid } from "./lid.ts";
 import { Network } from "./network.ts";
@@ -15,8 +16,8 @@ const TICK_MS = 5000;
 /** Longer between two looks, and the computer was asleep. */
 const SLEPT_MS = 60_000;
 /** What the user calls it. */
-const THIS = process.platform === "darwin" ? "This Mac" : "This computer";
-const THIS_LOWER = process.platform === "darwin" ? "this Mac" : "this computer";
+const THIS = system.computer.called;
+const THIS_LOWER = system.computer.calledLower;
 /** How often the battery is read: while something works or it runs on battery, and otherwise. While it stops the agents at every look: the user plugs it in and wants to go on. */
 const POWER_MS = 60_000;
 const POWER_IDLE_MS = 5 * 60_000;
@@ -102,7 +103,7 @@ export class Computer {
     this.network = new Network({ senses: deps.senses, claude, other, now: this.now, changed: () => this.networkChanged() });
     this.awake = new Awake(deps.startHolder, this.now, () => this.tell());
     this.lid = deps.lid ?? null;
-    this.lidAwake = new Awake(this.lid?.hold ?? null, this.now, () => this.tell(), process.platform === "win32" ? "Windows did not let the app change what closing the lid does, so closing it puts this computer to sleep. The setting may be managed for you. Set it yourself: Control Panel, Power Options, “Choose what closing the lid does”." : "This doesn’t work right now, so closing the lid puts the Mac to sleep. Switch it off and on again to give the permission anew.");
+    this.lidAwake = new Awake(this.lid?.hold ?? null, this.now, () => this.tell(), system.computer.lidFailed, system.computer.noLid);
     // Stopped before a restart: it goes on only when the battery is clearly above the mark.
     this.batteryLow = deps.db.prepare("SELECT 1 FROM limit_stops WHERE why = 'battery'").get() !== undefined;
   }
@@ -176,7 +177,7 @@ export class Computer {
   /** Work on with the lid closed. Switching it on asks for the permission if it is not there, switching it off gives it back. */
   async setLid(on: boolean): Promise<void> {
     const { lid } = this;
-    if (lid === null) throw new AppError("conflict", "The app can do this only on a Mac or on Windows.");
+    if (lid === null) throw new AppError("conflict", system.computer.noLid);
     if (on && !lid.allowed()) await lid.ask();
     this.deps.settings.update({ lidToo: on });
     this.decide();
@@ -337,7 +338,7 @@ export class Computer {
       memory: this.pressure === null ? null : this.short ? "short" : this.pressure === 1 ? "ok" : "tight",
       fewer: this.deps.stops().all().some((s) => s.why === "battery") ? null : this.fewer(),
       line: this.line(),
-      ...(process.platform === "win32" ? { windows: true as const } : {}),
+      ...(system.id === "windows" ? { windows: true as const } : {}),
     };
   }
   private line(): ComputerView["line"] {

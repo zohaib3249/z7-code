@@ -1,17 +1,12 @@
 import { readdirSync, readFileSync } from "node:fs";
 import type { DbKind } from "../../../../shared/database.ts";
 import { exec } from "../../lib/exec.ts";
-import { type Held, heldOnWindows, hostPort } from "../../lib/netstat.ts";
-import { isWindows } from "../../lib/onWindows.ts";
+import { system } from "../../system/index.ts";
+import type { Listening } from "../../system/processes.ts";
 import { helloOf } from "./hello.ts";
 
-/** Something that waits for connections on this computer. */
-export interface Listening {
-  host: string;
-  port: number;
-  /** Null = it belongs to another user of the computer. */
-  program: string | null;
-}
+export type { Listening };
+export { listeningOnWindows, ofLsof } from "../../system/processes.ts";
 export interface Container {
   id: string;
   name: string;
@@ -27,7 +22,7 @@ export type Containers = Container[] | "missing" | "off" | "slow";
 
 /** What runs on this computer. Another one in tests. */
 export interface Around {
-  /** Only the user's own programs: macOS says nothing about those of others. Null = it can't be told. */
+  /** Only the user's own programs have a name: the system says nothing about those of others. Null = it can't be told. */
   listening(signal: AbortSignal): Promise<Listening[] | null>;
   containers(signal: AbortSignal): Promise<Containers>;
   /** Ports that are asked also when nobody is seen there. */
@@ -48,18 +43,8 @@ export const realAround: Around = {
   usual: [5432, 5433, 5434, 5435, 5439, 6432, 3306, 3307, 3308, 1433, 1434],
   hello: helloOf,
   async listening(signal) {
-    if (isWindows()) {
-      const ran = { failed: false };
-      const found = await heldOnWindows(async (program, args) => {
-        const r = await run(program, args, 3 * LS_MS, signal);
-        if (r.missing || r.timedOut || r.code !== 0) ran.failed = true;
-        return r;
-      });
-      return ran.failed ? null : onePerPort(listeningOnWindows(found));
-    }
-    const r = await run("/usr/sbin/lsof", ["-nP", "+c", "0", "-iTCP", "-sTCP:LISTEN", "-Fcn"], LS_MS, signal);
-    // It also fails when there is nothing to tell.
-    return r.missing || r.timedOut || r.code === null ? null : onePerPort(ofLsof(r.stdout));
+    const found = await system.processes.listening((program, args, timeoutMs) => run(program, args, timeoutMs, signal));
+    return found === null ? null : onePerPort(found);
   },
   async containers(signal) {
     const r = await run("docker", ["ps", "--no-trunc", "--format", FORMAT], LS_MS, signal);
@@ -91,24 +76,6 @@ export const realAround: Around = {
   },
 };
 
-/** Windows: what netstat and tasklist tell, as `ofLsof` gives it. Program names without ".exe", as on a Mac. */
-export function listeningOnWindows({ held, names }: { held: readonly Held[]; names: ReadonlyMap<number, string> }): Listening[] {
-  return held.flatMap((h) => {
-    if (h.listens === null) return [];
-    return [{ host: hostPort(h.name).host, port: h.listens, program: names.get(h.pid)?.replace(/\.exe$/i, "") ?? null }];
-  });
-}
-
-export function ofLsof(text: string): Listening[] {
-  const found: Listening[] = [];
-  let program: string | null = null;
-  for (const line of text.split("\n")) {
-    if (line.startsWith("c")) program = line.slice(1).replaceAll("\\x20", " ");
-    const at = line.startsWith("n") ? /^n(.+):(\d+)$/.exec(line) : null;
-    if (at) found.push({ host: at[1]!.replace(/^\[|\]$/g, ""), port: Number(at[2]), program });
-  }
-  return found;
-}
 /** One for each port. One that hears on all addresses, or on 127.0.0.1, is the one to take. */
 export function onePerPort(all: readonly Listening[]): Listening[] {
   const found = new Map<number, Listening>();

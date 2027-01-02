@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
-import { powershellPath, psArgs } from "../lib/powershell.ts";
+import { system } from "../system/index.ts";
+import { awakeScript } from "../system/computer.ts";
 
-const TOOL = "/usr/bin/caffeinate";
+export { awakeScript };
 /** It died by itself: wait this long before the next one, then twice as long, up to the most. */
 const AGAIN_MS = 5000;
 const MOST_MS = 5 * 60_000;
@@ -18,9 +19,9 @@ export interface Holder {
 /** Never throws: one that can't start is gone at once. */
 export type StartHolder = (display: boolean) => Holder;
 
-/** macOS's own program for it. It watches our process and ends with it, however that ends. */
-export const caffeinate: StartHolder = (display) => {
-  const child = spawn(TOOL, [display ? "-di" : "-i", "-w", String(process.pid)], { stdio: "ignore" });
+/** Starts the program that holds it, and is gone when that ends. */
+const holderOf = (command: string, args: string[]): Holder => {
+  const child = spawn(command, args, { stdio: "ignore", windowsHide: true });
   const gone = new Promise<void>((resolve) => {
     child.once("exit", () => resolve());
     child.once("error", () => resolve());
@@ -29,24 +30,14 @@ export const caffeinate: StartHolder = (display) => {
   return { end: () => void child.kill(), gone };
 };
 
-/** Windows' own switch: it holds while the thread that set it lives. So PowerShell sets it and then waits for our process to end, or to be ended. */
-export const awakeScript = (display: boolean, pid: number): string => {
-  // ES_CONTINUOUS | ES_SYSTEM_REQUIRED, and ES_DISPLAY_REQUIRED for the screen. As a plain number: 0x80000000 would be negative there.
-  const flags = (0x80000000 | 0x1 | (display ? 0x2 : 0)) >>> 0;
-  return `Add-Type -Namespace Z7 -Name Awake -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);'
-if ([Z7.Awake]::SetThreadExecutionState(${flags}) -eq 0) { exit 1 }
-Wait-Process -Id ${pid}`;
-};
-
-export const stayAwakeWindows: StartHolder = (display) => {
-  const child = spawn(powershellPath(), psArgs(awakeScript(display, process.pid)), { stdio: "ignore", windowsHide: true });
-  const gone = new Promise<void>((resolve) => {
-    child.once("exit", () => resolve());
-    child.once("error", () => resolve());
-  });
-  child.unref();
-  return { end: () => void child.kill(), gone };
-};
+/**
+ * The system's own program for it, for this process: caffeinate on a Mac, SetThreadExecutionState on Windows,
+ * systemd-inhibit on Linux. Each watches our process and ends with it, however that ends. Null = this system has none.
+ */
+export const keepAwake: StartHolder | null = system.computer.stayAwake(false, process.pid) === null ? null : (display) => holderOf(...system.computer.stayAwake(display, process.pid)!);
+/** The same by their old names. */
+export const caffeinate: StartHolder = (display) => holderOf(...system.computer.stayAwake(display, process.pid)!);
+export const stayAwakeWindows: StartHolder = caffeinate;
 
 /** For a made-up computer (`Z7_COMPUTER_FILE`): looks held and holds nothing. */
 export const pretend: StartHolder = () => {
@@ -55,7 +46,7 @@ export const pretend: StartHolder = () => {
   return { end, gone };
 };
 
-/** Keeps the Mac awake with at most one program at a time. */
+/** Keeps this computer awake with at most one program at a time. */
 export class Awake {
   private readonly startHolder: StartHolder | null;
   private readonly now: () => number;
@@ -65,20 +56,22 @@ export class Awake {
   private want: { on: boolean; display: boolean } = { on: false, display: false };
   private readonly changed: () => void;
   private readonly failed: string;
+  private readonly none: string;
 
-  /** `start` null = not on this computer. */
-  constructor(start: StartHolder | null, now: () => number, changed: () => void, failed = process.platform === "win32" ? "This computer can’t be kept awake right now. It is tried again in a few minutes. Until then turn off sleep in the power settings of Windows if you need it awake." : "This Mac can’t be kept awake right now. It is tried again in a few minutes. Until then turn off sleep in System Settings if you need it awake.") {
+  /** `start` null = not on this computer; `none` says so. */
+  constructor(start: StartHolder | null, now: () => number, changed: () => void, failed = system.computer.awakeFailed, none = `Z7 Code can’t keep the computer awake on ${system.name} yet. Turn off sleep in the power settings if you need it awake.`) {
     this.startHolder = start;
     this.now = now;
     this.changed = changed;
     this.failed = failed;
+    this.none = none;
   }
 
   get on(): boolean {
     return this.held !== null && !this.held.ending;
   }
   get problem(): string | null {
-    if (this.startHolder === null) return "The app can do this only on a Mac or on Windows.";
+    if (this.startHolder === null) return this.none;
     return this.want.on && this.deaths >= TOLD_AFTER ? this.failed : null;
   }
 

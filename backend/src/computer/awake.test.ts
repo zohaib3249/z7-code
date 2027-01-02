@@ -55,7 +55,8 @@ test("one that dies comes again, later each time, and after a few the user is to
 test("another system", () => {
   const a = new Awake(null, () => 0, () => {});
   a.set(true, true);
-  assert.deepEqual([a.on, a.problem], [false, "The app can do this only on a Mac or on Windows."]);
+  assert.equal(a.on, false);
+  assert.match(a.problem!, /can’t keep the computer awake on .* yet\. Turn off sleep in the power settings/);
 });
 
 test("Windows: PowerShell holds it with the system's own switch until the app ends", () => {

@@ -1,6 +1,9 @@
 // What differs from one kind of computer to another, in one place. Everything else in the app asks `system` (./index.ts)
 // and never looks at the OS itself; system/guard.test.ts holds to that.
 import type { ChildProcess, SpawnOptions } from "node:child_process";
+import type { ComputerSide } from "./computer.ts";
+import type { ProcessesSide } from "./processes.ts";
+import type { ToolsSide } from "./tools.ts";
 
 export type SystemId = "mac" | "windows" | "linux";
 /** The shell a terminal of the app runs, and commands are written for. */
@@ -43,6 +46,8 @@ export interface System {
   readonly fileManager: string;
   /** macOS holds one program to single files and ports (lib/lock.ts); Linux with bubblewrap; Windows has nothing like it. */
   readonly hasFence: boolean;
+  /** What agents run is held away from single ports of this computer by the lock (macOS). Elsewhere the app refuses the programs it started itself (ws/peer.ts). */
+  readonly closesPorts: boolean;
 
   // ---------- shell and command lines ----------
   /** The program a terminal runs: zsh or bash, PowerShell, or cmd. */
@@ -79,4 +84,9 @@ export interface System {
   // ---------- paths ----------
   /** "C:\x", "\\server\x" on Windows; "/x" elsewhere. */
   isFullPath(path: string): boolean;
+
+  // ---------- this computer, its processes, and programs the app drives (system/computer.ts, processes.ts, tools.ts) ----------
+  readonly computer: ComputerSide;
+  readonly processes: ProcessesSide;
+  readonly tools: ToolsSide;
 }

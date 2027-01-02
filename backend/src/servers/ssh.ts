@@ -9,7 +9,8 @@ import { AppError } from "../lib/errors.ts";
 import { quoted } from "./names.ts";
 import { exec, type ExecResult } from "../lib/exec.ts";
 import { locked, lockProblem, sshFolderOf } from "../lib/lock.ts";
-import { isWindows, spawnProgram, windowsBasics } from "../lib/onWindows.ts";
+import { spawnProgram, windowsBasics } from "../lib/onWindows.ts";
+import { system, systemFor } from "../system/index.ts";
 
 // Every server has one signed-in ssh of its own (a "master"). Terminals, files and commands go through its socket and
 // can't sign in by themselves. The socket is as good as the password, so its folder is closed to agents (lib/lock.ts).
@@ -54,7 +55,7 @@ export class Ssh {
   readonly folder: string;
   private readonly program: string;
 
-  constructor({ dataDir, program = isWindows() ? "ssh" : "/usr/bin/ssh" }: { dataDir: string; program?: string | undefined }) {
+  constructor({ dataDir, program = system.tools.ssh.program }: { dataDir: string; program?: string | undefined }) {
     this.folder = sshFolderOf(dataDir);
     this.program = program;
   }
@@ -62,8 +63,8 @@ export class Ssh {
   /** Only this user may be in there: somebody else could have made it first, when it is in /tmp. */
   private prepare(): void {
     mkdirSync(this.folder, { recursive: true, mode: 0o700 });
-    // The folder is in the user's own profile there, which only they can open; and there is no password to ask for.
-    if (isWindows()) return;
+    // Without modes for others the folder is in the user's own profile, which only they can open (Windows); and there is no password to ask for.
+    if (!system.tools.ssh.fileModes) return;
     const at = lstatSync(this.folder);
     if (!at.isDirectory() || at.uid !== process.getuid!()) throw new AppError("conflict", "Another user of this computer blocks the folder for connections. Restart the computer, then try again.");
     if ((at.mode & 0o077) !== 0) chmodSync(this.folder, 0o700);
@@ -86,7 +87,7 @@ export class Ssh {
     this.prepare();
     if (f.key !== null) checkKey(f.key);
     if (known === null) throw this.ask(await this.scan(f, signal), null);
-    if (isWindows()) return this.connectEach(f, secret, known, signal);
+    if (!system.tools.ssh.sharesSignIn) return this.connectEach(f, secret, known, signal);
     const id = randomBytes(4).toString("hex");
     const socket = join(this.folder, `m-${id}`);
     const hosts = this.hosts(id, known);
@@ -191,7 +192,7 @@ export class Ssh {
       // Only what is chosen in the form counts, unless the user wants ssh as it is set up on this computer.
       ...(own ? [] : ["-F", "none"]),
       ...more,
-      ...set({ UserKnownHostsFile: isWindows() ? hostsFileOnWindows(hosts) : hosts, GlobalKnownHostsFile: isWindows() ? "NUL" : "/dev/null", HostKeyAlias: ALIAS, UpdateHostKeys: "no", CheckHostIP: "no", VerifyHostKeyDNS: "no", ConnectTimeout: CONNECT_S, ServerAliveInterval: 15, ServerAliveCountMax: 3, NumberOfPasswordPrompts: 1, ClearAllForwardings: "yes", ForwardAgent: "no", ForwardX11: "no", PermitLocalCommand: "no", ControlPersist: "no", RemoteCommand: "none", LogLevel: "ERROR" }),
+      ...set({ UserKnownHostsFile: system.tools.ssh.settingsPath(hosts), GlobalKnownHostsFile: system.tools.ssh.nowhere, HostKeyAlias: ALIAS, UpdateHostKeys: "no", CheckHostIP: "no", VerifyHostKeyDNS: "no", ConnectTimeout: CONNECT_S, ServerAliveInterval: 15, ServerAliveCountMax: 3, NumberOfPasswordPrompts: 1, ClearAllForwardings: "yes", ForwardAgent: "no", ForwardX11: "no", PermitLocalCommand: "no", ControlPersist: "no", RemoteCommand: "none", LogLevel: "ERROR" }),
       ...(own ? set({ BatchMode: "yes" }) : set({ IdentitiesOnly: "yes", IdentityAgent: "none", ...(f.key === null ? { PubkeyAuthentication: "no" } : {}) })),
       ...(more.some((m) => m.startsWith("PreferredAuthentications")) || own ? [] : set({ PreferredAuthentications: f.signIn === "key" ? "publickey" : "password,keyboard-interactive" })),
       ...(f.key === null ? [] : ["-i", keyPath(f.key)]),
@@ -207,7 +208,7 @@ export class Ssh {
 }
 
 /** ssh splits this setting at spaces, as in "C:\Users\Ann Lee": in quotes, and with the slashes it reads anywhere. */
-export const hostsFileOnWindows = (path: string): string => `"${path.replaceAll("\\", "/")}"`;
+export const hostsFileOnWindows = (path: string): string => systemFor("win32").tools.ssh.settingsPath(path);
 
 const gone = (child: ChildProcess): Promise<void> => new Promise((done) => (child.exitCode !== null || child.signalCode !== null ? done() : child.once("close", () => done()).once("error", () => done())));
 
@@ -378,7 +379,7 @@ export function checkKey(path: string): void {
   if (/\.ppk$/i.test(at)) throw new SshError("other", "This key is made for PuTTY, and ssh can't use it. In PuTTYgen choose “Export OpenSSH key”, then choose that file here.");
   if (/\.pub$/i.test(at)) throw new SshError("other", "This is the public half of a key. Choose the file with the same name without “.pub”.");
   // Windows has no such modes; its ssh looks at who may read the file itself, and says so.
-  if (!isWindows() && (stat.mode & 0o077) !== 0 && stat.uid === process.getuid!()) throw new SshError("key-open", "Other users of this computer can read this key file, so ssh refuses it. Change it so that only you can read it, then connect again.");
+  if (system.tools.ssh.fileModes && (stat.mode & 0o077) !== 0 && stat.uid === process.getuid!()) throw new SshError("key-open", "Other users of this computer can read this key file, so ssh refuses it. Change it so that only you can read it, then connect again.");
 }
 export function closeKey(path: string): void {
   const at = keyPath(path);

@@ -3,7 +3,7 @@ import { connect } from "node:net";
 import { networkInterfaces } from "node:os";
 import { type FoundServer, isNear } from "../../../shared/servers.ts";
 import { exec } from "../lib/exec.ts";
-import { isWindows } from "../lib/onWindows.ts";
+import { system } from "../system/index.ts";
 
 const AT_ONCE = 128;
 /** Somebody in the same house answers at once, or after waking up. */
@@ -29,7 +29,7 @@ export interface Seen extends Spot {
 export class Lan {
   private readonly o: Required<LanOptions>;
   constructor(o: LanOptions = {}) {
-    this.o = { addresses: addressesHere, near: isNear, keyscan: isWindows() ? "ssh-keyscan" : "/usr/bin/ssh-keyscan", ...o };
+    this.o = { addresses: addressesHere, near: isNear, keyscan: system.tools.ssh.keyscan, ...o };
   }
 
   /** An address that can change: given by the router at home or in the office. */

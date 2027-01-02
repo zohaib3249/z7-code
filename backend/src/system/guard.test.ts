@@ -12,13 +12,6 @@ const ASKS = /process\.platform|isWindows\(/;
 const LAYER = new Set(["lib/diskUse.ts", "lib/lock.ts", "lib/lockLinux.ts", "lib/netstat.ts", "lib/onWindows.ts", "lib/powershell.ts", "lib/processTree.ts"]);
 const TODO = new Set([
   "accounts/signIns.ts",
-  "computer/awake.ts",
-  "computer/computer.ts",
-  "computer/senses.ts",
-  "computer/use.ts",
-  "database/find/around.ts",
-  "database/kube/kubectl.ts",
-  "database/kube/localPort.ts",
   "desktop.ts",
   "git/git.ts",
   "github/setupTools.ts",
@@ -29,8 +22,6 @@ const TODO = new Set([
   "lib/folders.ts",
   "lib/keychain.ts",
   "lib/shellLine.ts",
-  "link/devices.ts",
-  "link/helper.ts",
   "plugins/run.ts",
   "preview/environment.ts",
   "preview/launch.ts",
@@ -41,9 +32,6 @@ const TODO = new Set([
   "providers/claude/status.ts",
   "providers/install.ts",
   "providers/others/programs.ts",
-  "servers/docker.ts",
-  "servers/lan.ts",
-  "servers/ssh.ts",
   "terminal/setup.ts",
   "tools/hideRun.ts",
   "tools/servers/client.ts",
@@ -62,8 +50,6 @@ const TODO = new Set([
   "workspace/packages.ts",
   "workspace/pythons.ts",
   "workspace/terminals.ts",
-  "ws/origin.ts",
-  "ws/peer.ts",
 ]);
 
 function files(dir: string): string[] {

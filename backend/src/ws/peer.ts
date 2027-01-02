@@ -1,8 +1,9 @@
 import { exec } from "../lib/exec.ts";
-import { childHolds } from "../lib/lockLinux.ts";
-import { readNetstat } from "../lib/netstat.ts";
-import { powershellPath, psArgs, psList, system32 } from "../lib/powershell.ts";
+import { system } from "../system/index.ts";
+import type { TreeProc } from "../system/processes.ts";
 import { VITE_DEV_PORT } from "./origin.ts";
+
+export { readWindowsTree, WINDOWS_TREE } from "../system/processes.ts";
 
 /** They pass on what is inside a container, and an agent may start one. */
 const PASSES_ON = /docker|vpnkit|orbstack|limactl|gvproxy|podman|qemu|krunkit|vfkit/i;
@@ -15,51 +16,11 @@ const PASSES_ON = /docker|vpnkit|orbstack|limactl|gvproxy|podman|qemu|krunkit|vf
  */
 export async function isOwnChild(remotePort: number | undefined, me = process.pid): Promise<boolean> {
   if (remotePort === undefined) return false;
-  if (process.platform === "win32") return isOwnChildOnWindows(remotePort, me);
-  // The page usually comes through the small web server in front: then those who talk to that one count.
-  const [direct, front, tree] = await Promise.all([
-    exec("lsof", ["-nP", "-a", `-iTCP:${remotePort}`, "-sTCP:ESTABLISHED", "-Fpn"], { timeoutMs: 5000 }),
-    exec("lsof", ["-nP", "-a", `-iTCP:${VITE_DEV_PORT}`, "-Fpn"], { timeoutMs: 5000 }),
-    exec("ps", ["-axo", "pid=,ppid=,comm="], { timeoutMs: 5000 }),
-  ]);
-  const procs = [...tree.stdout.matchAll(/^\s*(\d+)\s+(\d+)\s+(.*)$/gm)].map((m) => ({ pid: Number(m[1]), parent: Number(m[2]), name: m[3]!.split("/").at(-1)! }));
-  return decide(remotePort, rows(direct.stdout), rows(front.stdout), procs, me);
+  // Windows has no lock, so there this is the only look. A program whose parent ended is cut loose there, and counts as no.
+  const { direct, front, procs } = await system.processes.peerLook(remotePort, VITE_DEV_PORT, (program, args, timeoutMs) => exec(program, args, { timeoutMs }));
+  return decide(remotePort, direct, front, procs, me);
 }
-
-/**
- * Windows has no lock, so this is the only look. `netstat` says who holds which connection, and PowerShell who started whom.
- * A program whose parent ended is cut loose there, and counts as no.
- */
-async function isOwnChildOnWindows(remotePort: number, me: number): Promise<boolean> {
-  const { held, procs } = await windowsLook();
-  return decide(remotePort, held, held, procs, me);
-}
-type Look = { held: ReturnType<typeof readNetstat>; procs: Proc[] };
-let looking: Promise<Look> | null = null;
-let after: Promise<Look> | null = null;
-/**
- * A page opens several connections at once, and each look takes PowerShell a second. One that began before a connection
- * came would not know it, so those that come meanwhile share the next one.
- */
-function windowsLook(): Promise<Look> {
-  const look = (): Promise<Look> =>
-    (looking = Promise.all([exec(system32("netstat.exe"), ["-ano"], { timeoutMs: 5000 }), exec(powershellPath(), psArgs(WINDOWS_TREE), { timeoutMs: 8000 })])
-      .then(([net, list]) => ({ held: readNetstat(net.stdout), procs: readWindowsTree(list.stdout) }))
-      .finally(() => (looking = null)));
-  if (looking === null) return look();
-  const fresh = () => ((after = null), look());
-  return (after ??= looking.then(fresh, fresh));
-}
-interface Proc {
-  pid: number;
-  parent: number;
-  name: string;
-  /** When it started, in ms. Only on Windows. */
-  created?: number;
-}
-export const WINDOWS_TREE = "Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, @{ n = 'Created'; e = { if ($_.CreationDate) { [DateTimeOffset]::new($_.CreationDate).ToUnixTimeMilliseconds() } } } | ConvertTo-Json -Compress";
-export const readWindowsTree = (said: string): Proc[] =>
-  psList<{ ProcessId?: unknown; ParentProcessId?: unknown; Name?: unknown; Created?: unknown }>(said).flatMap((p) => (typeof p.ProcessId === "number" && typeof p.ParentProcessId === "number" ? [{ pid: p.ProcessId, parent: p.ParentProcessId, name: String(p.Name ?? ""), ...(typeof p.Created === "number" ? { created: p.Created } : {}) }] : []));
+type Proc = TreeProc;
 
 /** `direct` = who holds connections from this port, `front` = those at the small web server in front, `procs` = all that run. */
 export function decide(remotePort: number, direct: readonly { pid: number; name: string }[], front: readonly { pid: number; name: string }[], procs: readonly Proc[], me: number): boolean {
@@ -76,8 +37,8 @@ export function decide(remotePort: number, direct: readonly { pid: number; name:
     return false;
   };
   const isChild = (pid: number) => passing.has(pid) || isBelow(pid);
-  // Every program behind the lock stays below this app there, so those are all to look at. Docker is closed to them.
-  if (process.platform === "linux" && childHolds(remotePort, isBelow, [...byPid.keys()])) return true;
+  // Linux: every program behind the lock stays below this app there, so those are all to look at. Docker is closed to them.
+  if (system.processes.childHolds(remotePort, isBelow, [...byPid.keys()])) return true;
   const callers = holders(direct, remotePort);
   if (callers.some(isChild)) return true;
   const frontPids = new Set(front.filter(({ name }) => name.endsWith(`:${VITE_DEV_PORT}`) && !name.includes("->")).map((r) => r.pid));
@@ -86,13 +47,3 @@ export function decide(remotePort: number, direct: readonly { pid: number; name:
 
 /** Who opened a connection from this port. */
 const holders = (listed: readonly { pid: number; name: string }[], port: number) => listed.filter(({ name }) => new RegExp(`:${port}->`).test(name)).map((r) => r.pid);
-
-function rows(listed: string): { pid: number; name: string }[] {
-  const out: { pid: number; name: string }[] = [];
-  let pid = 0;
-  for (const line of listed.split("\n")) {
-    if (line[0] === "p") pid = Number(line.slice(1));
-    else if (line[0] === "n") out.push({ pid, name: line.slice(1) });
-  }
-  return out;
-}

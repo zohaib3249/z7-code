@@ -3,7 +3,10 @@ import { existsSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { envOf, findProgram, joinPath, pathKey, spawnProgram, splitPath, windowsBasics, windowsShell } from "../lib/onWindows.ts";
 import { freshWindowsPath } from "../lib/powershell.ts";
+import { makeComputer } from "./computer.ts";
 import { planInstall } from "./install.ts";
+import { makeProcesses } from "./processes.ts";
+import { makeTools } from "./tools.ts";
 import type { ShellKind, System, SystemId } from "./types.ts";
 
 type Platform = NodeJS.Platform;
@@ -37,6 +40,7 @@ export function makeSystem(platform: Platform): System {
     name: { mac: "macOS", windows: "Windows", linux: "Linux" }[id],
     fileManager: { mac: "Finder", windows: "File Explorer", linux: "the file manager" }[id],
     hasFence: id !== "windows",
+    closesPorts: id === "mac",
 
     shell,
     shellKind: (s = shell()) => kindOf(s),
@@ -88,6 +92,10 @@ export function makeSystem(platform: Platform): System {
       const has = (program: string) => findProgram(program, { ...env, [pathKey(env, platform)]: path }, platform) !== null;
       return planInstall(what, id, kindOf(shell(env)), has);
     },
+
+    computer: makeComputer(id),
+    processes: makeProcesses(id),
+    tools: makeTools(id),
 
     isFullPath: (path) => (windows ? win32.isAbsolute(path) && /^([a-z]:[\\/]|\\\\)/i.test(path) : path.startsWith("/")),
   };

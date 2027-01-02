@@ -1,12 +1,11 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join, win32 } from "node:path";
 import { DOCKER_HERE, type DockerContainer, type DockerDo, type DockerKind, type DockerLook, type ServerMethods, serverPlace } from "../../../shared/servers.ts";
 import { AppError } from "../lib/errors.ts";
 import { exec, type ExecResult } from "../lib/exec.ts";
-import { envOf, findProgram, hasProgram, isWindows, spawnProgram, windowsBasics } from "../lib/onWindows.ts";
+import { findProgram, hasProgram, spawnProgram } from "../lib/onWindows.ts";
+import { system } from "../system/index.ts";
 import type { Terminals } from "../workspace/terminals.ts";
 import type { Commands } from "./commands.ts";
 import type { Logs } from "./logs.ts";
@@ -19,14 +18,7 @@ type Params<M extends keyof ServerMethods> = ServerMethods[M]["params"];
 type Result<M extends keyof ServerMethods> = Promise<ServerMethods[M]["result"]>;
 type Changed = { asks: "password" | "again" } | { asks: null; code: number | null; stdout: string; stderr: string; problem: string | null; lost: boolean };
 
-/** Its own app, Homebrew and the usual places: an app opened from the Dock knows none of them. */
-const HERE = ["/usr/local/bin", "/opt/homebrew/bin", join(homedir(), ".docker/bin"), "/Applications/Docker.app/Contents/Resources/bin", join(homedir(), ".orbstack/bin"), join(homedir(), ".rd/bin")];
-const APPS = ["/Applications/Docker.app", "/Applications/OrbStack.app"];
 const PROJECT_F = '{{.Label "com.docker.compose.project"}}';
-/** Docker Desktop for Windows. There is no shell to go through: docker.exe is run with its arguments. */
-const WIN_DOCKER = (env: NodeJS.ProcessEnv = process.env) => win32.join(envOf(env, "ProgramFiles") ?? "C:\\Program Files", "Docker", "Docker");
-const WIN_HERE = () => [win32.join(WIN_DOCKER(), "resources", "bin")];
-const WIN_APP = () => win32.join(WIN_DOCKER(), "Docker Desktop.exe");
 /** The same as lookLine asks, each part as arguments for docker itself. */
 const LOOK_PARTS: [string, string[]][] = [
   ["version", ["version", "--format", "{{.Server.Version}}"]],
@@ -145,26 +137,23 @@ export class Docker {
   constructor(deps: DockerDeps) {
     this.deps = deps;
     const kept = ["HOME", "USER", "TMPDIR", "XDG_RUNTIME_DIR", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "FAKE_DOCKER"];
-    if (isWindows()) {
-      this.env = { ...windowsBasics(), ...Object.fromEntries(kept.flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]]]))), PATH: [deps.bin, process.env.PATH, ...(deps.bin === undefined ? WIN_HERE() : [])].filter(Boolean).join(delimiter) };
-      this.here = hasProgram("docker", this.env) || hasProgram("podman", this.env);
-      return;
-    }
-    this.env = { ...Object.fromEntries(kept.flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]]]))), PATH: [deps.bin, process.env.PATH, ...(deps.bin === undefined ? HERE : [])].filter(Boolean).join(":") };
-    this.here = this.env.PATH!.split(":").some((d) => existsSync(join(d, "docker")) || existsSync(join(d, "podman")));
+    // Its own app, Homebrew and the usual places: an app opened from the Dock or the Start menu knows none of them.
+    const folders = deps.bin === undefined ? system.tools.docker.folders(homedir()) : [];
+    this.env = { ...system.baseEnv(), ...Object.fromEntries(kept.flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]]]))), PATH: system.joinPath([deps.bin ?? "", process.env.PATH ?? "", ...folders]) };
+    this.here = hasProgram("docker", this.env) || hasProgram("podman", this.env);
   }
 
-  /** Windows, this computer: docker, else podman, found in PATH. */
+  /** Without a shell, this computer: docker, else podman, found in PATH. */
   private get program(): string {
     return hasProgram("docker", this.env) ? "docker" : "podman";
   }
-  /** On Windows, this computer: docker itself with these arguments. */
+  /** Without a shell (Windows), this computer: docker itself with these arguments. */
   private async direct(args: readonly string[], timeoutMs = 45_000, signal?: AbortSignal): Promise<ExecResult> {
     const r = await exec(this.program, args, { env: this.env, timeoutMs, apart: true, ...(signal && { signal }) });
     if (r.timedOut) throw new AppError("conflict", "Docker did not answer in time. It may be starting or very busy. Try again in a moment.");
     return r;
   }
-  private isDirect = (at: string | null): boolean => at === null && isWindows();
+  private isDirect = (at: string | null): boolean => at === null && !system.tools.docker.throughShell;
   /** lookLine for Windows: the same parts, asked one by one. */
   private async lookDirect(mark: string): Promise<string> {
     const part = (name: string, text = "") => `\n${mark} ${name}\n${text}`;
@@ -257,7 +246,7 @@ export class Docker {
       const { child, stop } = (await this.deps.master(at)).follow(asSelf(line));
       return { logId: this.deps.logs.start(serverPlace(at), child, stop, why) };
     }
-    const child = isWindows() ? spawnProgram(this.program, ["logs", "--tail", "500", "--follow", checkId("container", id)], { env: this.env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true }) : spawn("/bin/sh", ["-c", line], { env: this.env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = !system.tools.docker.throughShell ? spawnProgram(this.program, ["logs", "--tail", "500", "--follow", checkId("container", id)], { env: this.env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true }) : spawn("/bin/sh", ["-c", line], { env: this.env, stdio: ["ignore", "pipe", "pipe"] });
     return { logId: this.deps.logs.start(DOCKER_HERE, child, () => void child.kill("SIGTERM"), why) };
   }
   async shell({ at, id, cols, rows }: Params<"docker.shell">): Result<"docker.shell"> {
@@ -281,19 +270,19 @@ export class Docker {
   private known: Promise<"on" | "off" | "missing" | "elsewhere"> = Promise.resolve("off");
 
   async plain(args: readonly string[], { timeoutMs, signal }: { timeoutMs: number; signal?: AbortSignal }): Promise<ExecResult> {
-    if (isWindows()) return exec(this.program, args, { env: this.env, timeoutMs, apart: true, ...(signal && { signal }) });
+    if (!system.tools.docker.throughShell) return exec(this.program, args, { env: this.env, timeoutMs, apart: true, ...(signal && { signal }) });
     return exec("/bin/sh", ["-c", `${FIND}; exec "$D" "$@"`, "sh", ...args], { env: this.env, timeoutMs, apart: true, ...(signal && { signal }) });
   }
-  /** Starts the app on this Mac. */
+  /** Starts its app on this computer. */
   async open(): Promise<void> {
-    if (isWindows()) {
-      const app = WIN_APP();
-      if (this.deps.bin !== undefined || !existsSync(app)) throw new AppError("conflict", "Docker Desktop was not found on this computer. Start Docker the way you usually do, then refresh.");
-      spawn(app, [], { detached: true, stdio: "ignore" }).on("error", () => {}).unref();
+    const app = this.deps.bin === undefined ? system.tools.docker.app() : null;
+    const missing = () => new AppError("conflict", system.tools.docker.noApp);
+    if (app === null) throw missing();
+    if (app.waits) {
+      if ((await exec(app.command, app.args)).code !== 0) throw missing();
       return;
     }
-    const app = this.deps.bin === undefined ? APPS.find((a) => existsSync(a)) : undefined;
-    if (!app || (await exec("/usr/bin/open", ["-g", "-a", app])).code !== 0) throw new AppError("conflict", "The app Docker was not found on this Mac. Start Docker the way you usually do, then refresh.");
+    spawn(app.command, app.args, { detached: true, stdio: "ignore" }).on("error", () => {}).unref();
   }
 }
 

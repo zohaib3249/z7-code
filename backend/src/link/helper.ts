@@ -3,9 +3,10 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { NETWORK_FOLDER } from "../lib/lock.ts";
+import { type System, system } from "../system/index.ts";
 
 /** Built from `remote/`; the Mac app and the Windows app have it at the same place. */
-export const HELPER = join(import.meta.dirname, "../../../remote/bin", process.platform === "win32" ? "z7-remote.exe" : "z7-remote");
+export const HELPER = join(import.meta.dirname, "../../../remote/bin", system.tools.fileName("z7-remote"));
 const NAME = "z7-code";
 const AGAIN_MS = [2_000, 5_000, 15_000, 60_000];
 
@@ -42,10 +43,8 @@ export function readSaid(line: string): Said | null {
 }
 
 /** Nothing of ours or the user's settings for Tailscale comes along: its home is its own folder. Windows needs its own folder for the network to work at all. */
-export function helperEnv(dir: string, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  if (platform !== "win32") return { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: dir, TMPDIR: env.TMPDIR, TS_NO_LOGS_NO_SUPPORT: "true" };
-  const root = env.SystemRoot ?? env.SYSTEMROOT ?? "C:\\Windows";
-  return { SystemRoot: root, windir: root, PATH: `${root}\\System32;${root}`, USERPROFILE: dir, APPDATA: dir, LOCALAPPDATA: dir, TEMP: env.TEMP, TMP: env.TMP, TS_NO_LOGS_NO_SUPPORT: "true" };
+export function helperEnv(dir: string, on: System = system, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return { ...on.tools.bareEnv(dir, env), TS_NO_LOGS_NO_SUPPORT: "true" };
 }
 
 /**

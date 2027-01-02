@@ -2,6 +2,7 @@ import type { IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
 import type { Context, MiddlewareHandler } from "hono";
 import { deviceOf } from "../link/fromDevice.ts";
+import { system } from "../system/index.ts";
 import { isOwnChild } from "./peer.ts";
 
 /** Vite dev server (frontend/vite.config.ts). */
@@ -53,7 +54,7 @@ export function originGuard(port: () => number): MiddlewareHandler {
       return c.text("This page is not allowed to talk to Z7 Code. Open the app from its own address.", 403);
     }
     // On a Mac the lock closes this port to agents. On Linux it can't, and Windows has no lock, so none of them gets in here, not even to read.
-    if ((process.platform === "linux" || process.platform === "win32") && (await comesFromUs(c))) return c.text("A program that was started inside of Z7 Code can't use Z7 Code itself. Open it in the browser or in its own window.", 403);
+    if (!system.closesPorts && (await comesFromUs(c))) return c.text("A program that was started inside of Z7 Code can't use Z7 Code itself. Open it in the browser or in its own window.", 403);
     await next();
   };
 }

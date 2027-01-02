@@ -3,7 +3,8 @@ import type { DatabaseSync } from "node:sqlite";
 import type { DevicesView, WayState } from "../../../shared/link.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
-import { hasFence, lockProblem } from "../lib/lock.ts";
+import { lockProblem } from "../lib/lock.ts";
+import { system } from "../system/index.ts";
 import { cleanName, Door, type DoorDeps } from "./door.ts";
 import { Helper, type Said } from "./helper.ts";
 import { hashOf, Pairing } from "./pairing.ts";
@@ -19,7 +20,13 @@ const PROBLEMS: Record<string, string> = {
   status: "Tailscale does not answer. Check the internet connection of this computer; it is tried again by itself.",
 };
 const OTHER_PROBLEM = "The connection to Tailscale ended. It is tried again by itself. If it stays like this, switch this off and on again.";
-const NO_LOCK = process.platform === "darwin" ? "Devices can only be let in while agents are closed off from this app, and this Mac did not allow that. Start Z7 Code from a normal terminal window; if that does not help, restart the Mac." : "Letting in your phone or other devices works only on a Mac so far. Use Z7 Code on a Mac for that.";
+/**
+ * Devices come in through a port of this computer, and only the lock of a Mac keeps what agents run away from single
+ * ports. So this stays on a Mac until another system can do that.
+ */
+const NO_LOCK = system.closesPorts
+  ? "Devices can only be let in while agents are closed off from this app, and this Mac did not allow that. Start Z7 Code from a normal terminal window; if that does not help, restart the Mac."
+  : `Your phone and other devices can be let in only on a Mac so far: only there can Z7 Code keep what agents run away from that connection. On ${system.name}, use Z7 Code on this computer itself.`;
 
 interface Row {
   id: string;
@@ -90,7 +97,7 @@ export class Devices {
   }
 
   turn(on: boolean): Promise<void> {
-    if (on && (!hasFence() || lockProblem("The connection for your devices") !== null)) throw new AppError("conflict", NO_LOCK);
+    if (on && (!system.closesPorts || lockProblem("The connection for your devices") !== null)) throw new AppError("conflict", NO_LOCK);
     this.setOn(on);
     this.tell();
     return this.inTurn(() => (on ? this.open() : this.shut())).finally(() => this.tell());
@@ -136,7 +143,7 @@ export class Devices {
   private async open(): Promise<void> {
     if (this.door !== null || !this.isOn()) return;
     this.problem = this.said = null;
-    if (!hasFence() || lockProblem("The connection for your devices") !== null) {
+    if (!system.closesPorts || lockProblem("The connection for your devices") !== null) {
       this.problem = NO_LOCK;
       return;
     }

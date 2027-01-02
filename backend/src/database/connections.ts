@@ -6,7 +6,6 @@ import type { DbConnection, DbFields, DbAbout, DbShown, DbKind, DbValue } from "
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
 import type { Secrets } from "../lib/keychain.ts";
-import { hasFence } from "../lib/lock.ts";
 import { dial, isRemote } from "./dial.ts";
 import { type Address, DbError, type Driver, type Session } from "./driver.ts";
 import { hostAndPort } from "./kube/address.ts";
@@ -290,7 +289,7 @@ export class Connections {
 
   /** The database is reached all the same when this does not work. */
   private async openPort(id: string, live: Live, tunnel: Tunnel, before: number | null): Promise<void> {
-    if (!hasFence()) return void live.notes.push("The port for other programs like DBeaver opens only on a Mac so far. Work with this database here in Z7 Code.");
+    // On a Mac the lock keeps agents away from it; elsewhere the port turns away what the app started (kube/localPort.ts).
     const port = new LocalPort((theirs) => tunnel.lead(theirs));
     live.port = port;
     const others = (this.db.prepare("SELECT local_port FROM db_connections WHERE id <> ? AND local_port IS NOT NULL").all(id) as { local_port: number }[]).map((r) => r.local_port);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { MethodName, MethodParams, MethodResult } from "../../../../shared/protocol.ts";
 import type { ServerTunnel, Tone } from "../../../../shared/servers.ts";
 import { plainError } from "../../logic/errors.ts";
+import { ON_MAC } from "../../logic/os.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, IconButton } from "../bits.tsx";
 import { useAnswer, useConnection } from "../hooks.ts";
@@ -218,7 +219,8 @@ export function Table<R>({ label, rows, keyOf, columns, sort, onSort, open, pick
     if (e.target !== e.currentTarget) return;
     const page = Math.max(1, Math.floor(size.height / row) - 2);
     const to = { ArrowDown: index + 1, ArrowUp: index < 0 ? 0 : index - 1, PageDown: index + page, PageUp: index - page, Home: 0, End: rows.length - 1 }[e.key];
-    if (to !== undefined && !e.metaKey) (e.preventDefault(), go(to, e.shiftKey));
+    // ⌘ or, off a Mac, Alt with an arrow is for what the list is in (up a folder).
+    if (to !== undefined && !e.metaKey && !(e.altKey && !ON_MAC)) (e.preventDefault(), go(to, e.shiftKey));
     else if (e.key === "Enter" && rows[index]) (e.preventDefault(), onOpen?.(rows[index]));
     else if (e.key === "a" && (e.metaKey || e.ctrlKey) && onPick) (e.preventDefault(), onPick(new Set(keys)));
     else onKey?.(e, rows[index]);

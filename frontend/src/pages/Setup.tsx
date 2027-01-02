@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { SetupView } from "../../../shared/protocol.ts";
 import { plainError } from "../logic/errors.ts";
+import { hostOs, installHelp } from "../logic/os.ts";
 import type { WsClient } from "../rpc/socket.ts";
 import { Accounts } from "../ui/Accounts.tsx";
 import { Blank, Button, ErrorText, PageHead, TextField } from "../ui/bits.tsx";
@@ -144,8 +145,8 @@ export function Setup({ client, onDone }: { client: WsClient; onDone: () => void
 function Missing({ view }: { view: SetupView }) {
   const { claude } = view;
   const rows: { title: string; text: string; command: string | null }[] = [];
-  if (view.gitMissing) rows.push({ title: "Git is not on this computer", text: "It keeps track of every change, so nothing works without it. Install it with this in a terminal:", command: "xcode-select --install" });
-  if (view.ghMissing) rows.push({ title: "GitHub's program is not on this computer", text: "It is needed to see your repos on GitHub and to push. Install it with this in a terminal, or from cli.github.com:", command: "brew install gh" });
+  if (view.gitMissing) rows.push({ title: "Git is not on this computer", ...installHelp("git", hostOs()) });
+  if (view.ghMissing) rows.push({ title: "GitHub's program is not on this computer", ...installHelp("gh", hostOs()) });
   if (claude.state === "signed-out") rows.push({ title: "Claude is not signed in", text: "Run this in a terminal and follow it:", command: claude.command });
   if (claude.state === "missing") rows.push({ title: "Claude Code is not here", text: "Run this in the folder of Z7 Code, then start the app again:", command: claude.command });
   if (claude.state === "unknown") rows.push({ title: "It is not clear if Claude is signed in", text: "If chats don't get an answer, run this in a terminal:", command: claude.command });

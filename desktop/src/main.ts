@@ -6,10 +6,11 @@ import { Backend, given } from "./backend.ts";
 import { isOurs, mayAsk, opensOutside } from "./rules.ts";
 import { shellEnv } from "./shellEnv.ts";
 
-// The app for the Mac and for Windows: starts the backend and shows its page in a window. All else is the backend's and the page's.
+// The app for the Mac and for Windows (and Linux, built by hand): starts the backend and shows its page in a window. All else is the backend's and the page's.
 
 const NAME = "Z7 Code";
 const MAC = process.platform === "darwin";
+const WINDOWS = process.platform === "win32";
 const PLACE = "place.json";
 /** No Node and nothing of Electron for a page. */
 const PAGE = { sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webviewTag: false, spellcheck: true } as const;
@@ -19,13 +20,14 @@ const FRAME: BrowserWindowConstructorOptions = MAC ? { titleBarStyle: "hidden", 
 app.enableSandbox();
 // The window keeps no sign-ins, so macOS is not asked for its Keychain.
 if (MAC) app.commandLine.appendSwitch("use-mock-keychain");
-// So Windows shows notices under the app's name, and one button for it at the bottom.
-else app.setAppUserModelId("io.github.zohaib3249.z7code");
+// So Windows shows notices under the app's name, and one button for it at the bottom. There only: elsewhere Electron has no such call.
+else if (WINDOWS) app.setAppUserModelId("io.github.zohaib3249.z7code");
 
-const env: NodeJS.ProcessEnv = MAC ? { ...given(), ...(await shellEnv()) } : { ...given(), Z7_HOME: join(app.getPath("appData"), NAME), Z7_WITHOUT_LOCK: "1" };
+// Opened from the Finder or a Linux menu, the app lacks what the user's shell adds to PATH. Windows has no such shell to ask.
+const env: NodeJS.ProcessEnv = WINDOWS ? { ...given(), Z7_HOME: join(app.getPath("appData"), NAME), Z7_WITHOUT_LOCK: "1" } : { ...given(), ...(await shellEnv()) };
 let dataDir: string;
 try {
-  dataDir = MAC ? readConfig(env).dataDir : env.Z7_HOME!;
+  dataDir = WINDOWS ? env.Z7_HOME! : readConfig(env).dataDir;
   // In the app's own folder: there no agent can write, or it could put its own words into the page.
   mkdirSync(join(dataDir, "window"), { recursive: true, mode: 0o700 });
   app.setPath("userData", join(dataDir, "window"));
@@ -132,7 +134,7 @@ function open(): BrowserWindow {
     keepPlace(window.getNormalBounds());
     if (leaving) return;
     e.preventDefault();
-    // Windows has no place where an app without a window could be found again.
+    // Windows and Linux have no Dock where an app without a window could be found again, so closing it quits.
     if (!MAC) return app.quit();
     if (window.isFullScreen()) window.once("leave-full-screen", () => window.hide()).setFullScreen(false);
     else window.hide();

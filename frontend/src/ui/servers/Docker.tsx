@@ -1,6 +1,7 @@
 import { type ReactNode, useMemo, useState } from "react";
 import { DOCKER_HERE, type DockerClean, type DockerContainer, type DockerDo, type DockerImage, type DockerKind, type DockerLook, type DockerNetwork, type DockerVolume } from "../../../../shared/servers.ts";
 import { plainError } from "../../logic/errors.ts";
+import { hostOs } from "../../logic/os.ts";
 import { memoryText, natural, portText } from "../../logic/servers/view.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Blank, Button, Dialog, ErrorText, Exact, Menu, type MenuItem, TextField } from "../bits.tsx";
@@ -109,7 +110,7 @@ function NotThere({ look, at, name, busy, onRefresh, onStart }: { look: DockerLo
   const on = at === null ? "on this computer" : `on ${name}`;
   const [title, text] = look.state === "off" ? ["Docker is not running", at === null ? "Start it to see its containers. This page notices by itself." : "It is there but does not run. Start its service under Apps and services."]
     : look.state === "closed" ? ["You may not use Docker there", `Your user has no right to it ${on}. Add it to the group “docker”, or sign in as an administrator.`]
-    : [`There is no Docker ${on}`, at === null ? "Install Docker Desktop, OrbStack or Podman, then come back." : "Neither Docker nor Podman was found there."];
+    : [`There is no Docker ${on}`, at === null ? `Install Docker Desktop${(hostOs() ?? "mac") === "mac" ? ", OrbStack" : ""} or Podman, then come back.` : "Neither Docker nor Podman was found there."];
   return (
     <Blank title={title}>
       <p className="text-quiet">{text}</p>

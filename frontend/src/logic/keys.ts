@@ -1,6 +1,10 @@
 // Every shortcut of the app, VS Code's where it has one. Each can be changed; what was changed is kept in this browser.
 // A key is written as VS Code does: "ctrl+shift+alt+cmd+p", in this order.
 
+import { ON_MAC } from "./os.ts";
+
+export { ON_MAC };
+
 export type KeyWhere = "Everywhere in a chat" | "Files" | "Going around in a file" | "Writing" | "How it looks";
 export interface Shortcut {
   id: string;
@@ -204,7 +208,6 @@ export function meaning(key: string, changed: OwnKeys, mac: boolean): Shortcut |
 }
 
 const KEY = "z7:keys";
-export const ON_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 let kept: OwnKeys | undefined;
 const listeners = new Set<() => void>();
 export const ownKeys = (): OwnKeys => (kept ??= readKeys(localStorage.getItem(KEY)));

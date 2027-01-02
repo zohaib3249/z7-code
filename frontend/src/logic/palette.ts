@@ -1,5 +1,6 @@
 import type { MessageHit } from "../../../shared/protocol.ts";
 import type { IconName } from "../ui/icons.tsx";
+import { ON_MAC } from "./os.ts";
 import { type Choice, searched } from "./pick.ts";
 import { chatHref, HREF, messageHref, newChatHref } from "./route.ts";
 import { SETTINGS_PAGES, settingsHref } from "./settingsPages.ts";
@@ -48,4 +49,4 @@ export function goTos({ words, chats, places, said, now, here }: { words: string
 }
 
 /** "⌘K" on a Mac, "Ctrl K" elsewhere. */
-export const keyText = (key: string, platform: string): string => (/mac|iphone|ipad/i.test(platform) ? `⌘${key}` : `Ctrl ${key}`);
+export const keyText = (key: string, mac: boolean = ON_MAC): string => (mac ? `⌘${key}` : `Ctrl ${key}`);

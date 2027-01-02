@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { WsClient } from "../../rpc/socket.ts";
 import { plainError } from "../../logic/errors.ts";
+import { SAME_COMPUTER } from "../../logic/os.ts";
 import type { MenuItem } from "../bits.tsx";
 import { useAnswer } from "../hooks.ts";
 
@@ -15,7 +16,6 @@ export interface Outside {
   items: (path: string, more: (items: MenuItem[]) => void) => MenuItem[];
 }
 
-const SAME_COMPUTER = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 
 export function useOutside(client: WsClient, threadId: string, say: (words: string, bad?: boolean) => void): Outside {
   const { data } = useAnswer(client, "outside.where", { threadId }, ["files"]);

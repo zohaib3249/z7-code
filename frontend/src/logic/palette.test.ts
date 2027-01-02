@@ -26,4 +26,4 @@ test("a chat found by its name is not there again for what was said in it", () =
   assert.deepEqual(goTos({ ...given, words: "cart", said }).at(-1), { name: "In messages", rows: [{ to: "/chat/3?msg=b", label: "Emails", note: "about the cart", icon: "search" }] });
 });
 
-test("the key as this computer has it", () => assert.deepEqual([keyText("K", "MacIntel"), keyText("K", "Win32")], ["⌘K", "Ctrl K"]));
+test("the key as this computer has it", () => assert.deepEqual([keyText("K", true), keyText("K", false)], ["⌘K", "Ctrl K"]));

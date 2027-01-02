@@ -157,8 +157,7 @@ export const kindName = (kind: DbKind): string => SHORT[kind][1];
 /** Which kind of database, in two letters. */
 export const KindMark = ({ kind }: { kind: DbKind }) => <span aria-hidden className="flex h-4 w-5 items-center justify-center rounded-sm bg-hover font-mono text-[10px] font-medium text-quiet">{SHORT[kind][0]}</span>;
 
-export const MAC = /Mac/.test(navigator.platform);
-export const keyName = (mac: string, other: string): string => (MAC ? mac : other);
+export { ON_MAC as MAC, keyName } from "../../logic/os.ts";
 /** For fingers rows are higher. */
 export const COARSE = matchMedia("(pointer: coarse)").matches;
 

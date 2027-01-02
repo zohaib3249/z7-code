@@ -112,7 +112,7 @@ export const Sidebar = memo(function Sidebar({ onGo, client, shell, route, place
             <Brand />
           </Link>
           <button type="button" onClick={onGo} title="Go to any chat, page or setting" aria-label="Go to any chat, page or setting" className="flex h-7 items-center rounded-md px-2 text-xs text-quiet hover:bg-hover hover:text-ink pointer-coarse:hidden">
-            {keyText("K", navigator.platform)}
+            {keyText("K")}
           </button>
           {onClose && <IconButton icon="close" label="Close the list" onClick={onClose} />}
         </div>

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FoundServer, Server, ServerFields } from "../../../../shared/servers.ts";
 import { plainError } from "../../logic/errors.ts";
+import { hostOs } from "../../logic/os.ts";
 import { serverHref } from "../../logic/servers/view.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Blank, Button, ErrorText, Link } from "../bits.tsx";
+
 
 /** "raspberrypi.local" → "raspberrypi" */
 const short = (name: string) => name.replace(/\.(local|lan|home|fritz\.box)$/i, "");
@@ -35,8 +37,9 @@ export function LocalNetwork({ client, servers, onAdd }: { client: WsClient; ser
   if (found.length === 0)
     return (
       <Blank title={busy ? "Looking again…" : "No computer with SSH was found"}>
-        <p className="text-quiet">Check that the other computer is on, in the same network, and that SSH is switched on there. On a Mac it is called Remote Login.</p>
-        <p className="text-quiet">On this Mac, look in System Settings, Privacy &amp; Security, Local Network: Z7 Code has to be allowed there.</p>
+        <p className="text-quiet">Check that the other computer is on, in the same network, and that SSH is switched on there. On a Mac it is called Remote Login; on Windows it is OpenSSH Server, under Optional features.</p>
+        {/* Only macOS asks whether an app may look around the network. Not known (a phone): as always. */}
+        {(hostOs() ?? "mac") === "mac" && <p className="text-quiet">On this Mac, look in System Settings, Privacy &amp; Security, Local Network: Z7 Code has to be allowed there.</p>}
         <Button look="main" disabled={busy} onClick={() => void look()}>Look again</Button>
       </Blank>
     );

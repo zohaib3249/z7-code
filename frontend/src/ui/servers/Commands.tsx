@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { CommandRun, SavedCommand, Server } from "../../../../shared/servers.ts";
 import { plainError } from "../../logic/errors.ts";
+import { keyName } from "../../logic/os.ts";
 import { fieldsOf, filled, offeredAt } from "../../logic/servers/view.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, Dialog, ErrorText, Menu, TextField } from "../bits.tsx";
@@ -91,7 +92,7 @@ export function Commands({ client, servers, only, say }: { client: WsClient; ser
             <Button look="quiet" disabled={command.trim() === ""} onClick={() => setKeeping({ command, servers: null })}>
               Save this command
             </Button>
-            <span className="text-xs text-quiet max-sm:hidden">{/mac/i.test(navigator.platform) ? "⌘Return" : "Ctrl+Enter"} runs it. It gets no keyboard: use the terminal for what asks something.</span>
+            <span className="text-xs text-quiet max-sm:hidden">{keyName("⌘Return", "Ctrl+Enter")} runs it. It gets no keyboard: use the terminal for what asks something.</span>
           </div>
         </form>
         <ErrorText>{failed}</ErrorText>

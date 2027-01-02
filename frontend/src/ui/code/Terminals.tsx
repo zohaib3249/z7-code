@@ -5,6 +5,7 @@ import { Terminal } from "@xterm/xterm";
 import type { TerminalInfo } from "../../../../shared/work.ts";
 import { pickTerminal, TerminalLine, type LineState, type Socket } from "../../logic/terminal.ts";
 import { colour, onTheme } from "../../logic/theme.ts";
+import { PAGE_OS, terminalKey } from "../../logic/os.ts";
 import { plainError } from "../../logic/errors.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Button, Dialog, ErrorText, IconButton } from "../bits.tsx";
@@ -189,12 +190,12 @@ export function Shell({ threadId, id, shown, gone, onEnd, onSelect, hands, over 
     term.onData((data) => line.type(data));
     term.onSelectionChange(() => tell.current.onSelect?.(term.getSelection()));
     term.attachCustomKeyEventHandler((e) => {
-      if (e.type === "keydown" && e.metaKey && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        term.clear();
-        return false;
-      }
-      return true;
+      const does = terminalKey(e, PAGE_OS, term.hasSelection());
+      if (does === null) return true;
+      // "browser": the terminal lets the key go, and the browser pastes, or copies what is marked.
+      if (does === "clear") (e.preventDefault(), term.clear());
+      else if (does === "copy") (e.preventDefault(), void navigator.clipboard.writeText(term.getSelection()).catch(() => {}));
+      return false;
     });
     fit.current = () => {
       if (el.clientWidth === 0) return;

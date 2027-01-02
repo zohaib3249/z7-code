@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import type { RemoteFile } from "../../../../shared/servers.ts";
 import { bytesText } from "../../logic/database/grid.ts";
+import { ON_MAC } from "../../logic/os.ts";
 import { type FileSort, filesShown, inFolder, isFolder, nameOf, parentOf, rightsText } from "../../logic/servers/view.ts";
 import { dropped, picked as pickedFiles, sendAll, topNames, type Sent } from "../../logic/servers/upload.ts";
 import type { WsClient } from "../../rpc/socket.ts";
@@ -81,7 +82,8 @@ export function Files({ client, id, path, onPath, onTerminal, say }: { client: W
   const onKey = (e: KeyboardEvent, row: RemoteFile | undefined) => {
     const some = chosen.length > 0 ? chosen : row ? [row] : [];
     if (e.key === "Backspace" && !e.metaKey) here !== "/" && onPath(parentOf(here));
-    else if (e.key === "ArrowUp" && e.metaKey) here !== "/" && onPath(parentOf(here));
+    // ⌘↑ as in the Finder, Alt+↑ as in File Explorer.
+    else if (e.key === "ArrowUp" && (ON_MAC ? e.metaKey : e.altKey)) here !== "/" && onPath(parentOf(here));
     else if ((e.key === "Delete" || (e.key === "Backspace" && e.metaKey)) && some.length > 0) setAsk({ do: "delete", names: some.map((f) => f.name) });
     else if (e.key === "F2" && some.length === 1) setAsk({ do: "rename", name: some[0]!.name });
     else return;

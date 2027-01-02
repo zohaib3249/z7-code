@@ -4,6 +4,10 @@ What is new in each version of Z7 Code, the newest first.
 
 ## Not released yet
 
+### Better
+
+- **NVIDIA, Qwen and Hugging Face** are in the list of services under “Your API models”: pick one, paste its key, and its models can be used in chats and by helpers.
+
 ## 0.9.0 — 2027-01-02
 
 ### Better

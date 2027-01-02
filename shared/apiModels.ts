@@ -20,7 +20,7 @@ export interface KnownService {
 
 const HERE = (name: string) => `${name} has to be running on this computer.`;
 
-/** Their addresses answered on 24 Dec 2026. */
+/** Their addresses answered on 24 Dec 2026; NVIDIA, Qwen and Hugging Face on 2 Jan 2027. */
 export const SERVICES: readonly KnownService[] = [
   { id: "openai", name: "OpenAI", kind: "openai", url: "https://api.openai.com/v1", key: "yes", keys: "https://platform.openai.com/api-keys" },
   { id: "anthropic", name: "Anthropic", kind: "anthropic", url: "https://api.anthropic.com/v1", key: "yes", keys: "https://console.anthropic.com/settings/keys" },
@@ -40,6 +40,9 @@ export const SERVICES: readonly KnownService[] = [
   { id: "perplexity", name: "Perplexity", kind: "openai", url: "https://api.perplexity.ai/v1", key: "yes", keys: "https://www.perplexity.ai/settings/api" },
   { id: "moonshot", name: "Moonshot (Kimi)", kind: "compatible", url: "https://api.moonshot.ai/v1", key: "yes", keys: "https://platform.moonshot.ai/console/api-keys" },
   { id: "zai", name: "Z.AI (GLM)", kind: "compatible", url: "https://api.z.ai/api/paas/v4", key: "yes", keys: "https://z.ai/manage-apikey/apikey-list" },
+  { id: "nvidia", name: "NVIDIA (build.nvidia.com)", kind: "compatible", url: "https://integrate.api.nvidia.com/v1", key: "yes", keys: "https://build.nvidia.com/settings/api-keys" },
+  { id: "qwen", name: "Qwen (Alibaba Cloud Model Studio)", kind: "compatible", url: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", key: "yes", keys: "https://modelstudio.console.alibabacloud.com/?tab=playground#/api-key", note: "In mainland China the address is https://dashscope.aliyuncs.com/compatible-mode/v1." },
+  { id: "huggingface", name: "Hugging Face", kind: "compatible", url: "https://router.huggingface.co/v1", key: "yes", keys: "https://huggingface.co/settings/tokens" },
   { id: "azure", name: "Azure OpenAI", kind: "compatible", url: "", key: "yes", note: "The address looks like https://your-name.openai.azure.com/openai/v1. As models, type the names of your own deployments." },
   { id: "other", name: "Another one", kind: "compatible", url: "", key: "no", note: "Its address is in the instructions of the service, often called “base URL”." },
 ];

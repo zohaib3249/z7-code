@@ -1,5 +1,6 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, statSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cp } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { FlowEnv, FlowPlace } from "../../../shared/workflows.ts";
 import { git } from "../git/git.ts";
@@ -8,6 +9,7 @@ import { exec } from "../lib/exec.ts";
 import { AppError } from "../lib/errors.ts";
 import { realPath } from "../lib/realPath.ts";
 import { isSecretPath } from "../tools/guards.ts";
+import { installed } from "./versions.ts";
 
 const MAX_BRANCHES = 60;
 /** Large files kept elsewhere are not fetched, and nobody can type a password. */
@@ -28,6 +30,8 @@ export interface Code {
   envs: { name: string; from: string; kind: FlowEnv["kind"] }[];
   /** Picked by the user: their programs come first on the path. */
   picked: boolean;
+  /** A Python or Node of this computer the user picked for the run. */
+  use: { python?: string; node?: string };
   /** "owner/name", as GitHub calls it. */
   repo: string;
   main: string;
@@ -149,7 +153,9 @@ export async function getCode(root: string, to: string, { branch, asCommitted, s
   }
   const envsFrom = folder ?? (await foldersOf(root, true)).get(branch) ?? root;
   const envs = chosen === null ? await withEnvs(envsFrom, to, signal) : await withPicked(await folderList(root), chosen, to, signal);
-  return { folder: to, envs, picked: chosen !== null, branch, sha, before: about[0]?.split(" ")[0] || "0".repeat(sha.length), author: about[1] ?? "", title: about.slice(2).join(" "), unsaved, repo: name ? `${name.owner}/${name.name}` : `local/${basename(root)}`, main: main || "main" };
+  const use: Code["use"] = {};
+  for (const path of chosen ?? []) if (statSync(path, { throwIfNoEntry: false })?.isFile()) use[/^python/i.test(basename(path)) ? "python" : "node"] = path;
+  return { folder: to, envs, picked: chosen !== null, use, branch, sha, before: about[0]?.split(" ")[0] || "0".repeat(sha.length), author: about[1] ?? "", title: about.slice(2).join(" "), unsaved, repo: name ? `${name.owner}/${name.name}` : `local/${basename(root)}`, main: main || "main" };
 }
 
 /** Folders a project installs its packages into; they are in no commit. */
@@ -178,10 +184,12 @@ async function withPicked(folders: readonly string[], chosen: readonly string[],
   const found: Code["envs"] = [];
   for (const path of chosen) {
     if (signal.aborted) break;
-    const home = folders.filter((f) => path.startsWith(f + sep)).sort((a, b) => b.length - a.length)[0];
+    // The same folder can be named through a link (/var and /private/var on a Mac).
+    const spellings = [path, realPath(path)];
+    const home = folders.flatMap((f) => [f, realPath(f)]).filter((f) => spellings.some((p) => p.startsWith(f + sep))).sort((a, b) => b.length - a.length)[0];
     const kind = envKind(path);
     if (home === undefined || kind === null) continue;
-    const name = relative(home, path);
+    const name = relative(home, spellings.find((p) => p.startsWith(home + sep))!);
     if (lstatSync(join(to, name), { throwIfNoEntry: false })) rmSync(join(to, name), { recursive: true, force: true });
     mkdirSync(dirname(join(to, name)), { recursive: true });
     if (await cloneFolder(path, join(to, name), signal)) found.push({ name, from: path, kind });
@@ -191,7 +199,7 @@ async function withPicked(folders: readonly string[], chosen: readonly string[],
 
 const envKind = (path: string): FlowEnv["kind"] | null => {
   if (basename(path) === "node_modules") return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() ? "node" : null;
-  return lstatSync(join(path, "pyvenv.cfg"), { throwIfNoEntry: false })?.isFile() ? "python" : null;
+  return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() && lstatSync(join(path, "pyvenv.cfg"), { throwIfNoEntry: false })?.isFile() ? "python" : null;
 };
 
 /** Not looked into for environments: too big, or never one. */
@@ -223,6 +231,9 @@ export async function envsOf(root: string, branch: string): Promise<{ envs: Flow
   };
   // The branch's own folder first.
   for (const home of [mine, ...[...whose.keys()].filter((f) => f !== mine)]) look(home, home, 1);
+  // Then what is installed on this computer, to run with in place of what the workflow asks for.
+  const shortHome = (p: string) => (p.startsWith(homedir() + sep) ? `~${p.slice(homedir().length)}` : p);
+  for (const kind of ["python", "node"] as const) for (const i of await installed(kind)) envs.push({ path: i.program, kind, name: shortHome(i.program), label: `${kind === "python" ? "Python" : "Node"} ${i.version}`, where: "Installed on this computer", installed: true });
   return { envs, usual: ENVS.map((n) => join(mine, n)).filter((p) => envKind(p) !== null) };
 }
 

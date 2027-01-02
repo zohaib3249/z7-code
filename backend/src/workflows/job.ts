@@ -78,6 +78,9 @@ export class Job {
   readonly bin: string;
   /** Added by steps, for those after them. */
   readonly env: Record<string, string> = {};
+  /** Venvs it was given a copy of, in its folder, and the Python the job set up: they are put onto it. */
+  readonly venvs: string[] = [];
+  python: { program: string; version: string } | null = null;
   readonly paths: string[] = [];
   readonly processes: Processes;
   readonly signal: AbortSignal;

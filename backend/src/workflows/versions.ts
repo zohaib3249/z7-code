@@ -65,7 +65,7 @@ const PLACES: Record<Kind, () => string[]> = {
   java: () => [...["/opt/homebrew/opt", "/usr/local/opt"].flatMap((d) => inEach(d, "libexec/openjdk.jdk/Contents/Home/bin/java", /^openjdk/)), ...inEach("/Library/Java/JavaVirtualMachines", "Contents/Home/bin/java"), ...inEach(home("Library/Java/JavaVirtualMachines"), "Contents/Home/bin/java")],
   go: () => ["/opt/homebrew/opt", "/usr/local/opt"].flatMap((d) => inEach(d, "bin/go", /^go(@|$)/)),
 };
-type Kind = "node" | "python" | "java" | "go";
+export type Kind = "node" | "python" | "java" | "go";
 const PROGRAM: Record<Kind, string> = { node: "node", python: "python3", java: "java", go: "go" };
 const ASK: Record<Kind, string> = { node: "--version", python: "--version", java: "-version", go: "version" };
 
@@ -76,7 +76,7 @@ export interface Installed {
 const known = new Map<string, string | null>();
 
 /** The usual one of this computer first. */
-async function installed(kind: Kind): Promise<Installed[]> {
+export async function installed(kind: Kind): Promise<Installed[]> {
   const usual = searchPath().map((d) => join(d, PROGRAM[kind]));
   const programs = [...new Map([...usual, ...PLACES[kind]()].filter(isProgram).map((p) => [realPath(p), p])).entries()];
   const all = await Promise.all(programs.map(async ([real, program]) => {
@@ -126,4 +126,9 @@ export async function best(kind: Kind, wanted: string): Promise<(Installed & { e
   const found = free ? all[0] : [...right].sort((a, b) => order(b.version, a.version))[0];
   if (found) return { ...found, exact: true };
   return all[0] ? { ...all[0], exact: false } : null;
+}
+
+/** The version of one program the user picked. Null = it doesn't answer. */
+export async function versionOf(kind: Kind, program: string): Promise<string | null> {
+  return (await installed(kind)).find((i) => realPath(i.program) === realPath(program))?.version ?? (await exec(program, [ASK[kind]], { timeoutMs: 10_000 }).then((r) => (r.code === 0 ? (/(\d+(?:\.\d+)+)/.exec(r.stdout + r.stderr)?.[1] ?? null) : null)));
 }

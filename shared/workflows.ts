@@ -121,6 +121,8 @@ export interface FlowEnv {
   label: string;
   /** Whose folder: "branch main", "the repo's folder". */
   where: string;
+  /** A Python or Node installed on this computer, not a folder: `path` is the program. The run uses it in place of the one the workflow asks for. */
+  installed?: true;
 }
 
 /**

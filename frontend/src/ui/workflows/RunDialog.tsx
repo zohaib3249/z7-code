@@ -14,6 +14,8 @@ export function RunDialog({ client, projectId, workflows, branch, ticked, starte
   const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
   /** Null = what the branch's folder has installed. */
   const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
+  /** A Python or Node of this computer; "" = what the workflow asks for. */
+  const [programs, setPrograms] = useState<{ python: string; node: string }>({ python: "", node: "" });
   const found = useAnswer(client, "workflows.envs", { projectId, branch }, []).data;
   const start = useOnce();
   const picked = workflows.filter((w) => files.has(w.file));
@@ -30,7 +32,7 @@ export function RunDialog({ client, projectId, workflows, branch, ticked, starte
   };
   const run = () =>
     start.run(async (commandId) => {
-      const { ids } = await client.request("workflows.start", { projectId, files: picked.map((w) => w.file), branch, event: how || null, inputs: Object.fromEntries(inputs.map((i) => [i.name, valueOf(i)])), envs: chosen === null ? null : [...chosen], commandId });
+      const { ids } = await client.request("workflows.start", { projectId, files: picked.map((w) => w.file), branch, event: how || null, inputs: Object.fromEntries(inputs.map((i) => [i.name, valueOf(i)])), envs: chosen === null && programs.python === "" && programs.node === "" ? null : [...(chosen ?? found?.usual ?? []), ...[programs.python, programs.node].filter(Boolean)], commandId });
       onClose();
       started(ids);
     });
@@ -77,7 +79,8 @@ export function RunDialog({ client, projectId, workflows, branch, ticked, starte
               <Select aria-label="As if it was started by" value={how} onPick={(v) => change(() => setEvent(v))} options={[{ value: "", label: "What fits each one" }, ...events.map((e) => ({ value: e, label: eventWords(e) }))]} />
             </div>
           )}
-          {found && <Envs envs={found.envs} ticked={chosen ?? new Set(found.usual)} onChange={(next) => change(() => setChosen(next))} />}
+          {found && <Programs envs={found.envs.filter((e) => e.installed)} picked={programs} onChange={(next) => change(() => setPrograms(next))} />}
+          {found && <Envs envs={found.envs.filter((e) => !e.installed)} ticked={chosen ?? new Set(found.usual)} onChange={(next) => change(() => setChosen(next))} />}
           {inputs.map((i) => (
             <Field key={i.name} input={i} value={valueOf(i)} onChange={(v) => change(() => setTyped({ ...typed, [i.name]: v }))} />
           ))}
@@ -94,12 +97,29 @@ export function RunDialog({ client, projectId, workflows, branch, ticked, starte
   );
 }
 
+/** The Python and Node of this computer, to run with in place of what the workflow asks for. */
+function Programs({ envs, picked, onChange }: { envs: readonly FlowEnv[]; picked: { python: string; node: string }; onChange: (next: { python: string; node: string }) => void }) {
+  const kinds = (["python", "node"] as const).filter((k) => envs.some((e) => e.kind === k));
+  if (kinds.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      {kinds.map((k) => (
+        <label key={k} className="flex flex-col gap-1">
+          <span className="text-sm font-medium">{k === "python" ? "Python" : "Node"}</span>
+          <Select aria-label={k === "python" ? "Python" : "Node"} value={picked[k]} onPick={(v) => onChange({ ...picked, [k]: v })} options={[{ value: "", label: "What the workflow asks for" }, ...envs.filter((e) => e.kind === k).map((e) => ({ value: e.path, label: `${e.label} · ${e.name}` }))]} />
+        </label>
+      ))}
+      <p className="text-xs text-quiet">One picked here is used by the workflow’s setup step and by a plain python or node in any step.</p>
+    </div>
+  );
+}
+
 /** What is installed already, to start the run with: an install then only adds what is missing. */
 function Envs({ envs, ticked, onChange }: { envs: readonly FlowEnv[]; ticked: ReadonlySet<string>; onChange: (next: ReadonlySet<string>) => void }) {
-  if (envs.length === 0) return <p className="text-sm text-quiet">Nothing is installed in this repo’s folders yet, so the run installs what it needs itself.</p>;
+  if (envs.length === 0) return <p className="text-sm text-quiet">No venv or Node packages are in this repo’s folders yet, so the run installs what it needs itself.</p>;
   return (
     <fieldset className="flex flex-col gap-1">
-      <legend className="text-sm font-medium">Start with what is installed</legend>
+      <legend className="text-sm font-medium">Start with what is installed in the folders</legend>
       <p className="text-xs text-quiet">Each one ticked is copied into the run, so installs only add what is missing, and its programs like python, pip or pytest run by their name. Your folders stay as they are.</p>
       <ul className="rows">
         {envs.map((e) => (

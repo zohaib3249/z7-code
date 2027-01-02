@@ -3,7 +3,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { realPath } from "../lib/realPath.ts";
 import { copied, moveVenv } from "./code.ts";
 import type { Job, StepOut } from "./job.ts";
-import { best, find } from "./versions.ts";
+import { best, find, versionOf } from "./versions.ts";
 
 // The actions most workflows are made of, done by the app itself with what is on this computer. The version behind the
 // @ makes no difference. One that is not here is left out, and the run says so.
@@ -48,8 +48,25 @@ const checkout: Action = async (job, given) => {
   job.line("out", `${code.branch} at ${code.sha.slice(0, 7)}${code.unsaved > 0 ? `, with ${code.unsaved} ${code.unsaved === 1 ? "file" : "files"} that ${code.unsaved === 1 ? "is" : "are"} not committed` : ""}`);
   if (code.envs.length > 0) job.line("out", `${code.picked ? "Starts with the environments you picked" : "Starts with what is installed in the branch's folder"}: ${code.envs.map((e) => e.name).join(", ")}`);
   else if (code.picked) job.line("out", "Starts with nothing installed, as you picked");
+  // What the user picked of this computer also answers to its plain name in every step.
+  if (code.use.python) {
+    for (const as of ["python", "python3"]) link(job, code.use.python, as);
+    const version = await versionOf("python", code.use.python);
+    if (version !== null) job.python ??= { program: code.use.python, version };
+  }
+  if (code.use.node) {
+    link(job, code.use.node, "node");
+    for (const name of ["npm", "npx"]) {
+      const with_ = [join(dirname(code.use.node), name), join(dirname(realPath(code.use.node)), name)].find(existsSync);
+      if (with_) link(job, with_, name);
+    }
+  }
   for (const env of code.envs) {
-    if (env.kind === "python") moveVenv([env.from, join(code.folder, env.name)], join(to, env.name));
+    if (env.kind === "python") {
+      moveVenv([env.from, join(code.folder, env.name)], join(to, env.name));
+      job.venvs.push(join(to, env.name));
+      if (job.python) await onPython(job, join(to, env.name));
+    }
     // What the user picked runs by its name: python, pip, pytest, or a program of a package.
     if (!code.picked) continue;
     job.addPath(join(to, env.name, env.kind === "node" ? ".bin" : process.platform === "win32" ? "Scripts" : "bin"));
@@ -75,8 +92,11 @@ const other = (job: Job, what: string, wanted: string, got: string): string => {
 
 const node: Action = async (job, given) => {
   const wanted = given["node-version"] || read(job, given["node-version-file"]);
-  const found = await best("node", wanted);
+  const picked = job.code.use.node;
+  const pickedVersion = picked === undefined ? null : await versionOf("node", picked);
+  const found = picked !== undefined && pickedVersion !== null ? { program: picked, version: pickedVersion, exact: true } : await best("node", wanted);
   if (!found) return missing("Node", "node");
+  if (picked !== undefined && pickedVersion !== null) job.line("out", `Runs with the Node you picked${wanted ? `, in place of ${wanted}` : ""}.`);
   const folder = dirname(realPath(found.program));
   link(job, found.program, "node");
   for (const name of ["npm", "npx"]) {
@@ -90,15 +110,46 @@ const node: Action = async (job, given) => {
 const python: Action = async (job, given) => {
   // Several may stand there, one a line. The last one is the one that is used.
   const wanted = (given["python-version"] ?? "").trim().split("\n").at(-1)!.trim() || read(job, given["python-version-file"]);
-  const found = await best("python", wanted);
+  const picked = job.code.use.python;
+  const pickedVersion = picked === undefined ? null : await versionOf("python", picked);
+  const found = picked !== undefined && pickedVersion !== null ? { program: picked, version: pickedVersion, exact: true } : await best("python", wanted);
   if (!found) return missing("Python", "python");
+  if (picked !== undefined && pickedVersion !== null) job.line("out", `Runs with the Python you picked${wanted ? `, in place of ${wanted}` : ""}.`);
   // Its own packages, so nothing lands in the ones of this computer.
   const own = join(job.given.root, `_python${found.version}`);
   if (!existsSync(own) && (await job.exec(found.program, ["-m", "venv", own])) !== 0) return { ok: false, note: `Python ${found.version} could not be set up. The lines above say why.` };
   job.addPath(join(own, "bin"));
   Object.assign(job.env, { pythonLocation: own, Python_ROOT_DIR: own });
   job.line("out", `Python ${found.version}`);
+  job.python = { program: found.program, version: found.version };
+  for (const venv of job.venvs) await onPython(job, venv);
   return { ok: true, outputs: { "python-version": found.version, "python-path": join(own, "bin/python"), "cache-hit": "false" }, ...(found.exact ? {} : { note: other(job, "Python", wanted, found.version) }) };
+};
+
+/**
+ * A venv copied from the user's folder was made with their Python, maybe another one than the job's. Left so, a new
+ * `python -m venv` over it mixes the two, and Python can't load even its own parts. Same minor version: it is put onto the
+ * job's Python, its packages stay. Another one: they would not fit, so it goes and the job makes its own.
+ */
+async function onPython(job: Job, venv: string): Promise<void> {
+  const { program, version } = job.python!;
+  const name = relative(job.workspace, venv) || venv;
+  const made = /^version(?:_info)?\s*=\s*(\d+\.\d+)/m.exec(readIn(join(venv, "pyvenv.cfg")))?.[1];
+  const minor = version.split(".").slice(0, 2).join(".");
+  if (made === minor) {
+    // Links to the user's Python stay otherwise: venv only makes those that are missing.
+    for (const f of readdirSync(join(venv, "bin"), { withFileTypes: true }).filter((e) => /^python(\d(\.\d+)?)?$/.test(e.name))) rmSync(join(venv, "bin", f.name), { force: true });
+    if ((await job.exec(program, ["-m", "venv", "--upgrade", venv], { hidden: true })) === 0) return void job.line("out", `${name} now works with Python ${version}, with its packages.`);
+  }
+  rmSync(venv, { recursive: true, force: true });
+  job.line("out", made === undefined || made === minor ? `${name} from your folder could not be used with Python ${version}, so the job makes its own.` : `${name} from your folder was made with Python ${made}, and this job uses ${version}, so the job makes its own.`);
+}
+const readIn = (file: string): string => {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return "";
+  }
 };
 
 const java: Action = async (job, given) => {

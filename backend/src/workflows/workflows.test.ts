@@ -11,6 +11,7 @@ import { newStore, seedProject } from "../test/fixtures.ts";
 import { tempHome } from "../test/tempHome.ts";
 import type { FlowRun } from "../../../shared/workflows.ts";
 import type { Containers } from "./services.ts";
+import { installed } from "./versions.ts";
 import { fits } from "./versions.ts";
 import { workflowsTool } from "./tool.ts";
 import { Workflows } from "./workflows.ts";
@@ -436,7 +437,8 @@ jobs:
   s.put("api/.venv/bin/tool", `#!/bin/sh\necho "tool of ${join(s.root, "api/.venv")}" | sed "s|$(pwd)|HERE|"\n`);
   chmodSync(join(s.root, "api/.venv/bin/tool"), 0o755);
   const { envs, usual } = await s.flows.envs(s.project.id, "main");
-  assert.deepEqual(envs.map((e) => [e.label, e.name, e.kind]), [["Python 3.12", "api/.venv", "python"], ["Node packages", "node_modules", "node"]]);
+  assert.deepEqual(envs.filter((e) => !e.installed).map((e) => [e.label, e.name, e.kind]), [["Python 3.12", "api/.venv", "python"], ["Node packages", "node_modules", "node"]]);
+  assert.ok(envs.some((e) => e.installed && e.kind === "python" && /^Python \d+\.\d+/.test(e.label)), "the Pythons of this computer");
   assert.deepEqual(usual.map((u) => u.replace(/^\/private(?=\/)/, "")), [join(s.root, "node_modules").replace(/^\/private(?=\/)/, "")], "what a run takes when nothing is picked");
   const run = await s.go("ci.yml", { envs: [envs[0]!.path] });
   const text = s.text(run, "a");
@@ -476,4 +478,28 @@ jobs:
   assert.ok(s.flows.reportFile(run.id, "report", "app.js"), "what its page loads beside it");
   for (const bad of ["../../../../etc/hosts", "data/../../report/index.html", "", "nope.html"]) assert.equal(s.flows.reportFile(run.id, "report", bad), null, bad);
   assert.equal(s.flows.reportFile(run.id, "other", "index.html"), null);
+});
+
+test("a venv copied from the user's folder is put onto the job's Python, and a Python of this computer can be picked", onMac, async (t) => {
+  const pythons = await installed("python");
+  const minor = (v: string) => v.split(".").slice(0, 2).join(".");
+  const pair = pythons.flatMap((a) => pythons.filter((b) => b.version !== a.version && minor(b.version) === minor(a.version)).map((b) => [a, b] as const))[0];
+  if (!pair) return t.skip("needs two Pythons of the same minor version on this computer");
+  const [mine, theirs] = pair;
+  const s = setup({ "ci.yml": `on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python -m venv .venv
+          .venv/bin/python -c "import math, subprocess, sys; print('works', sys.version.split()[0])"
+`, ".gitignore": ".venv/\n" });
+  execFileSync(mine.program, ["-m", "venv", join(s.root, ".venv")]);
+  const run = await s.go("ci.yml", { envs: [join(s.root, ".venv"), theirs.program] });
+  const text = s.text(run, "a");
+  assert.equal(run.state, "passed", text);
+  assert.match(text, new RegExp(`\\.venv now works with Python ${theirs.version.replaceAll(".", "\\.")}`));
+  assert.match(text, new RegExp(`works ${theirs.version.replaceAll(".", "\\.")}`));
 });

@@ -1,9 +1,9 @@
 // What the apps for the Mac and for Windows are both made of. See build.ts and buildWindows.ts.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { flipFuses, FuseV1Options, FuseVersion } from "@electron/fuses";
 
 export const HERE = import.meta.dirname;
@@ -44,13 +44,14 @@ export function makePage(inside: string): void {
 export type Target = { os: NodeJS.Platform; cpu: string };
 export const HOST: Target = { os: process.platform, cpu: process.arch };
 
-/** `programs` = of our own, from the root of the repo. */
-export function makeBackend(inside: string, programs: readonly string[] = [], target: Target = HOST): void {
+/** `programs` = of our own, from the root of the repo. `flat` = packages with no links, see copyPackagesFlat. */
+export function makeBackend(inside: string, programs: readonly string[] = [], target: Target = HOST, flat = false): void {
   for (const part of ["package.json", "backend/package.json", "backend/src", "shared", "frontend/package.json", "frontend/src", "docs/licences", ...programs]) {
     mkdirSync(dirname(join(inside, part)), { recursive: true });
     copy(join(ROOT, part), join(inside, part), (path) => !isTest(path));
   }
-  copyPackages(inside, target);
+  if (flat) copyPackagesFlat(inside, target);
+  else copyPackages(inside, target);
   for (const program of programs) chmodSync(join(inside, program), 0o755);
 }
 
@@ -114,6 +115,92 @@ export function copyPackages(inside: string, target: Target = HOST): void {
       copy(link, to);
     }
   }
+}
+
+/**
+ * The same packages as copyPackages, with no links at all, for Windows: its installer can't keep a link and puts a lone
+ * copy of the package in its place, whose own packages are then not beside it. So, like npm's layout, every package is
+ * a real folder in `inside/node_modules`, and Node finds it by looking up from backend/ and frontend/. A second version
+ * of a package goes into the `node_modules` of the one that needs it. Gives back the folders made, each with the
+ * package it is a copy of.
+ */
+export function copyPackagesFlat(inside: string, target: Target = HOST): Map<string, string> {
+  const from = (part: string) => Object.keys((JSON.parse(readFileSync(join(ROOT, part, "package.json"), "utf8")) as { dependencies: Record<string, string> }).dependencies);
+  // A package's own packages are the links beside it in pnpm's store; a part's are the links in its node_modules.
+  const needs = (folder: string, names?: string[]) =>
+    (names ?? namesIn(folder)).flatMap((name) => {
+      const link = join(folder, name);
+      if (!lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() || !existsSync(link)) return [];
+      const real = realpathSync(link);
+      return /-musl@/.test(real) || !fits(readManifest(real), target) ? [] : [{ name, real }];
+    });
+  const made = new Map<string, string>();
+  const todo = [
+    { at: join(inside, "backend"), needs: needs(join(ROOT, "backend/node_modules"), from("backend")) },
+    // Of the page only what artifacts are made with when they are shown (backend/src/artifacts/component.ts).
+    { at: join(inside, "frontend"), needs: needs(join(ROOT, "frontend/node_modules"), ["react", "react-dom", "@fontsource-variable/geist"]) },
+  ];
+  for (let next = todo.shift(); next; next = todo.shift()) {
+    for (const { name, real } of next.needs) {
+      // Where Node would find it from here.
+      let found: string | undefined;
+      for (let up = next.at; ; up = dirname(up)) {
+        if (made.has(join(up, "node_modules", name))) found = join(up, "node_modules", name);
+        if (found || up === inside) break;
+      }
+      if (found && made.get(found) === real) continue;
+      // Another version is in the way: this one goes nearest to the package that needs it.
+      const to = found ? join(next.at, "node_modules", name) : join(inside, "node_modules", name);
+      made.set(to, real);
+      // pnpm keeps the package at `.pnpm/<id>/node_modules/<name>` and its own packages beside it.
+      todo.push({ at: to, needs: needs(dirname(name.startsWith("@") ? dirname(real) : real)) });
+    }
+  }
+  for (const [to, real] of made) {
+    mkdirSync(dirname(to), { recursive: true });
+    copyReal(real, to, (path) => !isNotNeeded(path, target));
+  }
+  return made;
+}
+
+/** Like copy, but a link becomes a copy of what it leads to. */
+function copyReal(from: string, to: string, take: (path: string) => boolean): void {
+  if (!take(from) || !existsSync(from)) return;
+  const what = statSync(from);
+  if (!what.isDirectory()) return copyFileSync(from, to, constants.COPYFILE_FICLONE);
+  mkdirSync(to, { recursive: true });
+  for (const name of readdirSync(from)) copyReal(join(from, name), join(to, name), take);
+}
+
+/**
+ * What the app would fail on when it starts, in a folder made by copyPackagesFlat: a link that was left (Windows'
+ * installer would break it), or a package whose own packages Node can't find from it. Empty when all is well.
+ */
+export function flatLayoutFaults(inside: string): string[] {
+  const faults: string[] = [];
+  const packages: string[] = [];
+  const walk = (folder: string): void => {
+    for (const name of readdirSync(folder)) {
+      const path = join(folder, name);
+      const what = lstatSync(path);
+      if (what.isSymbolicLink()) faults.push(`a link is left at ${relative(inside, path)}`);
+      else if (what.isDirectory()) {
+        const inModules = basename(folder) === "node_modules" || (basename(folder).startsWith("@") && basename(dirname(folder)) === "node_modules");
+        if (inModules && !name.startsWith("@") && existsSync(join(path, "package.json"))) packages.push(path);
+        walk(path);
+      }
+    }
+  };
+  walk(inside);
+  for (const folder of packages) {
+    const manifest = JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as { dependencies?: Record<string, string> };
+    for (const name of Object.keys(manifest.dependencies ?? {})) {
+      let up = folder;
+      while (!existsSync(join(up, "node_modules", name, "package.json")) && up !== inside) up = dirname(up);
+      if (!existsSync(join(up, "node_modules", name, "package.json"))) faults.push(`${relative(inside, folder)} needs ${name}, which is not there`);
+    }
+  }
+  return faults;
 }
 
 /** Links stay links. The file itself is shared on the disk until one of the two changes; `cpSync` would copy it whole. */

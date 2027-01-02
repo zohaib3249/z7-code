@@ -3,10 +3,10 @@
 // makensis wraps it into an installer; on Linux that is `apt install nsis`, on Windows it ships with the NSIS package.
 // GitHub does it, see README.md here.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { packager } from "@electron/packager";
-import { about, bundleMain, closeDoors, getNode, HERE, makeBackend, makePage, NAME, OUT, packing, ROOT, say, stop, type Target, workFolder } from "./parts.ts";
+import { about, bundleMain, closeDoors, flatLayoutFaults, getNode, HERE, makeBackend, makePage, NAME, OUT, packing, ROOT, say, stop, type Target, workFolder } from "./parts.ts";
 
 const SETUP = join(OUT, "z7-code-windows.exe");
 const WINDOWS: Target = { os: "win32", cpu: "x64" };
@@ -24,15 +24,28 @@ try {
   makePage(inside);
   const programs = PROGRAMS.filter((p) => existsSync(join(ROOT, p)));
   for (const p of PROGRAMS) if (!programs.includes(p)) say(`Without ${p}: it is not built yet.`);
-  makeBackend(inside, programs, WINDOWS);
+  // With no links: the installer can't keep them (copyPackagesFlat).
+  makeBackend(inside, programs, WINDOWS, true);
+  const faults = flatLayoutFaults(inside);
+  if (faults.length) stop(`The app would not start on Windows:\n  ${faults.slice(0, 20).join("\n  ")}`);
   // Without these the app has no terminals, no Claude chats and no artifacts. pnpm installs them only with the
   // `supportedArchitectures` windows.yml sets; on a computer that is not Windows they are missing otherwise.
-  const store = readdirSync(join(inside, "node_modules/.pnpm"));
-  for (const name of ["@anthropic-ai+claude-agent-sdk-win32-x64@", "@rolldown+binding-win32-x64-msvc@"]) {
-    if (!store.some((id) => id.startsWith(name))) stop(`${name.slice(0, -1).replace("+", "/")} for Windows is not installed. Install the packages for Windows too (see the step in .github/workflows/windows.yml), then build again.`);
+  for (const name of ["@anthropic-ai/claude-agent-sdk-win32-x64", "@rolldown/binding-win32-x64-msvc"]) {
+    if (!existsSync(join(inside, "node_modules", name, "package.json"))) stop(`${name} is not installed. Install the packages for Windows too (see the step in .github/workflows/windows.yml), then build again.`);
   }
-  const pty = store.find((id) => id.startsWith("node-pty@"));
-  if (!pty || !existsSync(join(inside, "node_modules/.pnpm", pty, "node_modules/node-pty/prebuilds/win32-x64/pty.node"))) stop("The terminal program for Windows (node-pty) is missing. Run pnpm install again, then build again.");
+  if (!existsSync(join(inside, "node_modules/node-pty/prebuilds/win32-x64/pty.node"))) stop("The terminal program for Windows (node-pty) is missing. Run pnpm install again, then build again.");
+  // What the backend imports first, found the way Node finds it, from where it is imported.
+  for (const [at, names] of [["backend/src", ["hono", "@hono/node-server", "@hono/node-ws", "@anthropic-ai/claude-agent-sdk", "rolldown", "node-pty"]], ["node_modules/rolldown/dist", ["@rolldown/pluginutils"]]] as const) {
+    const check = join(inside, at, "z7-check.mjs");
+    writeFileSync(check, `for (const n of ${JSON.stringify(names)}) import.meta.resolve(n);`);
+    try {
+      execFileSync(process.execPath, [check], { stdio: ["ignore", "ignore", "pipe"] });
+    } catch (e) {
+      stop(`From ${at} a package can't be found:\n${String((e as { stderr?: Buffer }).stderr ?? e)}`);
+    } finally {
+      rmSync(check);
+    }
+  }
 
   say("2/4  the window");
   const [app] = await packager({

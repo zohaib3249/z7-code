@@ -24,3 +24,37 @@ export function readNetstat(said: string): Held[] {
   }
   return out;
 }
+
+/** `tasklist /FO CSV /NH` of Windows: the program name of each process, like "postgres.exe". */
+export function readTasklist(said: string): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const m of said.matchAll(/^"([^"]*)","(\d+)"/gm)) out.set(Number(m[2]), m[1]!);
+  return out;
+}
+
+/** The host and port of an address as netstat writes it: "0.0.0.0:5432", "[::1]:5173". */
+export function hostPort(address: string): { host: string; port: number } {
+  const m = /^(.*):(\d+)$/.exec(address);
+  return { host: (m?.[1] ?? address).replace(/^\[|\]$/g, ""), port: Number(m?.[2] ?? Number.NaN) };
+}
+
+export type Runs = (program: string, args: string[]) => Promise<{ code: number | null; stdout: string }>;
+
+/**
+ * Windows: who holds which TCP port and connection, with the name of each program. What `lsof` tells on a Mac.
+ * Empty when netstat could not be asked.
+ */
+export async function heldOnWindows(run: Runs, systemRoot = process.env.SystemRoot ?? "C:\\Windows"): Promise<{ held: Held[]; names: Map<number, string> }> {
+  const at = (program: string) => `${systemRoot}\\System32\\${program}`;
+  // Both IPv4 and IPv6 are "TCP" in its list.
+  const [net, list] = await Promise.all([run(at("netstat.exe"), ["-ano"]).catch(() => null), run(at("tasklist.exe"), ["/FO", "CSV", "/NH"]).catch(() => null)]);
+  return { held: readNetstat(net?.stdout ?? ""), names: readTasklist(list?.stdout ?? "") };
+}
+
+/** The ports these processes listen on, each once, with the name of its program without ".exe". */
+export function listenersOf(held: readonly Held[], names: ReadonlyMap<number, string>, pids: readonly number[]): Map<number, string> {
+  const mine = new Set(pids);
+  const out = new Map<number, string>();
+  for (const h of held) if (h.listens !== null && mine.has(h.pid) && !out.has(h.listens)) out.set(h.listens, (names.get(h.pid) ?? "").replace(/\.exe$/i, ""));
+  return out;
+}

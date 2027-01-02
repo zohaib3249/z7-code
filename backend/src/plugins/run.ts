@@ -1,9 +1,10 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { AppError } from "../lib/errors.ts";
 import { exec } from "../lib/exec.ts";
 import { type Closed, locked, lockProblem } from "../lib/lock.ts";
+import { windowsBasics } from "../lib/onWindows.ts";
 import { reachOf } from "../providers/others/provider.ts";
 import { find, searchPath } from "../workflows/versions.ts";
 
@@ -37,11 +38,12 @@ const MOST_BYTES = 4_000_000;
 export async function runProgram({ command, args, plugin, cwd, changes, internet, values, input, seconds, closed, signal }: RunOf): Promise<Ran> {
   const problem = lockProblem("The program of this plugin", true);
   if (problem !== null) throw new AppError("conflict", problem);
-  if (!command.includes("/") && find(command) === null) throw new AppError("conflict", `The program “${command}” is not on this computer, and this plugin needs it. Install it, then try again.`);
+  if (!/[\\/]/.test(command) && find(command) === null) throw new AppError("conflict", `The program “${command}” is not on this computer, and this plugin needs it. Install it, then try again.`);
   const tmp = mkdtempSync(join(realpathSync(tmpdir()), "z7-plugin-"));
   try {
     const at = cwd ?? tmp;
-    const env = { ...values, LANG: "en_US.UTF-8", USER: process.env.USER ?? "user", HOME: tmp, TMPDIR: tmp, PLUGIN: plugin, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: at, PATH: searchPath().join(":") };
+    // Windows: what it needs to start at all, and PATH split on ";". Its programs find their home in USERPROFILE.
+    const env = { ...windowsBasics(), ...(process.platform === "win32" ? { USERPROFILE: tmp, TEMP: tmp, TMP: tmp } : {}), ...values, LANG: "en_US.UTF-8", USER: process.env.USER ?? "user", HOME: tmp, TMPDIR: tmp, PLUGIN: plugin, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: at, PATH: searchPath().join(delimiter) };
     const fence = { ...reachOf(at, { mayChange: changes, tmp, reads: [plugin] }), offline: !internet };
     const [program, words] = locked(command, args, { env, cwd: at, fence, ...(closed ? { closed: { ...closed, roots: [...new Set([at, ...closed.roots])] } } : {}) });
     const r = await exec(program, words, { cwd: at, env, input, timeoutMs: seconds * 1000, maxBytes: MOST_BYTES, apart: true, leavesNothing: true, ...(signal ? { signal } : {}) });

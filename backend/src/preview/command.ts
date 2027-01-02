@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import type { PreviewCommand } from "../../../shared/work.ts";
 import { AppError } from "../lib/errors.ts";
 
@@ -99,7 +99,7 @@ export const APP_FILE = /(^|\/)(package\.json|manage\.py|index\.html|bin\/rails|
 
 /** The nearest folder going up with a repo of its own: what lies above belongs to another one. */
 export function repoAbove(root: string, folder: string): string {
-  for (let at = folder; at.startsWith(`${root}/`); at = dirname(at)) if (existsSync(join(at, ".git"))) return at;
+  for (let at = folder; at.startsWith(`${root}${sep}`); at = dirname(at)) if (existsSync(join(at, ".git"))) return at;
   return root;
 }
 

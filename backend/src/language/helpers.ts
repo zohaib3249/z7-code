@@ -99,6 +99,7 @@ const RUFF_SUMS: Record<string, [name: string, sum: string]> = {
   "linux-x64": ["x86_64-unknown-linux-musl", "fdd7fac9ac7658db5c045c6683438e08e3f524f9bad68ed7e898b96e3915b96e"],
   "linux-arm64": ["aarch64-unknown-linux-musl", "4c2f3c40d424e66fb888fad9b4fdae1f08459f45ddd09bb5b517cbdeac41e2aa"],
   "win32-x64": ["x86_64-pc-windows-msvc", "ed862f3aa59beac013c20006dc283b2b8db9ffe2eae04d2fbe36e2ada9c2bed0"],
+  "win32-arm64": ["aarch64-pc-windows-msvc", "fddc23e264ebc264a3cb9bd756de5790aebf207537a21c29b135e8895dedf6b3"],
 };
 const OXLINT = "1.100.0";
 const OXLINT_SUMS: Record<string, [name: string, sum: string]> = {
@@ -107,6 +108,7 @@ const OXLINT_SUMS: Record<string, [name: string, sum: string]> = {
   "linux-x64": ["linux-x64-gnu", "N7f+W9ZaMYWieMmddqb5jexOiJMgS+tiroCaQq6JjlIDHFsjJp6C+EKpi4pDj6qnxcLr7rDw7sE0wQL1b2m+tg=="],
   "linux-arm64": ["linux-arm64-gnu", "k+y6SVvT5LyxExAWeGCVOTwESwchMnOUnHIv4wOMJD/kZVUYe7xF5Sv4aLR+isRM+vtsHwL+eMJcrvlx2ewjWg=="],
   "win32-x64": ["win32-x64-msvc", "SZuxZpXZpK80I6aLa4YzV3U7CQwTpaw9yMLa0Gf7MDxD+qO3TMFbM2yZtAdiF/4SR00rYQbJN0jeg6JHf2jxCQ=="],
+  "win32-arm64": ["win32-arm64-msvc", "7y+X2ls5l5vvtQFUkXCD46YS1vtfmi/jLqE85Dqf5dW9VirO93CHmNcqSE8GZhaJSIoynnxseUz7TvK1gNus0Q=="],
 };
 
 export function helpersIn(dataDir: string, computer = `${process.platform}-${process.arch}`): Helpers {

@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import type { PythonChoice } from "../../../shared/work.ts";
 import type { ChatStore } from "../chats/store.ts";
 import type { QuestionPayload } from "../chats/types.ts";
 import { AppError } from "../lib/errors.ts";
-import { elsewhereOf, pythonEnvOf, type PythonEnv, readSmall, upTo } from "../preview/environment.ts";
+import { elsewhereOf, envBin, envProgram, pythonEnvOf, type PythonEnv, readSmall, upTo } from "../preview/environment.ts";
 import { ASK_USER } from "../tools/askUser.ts";
 import { sharedFrom, venvsIn } from "./packages.ts";
 
@@ -127,7 +127,7 @@ export class Pythons {
 
   /** What can be picked for a folder, also when nothing has to be asked. */
   choices(root: string, all = this.allIn(root)): PythonChoice[] {
-    return [...all.map((e) => ({ id: relative(root, e.home), name: dirname(relative(root, e.home)) === "." ? "The top folder" : dirname(relative(root, e.home)), folder: relative(root, e.home) })), { id: NONE, name: "The Mac's own Python", folder: "" }];
+    return [...all.map((e) => ({ id: relative(root, e.home), name: dirname(relative(root, e.home)) === "." ? "The top folder" : dirname(relative(root, e.home)), folder: relative(root, e.home) })), { id: NONE, name: process.platform === "darwin" ? "The Mac's own Python" : "This computer's own Python", folder: "" }];
   }
 
   /** What the user picked for exactly this folder. */
@@ -163,7 +163,7 @@ export class Pythons {
       if (outside && pythonEnvOf(folder, folder)?.home === outside) lines.push([folder, outside]);
     }
     for (const [folder, rel] of this.said(root)) if (rel === NONE || envAt(root, rel)) lines.push([join(root, folder), rel === NONE ? NONE : join(root, rel)]);
-    const others = this.rows(".map").filter(([f = ""]) => f !== root && !f.startsWith(`${root}/`) && existsSync(f));
+    const others = this.rows(".map").filter(([f = ""]) => f !== root && !f.startsWith(`${root}${sep}`) && existsSync(f));
     this.put(".map", [...others, ...lines.filter((l) => !l.some((p) => /[\t\n]/.test(p)))].map((l) => `${l.join("\t")}\n`).join(""), 0o644);
     const programs = all.flatMap((e) => names(join(sharedFrom(e.home) ?? e.home, "bin"))).filter((n) => /^[\w][\w.-]*$/.test(n) && !NOT_OURS.test(n) && !SYSTEM.has(n));
     for (const name of new Set([...USUAL, ...programs])) this.put(name, FINDER, 0o755);
@@ -181,7 +181,7 @@ export class Pythons {
    */
   open(root: string, cwd: string, command: string): { folder: string; choices: PythonChoice[] } | null {
     for (const at of pythonPlaces(command, cwd)) {
-      const folder = at === root || at.startsWith(`${root}/`) ? at : null;
+      const folder = at === root || at.startsWith(`${root}${sep}`) ? at : null;
       if (folder === null) continue;
       const picked = this.pick(root, folder);
       if ("ask" in picked) return { folder: relative(root, folder), choices: picked.ask };
@@ -198,7 +198,7 @@ export class Pythons {
 
   private allIn(root: string): PythonEnv[] {
     const known = this.found.get(root);
-    if (known && Date.now() - known.at < LOOK_AGAIN_MS && known.all.every((e) => existsSync(join(e.home, "bin", "python")))) return known.all;
+    if (known && Date.now() - known.at < LOOK_AGAIN_MS && known.all.every((e) => existsSync(envProgram(e.home, "python")))) return known.all;
     const all = this.search(root);
     this.found.set(root, { at: Date.now(), all });
     return all;
@@ -253,7 +253,7 @@ export function pythonPlaces(command: string, cwd: string): string[] {
 
 function envAt(root: string, rel: string): PythonEnv | null {
   const home = join(root, rel);
-  return existsSync(join(home, "pyvenv.cfg")) || existsSync(join(home, "bin")) ? { home, name: rel, broken: !existsSync(join(home, "bin", "python")) } : null;
+  return existsSync(join(home, "pyvenv.cfg")) || existsSync(envBin(home)) ? { home, name: rel, broken: !existsSync(envProgram(home, "python")) } : null;
 }
 const quoted = (path: string) => `'${path.replaceAll("'", `'\\''`)}'`;
 const names = (folder: string): string[] => {
@@ -282,7 +282,7 @@ export const choiceIn = (answer: string, choices: readonly PythonChoice[]): Pyth
  * An answer is taken from the chat's question card, which only the user can fill in.
  */
 export function pythonFirst(pythons: Pythons, store: Pick<ChatStore, "getSnapshot">, { threadId, root, cwd, command }: { threadId: string; root: string; cwd: string; command: string }): string | null {
-  const at = cwd === root || cwd.startsWith(`${root}/`) ? cwd : root;
+  const at = cwd === root || cwd.startsWith(`${root}${sep}`) ? cwd : root;
   pythons.lookSoon(root, command);
   for (let tries = 0; tries < 5; tries++) {
     const open = pythons.open(root, at, command);

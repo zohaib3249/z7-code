@@ -3,6 +3,7 @@ import { dirname, join, relative } from "node:path";
 import type { CallHelp, CodeSpot, FileChanges, FileHelp, Fix, LanguageMethods, Problem, ProjectProblems, Span, Suggestion } from "../../../shared/language.ts";
 import { AppError } from "../lib/errors.ts";
 import { realPath } from "../lib/realPath.ts";
+import { envProgram } from "../preview/environment.ts";
 import { isSecretPath } from "../tools/guards.ts";
 import { FolderWatch } from "../workspace/watch.ts";
 import { sharedFrom } from "../workspace/packages.ts";
@@ -503,7 +504,7 @@ export class Languages {
   private pythonSettings(root: string, section: string): unknown {
     const tools = pythonTools(this.deps.pythons, root, root);
     const analysis = { ...(tools.strict ? {} : { typeCheckingMode: "off" }), diagnosticMode: "openFilesOnly", autoSearchPaths: true, useLibraryCodeForTypes: true, autoImportCompletions: true };
-    const all = { analysis, ...(tools.home === null ? {} : { pythonPath: join(tools.home, "bin/python") }) };
+    const all = { analysis, ...(tools.home === null ? {} : { pythonPath: envProgram(tools.home, "python") }) };
     return section === "python" ? all : section === "python.analysis" ? analysis : section === "pyright" ? {} : null;
   }
 

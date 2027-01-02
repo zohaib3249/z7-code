@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { homedir, networkInterfaces } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { DbConnection, DbFields, DbFound, DbGiven, DbKind } from "../../../../shared/database.ts";
 import { AppError } from "../../lib/errors.ts";
 import { type Around, type Container, type Containers, type Listening, realAround } from "./around.ts";
@@ -465,7 +465,7 @@ const shortOf = (f: { root: string; at?: string; path: string }) => join(basenam
 function named(from: DbFound["from"][number], twice: ReadonlySet<string>): DbFound["from"][number] {
   if (from.path === null || !twice.has(from.text)) return from;
   const [home, comma] = [homedir(), from.text.lastIndexOf(", ")];
-  return { ...from, text: `${from.path.startsWith(`${home}/`) ? `~${from.path.slice(home.length)}` : from.path}${comma < 0 ? "" : from.text.slice(comma)}` };
+  return { ...from, text: `${from.path.startsWith(`${home}${sep}`) ? `~${from.path.slice(home.length)}` : from.path}${comma < 0 ? "" : from.text.slice(comma)}` };
 }
 
 async function isLite(path: string): Promise<boolean> {

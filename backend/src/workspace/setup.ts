@@ -6,6 +6,7 @@ import type { Clones } from "../git/clones.ts";
 import { parseRemote } from "../git/remote.ts";
 import type { GitHub } from "../github/github.ts";
 import { AppError } from "../lib/errors.ts";
+import { isWholePath, pathStart, withHome } from "../lib/folders.ts";
 import { exec } from "../lib/exec.ts";
 import { lookAt, type SkillsRepoLook } from "../settings/findRules.ts";
 import type { SettingsStore } from "../settings/store.ts";
@@ -50,8 +51,8 @@ export class Setup {
   lookAtRules(given: string | null): SkillsRepoLook | null {
     const path = given ?? this.deps.settings.get().teamRepo;
     if (path === null) return null;
-    if (!/^[/~]/.test(path)) throw new AppError("bad_request", 'Write the whole path of the folder, starting with "/" or "~".');
-    return lookAt(path.replace(/^~(?=\/|$)/, homedir()));
+    if (!isWholePath(path)) throw new AppError("bad_request", `Write the whole path of the folder, ${pathStart()}.`);
+    return lookAt(withHome(path));
   }
 
   /** A folder, or a repo on GitHub: used from here if it is here, cloned if not. */
@@ -59,9 +60,9 @@ export class Setup {
     const { settings, clones, store } = this.deps;
     const text = given?.trim() ?? "";
     if (text === "") return void settings.update({ teamRepo: null });
-    if (/^[/~]/.test(text)) return void settings.update({ teamRepo: text });
+    if (isWholePath(text)) return void settings.update({ teamRepo: text });
     const repo = readName(text);
-    if (!repo) throw new AppError("bad_request", 'Write the repo as "owner/name", or the path of its folder starting with "/" or "~".');
+    if (!repo) throw new AppError("bad_request", `Write the repo as "owner/name", or the path of its folder ${pathStart()}.`);
     const projectId = await clones.use(repo, (id) => id);
     try {
       await clones.bring(projectId, AbortSignal.timeout(RULES_MS));

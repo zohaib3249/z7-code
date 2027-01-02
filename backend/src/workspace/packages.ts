@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { cp, rm } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import type { Project } from "../chats/types.ts";
 import { git } from "../git/git.ts";
@@ -288,7 +288,8 @@ function pathFiles(venv: string): string[] {
   const out: string[] = [];
   for (const lib of ["lib", "lib64"]) {
     for (const python of names(join(venv, lib))) {
-      const site = join(venv, lib, python, "site-packages");
+      // Windows has Lib\site-packages, without a folder for the version.
+      const site = python === "site-packages" ? join(venv, lib, python) : join(venv, lib, python, "site-packages");
       for (const name of names(site)) {
         if (/\.(pth|egg-link)$|^__editable__/.test(name)) out.push(join(site, name));
         else if (name.endsWith(".dist-info")) out.push(join(site, name, "direct_url.json"));
@@ -305,11 +306,17 @@ export function isTiedTo(venv: string, root: string): boolean {
 }
 
 /** An environment knows by heart where it is. This one was made in `venvs[0]` and will be in `to`. */
-function moveVenv(at: string, venvs: string[], to: string, roots: string[], copy: string): void {
+export function moveVenv(at: string, venvs: string[], to: string, roots: string[], copy: string): void {
   const { swap } = swapper([...venvs.map((v): [string, string] => [v, to]), ...roots.map((r): [string, string] => [r, copy])]);
-  const programs = names(join(at, "bin")).map((n) => join(at, "bin", n)).filter((f) => isFile(f) && !lstatSync(f).isSymbolicLink() && statSync(f).size < 1024 * 1024);
+  // Windows keeps them in Scripts.
+  const programs = ["bin", "Scripts"].flatMap((d) => names(join(at, d)).map((n) => join(at, d, n))).filter((f) => isFile(f) && !lstatSync(f).isSymbolicLink() && statSync(f).size < 1024 * 1024);
   for (const file of [join(at, "pyvenv.cfg"), ...programs, ...pathFiles(at)]) {
     if (!isFile(file)) continue;
+    if (/\.exe$/i.test(file)) {
+      const moved = movedLauncher(readFileSync(file), swap);
+      if (moved !== null) writeFileSync(file, moved);
+      continue;
+    }
     const before = readFileSync(file, "utf8");
     if (before.includes("\0")) continue;
     let after = swap(before);
@@ -318,6 +325,23 @@ function moveVenv(at: string, venvs: string[], to: string, roots: string[], copy
     if (first?.[1]!.startsWith(to)) after = after.replace(first[0], () => `#!/bin/sh\n'''exec' "${first[1]}" "$0" "$@"\n' '''\n`);
     if (after !== before) writeFileSync(file, after);
   }
+}
+
+/**
+ * A program pip made on Windows (pip.exe) is a small launcher, then the line of the Python it runs with (`#!C:\\…\\python.exe`),
+ * then a zip. The launcher finds that line back from the end of the zip, so it may get longer or shorter. Null = nothing to change.
+ */
+export function movedLauncher(bytes: Buffer, swap: (text: string) => string): Buffer | null {
+  const mark = Buffer.from("\nPK\x03\x04", "latin1");
+  for (let at = bytes.indexOf(mark); at > 0; at = bytes.indexOf(mark, at + 1)) {
+    const start = bytes.lastIndexOf(Buffer.from("#!", "latin1"), at);
+    if (start < 0 || bytes.subarray(start, at).includes(0x0a) || at - start > 4096) continue;
+    const zip = at + 1;
+    const line = bytes.subarray(start, zip).toString("utf8");
+    const after = swap(line);
+    return after === line ? null : Buffer.concat([bytes.subarray(0, start), Buffer.from(after, "utf8"), bytes.subarray(zip)]);
+  }
+  return null;
 }
 
 /** Exchanges whole paths, each once, the longest first; also as they stand in an address (`file:///a%20b`). */
@@ -418,13 +442,24 @@ async function cloneTo(source: string, root: string, then: (at: string) => Promi
   if (!anyDisk && statSync(source).dev !== statSync(beside).dev) return false;
   const at = halfOf(root);
   try {
-    // On a Mac's disk this takes no room.
-    const r = await exec("cp", process.platform === "darwin" ? ["-cRp", source, at] : ["-Rp", "--reflink=auto", source, at], { timeoutMs: null, ...(signal === undefined ? {} : { signal }) });
-    if (r.code !== 0 || signal?.aborted) return false;
+    // On a Mac's disk this takes no room. Windows has no `cp`: Node copies it, links as links.
+    const copied = process.platform === "win32" ? await copyAll(source, at) : (await exec("cp", process.platform === "darwin" ? ["-cRp", source, at] : ["-Rp", "--reflink=auto", source, at], { timeoutMs: null, ...(signal === undefined ? {} : { signal }) })).code === 0;
+    if (!copied || signal?.aborted) return false;
     await then(at);
     return true;
   } finally {
     await rm(at, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+/** What `cp -Rp` does, for Windows. False = it could not be copied. */
+async function copyAll(source: string, to: string): Promise<boolean> {
+  try {
+    await cp(source, to, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true, errorOnExist: true, force: false });
+    return true;
+  } catch (err) {
+    console.error(`${source} could not be copied`, err);
+    return false;
   }
 }
 

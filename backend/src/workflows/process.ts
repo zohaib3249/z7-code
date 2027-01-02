@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Fence, locked } from "../lib/lock.ts";
+import { windowsBasics } from "../lib/onWindows.ts";
 import { killProcesses, killTrees, listProcesses, withDescendants } from "../lib/processTree.ts";
 
 export interface Start {
@@ -76,7 +77,8 @@ export class Processes {
   private start(): ChildProcess {
     const file = join(this.root, "_steps.mjs");
     writeFileSync(file, INSIDE);
-    const env = { PATH: "/usr/bin:/bin", TMPDIR: this.root };
+    // Windows: Node needs its basics there (SystemRoot) for its network and its random numbers.
+    const env = { ...windowsBasics(), PATH: process.platform === "win32" ? "" : "/usr/bin:/bin", TMPDIR: this.root, ...(process.platform === "win32" ? { TEMP: this.root, TMP: this.root } : {}) };
     const child = spawn(...locked(process.execPath, [file], { env, cwd: this.root, fence: this.fence }), { cwd: this.root, env, stdio: ["ignore", "ignore", "pipe", "ipc"], detached: true, serialization: "json", windowsHide: true });
     let problem = "";
     child.stderr!.on("data", (chunk: Buffer) => (problem = (problem + chunk.toString()).slice(-2000)));

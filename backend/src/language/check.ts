@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { CheckerState, Problem } from "../../../shared/language.ts";
-import { readSmall } from "../preview/environment.ts";
+import { envProgram, readSmall } from "../preview/environment.ts";
 import { isSecretPath } from "../tools/guards.ts";
 import { filesOfAll } from "../workspace/files.ts";
 import type { Pythons } from "../workspace/pythons.ts";
@@ -180,16 +180,16 @@ async function pythonJobs(where: Where, all: readonly string[], files: readonly 
   if (folders.size === 0) folders.add(root);
   const jobs: Job[] = [];
   for (const folder of [...folders].slice(0, MOST_FOLDERS)) {
-    const inner = meant.map((f) => join(root, f)).filter((f) => f.startsWith(`${folder}/`) && ![...folders].some((o) => o.length > folder.length && o.startsWith(`${folder}/`) && f.startsWith(`${o}/`)));
+    const inner = meant.map((f) => join(root, f)).filter((f) => f.startsWith(`${folder}${sep}`) && ![...folders].some((o) => o.length > folder.length && o.startsWith(`${folder}${sep}`) && f.startsWith(`${o}${sep}`)));
     if (inner.length === 0) continue;
     const { ruff: ownRuff, strict, home } = pythonTools(pythons, root, folder);
     const ruff = ownRuff ?? (await helpers.ruff.get());
     if (ruff) jobs.push({ name: "Ruff", folder: folderName(root, folder), run: async () => (await ruffFiles(where, ruff, files ? inner : [folder], signal)).map((f) => ruffProblem(root, f)) });
     if (strict) {
-      const own = home === null ? null : join(home, "bin/pyright");
+      const own = home === null ? null : envProgram(home, "pyright");
       const helper = strict ? await helpers.pyright.get() : null;
       const [command, first] = own && existsSync(own) ? [own, []] : helper ? [process.execPath, [join(dirname(helper), "index.js")]] : [null, []];
-      if (command) jobs.push({ name: "Python types", folder: folderName(root, folder), run: () => pythonTypes(where, command, [...first, "--outputjson", ...(home ? ["--pythonpath", join(home, "bin/python")] : []), ...(files ? inner : ["-p", folder])], folder, signal) });
+      if (command) jobs.push({ name: "Python types", folder: folderName(root, folder), run: () => pythonTypes(where, command, [...first, "--outputjson", ...(home ? ["--pythonpath", envProgram(home, "python")] : []), ...(files ? inner : ["-p", folder])], folder, signal) });
     }
   }
   return jobs;

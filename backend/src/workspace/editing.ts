@@ -151,7 +151,7 @@ export class Editing {
     const folder = into === "" ? "" : `${into}/`;
     const copy = this.freeName(root, folder, basename(from.path), lstatSync(full).isDirectory());
     const to = this.spot(root, folder + copy, false).full;
-    if (`${to}/`.startsWith(`${full}/`)) throw new AppError("bad_request", "A folder can't be copied into itself.");
+    if (`${to}${sep}`.startsWith(`${full}${sep}`)) throw new AppError("bad_request", "A folder can't be copied into itself.");
     try {
       await cp(full, to, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false, mode: constants.COPYFILE_FICLONE });
     } catch (err) {

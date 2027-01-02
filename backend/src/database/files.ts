@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync, type Dirent, linkSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import type { DbKind } from "../../../shared/database.ts";
 import { AppError } from "../lib/errors.ts";
 import { CsvReader, csvField, type Field, plainField } from "./csv.ts";
@@ -160,7 +160,7 @@ export interface CsvFile {
   mark: string;
 }
 export function csvFile(path: string): CsvFile {
-  const real = path.startsWith("/") && existsSync(path) ? realpathSync(path) : null;
+  const real = isAbsolute(path) && existsSync(path) ? realpathSync(path) : null;
   const stat = real === null ? undefined : statSync(real);
   if (!stat?.isFile()) throw new AppError("not_found", "There is no file at this path. Choose the file again.");
   if (stat.size === 0) throw no("This file is empty. Choose another one.");

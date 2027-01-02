@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { shellLine } from "../lib/powershell.ts";
 import { readSmall } from "./environment.ts";
 
 // `.vscode/launch.json` and `tasks.json`, read as plain programs: no debugger, no window. What can't be told as a
@@ -133,7 +134,7 @@ function programOf(c: Raw, workspace: string, inputs: Inputs): LaunchProgram | L
     }
     if (type === "node-terminal") {
       const command = text(own.command);
-      return command ? { ...base, kind: "node", words: /[&|;<>`$()]/.test(command) ? ["/bin/sh", "-c", command] : split(command) } : "kind";
+      return command ? { ...base, kind: "node", words: /[&|;<>`$()]/.test(command) ? shellLine(command, "/bin/sh").flat() : split(command) } : "kind";
     }
     if (/^(chrome|pwa-chrome|msedge|pwa-msedge|firefox|safari)$/.test(type)) {
       const url = text(own.url) ?? "";

@@ -1,25 +1,35 @@
 import { createServer, type Server, type Socket } from "node:net";
 import { DATABASE_PORTS } from "../../lib/databasePorts.ts";
 import { exec } from "../../lib/exec.ts";
+import { type Held, heldOnWindows } from "../../lib/netstat.ts";
+import { isWindows } from "../../lib/onWindows.ts";
 import { HERE } from "./door.ts";
 
 const MOST = 20;
 /** They pass on what comes from a container or another computer. An agent can start a container, and gets no nearer that way. */
-const PASSES_ON = /docker|vpnkit|colima|lima|qemu|orbstack|orbital|podman|gvproxy|rancher|krun|vfkit|virtualization|\bvz|ssh|kubectl|socat|\bnc\b|ncat/i;
+const PASSES_ON = /docker|vpnkit|wslrelay|wslhost|colima|lima|qemu|orbstack|orbital|podman|gvproxy|rancher|krun|vfkit|virtualization|\bvz|ssh|kubectl|socat|\bnc\b|ncat/i;
 
 /** The program at the other end of a connection to `port`, or null. Those of other users of this Mac are not seen. */
 export async function programAt(from: number, port: number): Promise<string | null> {
-  const r = await exec("/usr/sbin/lsof", ["-nP", "+c", "0", "-a", `-iTCP@${HERE}:${from}`, "-sTCP:ESTABLISHED", "-Fpcn"], { timeoutMs: 5_000 });
+  if (isWindows()) return programOnWindows(await heldOnWindows((program, args) => exec(program, args, { timeoutMs: 5_000 })), from, port);
+  const mac = process.platform === "darwin";
+  const r = await exec(mac ? "/usr/sbin/lsof" : "lsof", ["-nP", "+c", "0", "-a", `-iTCP@${HERE}:${from}`, "-sTCP:ESTABLISHED", "-Fpcn"], { timeoutMs: 5_000 });
   let [pid, name] = ["", ""];
   for (const line of r.stdout.split("\n")) {
     if (line.startsWith("p")) pid = line.slice(1);
     else if (line.startsWith("c")) name = line.slice(1);
     else if (line === `n${HERE}:${from}->${HERE}:${port}`) {
-      const { stdout } = await exec("/bin/ps", ["-o", "comm=", "-p", pid], { timeoutMs: 5_000 });
+      const { stdout } = await exec(mac ? "/bin/ps" : "ps", ["-o", "comm=", "-p", pid], { timeoutMs: 5_000 });
       return `${name} ${stdout.trim()}`;
     }
   }
   return null;
+}
+
+/** Windows: the program whose connection from `from` goes to `port`, by the name of its program. */
+export function programOnWindows({ held, names }: { held: readonly Held[]; names: ReadonlyMap<number, string> }, from: number, port: number): string | null {
+  const one = held.find((h) => h.name === `${HERE}:${from}->${HERE}:${port}`);
+  return one === undefined ? null : (names.get(one.pid) ?? null);
 }
 
 /** One fixed port on this computer that leads to a database or into a server, for programs of the user like DBeaver or the browser. */

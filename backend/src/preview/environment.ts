@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, delimiter, dirname, join, relative } from "node:path";
+import { basename, delimiter, dirname, join, relative, sep } from "node:path";
 import { realPath } from "../lib/realPath.ts";
 
 // Which Python an app is run with, and what has to be installed when there is none.
@@ -35,18 +35,25 @@ const names = (folder: string): string[] => {
 export function* upTo(root: string, folder: string): Generator<string> {
   for (let at = folder; ; at = dirname(at)) {
     yield at;
-    if (at === root || !at.startsWith(`${root}/`)) return;
+    if (at === root || !at.startsWith(`${root}${sep}`)) return;
   }
 }
 
-const isEnv = (home: string) => existsSync(join(home, "pyvenv.cfg")) || existsSync(join(home, "bin", "python")) || existsSync(join(home, "conda-meta"));
+/** Where the programs of an environment are: `bin`, and on Windows `Scripts`. */
+export const envBin = (home: string, platform: NodeJS.Platform = process.platform): string => join(home, platform === "win32" ? "Scripts" : "bin");
+/** One program of an environment: bin/python, on Windows Scripts\python.exe. */
+export const envProgram = (home: string, name: string, platform: NodeJS.Platform = process.platform): string => join(envBin(home, platform), platform === "win32" ? `${name}.exe` : name);
+/** The Python that makes a new environment: python3, on Windows python. */
+export const systemPython = (platform: NodeJS.Platform = process.platform): string => (platform === "win32" ? "python" : "python3");
+
+const isEnv = (home: string) => existsSync(join(home, "pyvenv.cfg")) || existsSync(envProgram(home, "python")) || existsSync(join(home, "conda-meta"));
 
 /** The nearest one, not further up than `root`. Null = there is none. */
 export function pythonEnvOf(root: string, folder: string): PythonEnv | null {
   for (const at of upTo(root, folder)) {
     const inside = [".venv", "venv"].map((n) => join(at, n)).find((p) => isEnv(p) || names(p).includes("pyvenv.cfg"));
     const home = inside ?? elsewhereOf(at);
-    if (home !== null) return { home, name: inside ? relative(root, inside) || basename(inside) : basename(home), broken: !existsSync(join(home, "bin", "python")) };
+    if (home !== null) return { home, name: inside ? relative(root, inside) || basename(inside) : basename(home), broken: !existsSync(envProgram(home, "python")) };
   }
   return null;
 }
@@ -105,7 +112,7 @@ export function pythonNeed(root: string, folder: string, app: string, anyway = f
   const text = env?.broken ? `The Python environment ${env.name} of ${app} is broken: the Python it was made with is gone. It can be made again from ${file}.` : env ? `A Python package that ${app} needs is not in ${env.name}. It can be installed from ${file}.` : `${app} needs Python packages that are not installed yet: there is no environment for it. It gets one in ${where}, from ${file}.`;
   const pip = (...more: string[]) => {
     const own = env !== null && !env.broken;
-    return [...(own ? [] : [["python3", "-m", "venv", ...(isFolder(venv) ? ["--clear"] : []), ".venv"]]), [own ? join(env.home, "bin", "python") : ".venv/bin/python", "-m", "pip", "install", ...more]];
+    return [...(own ? [] : [[systemPython(), "-m", "venv", ...(isFolder(venv) ? ["--clear"] : []), ".venv"]]), [own ? envProgram(env.home, "python") : envProgram(".venv", "python"), "-m", "pip", "install", ...more]];
   };
   const [steps, more]: [string[][], Record<string, string>] =
     file === "uv.lock" ? [[["uv", "sync"]], {}] : file === "poetry.lock" ? [[["poetry", "install"]], { POETRY_VIRTUALENVS_IN_PROJECT: "true" }] : file === "Pipfile" ? [[["pipenv", "install", "--dev"]], { PIPENV_VENV_IN_PROJECT: "1" }] : file.startsWith("environment.") ? [[["conda", "env", "create", "--prefix", ".venv", "-f", file]], {}] : file === "pyproject.toml" ? [pip("-e", "."), {}] : [pip("-r", file), {}];
@@ -115,6 +122,6 @@ export function pythonNeed(root: string, folder: string, app: string, anyway = f
 /** Its programs first, as after "activate". What another environment put into `env` goes. */
 export function withPython(env: Record<string, string>, python: PythonEnv | null): Record<string, string> {
   const { VIRTUAL_ENV, VIRTUAL_ENV_PROMPT: _, PYTHONHOME: __, CONDA_PREFIX: ___, ...rest } = env;
-  const path = (env.PATH ?? "").split(delimiter).filter((p) => VIRTUAL_ENV === undefined || p !== join(VIRTUAL_ENV, "bin"));
-  return python === null || python.broken ? { ...rest, PATH: path.join(delimiter) } : { ...rest, VIRTUAL_ENV: python.home, PATH: [join(python.home, "bin"), ...path].join(delimiter) };
+  const path = (env.PATH ?? "").split(delimiter).filter((p) => VIRTUAL_ENV === undefined || p !== envBin(VIRTUAL_ENV));
+  return python === null || python.broken ? { ...rest, PATH: path.join(delimiter) } : { ...rest, VIRTUAL_ENV: python.home, PATH: [envBin(python.home), ...path].join(delimiter) };
 }

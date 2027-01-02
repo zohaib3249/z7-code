@@ -19,7 +19,7 @@ const PROBLEMS: Record<string, string> = {
   status: "Tailscale does not answer. Check the internet connection of this computer; it is tried again by itself.",
 };
 const OTHER_PROBLEM = "The connection to Tailscale ended. It is tried again by itself. If it stays like this, switch this off and on again.";
-const NO_LOCK = "Devices can only be let in while agents are closed off from this app, and that is switched off or does not work here. Start Z7 Code on a Mac in the normal way, without Z7_WITHOUT_LOCK.";
+const NO_LOCK = process.platform === "darwin" ? "Devices can only be let in while agents are closed off from this app, and that is switched off or does not work here. Start Z7 Code on a Mac in the normal way, without Z7_WITHOUT_LOCK." : "Letting in your phone or other devices works only on a Mac so far. Use Z7 Code on a Mac for that.";
 
 interface Row {
   id: string;

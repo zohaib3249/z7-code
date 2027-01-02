@@ -4,6 +4,7 @@ import { basename, delimiter, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { exec } from "../lib/exec.ts";
 import { AppError } from "../lib/errors.ts";
+import { findProgram, isWindows } from "../lib/onWindows.ts";
 import { isFolder, namesIn, readText, secretLine, versionOf } from "../skills/files.ts";
 import { tilde } from "../skills/places.ts";
 import { add, has, remove } from "./jsonEdit.ts";
@@ -267,7 +268,7 @@ export class TerminalSetup {
   /** One entry of the settings. Without our file it does nothing: Python would end in a way that stops Claude. */
   private entry(o: Offer): Group {
     const run = quoted(join(this.home, RUN));
-    return { ...(o.matcher === null ? {} : { matcher: o.matcher }), hooks: [{ type: "command", command: `test ! -f ${run} || python3 ${run} ${o.script}`, timeout: o.timeout }] };
+    return { ...(o.matcher === null ? {} : { matcher: o.matcher }), hooks: [{ type: "command", command: `test ! -f ${run} || ${PYTHON()} ${run} ${o.script}`, timeout: o.timeout }] };
   }
 
   private putScripts(scripts: ReadonlyMap<string, string>): void {
@@ -281,7 +282,7 @@ export class TerminalSetup {
   private pythonProblem(): Promise<string | null> {
     this.python ??= (async () => {
       const missing = "Python 3 is not on this computer, and the hooks need it. Install it (python.org), then reload this page.";
-      const at = onPath("python3", this.env);
+      const at = onPath(PYTHON(), this.env);
       if (at === null) return missing;
       // Apple's stand-in opens a window that offers to install something.
       if (at === "/usr/bin/python3" && process.platform === "darwin" && (await exec("/usr/bin/xcode-select", ["-p"])).code !== 0) return missing;
@@ -451,8 +452,15 @@ function offersOf(scripts: ReadonlyMap<string, string> | null): Offer[] | null {
 const firstLine = (text: string) => /^\s*"""(.+?)(?:"""|$)/m.exec(text)?.[1]?.trim() ?? "A hook of your skills repo.";
 
 function onPath(name: string, env: NodeJS.ProcessEnv): string | null {
+  // Windows: with its endings, and not the stand-in of the Microsoft Store that only offers to install Python.
+  if (isWindows()) {
+    const found = findProgram(name, env);
+    return found === null || /[\\/]WindowsApps[\\/]/i.test(found) ? null : found;
+  }
   return (env.PATH ?? "").split(delimiter).filter((d) => d.startsWith("/")).map((d) => join(d, name)).find((p) => statSync(p, { throwIfNoEntry: false })?.isFile()) ?? null;
 }
+/** Python 3 is called python on Windows. The hooks run in Git's bash there, as Claude Code runs them. */
+export const PYTHON = (platform: NodeJS.Platform = process.platform): string => (platform === "win32" ? "python" : "python3");
 /** A path that stays the same when Node.js is updated, when there is one. */
 function nodeHere(env: NodeJS.ProcessEnv): string {
   const own = realpathSync(process.execPath);

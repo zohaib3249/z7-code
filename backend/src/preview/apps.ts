@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { PreviewCommand } from "../../../shared/work.ts";
 import { APP_FILE, guessAll, portIn, repoAbove, showsPage, wordsOf } from "./command.ts";
 import { hasLaunch, type LaunchProgram, type LeftOut, readLaunch, readTask, startTasks } from "./launch.ts";
@@ -181,12 +181,12 @@ function launchParts(root: string, programs: readonly LaunchProgram[]): Part[] {
     const own = /^\d{2,5}$/.test(p.env.PORT ?? "") ? Number(p.env.PORT) : null;
     const file = words.find((w) => w.endsWith(".py"));
     const path = file === undefined ? null : isAbsolute(file) ? file : join(p.cwd, file);
-    const isServer = path !== null && path.startsWith(`${root}/`) && existsSync(path) && !/manage\.py$/.test(path) && guessAll(root, [relative(root, path)]).length > 0;
+    const isServer = path !== null && path.startsWith(`${root}${sep}`) && existsSync(path) && !/manage\.py$/.test(path) && guessAll(root, [relative(root, path)]).length > 0;
     const page = p.serves || showsPage(words, p.cwd) || isServer;
     const score = !page ? 0 : p.kind === "node" ? 100 : words.includes("runserver") ? 70 : 55;
     // A program is about the folder it runs in; started from the top, about the one its file is in.
     const at = p.cwd === root && path !== null && existsSync(path) ? repoAbove(root, dirname(path)) : p.cwd;
-    return { name: p.name, folder: at.startsWith(`${root}/`) ? relative(root, at) : "", cwd: p.cwd, words, kind: p.kind, python: p.python, env: p.env, envFile: p.envFile, page, score, port: own ?? (page ? port : null) };
+    return { name: p.name, folder: at.startsWith(`${root}${sep}`) ? relative(root, at) : "", cwd: p.cwd, words, kind: p.kind, python: p.python, env: p.env, envFile: p.envFile, page, score, port: own ?? (page ? port : null) };
   });
   if (opens !== null) {
     const it = parts.find((p) => p.port === opens) ?? (parts.filter((p) => !p.page).length === 1 ? parts.find((p) => !p.page) : undefined);
@@ -211,7 +211,7 @@ export function missingOf(root: string, part: Pick<Part, "cwd" | "words" | "name
   if (file === undefined) return null;
   const path = isAbsolute(file) ? file : join(part.cwd, file);
   if (existsSync(path)) return null;
-  return `${path.startsWith(`${root}/`) ? relative(root, path) : basename(path)} is not in this chat's files, so ${part.name} can't start.`;
+  return `${path.startsWith(`${root}${sep}`) ? relative(root, path) : basename(path)} is not in this chat's files, so ${part.name} can't start.`;
 }
 
 const isFolder = (path: string) => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;

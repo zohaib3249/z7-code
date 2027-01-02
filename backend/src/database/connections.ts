@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
+import { isAbsolute } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { DbConnection, DbFields, DbAbout, DbShown, DbKind, DbValue } from "../../../shared/database.ts";
 import type { Changes } from "../lib/changes.ts";
@@ -289,7 +290,8 @@ export class Connections {
 
   /** The database is reached all the same when this does not work. */
   private async openPort(id: string, live: Live, tunnel: Tunnel, before: number | null): Promise<void> {
-    if (!hasFence() || !isLocked()) return void live.notes.push("The port for other programs stays closed, because agents are not closed off from this app right now.");
+    if (!hasFence()) return void live.notes.push("The port for other programs like DBeaver opens only on a Mac so far. Work with this database here in Z7 Code.");
+    if (!isLocked()) return void live.notes.push("The port for other programs stays closed, because agents are not closed off from this app right now.");
     const port = new LocalPort((theirs) => tunnel.lead(theirs));
     live.port = port;
     const others = (this.db.prepare("SELECT local_port FROM db_connections WHERE id <> ? AND local_port IS NOT NULL").all(id) as { local_port: number }[]).map((r) => r.local_port);
@@ -501,7 +503,7 @@ export function checkFields(f: DbFields): DbFields {
   const name = String(f.name ?? "").trim();
   if (name === "" || name.length > 100) throw no("Give the connection a name of up to 100 letters.");
   if (f.kind === "sqlite") {
-    if (!f.file?.startsWith("/")) throw no("Choose the file of the database.");
+    if (!f.file || !isAbsolute(f.file)) throw no("Choose the file of the database.");
     return { name, kind: f.kind, stage: f.stage, may: f.may, file: f.file, way: { by: "direct" }, host: null, port: null, user: null, password: null, database: null, encrypt: "no" };
   }
   const direct = f.way.by === "direct";

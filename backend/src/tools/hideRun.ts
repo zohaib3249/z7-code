@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { fstatSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
+import { gitBash } from "../lib/powershell.ts";
 import { hider } from "./hide.ts";
 
 // Claude Code runs each command through this (`hideScript` in hideScript.ts): what it writes goes on without passwords.
@@ -20,7 +21,9 @@ const isOne = (() => {
   }
 })();
 // Both into one place: they stay in order.
-const child = spawn(`/bin/${shell}`, ["-c", isOne ? `exec 2>&1\n${line}` : line], { env, stdio: ["inherit", "pipe", "pipe"] });
+// Windows: Claude Code runs its commands in Git's bash, and so does this.
+const program = process.platform === "win32" ? (gitBash() ?? "bash.exe") : `/bin/${shell}`;
+const child = spawn(program, ["-c", isOne ? `exec 2>&1\n${line}` : line], { env, stdio: ["inherit", "pipe", "pipe"], windowsHide: true });
 for (const s of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(s, () => child.kill(s));
 const hide = hider(JSON.parse(folders) as string[], env);
 

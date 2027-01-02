@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import { readNotHere } from "../../../shared/notHere.ts";
 import { WITHOUT_REPO } from "../../../shared/withoutRepo.ts";
 import type { ChatStore } from "../chats/store.ts";
@@ -138,4 +138,4 @@ function gitFolder(repo: string): string {
   return link ? resolve(repo, link) : join(repo, ".git");
 }
 
-export const tilde = (path: string) => (path === homedir() || path.startsWith(`${homedir()}/`) ? `~${path.slice(homedir().length)}` : path);
+export const tilde = (path: string) => (path === homedir() || path.startsWith(`${homedir()}${sep}`) ? `~${path.slice(homedir().length)}` : path);

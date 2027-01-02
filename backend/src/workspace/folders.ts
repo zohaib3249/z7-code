@@ -9,7 +9,7 @@ import type { Branches } from "../git/branches.ts";
 import { git } from "../git/git.ts";
 import { mainBranch } from "../guardrails/guard.ts";
 import { AppError } from "../lib/errors.ts";
-import { isRepo, openFolder, openProject } from "../lib/folders.ts";
+import { isRepo, isWholePath, openFolder, openProject } from "../lib/folders.ts";
 import { KeyedLock } from "../lib/keyedLock.ts";
 import { accountsOf } from "../lib/lock.ts";
 import { realPath } from "../lib/realPath.ts";
@@ -161,7 +161,7 @@ export class Folders {
     const { store, elsewhere } = this.deps;
     const lead = this.lead(threadId);
     if (lead.interactionMode === "plan") throw new OwnToolError("This chat only looks now, so nothing is changed, here or anywhere else. Say in your answer what would have to change there.");
-    if (/^[/~]/.test(wanted.trim())) {
+    if (isWholePath(wanted.trim())) {
       try {
         return this.at(lead, openFolder(wanted));
       } catch (err) {

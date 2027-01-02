@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import type { DbKind } from "../../../../shared/database.ts";
 import { exec } from "../../lib/exec.ts";
+import { type Held, heldOnWindows, hostPort } from "../../lib/netstat.ts";
+import { isWindows } from "../../lib/onWindows.ts";
 import { helloOf } from "./hello.ts";
 
 /** Something that waits for connections on this computer. */
@@ -46,6 +48,15 @@ export const realAround: Around = {
   usual: [5432, 5433, 5434, 5435, 5439, 6432, 3306, 3307, 3308, 1433, 1434],
   hello: helloOf,
   async listening(signal) {
+    if (isWindows()) {
+      const ran = { failed: false };
+      const found = await heldOnWindows(async (program, args) => {
+        const r = await run(program, args, 3 * LS_MS, signal);
+        if (r.missing || r.timedOut || r.code !== 0) ran.failed = true;
+        return r;
+      });
+      return ran.failed ? null : onePerPort(listeningOnWindows(found));
+    }
     const r = await run("/usr/sbin/lsof", ["-nP", "+c", "0", "-iTCP", "-sTCP:LISTEN", "-Fcn"], LS_MS, signal);
     // It also fails when there is nothing to tell.
     return r.missing || r.timedOut || r.code === null ? null : onePerPort(ofLsof(r.stdout));
@@ -79,6 +90,14 @@ export const realAround: Around = {
     }
   },
 };
+
+/** Windows: what netstat and tasklist tell, as `ofLsof` gives it. Program names without ".exe", as on a Mac. */
+export function listeningOnWindows({ held, names }: { held: readonly Held[]; names: ReadonlyMap<number, string> }): Listening[] {
+  return held.flatMap((h) => {
+    if (h.listens === null) return [];
+    return [{ host: hostPort(h.name).host, port: h.listens, program: names.get(h.pid)?.replace(/\.exe$/i, "") ?? null }];
+  });
+}
 
 export function ofLsof(text: string): Listening[] {
   const found: Listening[] = [];

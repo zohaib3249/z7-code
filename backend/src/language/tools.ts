@@ -3,7 +3,8 @@ import { createRequire } from "node:module";
 import { delimiter, dirname, extname, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { withInstalled } from "../providers/install.ts";
-import { readSmall, upTo } from "../preview/environment.ts";
+import { findProgram } from "../lib/onWindows.ts";
+import { envProgram, readSmall, upTo } from "../preview/environment.ts";
 import type { Pythons } from "../workspace/pythons.ts";
 
 // What checks and helps in a folder: always the project's own tools, in the version it has.
@@ -74,6 +75,8 @@ function has(from: string, name: string): boolean {
 }
 
 function onPath(name: string): string | null {
+  // Windows: with its endings, like ruff.exe.
+  if (process.platform === "win32") return findProgram(name, { ...process.env, PATH: withInstalled(process.env, homedir()) });
   for (const d of withInstalled(process.env, homedir()).split(delimiter)) if (isAbsolute(d) && existsSync(join(d, name))) return join(d, name);
   return null;
 }
@@ -88,7 +91,7 @@ export interface PythonTools {
 export function pythonTools(pythons: Pick<Pythons, "pick">, root: string, folder: string): PythonTools {
   const picked = pythons.pick(root, folder);
   const home = "env" in picked && picked.env && !picked.env.broken ? picked.env.home : null;
-  const own = home === null ? null : join(home, "bin/ruff");
+  const own = home === null ? null : envProgram(home, "ruff");
   const above = [...upTo(root, folder)];
   const says = (names: string[], section: string) => above.some((at) => names.some((n) => existsSync(join(at, n))) || readSmall(join(at, "pyproject.toml")).includes(section));
   return { home, ruff: own && existsSync(own) ? own : says(["ruff.toml", ".ruff.toml"], "[tool.ruff") ? onPath("ruff") : null, strict: says(["pyrightconfig.json"], "[tool.pyright") };

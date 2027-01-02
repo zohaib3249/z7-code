@@ -6,6 +6,7 @@ import { PROVIDER_IDS, type ProviderId } from "../../../shared/providers.ts";
 import { modeNow } from "../../../shared/modes.ts";
 import type { Changes } from "../lib/changes.ts";
 import { AppError } from "../lib/errors.ts";
+import { pathStart, withHome } from "../lib/folders.ts";
 import type { CopiesDays, SavedMessage, Settings, SettingsSaved, SettingsView } from "./types.ts";
 
 /** How long it holds that the team's rules are where they were, or nowhere. */
@@ -46,8 +47,8 @@ const accounts: Check<string[]> = (value) => {
 /** The path as the user means it. A link stays a link: the user chose it. */
 function fullPath(value: unknown): string {
   if (typeof value !== "string" || value.trim() === "") throw bad("Write the path of a folder.");
-  const path = value.trim().replace(/^~(?=\/|$)/, homedir());
-  if (!isAbsolute(path) || path.includes("\0")) throw bad('Write the full path of the folder, starting with "/" or "~".');
+  const path = withHome(value.trim());
+  if (!isAbsolute(path) || path.includes("\0")) throw bad(`Write the full path of the folder, ${pathStart()}.`);
   return resolve(path);
 }
 

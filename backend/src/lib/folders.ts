@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, win32 } from "node:path";
 import type { ChatStore } from "../chats/store.ts";
 import type { FolderList, Project } from "../chats/types.ts";
 import { AppError } from "./errors.ts";
@@ -8,9 +8,16 @@ import { AppError } from "./errors.ts";
 /** A clone has a `.git` folder; a second working copy has a `.git` file. */
 export const isRepo = (path: string) => existsSync(join(path, ".git"));
 
+/** How a whole path begins on this computer, for what the user reads. */
+export const pathStart = (platform: NodeJS.Platform = process.platform): string => (platform === "win32" ? 'starting with a drive like "C:\\" or with "~"' : 'starting with "/" or "~"');
+/** A path from the top of the disk, or from the home folder ("~"). On Windows with a drive or a "\\server" too. */
+export const isWholePath = (text: string, platform: NodeJS.Platform = process.platform): boolean => /^~(?=[\\/]|$)/.test(text) || (platform === "win32" ? win32.isAbsolute(text) : text.startsWith("/"));
+/** "~" made the home folder. */
+export const withHome = (text: string): string => text.replace(/^~(?=[\\/]|$)/, homedir());
+
 export function openFolder(given: string): string {
-  const path = given.trim().replace(/^~(?=\/|$)/, homedir());
-  if (!isAbsolute(path)) throw new AppError("bad_request", 'Write the full path of the folder, starting with "/" or "~".');
+  const path = withHome(given.trim());
+  if (!isAbsolute(path)) throw new AppError("bad_request", `Write the full path of the folder, ${pathStart()}.`);
   let real: string;
   try {
     real = realpathSync(resolve(path));
@@ -28,13 +35,13 @@ export function listFolders(given: string | null): FolderList {
   try {
     entries = readdirSync(path, { withFileTypes: true });
   } catch {
-    throw new AppError("bad_request", `${path} can't be opened. Allow your terminal to read it in System Settings, or pick another folder.`);
+    throw new AppError("bad_request", process.platform === "darwin" ? `${path} can't be opened. Allow your terminal to read it in System Settings, or pick another folder.` : `${path} can't be opened: your user may not read it. Pick another folder.`);
   }
   const folders = entries
     .filter((e) => !e.name.startsWith(".") && (e.isDirectory() || (e.isSymbolicLink() && statSync(join(path, e.name), { throwIfNoEntry: false })?.isDirectory())))
     .map((e) => ({ name: e.name, path: join(path, e.name), isRepo: isRepo(join(path, e.name)) }))
     .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base", numeric: true }));
-  return { path, parent: path === "/" ? null : dirname(path), isRepo: isRepo(path), folders };
+  return { path, parent: dirname(path) === path ? null : dirname(path), isRepo: isRepo(path), folders };
 }
 
 export function openRepo(given: string): { path: string; name: string } {

@@ -129,7 +129,7 @@ export function wordsFor(tool: string, input: Record<string, unknown>, cwd: stri
     if (given === "") return "the repo";
     const full = pathOf(given, cwd);
     const from = relative(cwd, full);
-    return text(from === "" ? basename(cwd) : from.startsWith("..") || isAbsolute(from) ? (full.startsWith(`${homedir()}/`) ? `~${full.slice(homedir().length)}` : full) : from);
+    return text(from === "" ? basename(cwd) : from.startsWith("..") || isAbsolute(from) ? (full.startsWith(`${homedir()}${sep}`) ? `~${full.slice(homedir().length)}` : full) : from);
   };
   switch (tool) {
     case "Bash":

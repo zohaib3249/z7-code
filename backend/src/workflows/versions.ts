@@ -2,6 +2,7 @@ import { accessSync, constants, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { exec } from "../lib/exec.ts";
+import { findProgram } from "../lib/onWindows.ts";
 import { realPath } from "../lib/realPath.ts";
 import { withInstalled } from "../providers/install.ts";
 
@@ -20,7 +21,8 @@ const isProgram = (path: string) => {
     return false;
   }
 };
-export const find = (name: string): string | null => searchPath().map((d) => join(d, name)).find(isProgram) ?? null;
+/** On Windows also with the endings a program has there (.exe, .cmd). */
+export const find = (name: string): string | null => (process.platform === "win32" ? findProgram(name, { ...process.env, PATH: searchPath().join(delimiter) }) : (searchPath().map((d) => join(d, name)).find(isProgram) ?? null));
 
 /** What a run says on Windows when Git Bash is not there. */
 export const NO_GIT_BASH = "Workflows need Git for Windows. Install it from git-scm.com, then run again.";

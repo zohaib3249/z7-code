@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { get, type IncomingMessage } from "node:http";
 import { connect, createServer } from "node:net";
-import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { parseEnv } from "node:util";
 import type { PreviewCommand, PreviewPart, PreviewProgram, PreviewSide, PreviewView, PythonChoice } from "../../../shared/work.ts";
@@ -20,6 +20,7 @@ import { AppError } from "../lib/errors.ts";
 import { exec } from "../lib/exec.ts";
 import { isAppPort, locked, lockProblem } from "../lib/lock.ts";
 import { hasProgram, isWindows, windowsShell } from "../lib/onWindows.ts";
+import { heldOnWindows, listenersOf } from "../lib/netstat.ts";
 import { listProcesses, withDescendants } from "../lib/processTree.ts";
 import { Held, standIns } from "../programs/held.ts";
 import { type Program, Programs } from "../programs/programs.ts";
@@ -428,7 +429,7 @@ export class Previews {
         if (!at.page) continue;
         // The system tells the real place, also of a folder that is only linked.
         const top = realpathSync(s.root);
-        const folder = cwd.startsWith(`${top}/`) ? relative(top, cwd) : "";
+        const folder = cwd.startsWith(`${top}${sep}`) ? relative(top, cwd) : "";
         const app = folder !== "" && existsSync(join(cwd, "package.json"));
         const r = running({ name: folder === "" ? name : folder.split("/").at(-1)!, folder, cwd, words: [], kind: "other", python: null, env: {}, envFile: null, page: true, score: -1, port }, `step:${port}`);
         const proxy = await startProxy(portsFor(`${s.key}:step:${port}`));
@@ -640,7 +641,7 @@ export class Previews {
   private placeOf(root: string, p: Part): string {
     const file = p.words.find((w) => /\.py$/.test(w));
     const at = file === undefined ? p.cwd : dirname(isAbsolute(file) ? file : join(p.cwd, file));
-    return at === root || at.startsWith(`${root}/`) ? at : p.cwd;
+    return at === root || at.startsWith(`${root}${sep}`) ? at : p.cwd;
   }
 
   private pythonOf(root: string, p: Part): { env: PythonEnv | null; said: boolean } | { ask: PythonChoice[]; folder: string } {
@@ -778,7 +779,7 @@ export class Previews {
     const held = new Held();
     try {
       for (const step of need.steps) {
-        s.lines.push(`$ ${step.map((w) => (w.startsWith(`${s.root}/`) ? relative(s.root, w) : w)).join(" ")}`);
+        s.lines.push(`$ ${step.map((w) => (w.startsWith(`${s.root}${sep}`) ? relative(s.root, w) : w)).join(" ")}`);
         const env = { ...withPython(this.plainEnv(held), null), ...need.env };
         const code = await this.spawn(s, step, need.at, env, { name: "install", held, started: (p) => (s.installing = p) });
         s.lines.push(...(s.installing?.lines ?? []));
@@ -893,7 +894,7 @@ export class Previews {
     // Not in the copy: the user's own folder has it. Never one from outside of both, unless it is the same file in another folder with the same repo.
     for (const [root, path] of [[s.root, part.envFile], ...[...(s.from === null ? [] : [s.from]), ...s.also].map((f) => [f, join(f, relative(s.root, part.envFile!))])] as [string, string][]) {
       try {
-        if ((!realpathSync(path).startsWith(`${realpathSync(root)}/`) && !isInSameRepo(realpathSync(path), relative(s.root, part.envFile), s.from ?? s.root)) || statSync(path).size > 1024 * 1024) continue;
+        if ((!realpathSync(path).startsWith(`${realpathSync(root)}${sep}`) && !isInSameRepo(realpathSync(path), relative(s.root, part.envFile), s.from ?? s.root)) || statSync(path).size > 1024 * 1024) continue;
         return parseEnv(readFileSync(path, "utf8")) as Record<string, string>;
       } catch {
         // not there
@@ -1227,6 +1228,8 @@ function freePort(): Promise<number> {
 /** What these processes can be reached at, where each runs, and what it is called. */
 async function listening(pids: readonly number[]): Promise<{ port: number; cwd: string; name: string }[]> {
   if (pids.length === 0) return [];
+  // Windows has no lsof, and no way to tell the folder a program runs in: it is named by its program.
+  if (isWindows()) return [...(await portsOnWindows(pids))].map(([port, name]) => ({ port, name, cwd: "" }));
   const r = await exec("lsof", ["-nP", "-a", "-p", pids.join(","), "-iTCP", "-sTCP:LISTEN", "-Fpcn"], { timeoutMs: 5000 });
   const found = new Map<number, { pid: string; name: string }>();
   let [pid, name] = ["", ""];
@@ -1243,8 +1246,15 @@ async function listening(pids: readonly number[]): Promise<{ port: number; cwd: 
 async function portsOf(pid: number | undefined): Promise<number[]> {
   if (pid === undefined) return [];
   const pids = withDescendants(listProcesses(), [pid]).map((p) => p.pid);
+  if (isWindows()) return [...(await portsOnWindows(pids)).keys()].sort((a, b) => a - b);
   const r = await exec("lsof", ["-nP", "-a", "-p", pids.join(","), "-iTCP", "-sTCP:LISTEN", "-Fn"], { timeoutMs: 5000 });
   return [...r.stdout.matchAll(/^n.*:(\d+)$/gm)].map((m) => Number(m[1])).sort((a, b) => a - b);
+}
+
+/** Windows: the ports these processes listen on, each with the name of its program. */
+async function portsOnWindows(pids: readonly number[]): Promise<Map<number, string>> {
+  const { held, names } = await heldOnWindows((program, args) => exec(program, args, { timeoutMs: 5000 }));
+  return listenersOf(held, names, pids);
 }
 
 const isOpen = (port: number, host: string) =>

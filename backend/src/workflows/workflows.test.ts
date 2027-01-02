@@ -139,7 +139,7 @@ jobs:
   assert.deepEqual(states(run), { make: "partly", use: "passed" });
   assert.match(run.jobs[0]!.steps[2]!.note!, /signs in or sends/);
   assert.match(run.jobs[0]!.steps[3]!.note!, /Nothing was found/);
-  assert.deepEqual(run.files, [{ name: "site", bytes: 8 }]);
+  assert.deepEqual(run.files, [{ name: "site", bytes: 8, shows: ["a.txt", "deep/b.txt"] }]);
   assert.equal(readFileSync(join(run.folder, "site/deep/b.txt"), "utf8"), "two\n");
 });
 
@@ -273,7 +273,7 @@ test("an agent lists them, runs them on its branch and reads what failed", onMac
   const ask = async (g: object) => String(await tool.run(g as never));
   assert.match(await ask({}), /- ci\.yml \(ci\): unit\n- win\.yml \(win\): w \(not here: It is made for Windows\.\)[^]*Last runs:\nnone/);
   const said = await ask({ run: ["ci.yml"] });
-  assert.match(said, /^1\. ci \(ci\.yml\) on main: Failed\n- unit: Failed\. Step “echo expected 2 got 3; exit 1”: It ended with error 1\.\n```\nexpected 2 got 3\n```$/);
+  assert.match(said, /^1\. ci \(ci\.yml\) on main: Failed\n- unit: Failed\. Step “echo expected 2 got 3; exit 1”: It ended with error 1\. Last it said: “expected 2 got 3”\n```\nexpected 2 got 3\n```$/);
   assert.match(await ask({ result: 1, job: "unit" }), /fine\nexpected/);
   await assert.rejects(ask({ stop: 1 }), /over already/);
   await assert.rejects(ask({ run: ["no.yml"] }), /not there any more/);
@@ -447,4 +447,33 @@ jobs:
   assert.match(text, /env HERE\/api\/\.venv/);
   const none = await s.go("ci.yml", { envs: [] });
   assert.match(s.text(none, "a"), /Starts with nothing installed, as you picked/);
+});
+
+test("a job that runs out of its time says so on the step it was at, and on the run", onMac, async () => {
+  const s = setup({ "ci.yml": "on: push\njobs:\n  slow:\n    runs-on: x\n    timeout-minutes: 0.01\n    steps:\n      - run: echo start\n      - run: sleep 5\n      - run: echo never\n" });
+  const run = await s.go("ci.yml");
+  const [job] = run.jobs;
+  assert.equal(run.state, "failed");
+  assert.match(job!.note!, /ran out of time/);
+  assert.deepEqual(job!.steps.map((x) => x.state), ["passed", "failed", "skipped"]);
+  assert.match(job!.steps[1]!.note!, /Ended here after/);
+  assert.match(job!.steps[2]!.note!, /ran out of time before it/);
+  assert.match(run.note!, /^slow: It ran out of time/);
+});
+
+test("a kept report is shown from its own folder, and nothing outside of it", onMac, async () => {
+  const s = setup({ "ci.yml": `on: push
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    steps:
+      - run: mkdir -p report/data && echo '<h1>ok</h1>' > report/index.html && echo '{"a":1}' > report/data/r.json && echo x > report/app.js
+      - { uses: actions/upload-artifact@v4, with: { name: report, path: report } }
+` });
+  const run = await s.go("ci.yml");
+  assert.deepEqual(run.files[0]!.shows, ["index.html", "data/r.json"]);
+  assert.equal(readFileSync(s.flows.reportFile(run.id, "report", "index.html")!, "utf8"), "<h1>ok</h1>\n");
+  assert.ok(s.flows.reportFile(run.id, "report", "app.js"), "what its page loads beside it");
+  for (const bad of ["../../../../etc/hosts", "data/../../report/index.html", "", "nope.html"]) assert.equal(s.flows.reportFile(run.id, "report", bad), null, bad);
+  assert.equal(s.flows.reportFile(run.id, "other", "index.html"), null);
 });

@@ -11,6 +11,7 @@ import { Reply } from "../chat/Rows.tsx";
 import { goTo, useAction, useAnswer, useNow, useOnce } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { JobLog } from "./Log.tsx";
+import { Report } from "./Report.tsx";
 import { FlowPill, FlowSign } from "./Parts.tsx";
 
 /** One run: its jobs, what they write while they do, and what it left. `hrefOf` null = the list it is in. */
@@ -37,7 +38,7 @@ export function RunView({ client, id, hrefOf, connected, fix }: { client: WsClie
     <div className="@container flex flex-col gap-6">
       {back}
       <Head client={client} run={run} hrefOf={hrefOf} connected={connected} fix={fix} />
-      {run.note && <p className="rows px-4 py-3">{run.note}</p>}
+      {run.note && <p role={run.state === "failed" ? "alert" : undefined} className={`rows px-4 py-3 [overflow-wrap:anywhere] ${run.state === "failed" ? "text-bad" : ""}`}>{run.note}</p>}
       {run.jobs.length > 0 && job && (
         <div className="flex flex-col items-stretch gap-5 @3xl:flex-row @3xl:items-start">
           <nav aria-label="Jobs" className="flex shrink-0 flex-col gap-0.5 @3xl:sticky @3xl:top-4 @3xl:w-56">
@@ -118,8 +119,10 @@ function Head({ client, run, hrefOf, connected, fix }: { client: WsClient; run: 
   );
 }
 
-/** What it kept with upload-artifact. */
+/** What it kept with upload-artifact. One with a page, data, text or pictures in it opens here as a report. */
 function Kept({ run }: { run: FlowRun }) {
+  const [open, setOpen] = useState<string | null>(() => run.files.find((f) => f.shows.length > 0)?.name ?? null);
+  const shown = run.files.find((f) => f.name === open && f.shows.length > 0);
   return (
     <section aria-label="Files it kept" className="flex flex-col gap-2">
       <h2 className="px-1 font-medium">Files it kept</h2>
@@ -129,13 +132,19 @@ function Kept({ run }: { run: FlowRun }) {
             <Icon name="file" size={15} className="shrink-0 text-quiet" />
             <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{f.name}</span>
             <span className="text-sm text-quiet tabular-nums">{sizeText(f.bytes)}</span>
+            {f.shows.length > 0 && (
+              <button type="button" aria-pressed={open === f.name} onClick={() => setOpen(open === f.name ? null : f.name)} className="inline-flex min-h-8 items-center rounded-md px-2 text-sm text-quiet hover:bg-hover hover:text-ink aria-pressed:text-ink">
+                {open === f.name ? "Hide" : "Show"}
+              </button>
+            )}
             <a download href={`/api/workflow-files?${new URLSearchParams({ run: run.id, name: f.name }).toString()}`} className="inline-flex min-h-8 items-center rounded-md px-2 text-sm text-quiet hover:bg-hover hover:text-ink">
               Download
             </a>
           </li>
         ))}
       </ul>
-      <p className="px-1 text-xs text-quiet [overflow-wrap:anywhere]">On this computer they are in {run.folder}</p>
+      {shown && <Report key={shown.name} run={run} file={shown} />}
+      <p className="px-1 text-xs text-quiet [overflow-wrap:anywhere]">On this computer they are in {run.folder}. A workflow keeps a report with the usual upload-artifact step: a folder with an index.html, JSON, Markdown, text or pictures shows here.</p>
     </section>
   );
 }

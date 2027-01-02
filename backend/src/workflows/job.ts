@@ -130,7 +130,15 @@ export class Job {
       this.processes.end();
       this.given.log.write();
     }
-    if (this.tooLong.signal.aborted) row.note = `It took longer than ${minutes} minutes and was ended.`;
+    if (this.tooLong.signal.aborted && !this.given.signal.aborted) {
+      const words = `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+      row.note = `It ran out of time: the workflow gives this job ${words} (timeout-minutes), and it was still working, so it was ended. Give it more time in the workflow, or run less of it at once.`;
+      // The step it was at says so; those after it never ran.
+      for (const step of row.steps) {
+        if (step.state === "stopped" && step.startedAt !== null) Object.assign(step, { state: "failed", note: `Ended here after ${words}, the time the workflow gives this job.` });
+        else if (step.state === "stopped" || step.state === "waiting") Object.assign(step, { state: "skipped", note: "Not run: the job ran out of time before it." });
+      }
+    }
     const outputs: Record<string, string> = {};
     if (!this.signal.aborted) for (const [k, v] of Object.entries(mapOf(given.outputs))) outputs[k] = filledText(v, this.scope(frame));
     return { result: this.given.signal.aborted ? "cancelled" : frame.failed || this.tooLong.signal.aborted ? "failure" : "success", outputs };
@@ -275,7 +283,16 @@ export class Job {
   // What a step can do ----------------------------------------------------------------------------------------------
 
   line(kind: "out" | "command" | "group" | "end" | "error" | "warning" | "notice", text: string): void {
-    for (const l of text.split("\n")) this.given.log.add(this.step, kind, l);
+    for (const l of text.split("\n")) {
+      this.given.log.add(this.step, kind, l);
+      if ((kind === "out" || kind === "error") && l.trim() !== "") this.tail = [...this.tail.slice(-39), l.trim()];
+    }
+  }
+  /** The last lines the step at work wrote, to say why it failed. */
+  private tail: string[] = [];
+  private lastWords(): string {
+    const said = [...this.tail].reverse().find((l) => /error|exception|traceback|fatal|failed|not found|denied|refused|cannot|can't|could not/i.test(l)) ?? this.tail.at(-1);
+    return said === undefined ? "" : ` Last it said: “${said.length > 300 ? `${said.slice(0, 300)}…` : said}”`;
   }
   addPath(folder: string): void {
     this.paths.unshift(folder);
@@ -381,7 +398,7 @@ export class Job {
     const names = ["OUTPUT", "ENV", "PATH", "STEP_SUMMARY", "STATE"] as const;
     const at = Object.fromEntries(names.map((n) => [n, join(this.temp, `${n.toLowerCase()}_${id}`)])) as Record<(typeof names)[number], string>;
     for (const f of Object.values(at)) writeFileSync(f, "");
-    [this.said, this.state, this.refused, this.quiet] = [{}, {}, null, null];
+    [this.said, this.state, this.refused, this.quiet, this.tail] = [{}, {}, null, null, []];
     const code = await run({ ...env, ...Object.fromEntries(names.map((n) => [`GITHUB_${n}`, at[n]])) });
     const outputs = { ...this.said, ...pairs(small(at.OUTPUT)) };
     for (const [k, v] of Object.entries(pairs(small(at.ENV)))) if (!/^(GITHUB_|RUNNER_|HOME$|PATH$|TMPDIR$)/.test(k)) this.env[k] = v;
@@ -391,7 +408,7 @@ export class Job {
     const state = { ...this.state, ...pairs(small(at.STATE)) };
     if (code === 0) return { ok: true, outputs, state };
     const refused = this.refused as string | null;
-    return { ok: false, outputs, state, note: refused === null ? (code === null ? "It was ended." : `It ended with error ${code}.`) : refused === "GitHub" ? "It wants to reach GitHub. Workflows here have no sign-in and send nothing out." : `It uses “${refused}”, which workflows can’t use here.` };
+    return { ok: false, outputs, state, note: refused === null ? (code === null ? "It was ended." : `It ended with error ${code}.${this.lastWords()}`) : refused === "GitHub" ? "It wants to reach GitHub. Workflows here have no sign-in and send nothing out." : `It uses “${refused}”, which workflows can’t use here.` };
   }
 
   private async script(s: Fields, frame: Frame, env: Record<string, string>): Promise<StepOut> {

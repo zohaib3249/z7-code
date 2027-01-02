@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
-import { basename, isAbsolute, join } from "node:path";
+import { basename, isAbsolute, join, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { type FlowJob, type FlowPlace, type FlowRun, type FlowRunRow, type FlowStart, type FlowState, type RelatedFlows, relatedKey, splitKey, type Workflow, type WorkflowMethods } from "../../../shared/workflows.ts";
+import { type FlowJob, type FlowPlace, type FlowRun, type FlowRunRow, type FlowStart, type FlowState, type RelatedFlows, relatedKey, reportKind, splitKey, type Workflow, type WorkflowMethods } from "../../../shared/workflows.ts";
 import type { ChatStore } from "../chats/store.ts";
 import { pickedFor, repoRoot } from "../codemap/links.ts";
 import { submodulesOf } from "../git/inner.ts";
@@ -206,8 +206,21 @@ export class Workflows {
     if (seen && !isOpen(row.state) && this.deps.db.prepare("UPDATE workflow_runs SET seen = 1 WHERE id = ? AND seen = 0").run(id).changes > 0) this.tell();
     const live = this.going.get(id);
     const folder = join(this.folder(id), "files");
-    const files = existsSync(folder) ? readdirSync(folder).map((name) => ({ name, bytes: sizeOf(join(folder, name)) })) : [];
+    const files = existsSync(folder) ? readdirSync(folder).map((name) => ({ name, bytes: sizeOf(join(folder, name)), shows: showsIn(join(folder, name)) })) : [];
     return { ...rowOf(row), jobs: live?.rows ?? (JSON.parse(row.jobs_json) as FlowJob[]), files, folder, summary: live?.summary ?? row.summary };
+  }
+
+  /** A file of something it kept, to show. Null = there is no such file, or it is not inside. */
+  reportFile(id: string, name: string, path: string): string | null {
+    const folder = this.kept(id, name);
+    if (folder === null || path === "" || path.split("/").some((p) => p === ".." || p === "")) return null;
+    const file = join(folder, path);
+    try {
+      const real = realpathSync(file);
+      return real.startsWith(realpathSync(folder) + sep) && statSync(real).isFile() ? real : null;
+    } catch {
+      return null;
+    }
   }
 
   /** The folder of something it kept. Null = there is no such thing. */
@@ -405,6 +418,9 @@ export class Workflows {
         summary: (t) => void (live.summary = `${live.summary}${live.summary === "" ? "" : "\n\n"}${t}`.slice(0, MAX_SUMMARY)),
       });
       state = stateOf(live.rows, signal.aborted);
+      // What went wrong, at the top of the run: the first job that says so.
+      const why = state === "failed" || state === "partly" ? live.rows.find((j) => j.state === "failed" && j.note) : undefined;
+      if (why) note = `${why.name}: ${why.note}`;
       if (state === "not_here") note = "Nothing of it can run on this computer.";
     } catch (err) {
       state = signal.aborted ? "stopped" : "failed";
@@ -499,4 +515,27 @@ function githubOf(row: Row, code: Code, event: string, inputs: { [k: string]: Va
     graphql_url: "https://api.github.com/graphql",
     token: "",
   };
+}
+
+/** Files the app can show of one thing a run kept, at most a few levels down: index.html first, then pages, then the rest. */
+function showsIn(top: string): string[] {
+  const found: string[] = [];
+  const look = (dir: string, at: string, depth: number) => {
+    let names: string[];
+    try {
+      names = readdirSync(dir).sort();
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (found.length >= 200) return;
+      const path = at === "" ? name : `${at}/${name}`;
+      const stat = lstatSync(join(dir, name), { throwIfNoEntry: false });
+      if (stat?.isDirectory() && depth < 3 && !name.startsWith(".") && name !== "node_modules") look(join(dir, name), path, depth + 1);
+      else if (stat?.isFile() && reportKind(name) !== null) found.push(path);
+    }
+  };
+  if (lstatSync(top, { throwIfNoEntry: false })?.isDirectory()) look(top, "", 0);
+  const rank = (p: string) => (p === "index.html" ? 0 : reportKind(p) === "page" ? 1 + p.split("/").length : 10 + p.split("/").length);
+  return found.sort((a, b) => rank(a) - rank(b)).slice(0, 40);
 }

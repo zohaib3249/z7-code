@@ -84,7 +84,8 @@ export interface FlowRunRow {
 export interface FlowRun extends FlowRunRow {
   jobs: FlowJob[];
   /** What it kept with upload-artifact. */
-  files: { name: string; bytes: number }[];
+  /** What it kept with upload-artifact. `shows` = files in it that the app can show, the page to open first at the top. */
+  files: { name: string; bytes: number; shows: string[] }[];
   /** The folder they are in. */
   folder: string;
   /** What steps wrote for the page of the run, as Markdown. */
@@ -158,3 +159,10 @@ export interface WorkflowMethods {
   "workflows.stop": { params: { id: string }; result: Record<string, never> };
   "workflows.auto": { params: { projectId: string; file: string; on: boolean }; result: Record<string, never> };
 }
+
+/** Of what a run kept: the kinds the app shows by themselves. */
+export const REPORT_KINDS = { html: "page", htm: "page", json: "data", md: "text", markdown: "text", txt: "text", log: "text", csv: "text", xml: "text", svg: "picture", png: "picture", jpg: "picture", jpeg: "picture", gif: "picture", webp: "picture" } as const;
+export type ReportKind = (typeof REPORT_KINDS)[keyof typeof REPORT_KINDS];
+export const reportKind = (path: string): ReportKind | null => REPORT_KINDS[(path.split(".").pop() ?? "").toLowerCase() as keyof typeof REPORT_KINDS] ?? null;
+/** Where a file of a run's report is; its page loads what it links to from beside it. */
+export const reportHref = (run: string, name: string, path: string): string => `/api/workflow-report/${encodeURIComponent(run)}/${encodeURIComponent(name)}/${path.split("/").map(encodeURIComponent).join("/")}`;

@@ -59,7 +59,7 @@ export function JobLog({ client, id, job }: { client: WsClient; id: string; job:
   if (job.steps.length === 0) return <p className="px-4 py-3 text-sm text-quiet">{job.note ?? (going ? "Waits for its turn." : "Nothing of it was run.")}</p>;
   return (
     <div>
-      {job.note && <p className="border-b border-line px-4 py-2.5 text-sm text-quiet">{job.note}</p>}
+      {job.note && <p className={`border-b border-line px-4 py-2.5 text-sm [overflow-wrap:anywhere] ${job.state === "failed" ? "text-bad" : "text-quiet"}`}>{job.note}</p>}
       <ErrorText>{error}</ErrorText>
       <ol>
         {job.steps.map((s, i) => {
@@ -73,7 +73,7 @@ export function JobLog({ client, id, job }: { client: WsClient; id: string; job:
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{s.name}</span>
                 <span className="shrink-0 text-sm text-quiet tabular-nums">{s.state === "skipped" ? "Skipped" : lasted(s, now)}</span>
               </button>
-              {s.note && <p className="pr-4 pb-2 pl-[52px] text-sm text-quiet [overflow-wrap:anywhere]">{s.note}</p>}
+              {s.note && <p className={`pr-4 pb-2 pl-[52px] text-sm [overflow-wrap:anywhere] ${s.state === "failed" ? "text-bad" : "text-quiet"}`}>{s.note}</p>}
               {open && lines.length > 0 && <Lines lines={lines} step={s} />}
             </li>
           );

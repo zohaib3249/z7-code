@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { createReadStream } from "node:fs";
+import { extname } from "node:path";
 import { Readable } from "node:stream";
 import type { Hono } from "hono";
 import { AppError } from "../lib/errors.ts";
@@ -49,8 +51,33 @@ export function registerWorkflowMethods(registry: MethodRegistry, flows: Workflo
   registry.register("workflows.auto", (p) => (flows.setAuto(repo(fields(p).projectId), textOf(fields(p).file, 250), fields(p).on === true), {}), { pageOnly: true });
 }
 
+const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", htm: "text/html; charset=utf-8", css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8", mjs: "text/javascript; charset=utf-8", json: "application/json; charset=utf-8", md: "text/plain; charset=utf-8", markdown: "text/plain; charset=utf-8", txt: "text/plain; charset=utf-8", log: "text/plain; charset=utf-8", csv: "text/plain; charset=utf-8", xml: "text/plain; charset=utf-8", svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", ico: "image/x-icon", woff: "font/woff", woff2: "font/woff2", ttf: "font/ttf", map: "application/json" };
+
 /** What a run kept, as one zip. Links in it stay links, so nothing from outside comes along. */
 export function registerWorkflowRoutes(app: Hono, flows: Workflows): void {
+  // A file of a report it kept. A page runs in a sandbox of its own: it can't reach the app, its data or the internet, only the files beside it.
+  app.get("/api/workflow-report/:run/:name/*", (c) => {
+    const { run, name } = c.req.param();
+    const path = decodeURIComponent(new URL(c.req.url).pathname.split("/").slice(5).join("/"));
+    let file: string | null = null;
+    try {
+      file = flows.reportFile(decodeURIComponent(run), decodeURIComponent(name), path);
+    } catch {
+      // the run is not kept any more
+    }
+    if (file === null) return c.text("This file is not kept any more.", 404);
+    const here = `http://${c.req.header("host") ?? "127.0.0.1"}`;
+    const page = /\.html?$/i.test(file);
+    return c.body(Readable.toWeb(createReadStream(file)) as ReadableStream, 200, {
+      "content-type": TYPES[extname(file).slice(1).toLowerCase()] ?? "application/octet-stream",
+      "x-content-type-options": "nosniff",
+      "cache-control": "private, no-store",
+      "cross-origin-resource-policy": "same-origin",
+      "content-security-policy": page
+        ? `default-src ${here} data: blob: 'unsafe-inline'; script-src ${here} 'unsafe-inline' 'unsafe-eval' blob:; connect-src 'none'; form-action 'none'; base-uri ${here}; frame-ancestors 'self'; sandbox allow-scripts allow-popups allow-modals allow-downloads`
+        : "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+    });
+  });
   app.get("/api/workflow-files", (c) => {
     const name = c.req.query("name") ?? "";
     let folder: string | null = null;

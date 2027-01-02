@@ -128,7 +128,7 @@ function List<V extends string>({ label, value, options, button, ticked, top, on
   }, [button, search]);
   useLayoutEffect(() => {
     // In braces: newer browsers give a promise back, which is not a way to undo it.
-    list.current?.querySelector("[data-at]")?.scrollIntoView({ block: "nearest" });
+    list.current?.querySelector("[data-at]")?.scrollIntoView({ block: "nearest", container: "nearest" } as ScrollIntoViewOptions);
   }, [at, typed]);
 
   const onKeyDown = (e: KeyboardEvent) => {

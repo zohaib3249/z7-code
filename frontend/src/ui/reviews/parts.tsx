@@ -55,7 +55,7 @@ export function PullTabs({ first, look, spot }: { first: string; look: PullLook;
   const before = useRef(spot === null);
   useLayoutEffect(() => {
     // Far down in one of them, the other would open somewhere in its middle.
-    if (before.current !== (spot === null) && !spot?.path) bar.current?.scrollIntoView({ block: "nearest" });
+    if (before.current !== (spot === null) && !spot?.path) bar.current?.scrollIntoView({ block: "nearest", container: "nearest" } as ScrollIntoViewOptions);
     before.current = spot === null;
   }, [spot]);
   const { shown } = look;

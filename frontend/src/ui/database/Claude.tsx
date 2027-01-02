@@ -44,7 +44,7 @@ function Talk({ connection, database, hasEditor, over, onClose }: { connection: 
   const prod = fields.stage === "prod";
   const never = fields.kind === "sqlserver";
   const reads = !never && (prod ? talk.yes : fields.claude === true);
-  useEffect(() => void end.current?.scrollIntoView({ block: "nearest" }), [talk.turns, talk.turns.at(-1)?.told]);
+  useEffect(() => void end.current?.scrollIntoView({ block: "nearest", container: "nearest" } as ScrollIntoViewOptions), [talk.turns, talk.turns.at(-1)?.told]);
 
   const now = () => (hasEditor ? (desk.pen?.now() ?? null) : null);
   const ask = (words: string, sql: string | null) => {

@@ -185,6 +185,8 @@
   body,
   #root {
     height: 100%;
+    /* Every list scrolls in its own box. Clip, not hidden: nothing can move the window itself, so it never shows a blank strip. */
+    overflow: clip;
   }
   html {
     color-scheme: light dark;

@@ -49,7 +49,7 @@ export function ReviewView({ client, d, onDone, draftOf, above, below }: { clien
   const isFixing = fix?.state === "working";
   useEffect(() => {
     if (begun && isFixing) {
-      top.current?.scrollIntoView({ block: "center" });
+      top.current?.scrollIntoView({ block: "center", container: "nearest" } as ScrollIntoViewOptions);
       setBegun(false);
     }
   }, [begun, isFixing]);

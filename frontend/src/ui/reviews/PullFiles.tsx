@@ -186,7 +186,7 @@ function OneFile({ file, usual, talks, to, ...shared }: Shared & { file: PullFil
     if (!to || !el) return;
     setOpen(true);
     setNear(true);
-    if (to.place === null) el.scrollIntoView({ block: "start" });
+    if (to.place === null) el.scrollIntoView({ block: "start", container: "nearest" } as ScrollIntoViewOptions);
   }, [to, el]);
   const drafts = look.drafts.filter((d) => d.path === file.path);
   const found = review?.comments.filter((c) => c.path === file.path) ?? [];
@@ -268,7 +268,7 @@ function Lines({ file, talks, drafts, found, to, isWhole, sides, look, review, a
   useLayoutEffect(() => {
     if (aim < 0 || went.current === to!.n) return;
     // Files above it may still be loading and get their real height a moment later.
-    const go = () => box.current?.querySelector(`[data-row="${aim}"]`)?.scrollIntoView({ block: "center" });
+    const go = () => box.current?.querySelector(`[data-row="${aim}"]`)?.scrollIntoView({ block: "center", container: "nearest" } as ScrollIntoViewOptions);
     go();
     const again = setTimeout(() => (go(), (went.current = to!.n)), 400);
     return () => clearTimeout(again);

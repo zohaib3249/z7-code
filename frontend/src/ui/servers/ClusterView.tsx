@@ -73,7 +73,7 @@ export function ClusterView({ client, cluster, clusters, wide, say, onForget }: 
             const on = same(t, now) && kind !== "namespaces";
             const label = `${nameOf(t)}, ${t.namespace ?? "all namespaces"}`;
             return (
-              <div key={`${t.context} ${t.namespace ?? ""}`} onAuxClick={(e) => e.button === 1 && close(t)} ref={on ? (el) => void el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined} className={`flex max-w-64 shrink-0 items-center border-r border-line pl-3 text-sm ${on ? "-mb-px bg-page" : "text-quiet hover:bg-hover hover:text-ink"}`}>
+              <div key={`${t.context} ${t.namespace ?? ""}`} onAuxClick={(e) => e.button === 1 && close(t)} ref={on ? (el) => void el?.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" } as ScrollIntoViewOptions) : undefined} className={`flex max-w-64 shrink-0 items-center border-r border-line pl-3 text-sm ${on ? "-mb-px bg-page" : "text-quiet hover:bg-hover hover:text-ink"}`}>
                 <button type="button" role="tab" aria-selected={on} title={label} onClick={() => goTo(clusterHref(t.context, { ns: t.namespace, kind: kind === "namespaces" ? "overview" : isOther ? "pods" : kind }))} className="min-w-0 self-stretch truncate">
                   {t.namespace ?? "All namespaces"} <span className="text-quiet">{nameOf(t)}</span>
                 </button>

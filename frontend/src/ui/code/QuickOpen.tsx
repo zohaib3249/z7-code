@@ -65,7 +65,7 @@ export function Palette({ label, hint, rows, typed, onType, first = 0, empty = "
       </div>
       <ul id="palette" role="listbox" aria-label={label} className="max-h-[min(26rem,60vh)] overflow-y-auto p-1.5">
         {shown.map((row, i) => (
-          <li key={row.id} id={`palette:${i}`} role="option" aria-selected={i === now} ref={i === now ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}>
+          <li key={row.id} id={`palette:${i}`} role="option" aria-selected={i === now} ref={i === now ? (el) => el?.scrollIntoView({ block: "nearest", container: "nearest" } as ScrollIntoViewOptions) : undefined}>
             <button type="button" tabIndex={-1} onClick={() => go(row)} className={`flex min-h-7 w-full items-center gap-2 rounded-sm px-2 text-left text-sm transition-none! pointer-coarse:min-h-10 ${i === now ? "bg-picked" : "hover:bg-hover"}`}>
               {row.mark}
               <span className={`min-w-0 truncate ${row.more === undefined ? "flex-1" : "max-w-[60%] shrink-0"}`}>

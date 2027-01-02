@@ -108,7 +108,7 @@ function WholeBranch({ client, many, repos, whole, open, tabs, notices, toAgent,
   const [goal, setGoal] = useState<{ id: string } | null>(null);
   const pane = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (goal) pane.current?.querySelector(`[data-file="${CSS.escape(goal.id)}"]`)?.scrollIntoView({ block: "start" });
+    if (goal) pane.current?.querySelector(`[data-file="${CSS.escape(goal.id)}"]`)?.scrollIntoView({ block: "start", container: "nearest" } as ScrollIntoViewOptions);
   }, [goal]);
   const known = repos.flatMap((r) => (r.list ? [r.list] : []));
   const sum = (of: "additions" | "deletions") => known.reduce((n, l) => n + l[of], 0);

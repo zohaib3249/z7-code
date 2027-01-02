@@ -64,7 +64,7 @@ export function useSuggest({ text, onText, findFiles, skills, commands, saved, b
   const open = offers.length > 0;
   const on = Math.min(picked, offers.length - 1);
   useEffect(() => {
-    if (open) list.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+    if (open) list.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest", container: "nearest" } as ScrollIntoViewOptions);
   }, [open, on]);
 
   const pick = (offer: Offer) => {

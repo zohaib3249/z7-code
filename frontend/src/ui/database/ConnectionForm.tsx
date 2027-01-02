@@ -130,7 +130,7 @@ export function ConnectionDialog({ client, connection, onSaved, onClose }: { cli
                   setChosen(f.id);
                   set(formFound(f));
                   setAsked(false);
-                  byHand.current?.scrollIntoView({ block: "start" });
+                  byHand.current?.scrollIntoView({ block: "start", container: "nearest" } as ScrollIntoViewOptions);
                 }}
               />
               <div className="shrink-0 border-t border-line" />

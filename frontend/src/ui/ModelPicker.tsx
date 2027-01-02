@@ -51,7 +51,7 @@ export function ModelPicker({ client, account, onAccount, providers, model, effo
   useEffect(() => {
     if (!open) return;
     (panel.current?.querySelector<HTMLElement>("input[type=search]") ?? panel.current?.querySelector<HTMLElement>("[aria-selected=true]") ?? panel.current?.querySelector<HTMLElement>("[role=option]"))?.focus();
-    panel.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+    panel.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest", container: "nearest" } as ScrollIntoViewOptions);
     const away = (e: Event) => !box.current?.contains(e.target as Node) && setOpen(false);
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);

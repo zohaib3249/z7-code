@@ -176,7 +176,7 @@ export function Pane({ desk, threadId, group, at, focused, docs, unsaved, git, s
                   setMenu({ path, ...spotOf.current });
                 }}
                 onAuxClick={(e) => e.button === 1 && close([path])}
-                ref={on ? (el) => el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined}
+                ref={on ? (el) => el?.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" } as ScrollIntoViewOptions) : undefined}
                 className={`group/tab relative flex max-w-60 shrink-0 items-center gap-1.5 border-r border-line pl-2.5 text-sm select-none ${on ? `-mb-px bg-page ${focused ? "shadow-[inset_0_1px_0_var(--color-accent)]" : "text-quiet"}` : "text-quiet hover:text-ink"}`}
               >
                 {(spot === path || (spot === "" && i === group.tabs.length - 1)) && <span className={`absolute inset-y-0 z-10 w-0.5 bg-accent ${spot === path ? "-left-px" : "-right-px"}`} />}

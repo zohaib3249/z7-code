@@ -85,7 +85,7 @@ export function Review({ client, threadId, repos: given, many, locked, whole, op
 
   const shown = whole ? shownOf(repos, picked, was.current) : null;
   useLayoutEffect(() => {
-    if (goal) view.current?.querySelector(`[data-file="${CSS.escape(goal.id)}"]`)?.scrollIntoView({ block: "start" });
+    if (goal) view.current?.querySelector(`[data-file="${CSS.escape(goal.id)}"]`)?.scrollIntoView({ block: "start", container: "nearest" } as ScrollIntoViewOptions);
   }, [goal]);
   useEffect(() => {
     if (!shown) return;
@@ -100,7 +100,7 @@ export function Review({ client, threadId, repos: given, many, locked, whole, op
     if (named.get(threadId) === at) return;
     named.set(threadId, at);
     if (at === null || !el) return;
-    requestAnimationFrame(() => el.querySelector(`[data-repo="${at}"]`)?.scrollIntoView({ block: "nearest" }));
+    requestAnimationFrame(() => el.querySelector(`[data-repo="${at}"]`)?.scrollIntoView({ block: "nearest", container: "nearest" } as ScrollIntoViewOptions));
   }, [threadId, at, el]);
 
   const off = busy || !connected || locked;

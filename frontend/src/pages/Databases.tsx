@@ -281,7 +281,7 @@ function TabBar({ tabs, open, connections, unsaved, onOpen, onClose, onNew, onTr
                 setMenu({ id: t.id, x: e.clientX, y: e.clientY });
               }}
               onAuxClick={(e) => e.button === 1 && onClose([t.id])}
-              ref={on ? (el) => void el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined}
+              ref={on ? (el) => void el?.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" } as ScrollIntoViewOptions) : undefined}
               className={`group/tab flex max-w-60 shrink-0 items-center border-r border-line pl-3 text-sm ${on ? "-mb-px bg-page" : "text-quiet hover:bg-hover hover:text-ink"}`}
             >
               <button type="button" role="tab" data-tab={t.id} aria-selected={on} tabIndex={on ? 0 : -1} title={[nameOf(t), c && `${c.fields.name}, ${c.fields.stage}`].filter(Boolean).join(" on ")} onClick={() => onOpen(t.id)} className="flex min-w-0 items-center gap-2 self-stretch">

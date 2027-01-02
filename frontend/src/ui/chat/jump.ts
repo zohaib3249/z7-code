@@ -46,7 +46,7 @@ export function useJump({ to, box, data, older, done }: { to: string | null; box
         return;
       }
       if (found) {
-        found.scrollIntoView({ block: "center" });
+        found.scrollIntoView({ block: "center", container: "nearest" } as ScrollIntoViewOptions);
         found.classList.add("found");
         setTimeout(() => found.classList.remove("found"), 2500);
       }

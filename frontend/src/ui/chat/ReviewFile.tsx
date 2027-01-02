@@ -130,7 +130,7 @@ function Lines({ client, threadId, accepted, file, comments, off, isSettled, loc
   };
   const block = (n: number) => (lines ?? []).filter((l) => l.block === n).map((l) => l.at);
   const whole = (what: What) => decide(what, null);
-  const see = (n: number) => region.current?.querySelector(`[data-block="${n}"]`)?.scrollIntoView({ block: "nearest" });
+  const see = (n: number) => region.current?.querySelector(`[data-block="${n}"]`)?.scrollIntoView({ block: "nearest", container: "nearest" } as ScrollIntoViewOptions);
   const keys = (e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest(NOT_FOR_US)) return;
     const which = chosen ? changed : block(now);

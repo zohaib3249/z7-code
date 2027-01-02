@@ -58,7 +58,7 @@ export default function Pdf({ source }: { source: Source }) {
   if (!doc) return <Blank title="Loading…" />;
   const fit = Math.min(2, Math.max(0.2, (width - 2 * PAD) / doc.sizes[0]!.width));
   const scale = zoom ?? fit;
-  const to = (n: number) => box?.querySelector(`[data-page="${n}"]`)?.scrollIntoView({ block: "start" });
+  const to = (n: number) => box?.querySelector(`[data-page="${n}"]`)?.scrollIntoView({ block: "start", container: "nearest" } as ScrollIntoViewOptions);
   const look = () => {
     const top = box!.getBoundingClientRect().top + box!.clientHeight / 3;
     const pages = [...box!.querySelectorAll<HTMLElement>("[data-page]")];

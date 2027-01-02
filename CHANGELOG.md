@@ -4,6 +4,13 @@ What is new in each version of Z7 Code, the newest first.
 
 ## Not released yet
 
+## 0.9.3 — 2027-01-02
+
+### Better
+
+- **Run shows what a workflow starts with first.** Run always opens the dialog, so you see and pick the Python, Node, venvs and node_modules before it starts.
+- **Agents reach every workflow.** They also run the workflows of a submodule or the linked repo, pick what a run starts with, and read the files a running step writes (like a test lab's logs) while its output stays quiet.
+
 ## 0.9.2 — 2027-01-02
 
 ### Better

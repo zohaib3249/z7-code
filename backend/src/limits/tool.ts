@@ -26,8 +26,10 @@ const timeText = (at: string, now: number): string => {
 };
 
 /** Every limit of every program that is on, and what its models are good at. */
-export async function planLimitsText({ programs, of, models, now = Date.now }: PlanLimitsDeps, fresh: boolean): Promise<string> {
-  const ids = programs();
+export async function planLimitsText({ programs, of, models, now = Date.now }: PlanLimitsDeps, fresh: boolean, only = ""): Promise<string> {
+  const all_ = programs();
+  const ids = only === "" ? all_ : all_.filter((id) => id === only.toLowerCase() || PROVIDERS[id].toLowerCase() === only.toLowerCase());
+  if (ids.length === 0) return `No program “${only}” is turned on. These are: ${all_.map((id) => PROVIDERS[id]).join(", ")}.`;
   const late = new Promise<null>((r) => setTimeout(() => r(null), WAIT_MS).unref());
   const all = await Promise.all(ids.map((id) => Promise.race([of(id, fresh).catch((): null => null), late]).then((got) => (got === null && fresh ? of(id, false).catch(() => null) : got))));
   const shown = models().filter((m) => !m.hidden);
@@ -50,7 +52,7 @@ export function planLimitsTool(deps: PlanLimitsDeps): OwnTool {
     always: true,
     about: "How much of each program's plan is used right now (Claude, Codex, Cursor, …): each limit in percent, when it starts anew, and what each model is good at. Call it before you start agents for big work, to pick programs that have room, and when the user asks about limits. It only looks.",
     takes: {},
-    mayTake: { again: `"no" = what the app knows already, at once; else each program is asked now, which can take a few seconds` },
-    run: async ({ again = "yes" }) => planLimitsText(deps, again !== "no"),
+    mayTake: { program: "Only this one: claude, codex, cursor, …; left out = all that are turned on", again: `"no" = what the app knows already, at once; else each program is asked now, which can take a few seconds` },
+    run: async ({ program = "", again = "yes" }) => planLimitsText(deps, again !== "no", program.trim()),
   };
 }

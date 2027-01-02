@@ -4,6 +4,8 @@ What is new in each version of Z7 Code, the newest first.
 
 ## Not released yet
 
+## 0.8.0 — 2027-01-02
+
 ### Better
 
 - **Agents know how much of each plan is left.** When the main agent starts helpers, it sees what percent of each program's plan is used and what each model is good at (hardest parts, everyday coding, quick simple parts). A program whose plan is used up is not started; the agent is told which ones have room.

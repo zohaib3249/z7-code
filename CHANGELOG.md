@@ -4,6 +4,15 @@ What is new in each version of Z7 Code, the newest first.
 
 ## Not released yet
 
+## 0.9.2 — 2027-01-02
+
+### Better
+
+- **The app works each system's own way.** Everything that differs between macOS, Windows and Linux now goes through one part of the app, with its own side for each system, so Windows and Linux are no longer treated as a Mac.
+- **Installs try every way there is.** On Windows a program is installed with its maker's script, then winget, npm, Scoop or Chocolatey, whichever this computer has, until one works. When none is here, the app says what to install first.
+- **Windows: programs and sign-ins work.** The backend now keeps the computer's environment (installers said "supports Windows only" before), and sign-in lines are written for PowerShell. Check again finds programs installed while the app is open.
+- **Windows and Linux in more places:** copying folders can be stopped, copied Python environments keep working, workflow steps written for PowerShell or cmd run, the file manager is the system's own, database ports open, and Linux keeps the computer awake.
+
 ## 0.9.1 — 2027-01-02
 
 ### Better

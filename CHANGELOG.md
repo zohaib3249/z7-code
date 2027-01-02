@@ -4,6 +4,8 @@ What is new in each version of Z7 Code, the newest first.
 
 ## Not released yet
 
+## 0.9.0 — 2027-01-02
+
 ### Better
 
 - **Codex, Cursor and the other programs work on Windows.** They said Z7 Code was “started without protection”. Windows has no lock for single programs, so they now run there with your rights, as Claude already did. The hidden switch Z7_WITHOUT_LOCK is gone; a Mac always closes agents off.

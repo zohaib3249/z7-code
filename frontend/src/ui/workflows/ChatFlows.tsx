@@ -2,12 +2,12 @@ import { useEffect, useState } from "react";
 import type { Workflow } from "../../../../shared/workflows.ts";
 import type { ChatDraft } from "../../logic/newChat.ts";
 import { type Place, placeText } from "../../logic/parts.ts";
-import { asksFirst, limitText, mayFollow, mayRun, startsText, unsavedText, usual } from "../../logic/workflows.ts";
+import { limitText, mayFollow, mayRun, startsText, unsavedText, usual } from "../../logic/workflows.ts";
 import { useWho } from "../../logic/who.ts";
 import type { WsClient } from "../../rpc/socket.ts";
 import { Bones, Button, ErrorText, Link, Switch } from "../bits.tsx";
 import { useAgain } from "../again.ts";
-import { goTo, useAction, useAnswer, useOnce } from "../hooks.ts";
+import { goTo, useAction, useAnswer } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { FlowPill, RunRow } from "./Parts.tsx";
 import { RunDialog } from "./RunDialog.tsx";
@@ -120,20 +120,16 @@ function OneRepoFlows({ client, projectId, branch: named, own, run, hrefOf, conn
   const place = own ? (all.data?.places.find((p) => p.folder === "own") ?? null) : (all.data?.places[0] ?? null);
   const branch = own || named !== null ? (place?.branch ?? null) : null;
   const runs = useAnswer(client, "workflows.runs", branch === null ? null : { projectId, branch }, ["workflows"]);
-  const [asking, setAsking] = useState<string | null>(null);
-  const start = useOnce();
+  /** The workflows the dialog opens for: it shows what the run starts with (Python, Node, venvs, node_modules) before it starts. */
+  const [asking, setAsking] = useState<readonly string[] | null>(null);
   const workflows = all.data?.workflows ?? [];
   const opened = (ids: readonly string[]) => {
     if (ids.length !== 1) return;
     onRunPick?.();
     goTo(hrefOf(ids[0]!));
   };
-  const begin = (files: string[]) => {
-    const one = workflows.find((w) => files.length === 1 && w.file === files[0]);
-    if (one && asksFirst(one)) return setAsking(one.file);
-    start.fresh();
-    start.run(async (commandId) => opened((await client.request("workflows.start", { projectId, files, branch: branch!, event: null, inputs: {}, commandId })).ids));
-  };
+  // Always through the dialog: the user sees and picks what the run starts with before it starts.
+  const begin = (files: string[]) => setAsking(files);
   const fix = (text: string) => {
     const now = draft.getState().text;
     if (!now.includes(text)) draft.change({ text: [now.trim(), text].filter(Boolean).join("\n\n") });
@@ -143,7 +139,7 @@ function OneRepoFlows({ client, projectId, branch: named, own, run, hrefOf, conn
   const noDocker = workflows.some((w) => w.jobs.some((j) => j.docker !== null));
   useAgain(all, 5_000, noDocker && run === null);
   const checks = usual(workflows);
-  const ready = connected && branch !== null && !start.busy;
+  const ready = connected && branch !== null;
   return (
     <div className="flex flex-col gap-5 px-5 py-4">
       {run !== null ? (
@@ -166,7 +162,6 @@ function OneRepoFlows({ client, projectId, branch: named, own, run, hrefOf, conn
                 </Button>
               )}
             </div>
-            <ErrorText>{start.error}</ErrorText>
             <ul className="rows">
               {workflows.map((w) => (
                 <FlowRow key={w.file} client={client} projectId={projectId} connected={connected} w={w} hrefOf={(id) => (onRunPick?.(), hrefOf(id))} disabled={!ready} onRun={() => begin([w.file])} />
@@ -188,7 +183,7 @@ function OneRepoFlows({ client, projectId, branch: named, own, run, hrefOf, conn
           </section>
         </>
       )}
-      {asking !== null && branch !== null && <RunDialog client={client} projectId={projectId} workflows={workflows.filter((w) => w.file === asking)} branch={branch} ticked={[asking]} started={opened} connected={connected} onClose={() => setAsking(null)} />}
+      {asking !== null && branch !== null && <RunDialog client={client} projectId={projectId} workflows={asking.length === 1 ? workflows.filter((w) => w.file === asking[0]) : workflows} branch={branch} ticked={asking} started={opened} connected={connected} onClose={() => setAsking(null)} />}
     </div>
   );
 }
